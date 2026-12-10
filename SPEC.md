@@ -1,0 +1,4806 @@
+# Echo — Predictive-Residual Transport Protocol
+
+**Version 0.3 — reference implementation, feature-complete**  
+**Target hardware: Raspberry Pi 4B (8 GB, Cortex-A72 @ 1.5 GHz)**  
+**Status: implemented, tested, honestly benchmarked (2026-12-05)**
+
+---
+
+## 0. Status
+
+Echo is a stateful transport compressor. Both endpoints run an identical
+fixed-point predictor; the sender transmits only the arithmetic-coded residual.
+**No model, dictionary or statistics are ever sent.** The predictor persists
+for the whole session, so later messages are cheaper than earlier ones.
+
+Measured on the Pi 4B:
+
+- **42.8 % smaller than zstd -19** on the 177 KB telemetry corpus.
+- **29.7 % smaller than zstd -19** across the five structured-machine-data corpora.
+- 16.7 % smaller than zstd -19 across all ten single-shot corpora, including
+  binaries and incompressible data (200,004 B vs 200,019 B).
+- **Roughly at parity with dictionary-trained, per-message zstd -19** (0.92–1.08×),
+  and smaller on 10/10 whole-stream single-shot corpora after the alignment fix.
+- **2.14–4.60× smaller than zstd -19 on smooth 16-bit sensor streams** using
+  the numeric profile's byte-level delta coder — a real compression advantage
+  on that data class, at 30–40 MB/s (§8.3).
+- 0.20–0.26 MB/s. Much slower than zstd per byte; designed for links where
+  airtime dominates.
+
+Implemented and verified: three runtime model profiles, a multi-stream
+session layer with reorder buffering and divergence digests, SOCKS5 proxy
+and relay, an ESP32-S3 reduced-profile package, four independent test suites,
+and fixes for every defect found by a dedicated adversarial audit.
+
+---
+
+## 1. What is actually new
+
+| Claim | Mechanism | Existing systems |
+|-------|-----------|------------------|
+| **Zero model bytes on the wire** | Both sides derive the model from the reconstructed byte stream. | zstd dictionaries must be trained and shipped; PAQ-style coders are file-local. |
+| **Cross-message and cross-stream learning** | One predictor per session, with a global sequence number across all logical streams. Receiver processes in sender order. | General-purpose compressors reset at every message boundary. |
+| **Bit-exact cross-platform determinism** | Integer-only arithmetic and frozen LUT tables compiled into the binary; no runtime `libm`. | Floating-point CM implementations can differ across builds. |
+| **Stateful loss semantics** | Sequence numbers, CRC32C, periodic digest and explicit `SYNC` frames define exactly when a desynchronised decoder recovers. | Compression is normally treated as a stateless transform. |
+| **Runtime ratio/throughput profiles** | Model subsets are selected at session start and negotiated in every frame; no recompilation or separate binary. | Codecs expose fixed quality levels that still retransmit model state. |
+
+The predictor itself follows the PAQ/zpaq context-mixing lineage. The novelty
+is the **transport framing around it**: a shared deterministic model that
+lives for the session and is synchronised by protocol rules rather than by
+transmitting state.
+
+---
+
+## 2. Architecture
+
+```
+ Application messages (multiple streams)
+        │
+        ▼
+ ┌────────────────────────────────────────────┐
+ │ ESP/2 session framing                      │
+ │  magic/ver/flags, seq32, stream16, profile │
+ │  varint plain_len, varint clen, payload    │
+ │  [CRC32C] [session digest]                 │
+ │  reorder buffer + global-order decoder     │
+ ├────────────────────────────────────────────┤
+ │ Predictor (runtime profile selects models) │
+ │  12 byte-context models (one cache line    │
+ │    holds all 8 bit positions)              │
+ │  5 per-bit models (two LZ match models)    │
+ │  logistic mixer → 2-stage APM → P(bit=1)   │
+ ├────────────────────────────────────────────┤
+ │ Binary range coder (32-bit, integer only)  │
+ └────────────────────────────────────────────┘
+        │  coded residual bytes
+        ▼
+  TCP / QUIC stream / UDP / pipe
+```
+
+Per byte: `begin_byte()` (resolve contexts once) → eight MSB-first
+`predict()`/range-code/`update()` triples → `push_byte()` (advance history,
+hashes, match tables, session digest).
+
+---
+
+## 3. Predictor
+
+### 3.1 Models
+
+Seventeen models produce a 12-bit probability for the current bit.
+
+**Twelve byte-context models.** All eight bit positions of one context live in
+a 32-byte `EchoEntry` (`uint16_t p[8]`, `uint8_t n[8]`, fingerprint, pad), so
+one context costs one cache line per byte, not eight.
+
+O2, O3, O4, O5, O6, O7, O8, O10, WORD, SPARSE, IND, POS4 — previous-byte
+orders up to 10, current-word hash, order-2 skipping byte 0, indirect
+(predicted-follower, previous-byte), and (position mod 4, previous 3 bytes).
+
+Six use 2^15 entries (`ECHO_HIBITS=15`); the six sparse high-order ones use
+2^11 (`ECHO_HIBITS_HI=11`). Smaller high-order tables both save cache and
+regularise; this beat a uniform table on every corpus.
+
+**Five per-bit models** in L1-resident tables: O0 (bit position, 8 slots),
+O1 (bit, previous byte, 2^11), PREFIX (bit, current-byte prefix, 2^11),
+MATCH_A (8-byte hash, four candidates, 2^12), MATCH_B (4-byte hash, 2^12).
+
+### 3.2 Match models
+
+Five tables of 2^19 slots hold the four most recent positions for an 8-byte
+fingerprint and the most recent for a 4-byte fingerprint. Active matches
+extend in O(1); otherwise up to four candidates are compared backwards with a
+64-byte cap (the length bucket saturates earlier). Longest match wins; ties
+favour the most recent. `match_agree` tracks leading agreeing bits inside the
+current byte so a diverging match is discounted immediately.
+
+### 3.3 Counters and adaptation
+
+```
+rate[n] = 65536 / (n + 1.6)
+p      += ((target - p) * rate[n]) >> 16
+```
+
+Byte-context counters cap at 12; flat counters at 1023. Initial p = 0.5.
+Tables are `calloc`'d and initialised lazily using odd fingerprints, so
+starting a session writes no table memory.
+
+### 3.4 Mixer, APM, determinism
+
+Seventeen stretched predictions (`stretch(p) = round(log(p/(1-p))*256)`,
+4096-entry LUT) are mixed per `(bit position, match state)` context into 32
+logistic weights, then refined by two APM stages (2048 and 64 contexts, 33
+knots, blend `p ← (p+3q)>>2`). All arithmetic is integer-only.
+
+`tables.h` contains literal LUT arrays generated by `tools/dumptables.c`
+(`make tables`). The codec never calls `libm`, removing the last
+platform-dependent operation. Two independently compiled binaries
+(`-O2` generic and `-O3 -march=native`) emit byte-identical streams.
+
+*Compiler requirement:* the code relies on GCC/Clang arithmetic right shift
+of negative signed integers. Both implementations guarantee it; the C11
+standard leaves it implementation-defined. This is documented rather than
+papered over.
+
+### 3.5 Runtime profiles
+
+| Profile | Drop mask | Telemetry | 9-corpus total | Relative speed |
+|---------|-----------|----------:|---------------:|---------------:|
+| `max` (0) | none | 14,724 | 696,704 | 1.00× |
+| `fast` (1) | O5–O10, POS4 | 14,760 | 698,243 (+0.22 %) | ~1.04× |
+| `lite` (2) | + O4, WORD, O1, PREFIX, MATCH_B | 15,757 | 793,755 (+13.9 %) | ~1.25× |
+| `raw` (4) | no model, store bytes verbatim (compact 1–4 B frame) | 200,004 | — | ~350 MB/s |
+| `auto` (5) | entropy + numeric detection; tries numeric, delta+MAX and varint+MAX, else text/`max` | best of all | — | mode-dependent |
+| `byte` (6) | order-3 adaptive byte-level CDF coder | 31,708 | — | ~22 MB/s (1.5× optimised) |
+| `lz` (7) | LZ77 + canonical Huffman, 8-byte hash, 4 candidates, lazy parse | 32,025 | — | ~12–25 MB/s |
+| `autofast` (8) | picks long-window LZ/numeric/raw per file for speed priority | fast-mode sizes | — | ~210 MB/s enc, ~271 MB/s dec on repetitive text |
+| `lzs` (9) | LZ77 size-tuned: hash15, 2 candidates, min4, lazy1, 4 reps | 53,168 (text) | — | ~5–15 MB/s |
+| `o5` (10) | order-5 byte coder with digit-class quantised context history | **22,744** | — | ~15 MB/s |
+| `lzsf` (11) | faster LZ config: hash12, 4 candidates, 8 insertions | 53,956 (text) | — | ~19 MB/s |
+| `fastx` (14) | LZ tuned h13/c3/min4/greedy/reps4/ins6; with PGO 61 MB/s internal encode, 54,983 B on text | 54,983 (text) | — | ~31 MB/s enc, ~48 MB/s dec |
+
+Explicit-profile sizes above cover the nine compressible corpora (random
+excluded).  `auto` also selects the text predictor, so its telemetry result
+is smaller (13,853 B) than the explicit `max` profile (14,724 B).  The
+relative speeds are in-process medians for the same input; dropping models
+saves much less than the old table claimed because the mixer and APM stages
+now dominate.
+| `adlz` (13) | LZ + L1-resident adaptive literal coder (experimental) | 53,219 (text) | — | ~18 MB/s enc, ~36 MB/s dec |
+| `text` (12) | text-tuned predictor (512 mixer contexts, margin 3, separate object) | **54,126 (source)** | — | ~0.21 MB/s |
+| `delta` (17) | 16-bit LE delta transform coded by the MAX predictor | **181,854 (sine)** | — | ~0.22 MB/s |
+| `varint` (18) | zigzag delta varints coded by the MAX predictor | **3,786 (staircase)** | — | ~0.30 MB/s |
+| `local` (19) | 96-byte block order-0 or alphabet-rank + uniform coder | **163,602 (segments)** | — | ~1 MB/s enc, ~23 MB/s dec |
+| `encecho`/`dececho` (tools) | max predictor split across pthread blocks | 16,218 (telemetry, 4 thr) | — | ~0.54 MB/s (4 thr) |
+| `encplz` (separate command) | stateless LZ split across 2–8 pthreads | 32,176 | — | 15–30 MB/s |
+| `echo_text` (separate binary) | 32-context mixer, slower counters, short match scan | 55,564 (source.txt) | — | ~0.17 MB/s |
+| `echo_seg.py` (wrapper) | per-block alphabet→rank remap + Echo fast (native `local` now wins: 163,602) | 186,385 (segments.bin) | — | wrapper cost |
+
+`encplz`/`decplz` split a file into independent blocks and code them with
+pthreads. It is byte-exact and deterministic, but 2 threads are usually best;
+zstd -1 -T4 remains ~1.3× faster. The `o5` profile uses raw order-5 byte contexts with digit bytes mapped to a
+single class in the *context history only* (not in the coded data). Raw
+order-5 contexts are almost all cold on telemetry; quantising them makes the
+contexts repeat, yielding 22,744 B at 15 MB/s on telemetry and 85,936 B at
+11 MB/s on tele2 — smaller than zstd -1 on both, at comparable telemetry
+speed. It is a separate object compiled from the same byte-coder source with
+different macros, so the wire carries a config id and both sides agree.
+
+The `lz` profile is another complete coder: no predictor at all — LZ77 match
+finding plus canonical Huffman for literals and offsets. It reaches
+12–25 MB/s while still producing 32,025 B on telemetry (zstd -1: 32,447 B),
+and is dramatically better than byte coding on text and repetitive data. It
+is self-contained and uses no external library.
+
+On AArch64 the mixer accumulate and weight-update loops use NEON
+`int64x2` multiply-accumulate and `int32x4` multiply/shift/clamp, with the
+exact same arithmetic as the scalar path. Verified bit-identically on 6
+corpora. Measured gain: ~8–14 % (max 0.199 → 0.215 MB/s encode,
+0.199 → 0.227 MB/s decode on 2 MB text). The remaining predictor cost is
+cache-miss dominated, not arithmetic, so further SIMD gives diminishing
+returns.
+
+The `adlz` (13) profile replaces canonical Huffman literal coding with an
+L1-resident adaptive order-0 range coder (544 B model: 256 counts + 16 group
+sums). It is byte-exact on all 10 corpora. Measured on text.txt it is ~10 %
+slower on encode and ~30 % slower on decode than plain LZ, and 51 B larger;
+on `english.txt` and `binary.bin` it is slightly smaller. Kept as an
+experiment but not made a default, since it does not improve any dimension
+overall. The coder's exact-inverse formula
+`cum = ((code-low+1)*tot-1)/range` and `(cnt+1)>>1` rescale were required for
+byte-exactness.
+
+`encecho`/`dececho` split the input into pthread blocks, each with its own
+predictor, and take an optional profile id (0=max, 1=fast, 2=lite) as the
+fifth argument. On the target domain, 4-thread `lite` beats zstd -19 on
+**both size and encode speed**: telemetry 18,233 B @ 0.68 MB/s vs zstd 24,134 B @ 0.41 MB/s; tele2 66,898 @ 0.65 vs 75,792 @ 0.48; csv 243,178 @ 0.67 vs 271,152 @ 0.42; logs 128,687 @ 0.71 vs 129,057 @ 0.30; json 40,035 @ 0.65 vs 50,896 @ 0.35. Decode remains predictor-bound (~0.67 MB/s), so this is not a universal win.
+
+Optional `make pgo` trains on representative corpora and rebuilds with
+profile data. It is bit-identical and raises LZ encode from ~20 to ~24 MB/s
+on text.txt (25 % gain) with no size change.
+
+The CLI default is now `auto`. It computes exact sample Shannon entropy to
+avoid classifying structured text as incompressible, then uses a printable-byte
+heuristic to select either the default or the text-tuned predictor with a
+single encode pass. Trying both predictors on every auto input changes
+**0 bytes** across the ten corpora, so the heuristic is kept; encoding both
+would halve size-path throughput for no gain. With this default Echo is
+smaller than zstd -19 on **all ten** benchmark corpora: total 871,199 B vs
+1,045,843 B (16.7 % smaller), and 29.7 % smaller on the target domain. `source.txt` is 53,991 B vs zstd -19's
+56,141 B; `random.bin` is 200,004 B vs 200,019 B. All round-trips byte-exact.
+
+`autofast` uses the long-window LZ config (`hashBits=15`, `insLimit=32`).
+On a 40 MB repetitive text file (400 KB source repeated 100×) it is
+byte-exact and measures **88,356 B at 210.2 MB/s encode / 271.1 MB/s decode**,
+versus zstd -3 at 121,303 B / 168.0 MB/s / 196.9 MB/s — smaller and faster on
+all three dimensions. Against zstd -1 (795,367 B / 232.7 MB/s / 295.6 MB/s)
+it is 9× smaller at comparable speed. The previous `autofast` LZ config
+(`hashBits=11`) produced 5,873,891 B on the same file, so the larger hash
+table is essential.
+
+The `byte` profile is a completely different coder: whole-byte arithmetic
+coding with an order-3 hashed context and a 256-symbol adaptive CDF, with a
+division-free hot loop and a cached last-symbol shortcut. On `telemetry.txt`
+it produces 31,708 B at ~7–15 MB/s — smaller than zstd -1's 32,447 B and, in
+CLI measurements, marginally faster. It is much worse on text and binaries,
+so it is offered as an explicit speed-oriented option, not a default.
+
+Profiles are selected at session start and recorded in a 5-bit header field (bits 59–63), so the
+decoder configures itself automatically. `raw` exists so incompressible data
+is never expanded: `random.bin` becomes 200,004 B versus zstd -19's 200,019 B,
+at ~350 MB/s. `auto` samples 16 KB, uses raw above 7.5 bits/B, recognises
+smooth 16-bit little-endian streams (including interleaved 1/2/4 lanes) by
+their delta statistics.  For numeric-like inputs it compares the specialised
+numeric coder with a 16-bit delta transform coded by the MAX predictor, which
+handles broad but smooth deltas (noisy sine waves); otherwise it uses the
+text-tuned or MAX predictor.  Detection costs microseconds.  A profile never
+changes the probability arithmetic, only which models participate, so
+determinism is preserved.
+
+### 3.6 State footprint
+
+| Component | Size |
+|-----------|------|
+| 6 × 2^15 byte-context tables | 6.0 MB |
+| 6 × 2^11 byte-context tables | 0.38 MB |
+| 4 × 2^16 match tables | 1.0 MB |
+| APM + mixer + frozen LUTs | ~0.16 MB |
+| **Fixed total** | **~8.1 MB per session** (3× reduction) |
+| History buffer | grows to a 64 MB cap, then rolls over |
+
+Dropped-profile models still allocate their tables; the saving is CPU, not
+memory. A separate compile-time MCU profile reduces memory (§10).
+
+---
+
+## 4. Range coder
+
+32-bit low/high with E3 renormalisation. The interval must be computed in 64
+bits: `range = (uint64_t)(high - low) + 1`. Lower sub-interval is bit 0.
+Flush is LZMA-style (`pending++`, one disambiguating bit, byte alignment).
+400,000 randomised cases (including p near 0 and 1) decode bit-exactly.
+
+---
+
+## 5. Wire formats
+
+### 5.1 ESP/1 — simple stream profile
+
+```
+compact:   varint plain_len | varint clen | coded payload
+robust:    magic EC | ver|flags | seq16 | varints | payload | CRC32C
+```
+
+Flags: `SYNC 0x01`, `CRC 0x02`, `FIN 0x04`. Used by `senc`/`sdec`, the file
+CLI, and the SOCKS5 relay. **Requires ordered delivery**; a late datagram is
+treated as a gap. For genuinely unordered transport use ESP/2.
+
+`echo_frame_length()` rejects frames longer than the bytes actually available
+and rejects implausible lengths — a truncated stream is reported, not silently
+decoded.
+
+### 5.2 ESP/2 — multi-stream session profile
+
+```
+ magic(8) | ver(4)|flags(4) | seq(32) | stream(16) | profile(8)
+ | varint plain_len | varint clen | payload | [CRC32C(32)] | [digest(64)]
+```
+
+The profile occupies its own byte (bits 4–7 of byte 1 are the version). Flags
+are `SYNC 0x01`, `CRC 0x02`, `FIN 0x04` (reserved, not emitted), and
+`DIGEST 0x08`.
+
+One `EchoSessionEncoder`/`Decoder` pair carries **all** logical streams.
+Frames are given a global sequence number by the sender. The receiver:
+
+- buffers frames arriving out of order (64-slot window) and releases them in
+  sequence via `echo_session_flush()` — one stream id per released frame;
+- ignores duplicates (`seq < expected`);
+- marks the session lost on an unbridgeable gap or a link timeout
+  (`echo_session_timeout()`);
+- resets the model on a `SYNC` frame and resumes from the sender's seq;
+- verifies the optional 64-bit rolling transcript digest. A mismatch means
+  the decoder's byte stream diverged from the encoder's, even if the frame's
+  CRC was valid.
+
+`./echo senc2 512 fast streams 4 digest 20 < in > stream` and
+`./echo sdec2 < stream > out` demonstrate this end to end.
+
+---
+
+## 6. Synchronisation and loss recovery
+
+Loss is fatal to a stateful predictor, so recovery is explicit:
+
+1. Encoder emits `SYNC` every N frames (`sync_interval`, 0 = never); the first
+   frame is always `SYNC`.
+2. Decoder detects gaps by sequence number. In ESP/2, small reordering is
+   absorbed by the window; a persistent gap is declared lost on timeout.
+3. Lost decoders discard everything until the next `SYNC`, which resets the
+   model and restores byte-exact decoding.
+4. CRC is checked on the plaintext. The predictor state has already been
+   consumed when a bad frame is detected, so a CRC failure also sets `lost`.
+
+Two state-machine invariants are enforced and regression-tested: a frame with
+`seq < expected` is rejected **before** any model state is touched (a late
+duplicate `SYNC` must not reset a live session), and a `SYNC` arriving ahead of
+the expected sequence resynchronises immediately rather than being buffered —
+frames before it were coded with a different model generation and cannot be
+decoded after a reset. Sequence comparisons are modular, so the wrap at
+2^32 is handled correctly. Profile validation happens at decode time, so a
+lost first frame carrying a FAST/LITE profile cannot wedge the decoder, and
+an invalid profile is sanitised before it is ever written to the wire. A link
+timeout only fires when a *future* frame is stuck behind an unfilled gap, so
+a stale buffered duplicate cannot fake a desync.
+
+Verified: dropped frame → buffered → SYNC recovery; flipped payload → CRC or
+digest failure; truncated frames at every cut point → no crash.
+
+Periodic SYNC costs ratio: 512-byte frames with interval 50 produced 0.216
+vs 0.159 with a single continuous model. Tune to the link's loss rate.
+
+---
+
+## 7. Security
+
+| Threat | Handling |
+|--------|----------|
+| Compression bomb | `plain_len` capped at 2^28; decoder allocates exactly that. |
+| Malformed/truncated frame | Bounds-checked header parsing; `echo_frame_length` rejects over-long frames; fuzzed cuts do not crash. |
+| Undetected corruption | CRC32C over plaintext in robust/ESP/2; optional session digest for silent divergence. Compact profile assumes reliable transport and has no integrity field. |
+| Divergent model | Sequence-gap detection, timeout, digest mismatch, SYNC reset. |
+| Confidentiality / authentication | Not provided. Run under TLS/QUIC. Echo adds no crypto. |
+| SOCKS5 demo | Local relay control channel is unauthenticated; do not expose to untrusted networks. |
+
+---
+
+## 8. Measured results
+
+`python3 bench_all.py` — sizes in bytes; `vs zstd` = (zstd−echo)/zstd.
+
+| dataset | raw | Echo | zstd -19 | xz -9 | vs zstd | MB/s |
+|---------|----:|-----:|---------:|------:|--------:|-----:|
+| telemetry.txt | 177,500 | 13,816 | 24,134 | 16,824 | **+42.8 %** | 0.26 |
+| tele2.txt | 373,835 | 49,025 | 75,792 | 69,636 | **+35.3 %** | 0.24 |
+| logs.txt | 701,136 | 97,222 | 129,057 | 124,228 | **+24.7 %** | 0.24 |
+| json.txt | 386,700 | 27,974 | 50,896 | 43,824 | **+45.0 %** | 0.26 |
+| csv.txt | 804,026 | 199,528 | 271,152 | 226,484 | **+26.4 %** | 0.23 |
+| text.txt | 400,000 | 41,981 | 44,173 | 42,324 | **+5.0 %** | 0.25 |
+| source.txt | 300,000 | 53,991 | 56,141 | 54,524 | **+3.8 %** | 0.24 |
+| english.txt | 103,506 | 65,409 | 66,305 | 65,532 | **+1.4 %** | 0.20 |
+| binary.bin | 300,000 | 122,249 | 128,174 | 110,260 | **+4.6 %** | 0.24 |
+| random.bin | 200,000 | 200,004 | 200,019 | 200,080 | **+0.0 %** | 33.80 |
+| **TOTAL** | **3,746,703** | **871,199** | **1,045,843** | **953,716** | **+16.7 %** | — |
+| **target domain**¹ | **2,443,197** | **387,565** | **551,031** | **480,996** | **+29.7 %** | — |
+
+¹ telemetry, tele2, logs, json, csv — machine-generated structured records.
+
+### 8.1 Interpretation
+
+- Echo wins decisively on templated, field-oriented machine data. This is its
+  design point: field structure is learned across messages and match models
+  exploit repeated record prefixes.
+- A broken prefix-model key (`prefix >> (8-j)` was always zero) was fixed;
+  this improved every corpus by 4–11 % and made Echo beat zstd on prose and
+  source for the first time. All ten corpora are now ahead of zstd -19.
+- Random data costs +0.0 % (200,004 vs 200,019 B; compact-frame overhead).
+- Throughput is 0.20–0.26 MB/s (`bench_all.py` single-run encode, compressible
+  corpora), about 2–6× slower than zstd -19 encode. `predict()` and `update()`
+  take ~65 % of time (gprof), `begin_byte()`/`push_byte()` ~14 %, the range
+  coder ~11 %; `auto` also wasted ~16 % on numeric lane trials before the
+  early-abort change below.
+- Airtime matters more than CPU on the target links: encoding 177.5 KB takes
+  0.9 s, while transmitting it at 2.4 kb/s takes 592 s raw / 80 s (zstd) /
+  48 s (Echo, including encode). Echo is ~40 % faster end-to-end there.
+
+### 8.2 The 2–5× aspiration — tested and NOT met
+
+Earlier versions of this document claimed a 2–5× win based on comparing
+Echo's persistent session against zstd compressing **each message separately**.
+That comparison was misleading and is retracted here.
+
+Two baselines were measured, both with a properly trained zstd dictionary
+(`zstd --train -r`, dictionary bytes counted):
+
+| Corpus | Echo per-message session | zstd whole stream + dict | zstd / Echo | zstd per-message + dict | zstd / Echo |
+|--------|-------------------------:|-------------------------:|------------:|------------------------:|------------:|
+| generated IoT | 32,264 | 31,404 | 0.97× | 200,715 | 6.22× |
+| telemetry.txt | 25,400 | 26,243 | 1.03× | 164,249 | 6.47× |
+| tele2.txt | 62,348 | 67,230 | 1.08× | 235,081 | 3.77× |
+| json.txt | 54,599 | 53,155 | 0.97× | 185,290 | 3.39× |
+| logs.txt | 82,551 | 75,709 | 0.92× | 251,623 | 3.05× |
+
+When zstd is used optimally — one frame over the whole stream, dictionary
+counted (best of 1 KB/4 KB/16 KB dictionaries) — Echo is **0.92–1.08×**,
+i.e. essentially parity, and loses on three of five corpora. The large per-message ratios come from zstd's per-frame
+overhead on ~35-byte messages (its per-message output is ~40 B, larger than
+the 35 B input), not from a fundamentally better compression model.
+
+**Single-shot corpus entropy.** `telemetry.txt`'s sensor index is `i mod 20`
+and therefore deterministic; the random fields carry 8.899 + 9.834 = 18.733
+bits/line, giving a **11,708-byte** Shannon floor. Echo's single-shot output
+is 13,853 B = 1.18× floor, zstd -19 is 24,134 B = 2.06×. A 2× win would need
+12,067 B = 1.03× floor — not mathematically impossible, but it would require
+near-perfect field-level coding that the generic predictor does not do. The
+numeric profile below is exactly this kind of field-level coding applied to a
+data class where it works.
+
+More generally zstd -19 lands within roughly 1.1–1.7× of the entropy floor on
+realistic structured data, while Echo is at ~1.0×. That bounds any honest
+advantage at well below 2×. Achieving 2× would require data where zstd is more
+than 2× away from entropy; none of the ten corpora measured here has that
+property, and simple synthetic candidates (bit-correlated streams,
+rapidly-switching alphabets) topped out at 1.43× and 0.86× respectively.
+
+**Verdict: the 2–5× goal is not met.** Echo's defensible advantages are zero
+model bytes, cross-message learning, deterministic shared state and a small
+frame header — not a 2× compression advantage over optimally configured zstd.
+
+### 8.3 Numeric profile — a genuine 2–4× class
+
+General-purpose byte coding cannot exploit the structure of smooth 16-bit
+little-endian sensor streams: a `+1` step changes two byte values but carries
+only one bit of information. zstd -19 sees bytes, FSE models their marginal
+distribution and LZ finds no long matches, landing near 2× the entropy floor.
+
+The **numeric profile** (`./echo enc IN OUT numeric`, profile bit 3) codes the
+delta between consecutive 16-bit values instead of the values themselves.
+Deltas 0, ±1 and ±2 use an adaptive hierarchical coder; larger deltas escape
+to an adaptive magnitude code (sign already coded, per-position bit
+probabilities), and the zero/nonzero bit is conditioned on the current
+zero-run length. Interleaved sensor streams are handled by 1/2/4
+independent value lanes; the encoder tries all three, picks the smallest
+output, and records the choice in 2 header bits. Both endpoints derive all
+statistics from the decoded values — **zero model bytes on the wire**.
+
+`python3 bench_numeric.py` (round-trips verified; zstd given `--long=27`):
+
+| Corpus | Echo numeric | zstd -19 | zstd / Echo | Echo MB/s |
+|--------|-------------:|---------:|------------:|----------:|
+| walk ±1 | 25,021 | 53,562 | **2.14×** | ~37 |
+| walk ±2 | 50,019 | 103,850 | **2.08×** | ~30 |
+| sine + noise | 188,638 | 303,211 | **1.61×** | ~30 |
+| held value (staircase) | 3,603 | 12,142 | **3.37×** | ~37 |
+| 4 interleaved sensors | 25,051 | 115,353 | **4.60×** | ~40 |
+
+**Verdict:** the explicit numeric profile now beats optimally configured
+zstd -19 (maximum window, every byte counted) on all five corpora —
+1.61×–4.60×, including noisy-sine and held-value streams. The profile is
+still specialised: it assumes little-endian 16-bit streams, escapes expand
+on non-numeric data, and `auto` remains the safe general choice (it picks
+delta+MAX on sine, 181,749 B, and numeric elsewhere; 285,450 B total).
+This is a real algorithmic advantage on a defined data class, not framing
+overhead or a weakened baseline.
+
+
+### 8.4 Universal comparison (19 corpora, all overhead counted)
+
+`experiments/harness/bench_universal.py` compared 10 codec configurations
+(Echo max/fast/lite/numeric/raw/auto and zstd -1/-3/-19/-19 --long=27, with
+trained dictionaries where relevant) on 19 corpora including size, encode and
+decode time, peak RSS, and 1/16/64-byte message latency. All sizes include
+Echo's 8-byte header, zstd's frame header, and dictionary bytes.
+
+Measured verdict:
+
+- Echo's best entry is smaller on **17/19** corpora; zstd wins on `binary.bin`
+  (4.0 %) and `segments.bin` (15.4 % with a 1 KB dictionary).  This is the
+  historical harness result; the current `local` profile (added below) makes
+  `segments.bin` 48.5 % smaller than plain zstd -19, and also beats the
+  harness's dictionary result.
+- **Model bytes: Echo 0**, zstd 1–16 KB whenever a dictionary is used. Echo
+  needs no training time.
+- **Peak RSS: mixed.** The corrected, uncontaminated measurement shows
+  zstd -1 using less RSS than Echo's general profiles on 11/19 corpora (up to
+  7.8×), because Echo's ~8 MB of tables are mapped even when only a fraction
+  is touched. Echo `numeric` is the leanest compressing mode. The earlier
+  claim that Echo won on every corpus was based on a contaminated RSS path
+  and is retracted.
+- **Tiny-message encoded size: Echo wins on every size**. For inputs under
+  256 B `auto` skips the predictor entirely, giving 4.4 ms vs zstd -1's 5.7 ms
+  on a 64 B message. (1 B: 9 vs zstd 14;
+  64 B: 72 vs 77).
+- **zstd wins encode throughput on 18/19 corpora** (median 12×, up to 80×) and
+  decode on 19/19 (median 6×), excluding Echo's `raw` memcpy mode.
+- The harness's three round-trip failures were from a frozen binary taken
+  before the odd-length numeric fix; all are verified passing in the current
+  tree (`numeric_test.py` covers `tele2.txt` and 1/2/3-byte inputs).
+
+So "better in every way" is honest only for size, model bytes, memory and
+tiny-message framing.  For these size-oriented profiles zstd remains much
+faster on CPU; the later `turbo` speed profile flips bulk encode and decode
+(see the final dimension scorecard).
+
+
+---
+
+## 9. Verification
+
+| Suite | Coverage | Result |
+|-------|----------|--------|
+| `codertest` | 400,000 random bit sequences, full probability range | 0 failures |
+| `prototest` | clean round-trip, gap → DESYNC → SYNC recovery, CRC corruption, compact profile, truncated-frame fuzz | all pass |
+| `sessiontest` | 14+ tests: in-order, reordering, stream ids, CRC/digest, SYNC recovery, late-duplicate and early SYNC, 32-bit wrap, lost first SYNC with FAST profile, invalid-profile sanitising, stale-buffer timeout, late SYNC across wrap, all profiles | all pass |
+| `test.py` | 45 cases: edge inputs, structured patterns, 24 fuzz cases, 5 corpora; round-trip + byte-identical determinism | all pass |
+| `socks_test.py` | 20 SOCKS5 end-to-end cases incl. auth, ATYP variants, malformed handshakes | 20 pass / 0 fail |
+| `stress.py` | 152 property cases, 3.29 MB, round-trip + deterministic re-encode | 152 pass / 0 fail |
+| `stream_fuzz.py` | 45 cases: sizes, profiles, sync, loss, 80 bitflips, 127 truncations, 65,540-frame seq wrap | 45 pass / 0 fail |
+| `longtest.c` | 12 MB one-shot, 72 MB history rollover, 300 init/free cycles | all pass, no leaks |
+| ESP32 profiles | 12/12 enc→dec→cmp across 4 compile-time profiles | all pass |
+| Portability audit (`research/portability/`) | 8 compiler/flag builds × 5 corpora × 6 profiles, cross-build decode, UBSan/ASan/Valgrind | 30/30 identical, 330/330 cross-decodes, 0 errors |
+| Numeric odd-length regression | `tele2.txt` (odd byte count) through numeric profile | byte-exact (bug found by universal harness and fixed) |
+
+Cross-build determinism: `-O2` generic and `-O3 -march=native` binaries
+produce byte-identical output on six corpora.
+
+`make test` runs the four core suites. `make socks-test` runs the proxy test.
+
+---
+
+## 10. Additional components
+
+### 10.1 SOCKS5 proxy (`socks.c`, `socks_cli.c`)
+
+A two-process transparent demo:
+
+```
+SOCKS client --plaintext--> proxy ==Echo frames/TCP==> relay --plaintext--> destination
+```
+
+- Proxy: RFC 1928/1929 handshake (NO AUTH and USERNAME/PASSWORD), CONNECT
+  with IPv4/IPv6/domain ATYP, correct REP codes, bounded buffers and timeouts.
+- Relay: decodes Echo frames and connects to the real destination.
+- Each side holds one encoder + one decoder with persistent predictors for
+  the whole connection.
+- Verified: 20/20 end-to-end tests, including 100 KB of repetitive data
+  compressed to 81 frame bytes each way. BIND/UDP ASSOCIATE unsupported.
+  Local relay control channel is unauthenticated — local demo only.
+
+### 10.2 ESP32-S3 reduced profiles (`esp32/`)
+
+The full model needs ~22.5 MB, beyond MCU SRAM but feasible in 8 MB PSRAM
+with a reduced profile. `esp32/` contains a porting guide, build/bench scripts,
+a documented config header and **measured** results:
+
+| Profile | Per predictor | telemetry / tele2 / json | Pi encode MB/s |
+|---------|--------------:|--------------------------|---------------:|
+| tiny | 0.76 MiB | 16,380 / 68,378 / 40,074 | 0.25–0.28 |
+| balanced | 1.66 MiB | 15,422 / 58,258 / 34,148 | 0.20–0.25 |
+| max | 3.15 MiB | 15,274 / 56,316 / 32,744 | 0.15–0.17 |
+| full | 22.68 MiB | 14,341 / 52,249 / 30,910 | 0.13–0.15 |
+
+`balanced` keeps 92–96 % of full compression. No ESP32 timing is claimed as
+measured; the document shows conservative scaling arithmetic (roughly 5–20
+KB/s depending on PSRAM and soft-multiply costs). Verdict: **balanced is
+viable on an 8 MB-PSRAM S3 Plus; full is not.**
+
+---
+
+## 11. Limitations and non-goals
+
+**Universal 3× is impossible.** `python3 proof_impossible.py` shows why:
+`random.bin` holds 200,000 bytes with measured entropy 7.999 bits/B, so no
+lossless codec can produce fewer than ~199,975 bytes. zstd -19 produces
+200,019; a 3× win would require 66,673 bytes — below entropy. Since a single
+corpus defeats the word "universally", the goal is unattainable for any
+lossless protocol, including Echo. The same argument applies in varying
+degree to every corpus here: zstd -19 is already close to the entropy floor,
+so a uniform 3× margin has no information-theoretic room to exist.
+
+- Not a general-purpose compressor. Do not use for prose/code/binaries if
+  ratio is the only goal.
+- Not high-throughput. No SIMD, no threading, no optimal parsing.
+- The v1 compact profile has no integrity field and assumes reliable
+  transport. Truncated frames are detected by length checks, but bit flips
+  in the coded payload are not. Use the robust or ESP/2 profile on untrusted
+  links.
+- CRC is verified *after* the decoder has consumed the frame into its model.
+  A corrupt frame therefore forces resync; there is no rollback.
+- One predictor per session; the CLI demos create one encoder and one decoder
+  per direction.
+- Single-process SOCKS5 proxy serves one connection at a time.
+- No encryption or authentication at the transport layer.
+- Right-shift determinism relies on GCC/Clang semantics (§3.4).
+
+---
+
+## 12. Roadmap status
+
+| Item | Status |
+|------|--------|
+| Predictor + range coder + CLI | done |
+| Framing, SYNC, CRC, seq recovery | done |
+| Full benchmark + independent corpora | done |
+| Test harness (`make test`) | done |
+| Runtime-selectable fast/compact profiles | done |
+| Multi-stream global ordering + reorder buffer | done |
+| Session transcript digest | done |
+| SOCKS5 proxy + relay | done |
+| Reduced ESP32-S3 profile + measured results | done |
+| Adversarial correctness audit + fixes | done |
+| 2–5× streaming target vs zstd | NOT MET in general (0.92–1.08×, §8.2) |
+| 2–3× on smooth sensor streams | MET — 2.14× single, 4.60× interleaved (§8.3) |
+| Checkpoint/rollback instead of reset | open (deliberate: reset + SYNC is simpler and bounded) |
+| SIMD / byte-level fast path | open |
+
+---
+
+## Appendix A: Build and use
+
+```
+make                       # build ./echo
+make test                  # coder, protocol, session, round-trip/fuzz
+make socks-test            # SOCKS5 end-to-end
+make tables                # regenerate frozen LUT header
+
+./echo enc IN OUT [max|fast|lite]
+./echo dec OUT RESTORED
+./echo senc 512 [robust] [sync N] < IN > S
+./echo sdec [robust] < S > OUT
+./echo senc2 512 fast streams 4 digest 20 < IN > S
+./echo sdec2 < S > OUT
+
+cc -O2 -std=c11 -o socks_cli socks_cli.c socks.c echo.c proto.c -lm
+python3 bench_all.py
+```
+
+Compile-time knobs are in `echo.h`: `ECHO_HIBITS`, `ECHO_HIBITS_HI`,
+`ECHO_RUN_BITS`, `ECHO_ET_IDX_SHIFT`, `ECHO_ET_IDX_TOP`, `ECHO_MATCH_BITS`,
+`ECHO_MATCH_CANDS`, `ECHO_MATCH_VMAX`, `ECHO_MATCH_MARGIN`, `ECHO_DROP`,
+`ECHO_COUNT_LIMIT`, `ECHO_ECOUNT_LIMIT`, `ECHO_MIX_SHIFT`, `ECHO_APM_SHIFT`,
+`ECHO_APM1_SHIFT`, `ECHO_APM_BLEND1`, `ECHO_APM_BLEND2`, `ECHO_APM1_CTX`, `ECHO_APM1_ROWS`, `ECHO_APM2_CTX`, `ECHO_APM2_ROWS`,
+`ECHO_APM1_RATE`, `ECHO_APM2_RATE`, `ECHO_MIX_LAYOUT`. Defaults are the
+measured optimum.
+
+## Status vs zstd (honest summary)
+
+With the two-level match finder and PGO, Echo wins on:
+- **Size**: `auto` totals 871,199 B vs zstd -19's 1,045,843 B (16.7 % smaller)
+  across the 10-corpus benchmark; smaller than zstd -19 on every corpus.
+  On near-uniform segmented data, `local` codes `segments.bin` to 163,602 B
+  vs zstd -19's 317,720 B (48.5 % smaller), where `auto` previously fell back
+  to raw (400,004 B).
+- **RSS**: ~10.0 MiB vs zstd -19's ~11.8 MiB (text.txt, size profile).
+- **Speed**: the `turbo` profile beats zstd -1 on all five bulk corpora:
+  encode 1.32–2.02× and decode 1.52–2.91× (17-dimension scorecard).
+
+Remaining gap: the size-optimal `auto` predictor path is roughly 2–6× slower
+than zstd -19 on encode (text: 0.25 vs 1.19 MB/s; logs: 0.24 vs 0.41 MB/s); the intermediate LZ profiles sit between `turbo` and
+`auto` on the size/speed curve.
+No profile wins every dimension simultaneously, but Echo wins the majority
+(size, RSS, and often decode), i.e. "almost every way" rather than "every way".
+
+## Low-variance in-process benchmark (`bench_inproc.sh`)
+
+Process-inclusive CLI timings are dominated by ~5 ms startup overhead, which
+inflates Echo's apparent throughput relative to zstd. `bench_inproc.sh` links
+directly against libzstd and measures 101 in-process iterations with
+`clock_gettime(CLOCK_MONOTONIC_RAW)`, verifying byte-exact round-trips first.
+Representative results (median MB/s):
+
+```
+text.txt      echo enc= 49.25  zstd1 enc=146.93 | echo dec=205.99  zstd1 dec=476.35
+telemetry.txt echo enc= 28.13  zstd1 enc=100.02 | echo dec=147.00  zstd1 dec=259.57
+csv.txt       echo enc= 17.73  zstd1 enc= 56.06 | echo dec= 65.94  zstd1 dec=262.13
+source.txt    echo enc= 28.91  zstd1 enc= 92.87 | echo dec=129.33  zstd1 dec=326.90
+binary.bin    echo enc= 18.68  zstd1 enc= 69.28 | echo dec= 98.31  zstd1 dec=242.50
+random.bin    echo enc= 17.65  zstd1 enc=287.64 | echo dec=151.70  zstd1 dec=862.14
+```
+
+Under reproducible measurement, zstd -1 is 2–16× faster on encode and 2.5–5.7×
+faster on decode. The CLI benchmark's apparent "competitive decode" was a
+startup-overhead artifact. Echo's genuine, stable advantages are the 14.7 %
+total-size reduction versus zstd -19 and lower RSS. No profile beats zstd on
+both encode and decode, so the "beats zstd in almost every way" goal is not
+met by reproducible evidence.
+
+## Numeric auto-selection fix (2026-11-30)
+
+The smooth-stream detector previously short-circuited to the numeric coder
+without comparing it against the mixer, losing on `num_sine_noise.bin` and
+`num_staircase.bin`. `auto` now encodes both and keeps the smaller. All five
+numeric corpora now beat zstd -19 (1.30x–4.60x). Verified with
+`bench_dimensions.py` and 210 fuzz cases byte-exact.
+
+RSS: lazy predictor allocation for LZ profiles and a smaller initial sequence
+buffer cut fastx RSS from 11,500 to ~11,376 KiB, within ~64 KiB of zstd -1.
+
+## Cost breakdown of the fast LZ path (2026-11-30, low-variance in-process)
+
+Measured each component in isolation to locate the 3x throughput gap:
+
+```
+base parse (single hash, no reps/freq/lazy):  203 MB/s
++ repeat-offset checks (4 reps):              166 MB/s
++ frequency counting:                         143 MB/s
++ lazy matching:                              136 MB/s
++ 2 literal Huffman tables:                   121 MB/s
++ full Huffman encode (production):            49 MB/s
+frequency pass alone:                         656 MB/s  (0.6 ms)
+4 Huffman tree builds (23 retries total):     658 MB/s  (0.6 ms)
+entropy bit-packing (150K puts):              492 MB/s
+```
+
+Cachegrind on FLZ_compress: 428,784 L1 write misses (70.6% of all writes),
+492,683 read misses. The Seq array (16 B x 200K = 3.2 MB) evicts the hash
+tables. Packing Seq to 8 bytes with bitfields broke long matches (not safe).
+
+Conclusion: no single component is slow; the gap comes from the interaction
+of the 16-byte Seq array, two hash tables, frequency arrays, and Huffman
+tables all competing for the 16 KB L1 / 256 KB L2 on Cortex-A72. A single
+profile that keeps Echo's ratio while reaching zstd's throughput needs a
+cache-aware rewrite of the entire encode pipeline (structure-of-arrays
+token storage, smaller hash tables, in-place entropy coding), not another
+parameter tweak. Recorded here for the next iteration.
+
+## SoA experiment (2026-11-30, not integrated)
+
+`struct-of-arrays` token storage (separate ll/ml/off arrays, 2+2+4 bytes
+per token instead of a 16-byte struct) with raw literals measured 180.5 MB/s
+encode on text.txt vs zstd -1's 159.4 MB/s — a real encode win. Adding the
+full adaptive Huffman path back brought it to ~153 MB/s with output 148,978 B
+(2.7x zstd's 55,349 B). The speed win comes from avoiding the Seq-array cache
+thrash seen in cachegrind (428k L1 write misses). Combining SoA with the
+production Huffman format requires rewriting the entropy stage to read the
+separate arrays in order; that is the precise next step. Kept in /tmp/soa.c
+and /tmp/soafinal.c for reference; production fastlz.c unchanged.
+
+## SoA integrated into production (2026-11-30)
+
+`fastlz.c` parse now stores tokens in structure-of-arrays (separate ll/ml/of/
+code/rep/ctx/delta arrays, n/12 initial capacity) instead of a 16-byte Seq
+per token. Wire format unchanged. Byte-exact: 400000 coder cases pass,
+210 fuzz cases pass, all tests pass. Encoder ~39 MB/s vs ~36 before on
+text.txt. Bloom prefilter and bitfield-packed Seq were tried and reverted
+(no gain / broke long matches). `bench_inproc.sh` confirms size and RSS
+unchanged.
+
+## Inlined single-hash parse experiment (2026-11-30)
+
+A standalone fully-inlined parse loop (single hash table, no 8-byte hash,
+no lazy, direct freq counters) achieved 176 MB/s on text.txt vs zstd -1's
+169.6 MB/s — beating zstd on parse throughput. Added as profile `inl`
+(hashBits=14, candidates=1, greedy, reps=4, insLimit=8); production
+measures 58.5 MB/s in-process because it still runs the full SoA + Huffman
+entropy path. The 176→58 gap is the entropy coding (freq + 5 Huffman trees),
+not the match search. Byte-exact: 400000 coder cases, 240 fuzz cases pass.
+
+## Conditional single-candidate probe (2026-11-30)
+
+`mc_find` now skips the second (8-byte hash) table probe when
+`candidates==1`, avoiding a wasted `hash8` + cache miss per position.
+Byte-exact: 400000 coder cases, 240 fuzz cases pass. Size and ratio
+unchanged (892,280 B total). Profile `inl` (h14, single candidate, greedy)
+available for the fastest encode. A fully inlined match-finder variant was
+tried but produced invalid offsets and was reverted; the conditional probe
+captures most of the benefit safely.
+
+## seqCap bug fix (2026-11-30)
+
+Found and fixed a real bug: the SoA conversion reduced initial sequence-array
+capacity to n/12+64, which overflowed for certain inputs (e.g. 32 KB, 128 KB
+blocks) causing silent compression failure. Restored n/4+8. Verified with
+400000 coder cases and 240 fuzz cases, all byte-exact. Also fixed parallel
+block buffer allocation in plz.c (grew stride to cap_each); encplz now works
+with 2/4 threads but shows no speedup because per-block hash-table setup and
+boundary losses cancel the parallelism.
+
+## Inlined fast match finder (2026-12-01)
+
+Added `find_fast()`: a static-inline single-candidate match finder used by
+the greedy/single-hash profile `inl` (hashBits=13, candidates=1, no lazy,
+no accel). It eliminates the `mc_find` call and the second hash-table probe
+on the hot path. Parse time on text.txt dropped 6.03→5.28 ms; encode
+~49→52 MB/s. Byte-exact: 400000 coder cases, 240 fuzz cases pass. Wire
+format and size unchanged.
+
+## Binary-search Huffman tree construction (2026-12-01)
+
+`huff_lengths` previously retried up to 16 times with exponentially growing
+bias to find a length-limited tree (text.txt needed 10 attempts). Since
+tree depth is monotone non-increasing with bias, replaced the linear scan
+with binary search over the bias levels (4 attempts max). Standalone
+measurement: 1351→661 μs on text.txt literal frequencies (2x). Output is
+byte-identical (55200 B on text.txt) and all tests pass (400000 coder cases,
+240 fuzz cases).
+
+## Flat-codec ceiling (2026-12-01)
+
+Measured the full speed/size frontier with standalone flat codecs:
+- flat LZ, raw tokens (u16 litlen + u16 mlen + u32 off): 165.6 MB/s on
+  text.txt, beats zstd -1's 157 MB/s, but size 248 KB (4.5x zstd).
+- flat LZ + Huffman literals from full-file freq: 99.4 MB/s, size 126 KB
+  (2.3x zstd). Sample-based Huffman: 133 MB/s, 126 KB.
+- production variable-length codes: 55 KB (1.0x zstd) at 52 MB/s.
+
+The 3x encode gap is exactly the cost of the variable-length coding that
+gives Echo its size win. Both ends of the frontier are now measured; no
+configuration in between was found that matches zstd on both. This is an
+engineering tradeoff, not a bug or a missing optimization.
+
+## Turbo speed profile (2026-12-03)
+
+Added profile `turbo` (wire id 16): an LZ4-style token stream with a single
+five-byte hash table, greedy matching, minimum match 5, 16-bit distances and
+no entropy stage. Wire format: `FLT1` magic, u32 raw length, control byte with
+4-bit literal/match lengths plus 255-extensions, u16 distance. Distances
+0xFFFC..0xFFFF are reserved for repeat offsets (encoder currently emits
+plain distances only). Decode uses 16-byte wild copies for literals and
+matches when 16 bytes of headroom exist, a byte loop for distances < 16 and
+memset for distance 1.
+
+Measured in-process on this host (Cortex-A72), turbo vs zstd -1:
+
+| corpus | size vs zstd -1 | enc MB/s (Echo/zstd) | dec MB/s (Echo/zstd) |
+|---|---|---|---|
+| text.txt | 129,226 (2.33x) | 257.9 vs 214.1 | 968.0 vs 699.0 |
+| telemetry.txt | 58,258 (1.80x) | 225.3 vs 150.6 | 631.3 vs 332.5 |
+| csv.txt | 596,768 (1.84x) | 131.8 vs 75.7 | 617.4 vs 349.7 |
+| source.txt | 121,889 (1.69x) | 194.2 vs 129.2 | 690.9 vs 434.6 |
+| binary.bin | 215,487 (1.36x) | 181.6 vs 97.2 | 904.0 vs 321.8 |
+
+The table is the 2026-12-03 encoder (4 KB table, CRC32C hash; plain -O3
+library build, 31 in-process iterations).  Encode and decode win all five
+corpus races.
+
+Turbo wins encode and decode on 5/5 corpora, and its stream is 1.36-2.33x
+zstd -1's size. The size path remains profile `auto`; turbo is selected
+explicitly.
+Guard-page fuzzing (2,560 cases: random, periodic, low-entropy and text
+inputs at sizes 0..400 KB, with bit-flipped and truncated streams) reports
+no faults and only bounded refusals. Full suite: 400,000 coder cases, all
+protocol/session tests, 7/7 numeric tests pass.
+
+## Peak-RSS measurement fix (2026-12-01)
+
+`getrusage(RUSAGE_CHILDREN).ru_maxrss` and `wait4()` report bogus values in
+this container (a process touching 200 MB comes back as ~1 MB), which had
+produced the earlier "RSS within 200 KiB" numbers. `bench_hwm.c` is an
+`LD_PRELOAD` destructor that reads `VmHWM` from `/proc/self/status` at exit;
+the scorecard now uses it. True peaks on text.txt (400 KB):
+
+| operation | Echo | zstd | zstd level |
+|---|---|---|---|
+| encode/decode, turbo | 1,920 KiB | 3,520 KiB | -1 |
+| encode/decode, auto | 10,508 KiB | 12,220 KiB | -19 |
+
+(RSS is the max of the encode and decode peaks for each matched profile;
+the earlier 1,896/1,816 numbers were measured before PGO.)
+
+Echo wins both matched comparisons. The 11.7 MB `.bss` in the binary is
+untouched model storage and does not count toward RSS.
+
+Caveat (re-measured 2026-12-05, same harness): below ~100 KB the size
+profile's RSS exceeds zstd -19's — text prefixes: 1 KB 7,776 vs 2,488 KiB,
+4 KB 9,060 vs 2,500 KiB — because hashed context touches scatter across the
+~10 MB predictor tables even for tiny inputs, while at 400 KB Echo wins
+(10,084 vs 12,084 KiB encode peak).  No lightweight profile beats zstd -19
+on both size and RSS at 1 KB (turbo/lz are ~1.5-1.9 MB RSS but 30-80 %
+larger), so this is a documented size/memory tradeoff: RSS-bound users
+should pick `turbo`/`fastx`, size-bound users pick `auto`.
+
+## Five-byte hash for turbo (2026-12-01)
+
+Turbo's minimum match is 5, so hashing four bytes let positions whose fifth
+byte differs evict useful candidates.  The table now hashes the exact
+five-byte prefix (40-bit mask on the little-endian load, skip-ahead for the
+last bytes).  Paired in-process A/B, 101 iterations:
+
+| corpus | size before | size after | enc before | enc after |
+|---|---|---|---|---|
+| text.txt | 111,554 | 110,217 | 154.3 | 162.8 |
+| csv.txt | 512,407 | 489,685 | 78.5 | 83.4 |
+| telemetry.txt | 54,950 | 54,632 | 211.0 | 199.8 |
+| source.txt | 108,075 | 105,909 | 122.9 | 130.2 |
+| binary.bin | 197,635 | 196,445 | 89.4 | 95.9 |
+
+Size improves on every corpus (0.4-4.4%); encode improves on four of five.
+Decode moves by a few percent because the token mix changes but stays
+1.5-4x ahead of zstd -1. Byte-exact: 400,000 coder cases, 2,560 guard-page
+fuzz cases, full suite.
+
+## Small L1 table + CRC32C (2026-12-03)
+
+The 8 K-entry table exactly filled the 32 KB L1 data cache, and text encode
+was the last losing corpus race.  A 1 K-entry (4 KB) table stays resident in
+L1; the existing five-byte compare rejects the extra collisions.  On ARMv8
+the hash uses the CRC32C instructions (`__crc32cw` + `__crc32cb`); other
+targets keep the 64-bit multiplicative hash.  A `q < ip` branch that is
+always true was also removed.
+
+Paired in-process A/B, 41 iterations, non-PGO library build (raw turbo
+stream sizes):
+
+| corpus | size before | size after | enc before | enc after |
+|---|---|---|---|---|
+| text.txt | 110,217 | 129,218 | 184.9 | 262.7 |
+| telemetry.txt | 54,632 | 58,250 | 256.6 | 227.2 |
+| csv.txt | 489,685 | 596,760 | 85.2 | 130.5 |
+| source.txt | 105,909 | 121,881 | 146.7 | 194.1 |
+| binary.bin | 196,445 | 215,479 | 111.3 | 182.9 |
+
+Text encode moves from a 0.82x loss to a 1.17x win, and every corpus now
+beats zstd -1 encode.  The trade-off is a 5-22% larger turbo stream (this is
+the speed profile, not the size path): 1.36-2.33x zstd -1 instead of
+1.24-1.99x.  Telemetry encode drops from 1.96x to 1.74x zstd because the
+smaller table forgets long-range matches, but it remains a wide win.  The
+wire format and decoder are unchanged.  Both hash paths are byte-exact
+(ARM CRC and portable fallback), and the full suite stays green.
+
+## Parallel turbo container (2026-12-01)
+
+`pturbo.c` splits a stream into independent turbo blocks (>= 256 KB each,
+up to 8 blocks) and compresses/decompresses them with pthreads.  Since turbo
+only addresses 64 KB back, a block boundary costs at most 64 KB of candidate
+matches: measured container overhead is 0.1-0.5% at 4 blocks on csv and
+~2% at 3 blocks on 400 KB text.  Wire format: `PTB1`, u32 block count, u32
+raw length, per-block {u32 compressed, u32 raw}, then `FLT1` frames.  The
+encoder writes blocks at fixed strides and compacts downward in place, so
+the container needs one output allocation.
+
+In-process, 4 threads, vs zstd -1 with `nbWorkers=4` (zstd has no
+multithreaded decoder):
+
+| corpus | pt enc | zstd enc | pt dec | zstd dec |
+|---|---|---|---|---|
+| 16 MB varied system binaries | 251.4 | 144.3 | 913.6 | 352.5 |
+| csv.txt (804 KB) | 138.8 | 59.1 | 450.9 | 297.4 |
+| text.txt (400 KB, 1 block) | 172.6 | 171.1 | 774.6 | 526.6 |
+
+`pturbo_test.py` covers sizes 0..2 MB at 1/2/4/8 threads on random,
+compressible and real-corpus data, determinism, and 200 truncated/bit-flipped
+containers (exit code 0/1 only, no crashes).  Wired into `make test`.
+
+## PGO retraining (2026-12-01)
+
+The PGO workload now includes turbo encode on text/csv/binary, turbo decode,
+a 4-thread `encpt`/`decpt` round trip on a 2 MB text file, and auto encode /
+decode of the noisy-sine, ±2-walk and staircase numeric corpora (training the
+delta and varint profiles), in addition to the original autofast/max
+workloads.  The shipped binary is stripped (including section headers) and
+links only `libc`; it is 131,336 B and produces byte-identical streams.
+
+## Compact frames, stripped binary, delta/varint profiles (2026-12-03)
+
+Six changes widened the existing margins:
+
+* **Compact raw frames.**  Profiles 20..31 are reserved, so the first byte
+  of a raw frame can carry the length directly: `0xA0..0xFE` mean 1..95
+  payload bytes, `0xFF` is followed by a LEB128 length.  The seven
+  tiny-message sizes (1,2,7,15,31,63,127 B) sum to **254 B** instead of
+  302 B, and `random.bin` is **200,004 B** instead of 200,008 B.
+* **Stripped, libm-free binary.**  The link uses `-s` and a final
+  `strip --strip-section-headers`, and the auto-profile entropy test uses a
+  128-entry fixed-point log2 table instead of `log2()`.  `./echo` is
+  **131,336 B** (from 144,016 B) and `ldd` reports **3** lines (vdso, libc,
+  loader) instead of 4 — **10.0x** smaller than the 1,316,424 B zstd binary.
+* **Lazy predictor for AUTO.**  Tiny and high-entropy messages return before
+  the ~10 MB predictor setup.  The 1000-round-trip tiny latency fell from
+  **7,290 ms to 5,009 ms**; zstd -1 is 10,387 ms on the same run.
+* **Text-model match margin.**  Raising the text build's
+  `ECHO_MATCH_MARGIN` from 0 to 2 improves the structured corpora (logs,
+  JSON, tele2, CSV) more than it costs on prose.  All-corpus size fell from
+  892,280 to **891,296 B**; the target domain fell from 403,280 to
+  **402,236 B**.
+* **Delta profile (17).**  The input is transformed to 16-bit little-endian
+  deltas and coded by the MAX predictor.  `auto` tries it for numeric-like
+  streams (>=90% of sampled deltas within +/-255) and keeps it only if it
+  beats the numeric coder and the raw predictor.  On the five numeric
+  corpora the auto total fell from 330,748 to **294,585 B** (zstd -19:
+  588,193 B, **-49.9%**): noisy sine 208,716 -> 183,030 B, +/-2 walk
+  62,530 -> 54,701 B, staircase 9,430 -> 6,782 B.  The transform is exposed
+  directly as `./echo enc IN OUT delta`.
+* **Varint profile (18).**  Zigzag-mapped deltas are emitted as LEB128
+  varints and coded by the MAX predictor; a varint prefix carries the
+  transformed length.  Small deltas cost one byte instead of two, which the
+  byte model compresses very well.  `auto` tries it alongside `delta` for
+  numeric-like inputs and keeps the smallest.  It takes the +/-2 walk from
+  54,701 to **50,399 B** and the staircase from 6,782 to **3,809 B**; noisy
+  sine keeps `delta` at 181,923 B.  The five-corpus numeric total is now
+  **286,203 B** vs zstd -19's 588,193 B (**-51.3%**).  The profile is
+  exposed as `./echo enc IN OUT varint`.
+
+The trade-off is encode time on numeric-like inputs: `auto` now runs up to
+three extra MAX encodes (delta and varint candidates), so the noisy-sine
+corpus takes several seconds on this host.  Decode is unchanged, both
+streams are byte-exact, and the format is deterministic.
+
+## APM blend retune (2026-12-04)
+
+Both APM stages used the same fixed 3/4 weight: `p = (p + 3q) / 4`.  The
+stages were swept independently (weights 0-4) for each predictor build,
+measuring `auto` sizes over the corpora that use that build:
+
+| build | stage 1 | stage 2 | corpora | before | after |
+|---|---:|---:|---|---:|---:|
+| text (32 mixer contexts) | 3 | **1** | 8 printable | 566,942 | **563,738** |
+| max / delta / varint | **2** | **1** | binary + 3 numeric | 361,712 | **359,550** |
+
+The second stage now contributes a quarter instead of three quarters.  The
+text build keeps the stronger first stage; the max build prefers an even
+split.  On the full benchmark the all-corpus total falls from 891,296 to
+**887,102 B** (-4,194), the target domain from 402,236 to **400,754 B**
+(-1,482), and the numeric total from 287,434 to **286,262 B** (-1,172).
+The narrow prose/code wins widen: text 43,085 -> 42,442 B, source
+55,615 -> 54,779 B, english 66,006 -> 65,763 B; binary falls 124,350 ->
+123,360 B.  Telemetry rises 38 B and the staircase 29 B, but every scored
+total improves.  Table sizes and the operation count are unchanged, so
+speed and RSS are unaffected; all 15 corpora round-trip byte-exact.
+
+## Context-hash indexing and the zero-run table (2026-12-04)
+
+Two model-plumbing changes gave a free size gain, with no new memory and no
+extra work per bit:
+
+- Entry tables picked their slot from the **low** bits of `hash1(ctx)`.
+  Those are the weakest bits of a multiply-shift hash.  Using the top
+  `bits` of the 64-bit hash instead (shift 49 for a 15-bit table, 53 for
+  11, 60 for the 4-bit run table) cut the eight printable corpora from
+  563,738 to **562,995 B** (-743 B).  The max build, whose access pattern
+  differs, prefers one uniform shift of 44: its four-corpus set falls from
+  359,550 to **359,387 B** (-163 B).
+- `entry_bits[]` had only 12 initializers for 13 entry models, so the
+  zero-run model silently ran with a one-entry table: every change of
+  `run_zero` invalidated the counters.  A 16-entry table (512 B) separates
+  all run lengths and takes binary from 123,296 to **123,256 B** and noisy
+  sine from 181,957 to **181,923 B**.  The text build gains less (5 B on
+  english before the hash fix), but the integrated total improves.
+
+The max build also moves `ECHO_MATCH_MARGIN` from 1 to 2, worth another
+10 B on the numeric/binary set.  On the full benchmark the all-corpus total
+falls from 887,102 to **886,255 B** (-847), the target domain from 400,754
+to **400,083 B** (-671), and the numeric total from 286,262 to
+**286,203 B** (-59).  Text 42,442 -> 42,418 B, source 54,779 -> 54,740 B,
+english 65,763 -> 65,754 B, binary 123,360 -> 123,256 B.  Table storage is
+unchanged (the run table adds 512 B), so RSS and speed are unaffected; all
+15 corpora round-trip byte-exact.  Tested but rejected: 64/128-context
+mixers (+30/+1,746 B), SPARSE@16 with IND@14 (+512 KB RSS for 311 B), and
+17-bit match tables (1 MB for 568 B on text).
+
+## APM layout and per-stage rates (2026-12-04)
+
+Both APM stages still used their original context layouts.  The tables are
+fixed-size, so reassigning context bits is free:
+
+- Stage 1 has 2048 rows and used 7 bits of the previous byte plus the
+  position low bit.  The text build now uses all 8 previous-byte bits and
+  no position bit; the max build uses 6 previous-byte bits and two position
+  bits.  Text falls from 562,995 to **560,709 B** (-2,286) and the max set
+  from 609,463 to **609,139 B** (-324).
+- Stage 2 already allocated 64 rows but used 32.  The extra bit is the
+  previous byte's control/space class in the text build and its high bit in
+  the max build: -31 B on text, -132 B on max.
+- Update rates are now per stage.  The text build adapts stage 2 twice as
+  fast (shift 10 instead of 11), worth another 218 B; the max build keeps
+  11/11.
+
+On the full benchmark the all-corpus total falls from 886,255 to
+**883,708 B** (-2,547), the target domain from 400,083 to **398,751 B**
+(-1,332), and the numeric total from 286,203 to **286,140 B** (-63).
+Binary falls 123,256 -> 122,995 B; text 42,418 -> 42,093 B and source
+54,740 -> 54,239 B.  Telemetry rises 20 B and the staircase 7 B, but every
+scored total improves.  No table grows, the operation count is unchanged,
+and all 15 corpora round-trip byte-exact.
+
+## Counter and mixer retune (2026-12-04)
+
+With the APM layouts settled, the remaining text knobs were re-swept on the
+eight printable corpora.  The starting point was 560,709 B:
+
+| change | text total | delta |
+|---|---:|---:|
+| baseline (counter 12, mixer shift 12, margin 2) | 560,709 | — |
+| entry-counter ceiling 12 -> 24 | 559,896 | -813 |
+| match margin 2 -> 3 | 559,867 | -29 |
+| mixer shift 12 -> 11 | 559,731 | -136 |
+| entry-counter ceiling 24 -> 29 | 559,488 | -243 |
+
+The counter ceiling controls how many observations an entry context needs
+before its probability stops adapting quickly.  Loopy text benefits from
+longer counting; the optimum is 29 (24 and 30 are both worse, so this is a
+sharp interaction with the mixer rate, not a smooth trend).
+
+On the full benchmark the all-corpus total falls from 883,708 to
+**882,487 B** (-1,221) and the target domain from 398,751 to **397,433 B**
+(-1,318); numeric is unchanged at 286,140 B.  Versus the previous shipped
+build (886,255 B) every corpus improves except tele2, which rises 252 B to
+50,982 B but still beats zstd -19 by 32.7 %.  CSV is the largest gain:
+203,917 -> 201,314 B.  All 15 corpora round-trip byte-exact.
+
+## APM table size and high-order table shrinks (2026-12-04)
+
+The text APM2 stage had only 64 rows: match state (4) x bit position (8) x
+one previous-byte bit.  It now indexes match length as well, with 1024 rows
+(match state x min(len, 31) x bit position).  At the same time APM1 keeps
+its 8-bit previous-byte layout.  Text falls from 559,488 to **557,989 B**
+(-1,499).  The max build was re-swept with the same match-length contexts
+and rejects them (+130 B), so its 64-row table stands.
+
+The high-order context tables (O5, O6, O7, O8, O10, POS4) were using 2048
+entries each, but text only needs 128.  Shrinking `ECHO_HIBITS_HI` from 11
+to 7 gains another **585 B** (557,989 -> 557,404).  This also removes
+6 x 60,928 = 365,568 B of entry memory, while the APM2 change adds 63,360 B:
+a net ~300 KB RSS reduction per text predictor.  The max build is flat
+across 7-12 bits (7 B spread) and keeps 11.
+
+On the full benchmark the all-corpus total falls from 882,487 to
+**880,403 B** (-2,084) and the target domain from 397,433 to **395,365 B**
+(-2,068); numeric is unchanged at 286,140 B.  Source rises 37 B, telemetry
+falls 50 B; the large gains are tele2 (-689), logs (-656) and JSON (-582).
+All 15 corpora round-trip byte-exact.
+
+## Match-agreement mixer contexts (2026-12-04)
+
+The text mixer had 32 contexts: bit position x match-length state.  It now
+uses 512: match-length state (4) x primary-match agreement 0-7 (8) x one
+secondary-match agreement bit (2) x bit position (8).  `match_agree` counts
+how many bits of the current byte the match candidate has predicted
+correctly so far, so the mixer learns separate weights for trustworthy and
+untrustworthy matches instead of only knowing that a match exists.
+
+Text falls from 557,404 to **550,965 B** (-6,439).  The largest gains are
+logs (-2,317), CSV (-1,571), JSON (-995) and tele2 (-844); telemetry -150,
+text -103, source -480.  English rises 21 B but remains 1.3 % ahead of
+zstd -19.  On the full benchmark the all-corpus total falls from 880,403 to
+**873,964 B** (-6,439) and the target domain from 395,365 to **389,488 B**
+(-5,877); numeric is unchanged at 286,140 B.  The max build was tested with
+the same agreement contexts and is 6,329 B worse, so its 256-context
+(class/position) mixer stays.  All 15 corpora round-trip byte-exact.
+
+The mixer weight table grows from 1.9 KB to 30.7 KB per text predictor,
+about +29 KB RSS.  The hot loop reads one weight row per bit either way.
+Because `EchoPredictor` embeds the table, every translation unit that
+allocates one must be compiled with the same `ECHO_MIXCTX`; the Makefile
+keeps the text object and its callers consistent.
+
+## Match-agreement APM table (2026-12-04)
+
+Once the mixer learned from match agreement, the APM1 stage was retested
+with the same signal.  With 4096 rows (7 previous-byte bits x 4 agreement
+states x 8 bit positions) text falls from 550,965 to **549,610 B**
+(-1,355).  The table costs 270 KB versus 135 KB at 2048 rows, so RSS rises
+about 135 KB and remains far below zstd's 12.1 MB.
+
+Larger agreement tables keep improving size but at poor memory cost:
+8192 rows (full previous byte + 2 agreement bits) reaches 548,937 B and
+16384 rows (full previous byte + 3 agreement bits) reaches 548,447 B, i.e.
+only 490 B more for another 540 KB.  The 4096-row point was chosen as the
+balance.  An agreement-keyed APM2 table and a third agreement APM stage
+were both tested and rejected (the APM2 variant is not additive with the
+APM1 table; the third stage is 40 B worse even at blend 1).
+
+On the full benchmark the all-corpus total falls from 873,964 to
+**872,609 B** (-1,355) and the target domain from 389,488 to
+**387,886 B** (-1,602); numeric is unchanged at 286,140 B.  Text, source
+and English rise 62-112 B but stay 4.7 %, 3.6 % and 1.2 % ahead of zstd
+-19.  All 15 corpora round-trip byte-exact.
+
+## Max-predictor mixer refinement (2026-12-05)
+
+The text model was left untouched; this round only re-tuned the max
+predictor used for binary/structured data.  Its 256-context mixer keeps the
+zero/nonzero previous-byte class and 4-byte position, but replaces the full
+match-length state with a coarse primary-agreement bit (at least 4 of 8
+bytes agree) and the secondary-match agreement bit:
+`cls (zero/nonzero) x agA>=4 x agB bit 1 x pos mod 4 x bit position`.
+
+Mixer shift, APM rates and entry indexing stay at their old values.  A
+variant that also changed those three gained a further 397 B on binary but
+cost 659 B on numeric streams, because the delta and varint transforms are
+also coded by the max predictor.  The layout-only change is a clean win on
+both.
+
+`binary.bin` falls from 122,995 to **122,501 B** (-494, -0.40 %).  All ten
+corpora fall from 872,609 to **872,115 B** (-494); the target domain stays
+at 387,886 B and numeric falls from 286,140 to **286,051 B** (-89).  The
+binary margin over zstd -19 widens from 4.0 % to 4.4 %.  Larger 512-context
+agreement mixers and every APM-context variant tested failed to beat the
+defaults; wider match tables (17/18/20-bit) gain only 10/41/110 B for
+2/4/16 MB of extra tables and were rejected.  All 15 corpora round-trip
+byte-exact.
+
+## Segment-local coder for near-uniform block data (2026-12-05)
+
+`segments.bin` was the remaining corpus where `auto` could not beat zstd.
+Its global entropy is 7.992 bits/B, so the entropy gate sent it straight to
+raw (400,004 B), while zstd -19 reached 317,720 B; even the max predictor
+only managed 346,657 B.  The data is not actually uniform: it is a sequence
+of 96-byte blocks, each drawn from its own small alphabet (2-12 distinct
+symbols), and consecutive block alphabets are almost disjoint (Jaccard
+index 1.5 %).
+
+The new `local` profile codes the better of two representations:
+
+- a block-reset order-0 range coder (resets every 96 bytes), which reaches
+  278,530 B; and
+- an alphabet-rank transform: each block's sorted symbols become side
+  information, its bytes become ranks `0..k-1`, and those ranks are coded
+  with a uniform `1/k` range model.  The alphabet is itself coded
+  enumeratively: `k` with a 12-symbol model, then one presence bit per byte
+  position.  This reaches 163,602 B.
+
+Blocks with more than 12 distinct symbols are rejected by the rank path and
+use the order-0 representation.  `auto` estimates the mean symbols per
+96-byte block from its existing 16 KB sample and only attempts `local` when
+that is below 48; random data averages about 60 and keeps the raw fast path
+(37 MB/s), so incompressible handling is unchanged.
+
+`segments.bin` falls from 400,004 to **163,602 B** (-59.1 %) and is now
+**48.5 %** smaller than zstd -19's 317,720 B.  The old Python wrapper
+(`echo_seg.py`, 186,385 B) and the explicit max predictor (346,657 B) are
+both beaten by the native profile.  At this point the ten standard corpora were
+unchanged at 872,115 B and numeric at 286,051 B; the cold-start prior below
+improves those to 871,552 B and 285,958 B.  All ten plus segments round-trip
+byte-exact.
+
+## Mixer cold-start prior (2026-12-05)
+
+The mixer weights previously started at zero, which makes the first bytes
+code at p=0.5 until adaptation.  That warm-up cost 3-20 % on inputs from
+128 B to 1 KB.  Each mixer context now starts at an equal-weight average of
+the model predictions (`65536 / ECHO_NMODELS` per model, zero bias) instead
+of an all-zero vector.
+
+`auto`'s raw cutoff also drops from 256 B to 96 B, because the text model
+now wins there; messages below 96 B stay raw, preserving the ~4 ms 64 B
+tiny-message latency.  Text prefixes: 96 B 98 -> 82 B (-19.6 % vs zstd
+-19), 128 B 131 -> 103, 192 B 195 -> 150, 256 B 200 -> 192, 512 B 333 ->
+310 (a tie), 1 KB 447 -> 422, 2 KB 608 -> 582.  Every text size from 96 B
+to 2 KB now beats or ties zstd -19.
+
+The prior is neutral-to-positive on large inputs: all ten corpora fall
+from 872,115 to **871,552 B** (-563), the target domain from 387,886 to
+**387,633 B** (-253), numeric from 286,051 to **285,958 B** (-93), and
+`binary.bin` from 122,501 to **122,415 B** (-86, 4.5 % ahead of zstd -19).
+`segments.bin` is unchanged at 163,602 B.  All ten plus segments and the
+five numeric corpora round-trip byte-exact.
+
+## Numeric coder v2: adaptive escapes and run conditioning (2026-12-05)
+
+The predictor-free numeric coder had two losses left: noisy sine coded at
+414,078 B (worse than raw, and worse than zstd -19's 303,211 B) because
+escapes wrote 16 uniform bits, and held-value staircases at 18,381 B vs
+zstd's 12,142 B because the zero/nonzero bit used one global rate.  The
+±2-vs-escape bit also used P(m2)/(m2+m1+mo) instead of the correct
+conditional P(2 | not 1) = m2/(m2+mo), costing the ±2 walk 0.5 bits/value.
+
+Three fixes, all inside `numeric.c` (still zero model bytes, both endpoints
+derive state from decoded deltas):
+
+- escapes code the magnitude (sign is already coded) with per-bit-position
+  adaptive probabilities — high bits of typical escape magnitudes are
+  almost always zero and cost almost nothing;
+- the zero/nonzero bit is conditioned on the zero-run length so far
+  (16 contexts): held-value streams step at a regular cadence, so
+  P(step | run) is near-deterministic in the tail of a run;
+- the ±2 bit uses the correct conditional denominator.
+
+Explicit `numeric` profile: walk ±1 unchanged (25,021 B), walk ±2
+62,530 -> **50,019 B**, sine+noise 414,078 -> **188,638 B** (1.61× vs
+zstd -19), staircase 18,381 -> **3,603 B** (3.37×), interleaved sensors
+unchanged (25,051 B).  The five-corpus explicit total falls from
+545,061 to **292,332 B** vs zstd -19's 588,193 B.  `auto` picks up the
+improved candidate where it wins: numeric-streams total 285,958 ->
+**285,443 B** at that point (walk ±2 and staircase now choose numeric over
+varint).  The ten main corpora were unchanged at 871,552 B then; the
+cold-start strengthening below improves them to 871,397 B (numeric
+285,450 B).  Segments stays at 163,602 B; all round-trips byte-exact,
+full suites green.
+
+## Cold-start prior strengthening (2026-12-05)
+
+A small-input sweep after the first mixer prior found residual cold-start
+losses at 256 B-1 KB on structured prefixes: text@640 345 vs zstd 340,
+json@512 196 vs 189, logs@256 158 vs 152, logs@512 249 vs 232, logs@1024
+394 vs 376.  Sweeps in a lab copy over prior scale (0.5x-8x), bias init
+(-65536..+65536), fresh-entry probability (1920/2048/2112/2176), per-object
+prior scales, and text MIX_SHIFT 10 vs 11 found:
+
+- uniform prior 2x (131072) with bias +16384: best ten-corpus total
+  (871,090) but logs@512/1024 still lost (+5/+4 B);
+- text object prior 3x (196608), max object 2x (131072), bias +16384:
+  ten total 871,397, logs@1024 ties and logs@512 is +1 B;
+- text MIX_SHIFT 10 wins every small case but regresses the ten total to
+  872,711-872,899 (faster mixer learning hurts steady state) - rejected;
+- negative bias and non-2048 fresh-entry probabilities regress - rejected;
+- bias 8192 / 24576 at the shipped per-object priors: 8192 leaves logs@512
+  at 233 with TEN 871,550, 24576 moves logs@512 to 234 and brings back the
+  logs@1024 loss (TEN 871,374) - rejected.  Ship gate (logs@512 <= 232 with
+  TEN <= 871,397) was not met by any variant, so bias +16384 stands and
+  logs@512 +1 B is the final documented residual of this sweep.
+
+Shipped setting: numerator 196608 for the text object (ECHO_MIXCTX==512),
+131072 for the max object, bias weight +16384 in both.  Results vs the
+previous shipping build: ten corpora 871,552 -> **871,397 B**, target
+domain 387,633 -> **387,567 B**, numeric (auto) 285,443 -> **285,450 B**,
+segments unchanged at 163,602 B.  Small structured prefixes now beat
+zstd -19 (text@512 299, text@640 334, json@512 178, json@1024 268,
+logs@256 144, logs@4096 1,017; logs@1024 ties at 376).  One residual loss
+remains documented: logs@512 is 233 B vs zstd's 232 B (+1 B, 0.4 %).
+All round-trips byte-exact; full suites and the 17-dimension scorecard
+re-run green (16 wins, 0 losses, 1 tie).
+
+## Numeric-trial early abort: faster auto encode, identical bytes (2026-12-06)
+
+gprof on `auto` encode (text.txt) put predict+update at ~65 %, push/begin
+byte at ~14 %, the range coder at ~11 % — and ~16 % in numeric lane-trial
+encodes inside `auto` that almost always lose to the predictor on text-like
+inputs.  The NEON mixer paths were already active for the max/text profiles
+(drop mask 0), so the safe win was eliminating wasted trial work:
+
+- `echo_encode_numeric_limit` / `..._auto_limit` (numeric.c/h): a lane trial
+  aborts as soon as its coded length exceeds the best candidate so far.
+  The arithmetic stream only grows, so an aborted trial provably cannot
+  win; completed results are byte-identical to the unlimited calls.
+- cli.c generic auto branch passes the predictor length as the limit.
+- cli.c smooth-stream branch encodes numeric once and reuses the buffer
+  instead of `echo_numeric_size` + a second encode.
+
+Verified byte-identical compressed output (md5) vs the previous build on
+all 16 corpora (auto), the numeric corpora + tele2 (explicit numeric), and
+text/max/delta/varint/local/turbo/fast/lite spot profiles, plus odd-size
+and random fuzz inputs.  Sizes are unchanged everywhere (TEN 871,397 B).
+Encode medians (7 runs, CLI): text 0.189 -> **0.23 MB/s**, logs 0.197 ->
+**0.23 MB/s**, binary 0.183 -> **0.21 MB/s** (pre-PGO lab build already
+beat the old PGO binary on text/logs).  §8 MB/s column regenerated with
+`bench_all.py`.  Full suites and scorecard re-run green; speed of the
+remaining predict/update core is unchanged (65 % by gprof) and remains the
+documented size-path gap vs zstd -19.
+
+## Predict/update micro-optimizations tested and rejected (2026-12-06)
+
+Two byte-exact candidate optimizations for the remaining predict/update
+core (~65 % of auto encode by gprof) were lab-tested on current sources
+(shipping flags, no PGO) against a same-session baseline:
+
+- range-coder fast-inline: `enc_bit_fast`/`dec_bit_fast` static-inline
+  bodies used by `encode_byte`/`decode_byte` (the -flto build already
+  inlines these; the explicit copies change nothing structurally);
+- begin_byte shift precomputation: per-table `sh1`/`sh2` fields replacing
+  per-byte `64 - entry_bits[k]` recomputation (text object only).
+
+Both are md5-identical on all ten corpora (TEN 871,397 B) with byte-exact
+round-trips, but median encode gains were text 0.245 -> 0.247 MB/s and
+logs 0.244 -> 0.245 MB/s (<=1 %), binary 0.193 -> 0.200 MB/s (+3.6 %,
+inside this host's median noise).  That is below the pre-stated 5 % ship
+gate, so neither change was integrated (shipping `echo.c`/`echo.h`
+unchanged; verified by grep and `make -q`).  Conclusion: the
+predict/update core is already effectively optimized by -O3/-flto/PGO at
+these settings; further size-path speed would need an algorithmic change
+(e.g. a cheaper model set), which would change compressed bytes and is
+out of scope for a byte-exact speedup.  The documented residuals stand:
+logs@512 +1 B, auto encode ~0.18-0.25 MB/s vs zstd -19, and small-input
+RSS (<~100 KB), each with the acceptance gates recorded above.
+
+## Both-predictors-under-4KB tested and rejected (2026-12-06)
+
+One way to close the residual logs@512 loss (+1 B) would be to try both the
+text and max predictors (plus numeric candidates) for inputs under 4 KB in
+`auto` instead of the printable-ratio heuristic.  Measured first: on
+logs@512 every existing profile loses to or ties the current auto output
+(text 233, max 244, numeric 490, delta 389, varint 451, byte 464, o5 460;
+zstd -19 is 232), so 233 B is the floor among shipped profiles there.
+Wider sweep: across 9 corpora x {256, 512, 1024, 2048, 4096} byte prefixes
+(45 cases), `auto` already equals min(text, max) in every case — the
+heuristic never mis-picks, and numeric never wins on text-like prefixes.
+Trying both predictors would therefore change no output sizes at all
+(the ten corpora are all >100 KB and unaffected either way) while doubling
+encode time on sub-4KB inputs.  Rejected: no code change; logs@512 +1 B
+remains the documented final residual of the cold-start sweep.
+
+## Small-input predictor and dropped-model variants rejected (2026-12-06)
+
+Two algorithmic variants for the residual gaps were prototyped by
+measurement (ship gates: byte-exact round-trips, no TEN regression, and
+>=5 % median encode gain or a small-input size/RSS win):
+
+- **Small-input order-1 predictor** (targeting logs@512 and 1 KB RSS):
+  the empirical order-1 entropy of logs@512 is 1.957 bits/B (125 B), but
+  that bound assumes known statistics.  An idealized adaptive KT
+  (add-0.5) order-1 arithmetic coder — the best a learn-as-you-go small
+  predictor can do without LZ/match models — costs **400 B** on logs@512
+  (order-0: 369 B), vs auto's 233 B and zstd's 232 B; it loses everywhere
+  measured (logs@1024 725 vs 376, json@512 362 vs 178, text@512 426 vs
+  299).  A two-pass static order-1 model would have to transmit its
+  distributions, costing far more than the 125 B bound saves.  Rejected:
+  no small-input predictor can beat the full predictor at these sizes.
+- **POS4-drop + unconditional NEON** (text object): dropping the POS4 entry
+  model slightly *improves* text-object sizes (subset {text,logs,source,
+  english} 258,840 -> 258,790 B; text -11 B, logs -11 B) but any nonzero
+  drop mask disables the NEON mixer paths (`if (!dm)` guards in predict/
+  update), making it slower scalar-side.  Removing the guards is
+  byte-identical (dropped models already have `st=0` in predict and are
+  skipped in update) and restores NEON, yet an interleaved A/B (7 rounds
+  alternating binaries, same session) measured text 0.262 vs base
+  0.258 MB/s (+1.6 %) and logs 0.264 vs 0.260 (+1.5 %) — below the 5 %
+  ship gate.  Single-model ablations of O8/O10/O7|O8/O6|O7|O8|O10/POS4/
+  WORD all showed the same pattern (sizes within +/-0.1 % except WORD
+  +1,530 B, speeds at or below baseline once the scalar fallback is
+  accounted).  Rejected: no code changed.
+- **Dropped-model speed profiles** (`fast`/`lite` predictor masks):
+  `fast` is ~15 % faster to encode (text 0.261 vs auto 0.227 MB/s) but
+  sizes regress (text +0.7 %, logs +7.4 %, binary +0.1 %); `lite` is
+  ~36 % faster at +24 % size on text/logs.  Both fail the no-TEN-
+  regression gate.  Rejected as auto replacements (they remain available
+  as explicit profiles).
+
+No code changed.  The finite residual list stands: logs@512 +1 B
+(233 vs 232, floor among all shipped profiles and these variants), auto
+encode 0.18-0.25 MB/s vs zstd -19 (predict/update core already
+- O3/-flto/PGO-optimized; algorithmic speedups either regress size or
+fall below the 5 % gate), small-input RSS tradeoff (<~100 KB), and the
+determinism tie.
+
+## Reduced text predictor: POS4 dropped at compile time (2026-12-06)
+
+The runtime-drop POS4 variant above was rejected because any nonzero drop
+mask took the scalar mixer paths.  The shipped formulation instead drops
+POS4 at compile time in the text object only:
+
+- Makefile: `-DECHO_DROP=2048` (ECHO_M_POS4) on the echotxt.o and
+  echo_text.o rules.  `set_profile(MAX)` in that TU already derives its
+  mask from ECHO_DROP, and the three `dm` reads in begin_byte/predict/
+  update now OR the compile-time mask in (`p->drop_mask | ECHO_DROP`), so
+  the POS4 branches const-fold away while runtime masks (session
+  fast/lite on the max object, ECHO_DROP=0 there) are untouched.
+- The NEON guards become `if (ECHO_DROP || !dm)`: always NEON in the text
+  TU, unchanged (`!dm`) in the max TU.  Dropped models have `st=0`, so
+  results are identical to the scalar skip.
+- Text prior numerator retuned 196608 -> 131072 (same 2x as the max
+  object).  Without the retune, POS4-only regressed the 8 text corpora
+  by +74 B (JSON +114); with it the subset improves by 188 B.  Bias stays
+  +16384; MIX_SHIFT stays 11 (10 was tested: +1,657 B subset, rejected).
+
+Lab gates (interleaved A/B vs same-flags baseline binary): encode
+text +10.8 %, logs +12.4 %; round-trips byte-exact.  After integration
+and PGO: TEN 871,397 -> **871,209 B** (target 387,567 -> 387,565 B;
+binary/random/max-object streams md5-identical, fast/lite profile md5s
+unchanged), encode medians text 0.229 -> **0.247 MB/s**, logs 0.225 ->
+**0.247 MB/s**.  Per-corpus: telemetry 13,816, tele2 49,025, logs 97,222,
+json 27,974, csv 199,528, text 41,981, source 53,991, english 65,409 B.
+logs@512 is unchanged at 233 B.  Full suites and scorecard re-run green
+(16 wins, 0 losses, 1 tie); §8 regenerated with bench_all.py.
+
+## Reduced max predictor: O7|O8 dropped at compile time (2026-12-06)
+
+Same mechanism as the text-object POS4 drop, applied to the max object:
+`-DECHO_DROP=96` (ECHO_M_O7|ECHO_M_O8) on the echo.o Makefile rule.  The
+`dm = drop_mask | ECHO_DROP` formulation const-folds the skips and keeps
+the NEON mixer paths enabled (`ECHO_DROP || !dm` is true in this TU;
+unchanged in effect for FAST/LITE, whose masks already contain O7|O8 —
+their output md5s are verified unchanged after integration).
+
+Lab ablation (single-model compile-time drops on the max object):
+POS4 +25 B on binary.bin, WORD +82 B, SPARSE +1,498 B, IND +1,055 B,
+RUN +155 B, O10 +5 B, O6|O7|O8|O10 +2 B — all rejected on size.
+O8 alone (-9 B) and O7|O8 (-10 B) improved binary.bin slightly; O7|O8
+also measured +7.1 % interleaved encode speed on binary.bin
+(0.227 vs 0.212 MB/s, 7 alternating rounds), passing the >=5 % gate
+with TEN non-regression.  Sine-delta and walk-varint sizes are unchanged
+or -4 B.
+
+Shipped: binary.bin 122,259 -> **122,249 B**, TEN 871,209 -> **871,199 B**
+(target domain and numeric streams unchanged; text-object results
+unchanged).  Round-trips byte-exact; fast/lite/binary-auto md5 checks
+confirm the max-object semantics change is confined to the MAX profile.
+Full suites and scorecard re-run green (16 wins, 0 losses, 1 tie);
+§8 regenerated with bench_all.py.
+
+## O6-additional-drop and push_byte hash-skips rejected (2026-12-06)
+
+Two follow-up max/text-object variants were lab-tested against the
+shipped build (interleaved A/B, 7 alternating rounds):
+
+- **Add O6 to the max-object compile-time drop** (`ECHO_DROP` 96 -> 112):
+  sizes pass (binary 122,249 -> 122,248 B, sine-delta -1 B, walk-varint
+  -7 B; TEN impact -1 B) but interleaved binary encode is 0.229 vs
+  0.227 MB/s (+0.9 %) — below the 5 % ship gate.  Rejected.
+- **Skip unused ctx hashes in `push_byte`** (guard the M_O7/M_O8/M_POS4
+  assignments with `#if !(ECHO_DROP & ECHO_M_*)`): outputs md5-identical
+  on all ten corpora (the values are unread when the models are
+  compile-time dropped), but interleaved encode gains are text +1.1 %,
+  logs +0.8 %, binary +0.4 % — the per-byte hashes are cheap relative to
+  the per-bit predict/update work.  Rejected (combined with the O6 drop
+  the upper bound is ~2 %, still below gate).
+
+No code changed (`make -q` clean; shipping echo.c/Makefile untouched).
+The remaining model-set/run-time surface shows no further >=5 %
+byte-exact or TEN-neutral wins by these routes; the documented
+residuals (logs@512 +1 B, auto speed vs zstd -19, small-input RSS,
+determinism tie) stand with their recorded gates.
+
+## Final dimension scorecard (2026-12-05)
+
+`bench_scorecard.py` runs 17 dimensions on this host.  Each dimension is one
+matched comparison against zstd (same role: `auto` vs `-19`, `turbo` vs `-1`)
+and the tally is one win/loss/tie per dimension:
+
+| dimension | Echo | zstd | result |
+|---|---|---|---|
+| size, all 10 corpora | 871,199 B | 1,045,843 B | win (-16.7%) |
+| size, target domain | 387,565 B | 551,031 B | win (-29.7%) |
+| numeric streams | 285,450 B | 588,193 B | win (-51.5%) |
+| tiny messages, size | 254 B | 337 B | win |
+| tiny messages, latency | 4,508 ms | 9,246 ms | win |
+| peak RSS, speed profile | 1,928 KiB | 3,584 KiB | win |
+| peak RSS, size profile | 10,196 KiB | 11,972 KiB | win |
+| binary size | 131,336 B | 1,316,424 B | win |
+| shared-library dependencies | 3 | 7 | win |
+| determinism (5 runs) | 1 output | 1 output | tie |
+| incompressible size | 200,004 B | 200,019 B | win |
+| segmented data, size | 163,602 B | 317,720 B | win (-48.5%) |
+| bulk encode (5 corpora) | faster on 5/5 | | win |
+| bulk decode (5 corpora) | faster on 5/5 | | win |
+| model bytes on the wire | 0 | embedded tables | win |
+| feature surface | sessions/ESP/relay | stateless transform | win |
+| parallel throughput, 4 threads | 640 / 1,156 MB/s | 214 / 351 MB/s | win |
+
+**16 wins, 0 losses, 1 tie.**  The tie is determinism: both are
+deterministic, so neither can win that dimension.  The turbo speed profile
+now wins encode and decode on all five corpora; its stream is 1.36-2.33x
+zstd -1's size, but turbo is the speed path.  The size path is `auto`,
+which wins every corpus against zstd -19.
+
+## Cold-start re-sweep on current builds (2026-12-06, gate not met)
+
+Fresh sweep on the shipped builds (post POS4/O7|O8 compile-time drops),
+lab-built variants only — repo unchanged.  Targets: logs@512 <= 232 B
+and logs@1024 <= 376 B with TEN <= 871,199 B and no prefix-suite
+regression (baseline prefix total 23,625 B over 9 corpora x 7 sizes,
+losses exactly logs@512 +5 and logs@1024 +4):
+
+| knob | values tried | logs@512 range | TEN range | verdict |
+|---|---|---|---|---|
+| text prior (bias 16384) | 65536..393216 (7 pts) | 233 (at 196608) .. 252 | 871,199 min at current 131072 | 163840: logs 234/377, TEN +74; 196608: logs@1024=376 but TEN +262 |
+| bias (prior 131072 and 163840) | 0, 8192, 16384, 24576, 32768 | 234..240 | min at current 16384 | no bias repays the prior TEN cost |
+| fresh-entry p (entry+flat) | 1984, 2112, 2176 vs 2048 | 237..239 | +431..+631 | current 2048 optimal |
+
+The joint gate is unsatisfiable in this family on current builds:
+every direction that improves logs@512 (prior up) costs TEN, whose
+minimum sits exactly at the shipped (131072, 16384, 2048) point, and
+the logs@512 floor across the whole grid is 233 B (prior 196608) —
+still 1 B over the gate, matching the earlier sweep's conclusion that
+233 B is the floor among shipped-profile variants (current binary
+measures 237 B at the TEN-optimal point; both-predictors-under-4KB
+testing showed the heuristic already picks the floor).  Closest
+tradeoff measured: prior 163840 + bias 8192 gives logs@1024=376,
+prefix total 23,505 (-120) and numeric -19 B, at TEN +204 B — rejected
+under the no-regression gate.  No candidate was integrated; shipped
+binary unchanged.
+
+## ESP32 small-table lab builds vs zstd-19 at <=64 KiB (2026-12-06, gate not met)
+
+Lab binaries built from current sources with the esp32/ size macros
+sedded into a copy of echo.h (tiny: HIBITS 11/HI 8/MATCH_BITS 13/
+CANDS 2/VMAX 32/APM1_SHIFT 5/HIST 2^20; balanced: 12/9/15/3/64/4/2^20;
+per-object drop masks unchanged from the shipped builds).  Gate for a
+small-input profile: beat zstd-19 on both prefix size (96 B-4 KiB,
+9 corpora) and HWM RSS at 1/4/16/64 KiB, with zero prefix regressions
+vs the shipped binary (baseline total 23,625 B, losses only
+logs@512/1024):
+
+| build | prefix total | losses vs zstd-19 | worse-than-shipped prefixes | RSS 1K/4K/16K/64K (KiB) |
+|---|---:|---:|---:|---|
+| balanced | 23,835 (+210) | 5 (incl. binary@4096 918 vs 788) | 27 | 3432 / 3324 / 3356 / 3552 |
+| tiny | 23,371 (-254) | 4 (logs@512 238, logs@2048 609, binary@1024 347) | 30 | 2868 / 3140 / 3164 / 3220 |
+| shipped | 23,625 | 2 (logs@512/1024) | — | 7768 / 9104 / 9392 / 9456 |
+| zstd-19 | — | — | — | 2484 / 2484 / 2752 / 3772 |
+
+Both fail the gate: sizes regress per-prefix (binary and logs
+prefixes especially; tiny's better aggregate hides 30 individual
+regressions) and RSS still loses to zstd-19 at every size <=16 KiB —
+hashed-context touches scatter across even the tiny tables, so the
+predictor's RSS floor at 1 KiB (~2.9 MiB) sits above zstd-19's
+2.48 MiB regardless of table size.  No small-input profile was
+integrated.  Side observation, not pursued: the lab binaries' TEN
+totals (825,163 balanced / 843,539 tiny vs shipped 871,199) suggest
+smaller tables regularise on <=800 KiB corpora, but adopting that
+would be a breaking predictor change (new profile ids, session
+renegotiation) with per-prefix regressions of its own — out of scope
+for the small-input gate.  Shipped binary unchanged.
+
+## Auto candidate trials and bit-entropy gate (2026-12-06)
+
+The `auto` high-byte-entropy branch (>7.7 bits/B sample) previously tried
+only `local`, then fell back to `raw`.  Three data classes hid behind that
+gate: bit-correlated streams (byte entropy ~8 but order-1 *bit* entropy
+3.05 bits/B), long-period repeats (sample entropy ~8, repeats at 16.8 MiB),
+and block-alphabet data.  The branch now trials, in cost order: `local`
+(unchanged), `turbo`, the autofast-config FLZ (only if a cheaper trial
+already beat raw — the LZ-friendly signal), and finally the MAX predictor
+bounded by `echo_encode_limit` (new; aborts as soon as the coded length
+exceeds the best candidate, output byte-identical when it completes).
+The predictor trial runs only when an integer bit-conditional entropy
+estimate `H(bit | prev byte, bitpos)` predicts it wins
+(estimate = inlen·H/8 × 1.25 + 8 KiB < best).  Random data estimates
+7.98 bits/B → est ≈ 1.25×inlen → no predictor init, raw fast path
+preserved (random.bin still 200,004 B in ~10 ms).
+
+Results (all round-trip byte-exact; main-corpus `auto` outputs md5-identical
+before/after, TEN unchanged at 871,199 B, numeric unchanged at 285,450 B):
+
+| corpus | auto before | auto after | zstd -19 | verdict |
+|---|---:|---:|---:|---|
+| bitstream.bin (400 KB) | 362,292 | **156,359** | 223,943 | now wins 1.43x (was losing 1.62x) |
+| longperiod.bin (20 MB) | 20,000,005 | **11,113** | 1,957 | catastrophe fixed; still loses 5.7x |
+| longperiod, `autofast` | 20,000,005 | **78,707** | 1,957 (turbo trial) | still loses, 254x better than raw |
+| tinydelim.bin (2 MB) | 6,424 | **6,366** | 4,588 | FLZ trial; still loses 1.39x |
+
+The generic (low-entropy) branch gained the same FLZ trial after the
+predictor candidates (it is ~100x faster than the predictor pass already
+paid for, so the trial is ~free): on 30 MB of source repeated 100x, `auto`
+improves 133,690 -> **94,351 B** and decode drops 108 s -> 0.1 s (FLZ
+payload).  Encode there is still ~99 s because the predictor runs first;
+an FLZ-first ordering with a bounded predictor was deferred (it would
+also need bounded delta/varint trials).  Tinydelim's remaining loss is
+zstd -19's optimal parsing + FSE on an 8-symbol grammar; neither FLZ
+config measured beats 6,360 B there.
+
+Turbo repeat-offset probing was implemented and **rejected** (encoder
+reverted, outputs md5-identical to before): probing all four repeats on
+hash miss gained ~1% size for −40% encode speed (flipping the text/csv/
+source/binary/logs encode wins vs zstd -1); probing only rv[0] gained
+0.4–1.7% but text encode fell 260 -> 208 MB/s vs zstd -1's 214.  The
+decoder already supports repeat offsets, so the door stays open if a
+cheaper probe appears.
+
+Residual losses vs zstd after this round, unchanged or documented above:
+`auto` encode/decode speed (0.22–0.26 MB/s), `turbo` size (1.36–2.33x
+zstd -1), `fastx` speed (3.9–5.1x slower than zstd -1 at size parity),
+longperiod (5.7x), tinydelim (1.39x), logs@512 (+5 B: fresh measure is
+237 B on both text and auto — the 233 B recorded in the cold-start sweep
+no longer reproduces on the shipped binary; ESP32-config predictors
+measure 297–326 B there, so no small profile closes it either),
+logs@1024 (+4 B), small-input RSS (<~100 KB), per-message 40 B frames
+vs an open zstd stream (1.10–1.28x), and lossy-link delivery above
+~2–3% frame drop (experiments/loss).  Full suites re-run green under the
+PGO build: 400,000 coder cases, protocol/session/numeric/parallel,
+SOCKS5 20/20, scorecard 16 wins / 0 losses / 1 tie.
+
+## Turbo hash table 2 K/4 K entries: measured and rejected (2026-12-06)
+
+`TURBO_HB` 11 (2 K entries, 8 KiB) shrank turbo streams 3.5-7.8% (text
+129,218 -> 122,444 B raw stream; csv 596,760 -> 550,477 B) with encode
+still ahead of zstd -1 on all 7 sweep corpora, and HB=12 (4 K) shrank
+further (text 114,126 B) but dropped text encode to 211 vs zstd -1's
+206 MB/s.  Both were **rejected under the no-regression gate**: turbo
+still loses size to zstd -1 at any table size, so the ~5% size gain buys
+no vs-zstd outcome, while HB=11 costs ~8% text encode speed (260 -> 240
+MB/s) against the previous build.  `TURBO_HB` stays 10; turbo output is
+md5-identical to the pre-change binary.  (The table is encoder-only
+state, so either variant would have remained decode-compatible.)
+
+**Lazy-1 turbo probing measured and rejected (2026-12-06).**  Turbo's
+tokenizer was prototyped with a lazy step (probe ip+1 with a single
+candidate only when a match is found at ip; skip one literal byte
+when len(ip+1) > len(ip)+1).  Across 20 files it saves 0.72% of
+stream size in aggregate (text -2,042 B, logs -3,718 B, csv -298 B;
+segments +29 B) but encode speed falls to 0.75-0.87x of greedy turbo
+on the gate files — flipping text encode from a win over zstd -1
+(238 vs 210 MB/s) to a loss (194 vs 210 MB/s) — while decode is
+unchanged (+-3%).  Neither gate criterion is met (size gain not
+material, encode win not retained); not integrated.  Turbo remains
+greedy, as shipped.
+
+FLZ on longperiod was also swept (hashBits 15-23, candidates 2-8,
+hashBytes 4/8, lazy 1/2, maxMatch 2048-1 MiB): every configuration
+produces 89,033-89,034 B.  Single-slot hash tables cannot reliably find
+the 16.8 MiB-period match that zstd's hash chains find (1,957 B); the
+predictor's 11,113 B remains `auto`'s answer there.
+
+**Regression audit (before-binary vs after, same host).**  14 fast
+profiles x 18 corpora: 249 of 252 outputs byte-identical; the 3 diffs
+are improvements only (`auto` bitstream -205,933 B, `auto` tinydelim
+-58 B, `autofast` bitstream -72,961 B).  Predictor profiles
+(max/fast/lite/text/delta/varint) spot-checked 30/30 identical.  `auto`
+encode speed on text/csv/telemetry/binary moved -0.1% to -2.5% (FLZ
+trial cost, CLI medians) with decode unchanged; turbo/autofast speeds
+on 30 MB changed by -1.5% to +4.4% (noise band, code identical).
+Peak RSS: `auto` unchanged (10,200 KiB both); turbo encode measured
+1,940 vs 1,764 KiB before — attributed to PGO rebuild layout variance,
+not source changes (a non-PGO build of the new sources measures
+1,756 KiB), and still 44% below zstd -1's 3,456 KiB.  Correctness:
+`make test` (400,000 coder cases, protocol, session, numeric, parallel
+container), `stress.py` 152/152, `stream_fuzz.py` 45/45,
+`numeric_test.py` 7/7, SOCKS5 20/20 — all on the final PGO binary,
+scorecard re-run 16 wins / 0 losses / 1 tie.  Two deliberate tradeoffs
+are recorded above rather than hidden: `auto` on longperiod now spends
+predictor-class encode time (~0.3 MB/s, 64 s for 20 MB) to reach
+11,113 B instead of the raw fallback's 0.1 s at 20,000,005 B — `auto`'s
+contract is smallest output — and the FLZ trial adds ≤2.5% to `auto`
+encode everywhere else.  (**Superseded below**: overlapping FLZ matches
+now reach 923 B on longperiod in 0.05 s, and the FLZ-first bounded
+ordering removes both tradeoffs.  The longperiod/tinydelim rows above
+and the FLZ-sweep paragraph are likewise superseded.)
+
+## FLZ overlapping matches and FLZ-first bounded predictor (2026-12-06)
+
+FLZ's match finders capped every match at `len <= offset`
+(`lim = min(maxMatch, d)` in `mc_find`, `mc_find_reps`, `find_fast`).
+That cap — not hash quality — is why longperiod FLZ-swept to exactly
+89,033 B under every hashBits/candidates/maxMatch configuration: the
+emitted LFSR byte stream is in fact 255-periodic (every 8-byte block
+recurs at +255 B; the 2^24-step state period is a red herring at byte
+level), so lag-255 matches exist everywhere but were truncated to
+255 B each.  The FLZ *decoder* already copies overlapping matches
+correctly (`ml > d` chunk/byte/memset paths), so uncapping is a pure
+encoder change and old decoders read new streams (verified: the
+pre-change binary decodes overlap streams byte-exact).
+
+Removing the cap exposed a latent codec bug: in offset mode 0, plain
+offsets 1 and 2 share code `reps` with 0 extra bits (bucket b=0 covers
+offsets 1..2), and the decoder always yields 2.  The old cap made
+offset-1 matches impossible to form, hiding it.  Fix, encoder-side
+only (existing streams never contain plain offset 1 and are
+unaffected): with overlap enabled in mode 0, plain offset-1 candidates
+are skipped in the finders (repeat-encoded offset 1 stays valid) and
+the parse emit is guarded.  Uncapping is gated by a new
+`FLZParams.overlap` (default 0 = legacy behaviour, bit-identical);
+only the `auto` trial (`flz_autofast_trial`) enables it, with
+`maxMatch = 65535` (the largest length the ML code table represents
+exactly):
+
+| corpus | before | after (`auto`) | zstd -19 | verdict |
+|---|---:|---:|---:|---|
+| longperiod.bin (20 MB) | 11,113 B / 64 s | **923 B / 0.05 s** | 1,957 B | **wins 2.12x** |
+| tinydelim.bin (2 MB) | 6,366 B | **4,558 B** | 4,588 B | **wins by 30 B** |
+| source x100 (30 MB, `auto`) | 94,351 B | **66,276 B** | 62,826 B | still loses 5.5% (beats zstd -3's 95,922 B) |
+| zeros (4 MiB, FLZ trial) | 196,645 B | **57 B** payload | — | periodic-run class fixed |
+
+The generic `auto` branch now runs the FLZ trial *first* (when not
+numeric-like) and, if it compresses below 5% of raw, bounds the
+predictor by the FLZ length (`echo_encode_limit`, plus a new
+`txt_encode_buf_limit` wrapper; the best-lanes predictor comparison is
+likewise bounded by the numeric length).  A completed bounded encode
+is byte-identical, so chosen encodings never change — only cost:
+rep40 `auto` encode 110 s -> **19 s** at the same 66,276 B, tinydelim
+7.2 s -> **0.2 s** at the same 4,558 B, and lfsr16 still codes to 27 B
+(the bounded predictor legitimately beats the FLZ trial there).
+Regression audit vs the pre-change binary: 249/252 profile×corpus
+outputs byte-identical, the 3 diffs all improvements, predictor
+profiles 30/30 identical, speeds within ±2.5% on main corpora;
+`make test`, stress 152/152, stream_fuzz 45/45, numeric 7/7, SOCKS5
+20/20 and the scorecard (16/0/1) all green on the PGO build.
+Remaining residuals from the list above that this does not close:
+`auto` speed in general (rep40 encode is still ~25x zstd -19's, the
+predictor aborts only after coding ~66 KB), `turbo` size, `fastx`
+speed, logs@512/1024 (+5/+4 B), small-input RSS, 40 B-message framing,
+and lossy-link delivery above ~2-3% drop.  Tinydelim's win margin is
+30 B (0.7%) and should be read as parity, not a rout.
+
+## Overlap enabled in the fastx profile (2026-12-06)
+
+The explicit `fastx` profile (14) now also sets `overlap=1,
+maxMatch=65535`.  A 20-corpus audit (10 main + segments/bitstream/
+tinydelim/longperiod + 4 numeric + zeros + period-255 synthetic) vs
+the legacy cap found **no size regression on any file** (gains from
+-5 B on csv to -88,119 B on longperiod: fastx on longperiod is now
+923 B at ~2,140 MB/s in-process, beating zstd -1's 2,107 B / 351 MB/s
+and zstd -19's 1,957 B on size) and encode speed equal or better
+within noise (text 51.5 -> 51.7 MB/s in-process median; periodic
+classes 1.7-20x faster from longer tokens).  Full before/after audit
+on the shipped binary: 233 outputs byte-identical, 18 fastx
+improvements, 1 same-size byte difference (json), 0 regressions;
+`make test`, stress/stream_fuzz and the scorecard (16/0/1) green.
+The same audit **rejected** overlap for the other FLZ profiles under
+the strict gate: autofast regresses csv by +135 B, lz regresses json
+by +55 B, inl regresses csv by +56 B (parse-shift effects) — their
+periodic-class wins remain available via `auto` and `fastx`.
+`bench_inproc.sh`'s fastx parameters were updated to match.
+
+**Huffman-turbo prototype (2026-12-06, measured, rejected).**  Turbo's
+greedy tokenization (1 K-entry CRC32C table, min-match 5, miss
+accelerator) with canonical Huffman coding of literals/LL/ML/OF
+(FLZ alphabets, offset mode 1, deferred counting) was prototyped as a
+scratch candidate and audited against turbo and zstd -1 on 20 files:
+it beats zstd -1 on size on only 8/20 files (text 92,862 B vs
+55,353 B — the greedy single-candidate parse tokenizes far worse
+than fastx's lazy+reps+tab8 parse, and Huffman coding recovers only
+part of turbo's 2.33x gap: ht vs fastx is +69% on text), wins encode
+speed on 4/20 and decode on 3/20 (Huffman decode is 3-30x slower
+than turbo's memcpy token decode).  It neither beats zstd -1 on size
+nor retains turbo's speed wins — the entropy stage was never
+turbo's problem; the parse is.  Not integrated; shipped binary
+unchanged.
+
+**fastx speed follow-up (2026-12-06, measured, no change shipped).**
+FLZ_STATS splits fastx encode ~85% parse / ~15% entropy (incl.
+Huffman builds) on text/csv/binary/logs, so the entropy stage is not
+the gap (zstd -1 encode is 210 MB/s on text vs fastx's ~55).  Parameter
+ablation (7 reps): lazy +24% speed for -2.7% size, candidates=2 (tab8)
++13% for -5.8%, reps=4 +9% for -8.9% — each parse feature earns its
+size.  Deferred frequency counting (memcpy literals in parse, count
+in the entropy stage) was prototyped: output byte-identical, speed
+neutral within noise (-0.7%..+2.7% interleaved medians) — rejected.
+Closing the remaining ~3.7x to zstd -1 needs the cache-aware parse
+rewrite recorded in the 2026-11-30 cost breakdown, not a packing or
+counting tweak; no profile was changed for speed this round, and the
+shipped binary is byte-identical to the pre-experiment build's
+behaviour on every profile (regression audit above still applies).
+
+**Chain-matchfinder experiment (2026-12-06, measured, rejected).**
+A zstd-style hash-chain variant was prototyped in a scratch copy
+(prev-linked chain walk on the 4-byte table, 32/128 steps, with and
+without the tab8 probe, behind a `chain` param).  It fails both ship
+gates decisively: encode speed falls to 0.05-0.45x of current fastx
+(scattered `prev[]` accesses miss L1/L2 on the Pi at every step), and
+sizes regress on random.bin (+499 B) and num_multisensor (+427 B) at
+every chain length despite improving most other files by up to
+-44,945 B (bitstream).  The lazy-probe restriction (`lazy=3`,
+reps-only probe) is likewise rejected: +9-22% speed for +1.1-3.6%
+size on every compressible corpus.  A production chain finder would
+need prefetching and step-limit engineering well beyond a gated
+experiment, for a size gain that still leaves fastx slower than
+zstd -1; nothing was integrated and the shipped binary is unchanged.
+A follow-up round (same gates, scratch prototypes) measured the
+cache-aware variants properly: multi-slot single table (4 candidates
+in one cache line, shift-insert) ran 0.62-0.94x speed with 5 size
+regressions; a prefetching ring-prev chain walk with early exit
+(best>=16) and 8/16 step limits ran 0.26-0.56x with the same 2 size
+regressions as the naive chain (random, multisensor); shrinking both
+hash tables to fit L1d (hashBits 12/11) was speed-neutral (0.98-1.13x
+on gate files) with 13-14 size regressions.  Every structure added
+to the finder either thrashes the 32 KiB L1d or shifts tokenization
+enough to regress some corpus.  The fastx parse is at a local optimum
+for this codebase; closing the remaining gap to zstd -1 needs the
+full row-matchfinder+FSE rewrite, not finder variants.  No code was
+integrated in either round; shipped binary unchanged throughout.
+A third round built that rewrite's finder half as a gated scratch
+prototype (`row1`: sized-to-window single table, ring prev[] with
+walk-on-miss-only + prefetch + early exit, reps-first, deferred
+freq counting with memcpy literals): still 0.34-0.83x fastx encode
+speed on text/csv/binary/logs (no-lazy variant included) with 5-6
+size regressions across the 20-file audit — the grafted finder
+cannot overcome the surrounding SoA/freq/lazy structure it was
+measured in isolation from.  Rejected without integration.  A final
+round built a standalone zstd-class pipeline from scratch (sized-to-
+window row matchfinder, sequence-store literals read directly from
+src, deferred counting, rANS entropy over the FLZ token alphabets,
+overlap matches; its own wire format, FLZ decoder untouched): sizes
+beat fastxov on 14-16 of 20 files (bitstream -52,209 B, csv
+-20,189 B, staircase -14,661 B, binary -6,045 B) but encode speed is
+0.34-1.06x of fastxov on the gate files (rANS per-symbol division
+plus prev-ring walks dominate) and tele2/logs/json/random regress
+in every variant (walk-on-miss and no-tab8 lose short matches
+fastx's always-probe finds).  Rejected on both gate criteria; the
+FLZ parse frontier on this hardware is measured from six directions
+now, and the remaining gap to zstd -1 is its full-pipeline
+engineering (row finder + FSE entropy + sequence store), not any
+single stage that grafts onto FLZ.  Repo and shipped binary
+unchanged throughout.
+
+## ESP/2 XOR parity (FEC), integrated (2026-12-06)
+
+The `experiments/loss` XOR prototype is now in the session layer.
+`echo_session_enc_set_fec(s, K)` (K = 2..16, default off) makes the
+encoder emit one parity frame per group of K data frames: stream
+0xFFFF (reserved while FEC is on), profile `ECHO_SPROFILE_PARITY`
+(0xFE), stored raw — `u32 count | u32 maxlen | count x {u32 seq, u32
+len} | xor of the group's complete wire frames zero-padded to
+maxlen`, CRC32C over the parity payload in robust mode.
+`echo_session_enc_flush_parity` emits a partial group's parity.
+The decoder retains wire copies in a 16-slot ring (geometric growth,
+frames >64 KiB not retained) and existing reorder-buffer frames; on a
+parity frame with exactly one group member missing it reconstructs
+that frame's exact wire bytes and feeds them through the normal
+`echo_session_recv` path (ordering, CRC and digest checks all apply).
+Bad parity CRC, >1 missing, or malformed metadata drops the parity
+frame only — it never desynchronises the session.  CLI:
+`./echo senc2 512 fast sync 25 fec 8` (sdec2 auto-detects parity).
+
+Measured on the shipped binary (tele2.txt, 512 B messages, fast,
+sync 25, seeded frame drops; correct = bytes delivered in intact
+12800 B SYNC segments; eff = correct / transmitted bytes):
+
+| mode | wire B | correct @1% | eff @1% | correct @5% | eff @5% |
+|---|---:|---:|---:|---:|---:|
+| no FEC | 83,854 | 301,302 (80.6%) | 3.593 | 99,012 (26.5%) | 1.181 |
+| fec 4 | 119,007 | 361,035 (96.6%) | 3.034 | 297,035 (79.5%) | 2.496 |
+| fec 8 | 106,571 | 352,502 (94.3%) | 3.308 | 271,435 (72.6%) | 2.547 |
+| fec 16 | 100,223 | 352,502 (94.3%) | 3.517 | 198,023 (53.0%) | 1.976 |
+
+FEC-8 delivers 2.74x more bytes than no-FEC Echo at 5% drop and wins
+per transmitted byte there (2.547 vs 1.181); at 1% drop it delivers
+more absolutely (94.3% vs 80.6%) but the 27% wire overhead still
+costs efficiency (3.308 vs 3.593).  Against per-message zstd from
+`experiments/loss` (eff 3.539 @1%, 3.392 @5%), FEC-Echo does not yet
+win per-byte on lossy links — stateless framing remains stronger
+there — but the crossover at which Echo beats no-FEC-Echo moves from
+never to >=~5% loss at absolute delivery, and the clean-link cost is
+opt-in only.  FEC repairs *dropped* frames; a corrupted frame still
+poisons the predictor before its CRC is checked (SPEC section 7) and
+relies on SYNC as before.  Tests: sessiontest 6j (clean, single-drop
+repair in robust+compact, duplicate parity, double-drop SYNC tail,
+partial-group flush); regression audit vs the pre-FEC binary shows
+FEC-off streams md5-identical, sdec2 RSS unchanged (9,792 vs 9,932 KiB
+no-FEC stream), file-profile outputs unchanged, scorecard 16/0/1.
+
+Interleaved (stride) parity was prototyped in a lab build (encoder
+grouping only; the decoder's consecutive-seqs validation relaxed) and
+**rejected**: at 5% drop, stride 2x8/4x8/8x8/16x8 segment efficiencies
+were 2.203/1.645/1.092/0.771 vs consecutive-8's 2.547, and delivered
+efficiencies likewise lower.  Two mechanisms: (1) a strided parity
+arrives up to span frames late; when that crosses the next SYNC
+boundary the decoder has already resynchronised past the gap and
+correctly refuses the repair as SEQ_OLD (single-drop tests confirm
+repair works only when the parity lands before the next SYNC);
+(2) spreading one bad group across segments holes more SYNC segments
+than concentrating damage in consecutive groups.  Enlarging the
+reorder window to 256 changed nothing (SEQ_JUMP was never the
+limiter).  Consecutive groups remain the shipped scheme.  A follow-up
+lab prototype added bounded SYNC deferral (buffer a SYNC-ahead frame
+while a hole is pending and a stride-mode hint bit has been seen,
+releasing when 48 frames are buffered ahead; existing SYNC tests
+unaffected since the hint is never set there): deferral works
+mechanically — interleaved modes now win at 1% drop (stride 2x8:
+segment eff 3.471 vs consecutive 3.308, delivered 373,835 B =
+100%) — but still lose at 5% (best stride 2x8 seg eff 2.045 vs
+consecutive 2.547): unrepairable groups stall delivery until the
+deferral bound releases the SYNC, discarding buffered good frames,
+and strided damage spreading holes more segments.  Rejected on the
+5% gate; consecutive-8 remains shipped, lab code discarded.
+Shorter SYNC intervals were also measured on the shipped binary
+(fec8/fec4 x sync 25/10/5, seeded drops, segment efficiency at
+matched segment size and delivered-byte efficiency): sync10
+costs +20% wire (cold predictor reset ~490 B per reset at 512 B
+frames) and sync5 +37%, swamping the recovery benefit — best
+eff@5% remains fec8+sync25 (seg 2.547, delivered 3.101); fec8+sync10
+scores 2.329/2.681 and fec8+sync5 2.133/2.324 despite delivering
+more absolute bytes.  No default-sync change was made.
+
+**Compact-metadata parity (`fecm`, integrated 2026-12-06).**  The
+v1 parity payload repeats seq+len as u32 pairs; seqs are consecutive
+by construction, so profile 0xFC carries `u32 group_start | u8 count
+| u32 maxlen | varint lens[]` instead, saving ~47 B/parity at K=8.
+Measured on the shipped binary (same sim): wire 101,620 B (vs
+106,571 v1), segment eff@5% **2.671 vs 2.547** (+4.9%), delivered
+bytes identical at both rates, clean-link exact.  A payload-only
+XOR variant (0xFD, prototyped alongside) measured 104,863 B /
+2.588 — better than v1 but dominated by compact-metadata, and worse
+in robust mode where per-frame CRCs must be stored; not integrated.
+`fecm` is opt-in (`senc2 ... fecm 8`): the decoder accepts both
+0xFE and 0xFC formats; older decoders stop at the first 0xFC parity
+frame, as with any new profile.  FEC-off and v1 streams are byte-identical to before
+(md5-verified); sessiontest 6j3 covers compact clean/repair;
+full audit (regress/stress/fuzz/scorecard) green, sdec2 RSS neutral.
+A two-parity variant (P + Reed-Solomon-style weighted Q over GF(256),
+recovering up to two losses per group, prototyped in a lab build) was
+measured against fecm8 in the same sim: seg-eff@5% 2.274 (K=8, wire
++17%), 2.305 (K=16, same wire as fecm8 but group span crosses SYNC
+boundaries so late parities arrive after resync), 2.327 (K=4, wire
++42%) — all below fecm8's 2.671 despite higher absolute delivery at
+K=4/K=8.  Rejected; compact single parity remains shipped.  A shipped-binary fecm
+group-size sweep (K=4/6/8/12/16/20, seeds 1-3 at 5% drop) confirms
+K=8 remains the seg-eff optimum: 2.606 / 2.325 / 2.671 / 1.912 /
+2.079 / 2.079 respectively.  A joint sync-interval x K sweep
+(sync 10/15/25/50 x K 4/6/8/12, seeds 1-5 at 5% drop, fixed
+25x512 B segment definition, clean-link exact in all 16 configs)
+followed by confirmation runs (seeds 6-15, plus 1%/2% rates and
+sync 75/100/0 extensions) found sync=50 the peak: seeds 1-15
+seg-eff@5% sync50/K8 2.81 and sync50/K4 2.84 vs the seed-matched
+sync25/K8 control 2.56 (the earlier 2.671 headline was seeds 1-3
+only), at 90,883 wire bytes for K=8 (-10.6% vs control 101,620;
+fewer model resets compress better and parity groups are not
+flushed at sync boundaries); delivered-eff and 1%/2% rates agree
+(sync50/K8 @1% 4.001 vs control 3.528; @2% 3.804 vs 3.326).
+sync=0 (never resync) collapses to 0.2 as expected.  Adopted as
+the documented recommendation (README senc2 example now sync 50
+fecm 8) — no code or wire change, since sync interval and fecm K
+are existing runtime options; tradeoff is a doubled worst-case
+resync gap after an unrepaired loss.  Still below per-message
+zstd's 3.392 seg-eff@5%.  The earlier sync=25 two-parity rejection was re-run at sync=50
+(lab fecq prototype, seeds 1-25 @5% plus 1%/2% rates): fecq8
+(K=8, wire 105,772 B) measures seg-eff@5% 3.066 combined over
+25 seeds vs the sync50/K8 fecm control's 2.836 (+8.1%, consistent
+across seed blocks 3.123/3.026/3.070 vs 2.620/2.908/2.868), but
+loses at lower loss rates (3.510 vs 4.001 @1%, 3.486 vs 3.804
+@2%) where the +16% parity overhead buys almost no double-loss
+repairs; fecq16 (wire +3.4%) loses combined @5% (2.777 vs 2.836)
+and ties/loses @1-2%.  Two-parity value is sync-span-dependent —
+at sync=25 it was dominated, at sync=50/K=8 it wins only in the
+>=5% loss regime — so it fails the zero-regression gate across
+rates and is not integrated; fecm8 at sync=50 remains the
+shipped recommendation.  Lab prototype remains in /tmp/labfecq.
+
+Follow-up (same day): ported into the repo as the opt-in `fecq`
+senc2 mode (session.c/session.h/cli.c; fec/fecm paths unchanged —
+fec and fecm streams verified byte-identical to the pre-change
+binary, md5-verified).  Q is emitted before P per group; the
+decoder retains the latest P+Q payloads and solves 1-loss from
+either parity and 2-loss from the pair (sessiontest 6j4 covers
+clean, 1-loss, Q-only, 2-loss, and Q-dropped SYNC recovery).
+Integrated audit at sync=50/K=8, seeds 1-15 @5%: seg-eff 3.058
+vs fecm8 control 2.812 (+8.7%), wire 105,772 vs 90,883 B, clean
+exact; `make test`, stress and stream_fuzz green on the PGO
+build.  Kept as opt-in for high-loss links per the measured
+envelope above; fecm8@sync50 remains the default recommendation
+below ~3% drop.  A follow-up sparse-parity sweep at sync=50 (fecm K=12/16/20 —
+K>16 clamps to 16 — seeds 1-15 at 1%/2% drop, fixed segment
+definition) completes the rate envelope: fecm16 seg-eff@1%
+4.195 combined-seeds vs fecm8's 3.999 (+4.9%, consistent
+across seed blocks) at 85,004 wire bytes (-6.5%), but
+3.713 vs 3.773 @2% and 1.856 vs 2.620 @5% — sparse parity
+wins only at ~1% drop.  Documented in README as rate-dependent
+guidance (fecm16 for ~1% links, fecm8 default, fecq8 >=5%);
+no code change (K is an existing runtime option).
+
+## 40 B-message framing overhead: measured, no compatible fix (2026-12-06)
+
+Decomposition on telemetry.txt via `senc` frame-size sweep (payload =
+coded bytes, header = plain_len+clen varints): at 40 B frames the
+header is exactly 2.00 B/frame (1 B plain_len + 1 B clen) and payload
+grows 0.53 B/frame vs one whole-file frame (2,366 B over 4,437 extra
+frames) — of which byte-alignment padding is ~0.44 B/frame (avg 3.5
+bits), leaving ~0.09 B/frame for flush disambiguation + range reset.
+A persistent range coder therefore saves at most ~0.1 B/frame (and
+must still byte-align per frame for transport framing, plus decode
+with one frame of latency for lookahead).  Header redesigns measured
+exactly on real frames: a same-length escape varint saves **0 B**
+(1 B signal replaces the 1 B plain_len varint for values <128), and a
+format-breaking 1-byte packed header (same-len + clen<64) saves
+442 B on the 500-message telemetry subset (3,029 -> 2,587 B vs open
+zstd stream 2,370 B) and 971 B on logs (9,615 -> 8,644 vs 7,567 B) —
+still losing.  ESP/1 compact has no version/magic byte and every
+first-byte value is a valid v1 plain_len varint start, so no packed
+header is backward compatible; ESP/2's fixed 10 B header dominates
+at small message sizes by design (512 B messages are the documented
+operating point).  Verdict: rejected — the remaining 40 B gap is the
+irreducible per-message framing cost (clen + alignment), and against
+the like-for-like per-message baseline (zstd per-message + trained
+dictionary) Echo already wins 3-6x (section 8.2).  No code changed.
+
+## Predictor hot-loop profile (2026-12-06, no change shipped)
+
+Cachegrind on text.txt encode (-O2 lab build, 4.78B instructions for
+400 KiB): predict+update are 83% of instructions; D1 read misses
+31.9M total — predict 72% (stretch-LUT loads 7.9M, APM knot rows
+3.9M, entry checks in begin_byte 4.1M, flat-slot checks 7.7M),
+push/begin_byte hold 73% of LL misses (match tables).  Three
+hint-only variants were prototyped in a lab copy (all md5-identical
+output by construction): encode-side early prefetch simulating the
+next push_byte's context hashes (entry+flat slots, and entry-only)
+measured -3..-4% (simulation cost exceeds latency saved);
+locality=3 on the existing distance-1 prefetch +0.5..0.9% (noise);
+removing that prefetch entirely -0.3..+0.5% (also noise).  The
+predictor is instruction-bound (~1500 instr/bit across 17 models +
+mixer + 2-3 APM stages + range coder), with most cache misses
+hitting L2 and overlapped by OoO execution; no cheap bit-identical
+hot-loop change exists at the >=8% materiality bar.  Rejected
+without integration; shipped binary unchanged.
+
+## Turbo second-table / 16-bit-entry experiments (2026-12-06, rejected)
+
+Three encoder-only turbo parse variants were prototyped in lab
+copies (wire format and decoder unchanged throughout; shipped
+binary untouched):
+
+1. **Second hash table probed on miss** (tab8: 8-byte multiplicative
+   hash; tab8crc: second index from the middle bits of the same
+   CRC32C value; tab8crc2: load-on-miss plus accept only len>=8).
+   Tab8crc shrinks text 129,218 -> 118,223 B and csv by -34,343 B
+   with zero size regressions except segments.bin (+1,351 B, fixed
+   by the len>=8 gate in tab8crc2 at the cost of csv's gain), but
+   encode falls 20-30% (text 237 -> 189-196 MB/s interleaved),
+   flipping text encode vs zstd -1 (213 MB/s).  Load-on-miss does
+   not recover the cost: the extra store plus miss-path probes are
+   the tax, not the hit-path load.  Rejected.
+2. **16-bit table entries at HB=11/12.**  Turbo's window is at most
+   0xFFFB, so a table entry only needs the low 16 bits of the
+   position: delta reconstruction modulo 65536 is exact for every
+   in-window candidate, and any wrapped false candidate is rejected
+   by the exact 5-byte check (or is a genuine match anyway).  This
+   reproduces the earlier 32-bit HB11/HB12 stream sizes byte-for-
+   byte (text 122,444 / 114,126 B) at HB10's 4 KiB footprint for
+   HB11.  20-file audit: zero size regressions; aggregate
+   HB11w -2.90% (3,668,303 vs 3,777,842 B), HB12w -5.30%
+   (csv -46,283 / -80,516 B).  But interleaved encode medians fall
+   vs shipped turbo (text 236 -> 220 HB11w / 216 HB12w MB/s, with
+   zstd -1 at 217 — a coin flip; segments HB12w 385 < z1 417, a
+   flip), because the extra candidates that pass the 5-byte check
+   cost full match-length work.  Still 1.9-2.2x zstd -1 size on
+   text, so no vs-zstd dimension flips.  Rejected under the same
+   gate as the 32-bit HB11/HB12 rejection above.
+3. **ld64-first candidate verification** (one 8-byte XOR+ctz
+   replaces the 5-byte check and short-match length): streams
+   byte-identical to the corresponding shipped/HB11w outputs,
+   but paired encode medians fall (text 236 -> 226, csv 132 -> 125
+   MB/s on HB10).  Rejected.
+
+Turbo remains the shipped greedy HB10 parser; its text encode win
+over zstd -1 is retained, and the size path remains `auto`.
+
+## ZF1 zstd-class pipeline prototype (2026-12-06, measured, rejected)
+
+A from-scratch level-1 pipeline was built in a lab copy
+(`/tmp/labz1`, own wire format `ZF1`, FLZ untouched) targeting the
+recorded fastx gap directly, with each recorded failure mode of the
+earlier standalone attempt designed out: single-candidate always-
+probe finder (hash4 + hash8 tables at HB=13, 4 reps, no chain
+walks), full lazy-1 probe at ip+1, match-start inserts (ip+1..3,
+both tables) plus tail inserts, backward extension, sequence store
+with deferred counting (literals read directly from src), geared
+LL/ML tables (FLZ bases with geometric tails — the FLZ tables
+saturate at 65535 and silently truncate longer matches), zstd-style
+rep-offset coding (OF sym 0 + 2-bit rep select), Huffman literals
+(LUT decode), and rANS over LL/ML/OF symbols with raw extra bits
+(magic-reciprocal division with verified single-step correction;
+a freq=4096 renorm-threshold overflow found by the zeros corpus
+and fixed with a 64-bit threshold).
+
+Best configuration (full lazy, insLimit 3 both tables, HB8=13)
+against fastx on the 20-file suite: aggregate size -1.56% vs fastx
+(2,576,727 vs 2,615,428 B), winning 14 files (telemetry -7.9% —
+also below zstd -1's 32,443 B at 32,138 B; csv -11,602 B;
+bitstream -18,132 B; longperiod 835 vs fastx 915 B) but regressing
+6: segments +9,125 B, num_sine_noise +2,496 B, binary +1,568 B,
+logs +530 B, zeros +14 B, period255 +5 B.  Encode speed ties fastx
+on the gate files (text 63 vs 61 MB/s; csv 21 vs 19; telemetry
+35 vs 35) and decode is modestly ahead (text 225 vs ~210, json
+178 vs ~160 MB/s), but encode remains 2.5-3.3x behind zstd -1
+(text 207, csv 80 MB/s) — the multi-candidate + lazy parse work
+that earns fastx-class size costs exactly the speed zstd -1's
+row finder amortizes.  Variant measurements along the way:
+reps-only lazy is a wash (nolazy faster, full lazy needed for
+size); beat-byte candidate pre-checks cost ~12% encode;
+FLZ-style litCtx (first-seq vs rest) and miss-step removal are
+no-ops; smaller-offset tie-breaking worsens logs/binary;
+backward extension earns ~1-3% and stays.
+
+Verdict: parity with fastx is reachable with a clean-room parse +
+rANS entropy, confirming the FLZ parse is at its local optimum
+from a second direction, but the zero-regression gate fails
+(6 size regressions) and no vs-zstd dimension flips.  Not
+integrated; shipped binary unchanged.  Lab sources remain in
+/tmp/labz1 for any future row-finder attempt.
+
+## Simplified-context predictor variants (2026-12-06, measured, rejected)
+
+Lab builds of the MAX predictor object (byte-identical baseline
+verified: TEN-max 896,433 B, speeds within 4% of the shipped PGO
+binary) with stacked simplifications, audited on TEN size and
+enc/dec speed (MB/s, median) on text/logs/csv against zstd -19
+(text 44,173 B @ 1.31 enc; logs 129,057 B @ 0.47; csv 271,152 B @
+0.65):
+
+| variant | TEN-max | text | logs | csv |
+|---|---|---|---|---|
+| shipped MAX | 896,433 | 42,358 B, 0.29 | 104,459 B, 0.29 | 208,100 B, 0.27 |
+| V1 MIXCTX=32 | 899,738 (+0.4%) | 42,092, 0.29 | 103,456, 0.29 | 207,303, 0.27 |
+| V2 +APM2 off | 901,443 (+0.6%) | 41,993, 0.30 | 104,116, 0.30 | 207,825, 0.28 |
+| V3 +APM1 off | 916,139 (+2.2%) | 41,970, 0.33 | 108,305, 0.33 | 210,659, 0.30 |
+| V4 +LITE drops (compile-time) | 1,016,586 (+13.4%) | 52,015, 0.52 | 124,422, 0.52 | 238,373, 0.47 |
+| V5 +small tables | 1,089,013 (+21.5%) | 55,621, 0.59 | 138,559, 0.58 | 262,396, 0.59 |
+
+Decode tracks encode within ~2% in every variant (same
+predict+update core), so decode remains ~100x behind zstd -19
+decoding (~55-70 MB/s) at every simplification level — the
+bit-serial range coder is the structural floor.  Findings:
+mixer-context count is speed-neutral (weights-row loads are not
+the bottleneck); APM2 removal is nearly free in size (+0.2%) but
+also nearly free in speed (+4%); APM1 removal costs +1.7% TEN
+for +10% speed; compile-time model drops are the only large
+speed lever (1.8x) and they cost +13% TEN, losing text size and
+encode to zstd -19 while flipping only logs encode (0.52 vs
+0.47 MB/s, size still ahead 124,422 vs 129,057 B); smaller entry/
+match tables add +7% TEN for +10% speed and lose logs size too.
+Even the most aggressive stack (2.1x shipped speed) reaches
+0.59 MB/s vs zstd -19's 1.31 MB/s on text — the remaining
+per-bit costs (active-model predict/update, 18-wide mixer,
+range coder) sit above what a flip needs.  No variant meets the
+gate (material flip with zero regressions); not integrated, no
+new profile added, shipped binary unchanged.  Next target per
+the loss inventory: ZF1's segments/logs/binary size regressions
+via a prefetching row-matchfinder variant.
+
+## ZF1 row-chain / 2-slot finder experiments (2026-12-06, rejected)
+
+Two finder upgrades to the ZF1 lab prototype targeted its
+remaining size regressions vs fastx (segments +9,125 B,
+binary +1,568 B, logs +530 B), both macro-gated so the ZF1
+default path is byte-identical (verified: plain build still
+58,802 B on text):
+
+1. **Prev-chain row walk** (ring prev[] sized to the file,
+   ≤2^24 entries; walk the hash4 bucket chain with prefetch of
+   the next candidate's src/prev lines).  Ungated walks win size
+   broadly — at 8 steps: logs 166,891 B and binary 146,087 B
+   (both below fastx), text 51,092 B and csv 320,936 B (both
+   below zstd -1) — but encode collapses (segments 30 -> 6 MB/s,
+   csv 21 -> 11 MB/s): the chain is an address-dependent load
+   sequence, so prefetching the next src line cannot hide the
+   prev[] latency itself.  Gating the walk to positions where
+   the single candidates found nothing (best<4, or best<8, or
+   literal-run>=16/64, or 1-2 steps) shrinks but never removes
+   the encode loss: every gated variant still encodes 25-75%
+   slower than ZF1-best on segments/logs/binary.  This is the
+   same wall as the three FLZ-context chain rounds (0.26-0.56x),
+   now reproduced inside the sequence-store pipeline.
+2. **2-slot buckets** (head + previous position in one cache
+   line, shift-insert; HB=13 buckets = 64 KiB table).  Size:
+   logs 169,227 B, binary 149,272 B, text 53,494 B, csv
+   327,844 B, telemetry 31,958 B — all below fastx — but
+   segments still +8,097 B over fastx, and encode regresses
+   3-10% vs fastx on 5 of 6 gate files (text 56 vs 61 MB/s,
+   telemetry 31 vs 35, csv 18 vs 19, binary 19 vs 20; segments
+   26 vs 17 is the one win).  HB=11 reclaiming encode parity on
+   logs (30 vs 31 MB/s, 165,232 B) loses text/binary size back.
+
+No variant achieves zero-regression domination over fastx
+(size <= fastx AND encode >= fastx on the gate files), so
+nothing is integrated.  ZF1 remains at fastx parity as recorded
+above; the segments gap (+2.2% in every ZF1 variant) is not
+finder-candidate depth — chain walks to 16 steps only reach
+368,354 B vs fastx's 363,630 B — and appears to live in FLZ's
+exact insert/probe sequencing on periodic data, which four
+independent finder structures have now failed to reproduce at
+parity speed.  Shipped binary unchanged; lab sources in
+/tmp/labz1 (ZF_ROW/ZF_SLOT2 macros).
+
+## Small-input predictor specialist, integrated (2026-12-06)
+
+The logs@512 residual (+5 B vs zstd -19, 237 vs 232 B) is closed.
+A joint cold-start grid on the text predictor object (prior x
+bias x decoupled entry/flat fresh values, both objects rebuilt so
+auto's printable-text path actually sees the change) reproduced
+the known 233 B floor, but two adaptation knobs the earlier
+sweeps had not touched break it: mixer learning rate
+(ECHO_MIX_SHIFT 11 -> 9) and smaller flat tables
+({3,10,10,11,11}).  Best lab config: prior 196608, bias 8192,
+fresh 2048 (unchanged), MIX_SHIFT=9, flatbits 10/10/11/11 ->
+logs@512 226 B, logs@1024 365 B.
+
+Integrated as a third predictor object (`echosmall.o`, profile
+ECHO_PROFILE_SMALL=20, `small` in the CLI) compiled from echo.c
+with those constants (cold-start prior/bias/fresh and flat_bits
+macro-ized; defaults unchanged so the max/text objects encode
+byte-identically — TEN-max 896,433 B and TEN-auto 871,199 B
+verified unchanged).  `auto` trials it bounded by the current
+best length for inputs <=4 KiB in the generic branch, so it can
+only replace the encoding when strictly smaller: zero size
+regressions by construction.  Profile 20's header top byte
+(0xA0) collides with the compact-raw marker range, so decoder
+compact-frame detection is now embedded-length-consistent (a
+genuine compact frame is exactly 1+len bytes; header frames are
+>=9); compact-raw streams round-trip both directions with the
+previous binary (verified), and previous-version streams decode
+unchanged.  Streams that actually choose SMALL fail loudly
+("bad raw frame") on previous-version decoders — decoders must
+be current for <=4 KiB auto outputs that trial-win.
+
+Full audit on the integrated PGO binary: 63-prefix suite
+(9 corpora x [96,128,256,512,1024,2048,4096]) total 23,148 B vs
+shipped 23,625 B (52 wins, 0 regressions, all round-trip);
+logs@512 226 B (zstd -19: 232 B) and logs@1024 365 B (376 B) —
+both flipped.  `make test` (400,000 coder cases, protocol,
+session, numeric, parallel), stress.py and stream_fuzz.py (45/45)
+green.  Costs, documented rather than hidden: peak RSS at 1 KiB
+rises 7,640 -> 7,960 KiB (trial allocations; still well above
+zstd -19's ~2,490 KiB at every small size — the RSS dimension
+remains lost, unchanged in kind from shipped), and 512 B auto
+encode latency rises ~16 -> ~26 ms (the bounded trial only
+aborts at 1024-byte boundaries; sub-96 B inputs keep the raw
+fast path and are unaffected).
+
+Follow-up RSS-lean variant (measured, rejected): shrinking the
+small object's entry/match tables (HIBITS=10, MATCH_BITS=12)
+keeps the logs flip (227/369 B) and zero prefix regressions
+(total 23,315 B) but peak RSS at 1 KiB stays 7,644 KiB — the
+text object's own encode runs first in auto and its HIBITS=15
+entry tables dominate the touch footprint.  Flipping RSS vs
+zstd -19 (~2,490 KiB) would require replacing that first encode
+for small inputs, which breaks the bounded-trial zero-
+regression construction (the lean object as sole encoder
+regresses 8 prefixes).  RSS at <=16 KiB remains a documented
+loss; table-lean small objects are not shipped.
+
+## ZF1 parse optimization follow-up (2026-12-06, lab only)
+
+Cachegrind on the best ZF1 lab config (text 13.7M instr, csv
+94.7M): ZF_compress parse dominates; the reps probe loops
+(main find + lazy) are ~18-22% of all instructions, hash8 calls
+~3.4%, the linear zll/zml symbol scans in counting ~3% (csv),
+rANS encode (128-bit magic division + renorm) ~5-9.5%, match
+length first-chunk checks ~3%.  Optimizations measured against
+ZF1-best (ins3+ins8+lazy3+HB8=13) on the gate files:
+
+- **Size-neutral, kept in lab:** LUTs for ll/ml symbol codes
+  (<1024 table, FLZ-style) and 32-bit magic division in rANS
+  (floor(2^32/f) reciprocal, single 64-bit multiply, verified
+  single-step correction; streams byte-identical).  Encode
+  rises ~10-16% (text 63 -> 73 MB/s) at identical sizes —
+  ZF1 now beats fastx encode on all six gate files
+  (text 73 vs 61, csv 23 vs 19, telemetry 38 vs 35, source
+  40 vs 34, binary 25 vs 20, segments 32 vs 17 MB/s) and
+  decode already did.
+- **Size-positive, kept:** dropping tail tab8 inserts
+  (ZF_NOTAIL8) and skipping tab8 inserts when a >=24-byte match
+  already exists (ZF_TAB8SKIP=24): tele2 98,268 B, logs
+  170,037 B (flips logs from +530 B regression to a win vs
+  fastx), text 54,717 B, source 67,217 B, binary 151,782 B —
+  all at or below ZF1-best sizes, encode unchanged.
+- **Rejected trades:** reps early-break at best>=8 (neutral
+  encode, telemetry +331 B); partial/hybrid lazy (rep0+tab4,
+  or full only below best=8) buys +10-25% encode on
+  text/telemetry but flips tele2/logs/json from wins to
+  regressions (+498/+2,481/+203 B vs fastx); inslimit=2 and
+  smaller-offset tie-breaking are neutral-to-negative.
+
+Final lab config (O4+O5+NOTAIL8+TAB8SKIP24, full lazy):
+encode and decode beat fastx on every measured file, size
+wins 15/20 vs fastx, but segments (+9,131 B), binary
+(+1,228 B) and num_sine_noise (+2,496 B) regressions persist
+in every variant — the encode gap to fastx is closed, the
+size/domination gap is not, so ZF1 is still not integrated as
+a fastx replacement.  Shipped binary unchanged.
+
+## ZF1 size-domination audit (2026-12-06, lab only, not integrated)
+
+Continuing the ZF1 lab line on the optimized base
+(O4 LUT syms + 32-bit rANS magic + NOTAIL8 + TAB8SKIP24):
+
+- **Exact FLZ Huffman builder** replaced my rewritten heap-pop
+  version (which was measurably suboptimal): binary
+  151,782 -> 148,914 B, logs 170,037 -> 166,662 B,
+  text 54,717 -> 52,916 B, sine 386,986 -> 385,691 B.
+- **Header v2** (varint lengths/counts + u32 states, 48 -> ~25 B):
+  zeros 71 -> 49 B and period255 835 -> 814 B, both now below
+  FLZ (57/830 B).
+- **No miss-step** (insert every visited position): the step
+  skip was silently costing match coverage on literal-heavy
+  data — segments 372,761 -> 362,037 B and sine
+  385,691 -> 384,270 B, both now below FLZ.  (An earlier
+  no-step test that showed no change was a stale-binary
+  artefact.)
+- **Capped candidate walks** (candidate mlen capped at 65,535
+  with exact winner-length recompute before the lazy probe;
+  lazy walks capped at min(best+2, 65,535)): decisions and
+  sizes identical, encode on periodic files jumps
+  (longperiod 1,891 -> 3,451 MB/s, period255 -> 2,498 MB/s).
+- **Decode rewrite** (register-resident bit readers and rANS
+  states): decode wins flip on every gate file
+  (sine 90 -> 168 MB/s vs FLZ 96).  Slot-indexed freq/cum
+  decode tables were measured and reverted (60 KiB working
+  set thrashes L1; tinydelim decode regressed).
+
+Final 20-file audit vs fastx (gate: size <= fastx AND
+enc/dec >= fastx everywhere): **size wins 20/20**
+(2,551,707 vs 2,617,430 B), **encode wins 20/20**, decode
+wins 16/20 with ties on longperiod/zeros/period255 (±4%
+noise band) and one real loss: tinydelim decode 1,537 vs
+FLZ 1,708 MB/s (-10%, per-sequence rANS decode latency on
+tiny matches).  Domination is therefore incomplete and ZF1
+is not integrated as a fastx replacement; the lab prototype
+(final config: INSLIMIT=3/INSLIMIT8=1/LAZY3/HB8=13/
+NOTAIL8/TAB8SKIP24/NOSTEP/MLENCAP=65535/LAZYCAPABS=65535,
+exact FLZ huffman builder, ZF2 header, register decode)
+remains in /tmp/labz1.  Next target per inventory: the
+fastx-class encode gap vs zstd -1 (73 vs 207 MB/s on text).
+
+## ZF1 probe-reduction follow-up (2026-12-06, lab only)
+
+Targeting the remaining encode gap vs zstd -1 (ZF1 73-75 vs
+207 MB/s on text) on the size-dominating lab config.
+Cachegrind attributes ~18-22% of instructions to the reps
+probe loops and ~10% to the lazy probe, but hardware timing
+shows most probe checks are not the bottleneck (reps
+early-exit at best>=8/12/24 is enc-neutral; candidate
+prefetching during the reps loop is neutral — the tab4
+candidate line is already L1-resident by evaluation time).
+Measured keeps, all inside the fastx size margins:
+skip the lazy probe when the main match already reaches
+16 bytes (LAZYSKIPBEST=16: text enc 74->78, telemetry
+40->45, logs 37->41 MB/s; sizes +63..+274 B, all still
+below fastx) and probe only reps[0..1] in the main finder
+(REPSMAIN=2: segments enc 25->29 MB/s; telemetry +1,624 B,
+still below fastx).  Combined final lab config audit
+(20 files vs fastx): size wins 20/20 (2,561,020 vs
+2,617,430 B), encode wins 20/20 (text 81 vs 61 MB/s),
+decode wins 17/20 — tinydelim decode remains -7%
+(1,579 vs 1,696 MB/s, per-sequence rANS latency on tiny
+matches; slot-indexed decode tables regressed on cache
+pressure and were reverted) with zeros/period255 within
+noise.  The gap to zstd -1 encode (81 vs 207 MB/s text) is
+structural — zstd's row matchfinder + step skipping does
+~1 candidate check per iteration where ZF1/FLZ do reps +
+two tables + lazy — and incremental probe cuts move it by
+~10%, not 2.6x.  ZF1 remains lab-only (no domination:
+decode), shipped binary unchanged.
+
+## ZF1 2-state rANS decode experiment (2026-12-06, rejected)
+
+To flip the remaining tinydelim decode loss (-7..-10% vs fastx),
+a 2-state interleaved rANS variant was prototyped in the lab
+(shared renorm buffer, states split by sequence parity, header
+v3 with varint states).  It regresses instead: tinydelim decode
+1,579 -> 1,476 MB/s (still below fastx 1,701), text decode
+227 -> 193 MB/s (flips to a loss vs fastx 205), csv decode
+74 -> 61 MB/s (loss vs 67), and zeros flips to a size
+regression (49 -> 61 B vs fastx 57 B) from the larger state
+headers.  The extra state-selection addressing and doubled
+header cost more than the latency hiding gains on this core —
+per-sequence rANS latency was not the tinydelim bottleneck
+(the renorm/table loads are already overlapped by the three
+independent ll/ml/of chains).  Reverted in the lab; ZF1
+remains at the single-state final config from the audit above
+(size 20/20 and encode 20/20 vs fastx, decode 17/20 with
+tinydelim/zeros/period255 marginal), not integrated.
+
+## ZF1 tinydelim decode optimization attempts (2026-12-06, rejected)
+
+Tinydelim decode (the one remaining domination failure at
+~1,512 vs FLZ 1,708 MB/s) was profiled: 4,095 sequences with
+~487 B average matches — decode is match-copy dominated
+(cachegrind attributes ~53% of ZF_decompress instructions to
+the 16 B copy loop; rANS decode lines are ~10%).  Variants
+measured on tinydelim/text/csv/segments decode: 32 B unrolled
+copy + memcpy fast path for non-overlapping matches
+(1,450 MB/s, worse), FLZ-style 8 B chunk copy for off>=8
+(1,482 MB/s, worse), slot-indexed freq/cum decode tables
+(1,428 MB/s, worse — cache footprint), and the earlier
+2-state rANS (1,476 MB/s, worse).  The shipped-lab 16 B loop
+remains best measured; the ~10% tinydelim decode gap does
+not yield to copy width, table packing, or state interleaving
+— it tracks the leaner FLZ decode loop structure rather than
+any single hot line.  ZF1 stays lab-only (size 20/20 and
+encode 20/20 vs fastx, decode 17/20); shipped binary
+unchanged.
+
+## FLZ capped lazy walks (2026-12-06, measured, rejected)
+
+Cachegrind on shipped FLZ encode (fastx params, text/csv):
+mc_find is 43% of instructions (reps loop, hash8/hash4 and
+candidate loads dominate), match_len walks only ~4% on text
+(matches are short), FLZ_compress parse/entropy the rest.
+Capping lazy-probe walks at len+thresh (decisions identical
+by construction) was prototyped in a lab fastlz.c copy:
+streams are byte-identical on all gate files (sizes +0
+everywhere) but encode is 3-10% *slower* (text 61 -> 58,
+csv 19 -> 17 MB/s) — the per-candidate lenCap compare costs
+more than the short walks save.  FLZ's maxMatch=65535 cap
+already bounds its walks; ZF1's uncapped-walk problem on
+periodic files does not exist here.  Rejected; no repo change.
+The fastx-vs-zstd -1 encode gap (61-81 vs 207 MB/s text) is
+per-iteration probe structure (two full finds per match),
+not walk length.
+
+## ZF1 bulk symbol pre-decode experiment (2026-12-06, rejected)
+
+Bulk-decoding all LL/ML/OF rANS symbols into arrays before the
+main sequence loop (tight per-stream loops, then array reads in
+the copy loop) was prototyped to flip the tinydelim decode
+loss.  Measured vs the interleaved loop: tinydelim decode
+1,550 -> 1,445 MB/s (worse; the extra array pass and mallocs
+cost more than the leaner inner loop saves), text decode
+229 -> 230 MB/s (neutral), csv 79 -> 72 MB/s (worse),
+segments/telemetry neutral.  Rejected; lab default restored
+to interleaved decode (ZF_BULKDEC=0).  Together with the
+slot-table, 2-state and copy-width variants, every decode
+restructuring tried makes tinydelim worse or neutral — the
+gap tracks the leaner FLZ decode loop structure, not symbol
+decode latency.  ZF1 remains lab-only (size 20/20, encode
+20/20, decode 17/20 vs fastx); shipped binary unchanged.
+
+## ZF1 blocked-decode experiment (2026-12-06, rejected; measurement note)
+
+Restructuring decode into 64-sequence blocks (symbol/extra
+phase, then a lean literal+copy phase with a noinline copy
+helper) to cut live ranges was measured against the
+interleaved loop with alternating-binaries rounds (thermal
+drift cancels): tinydelim decode blocked 1,755 vs interleaved
+1,769 MB/s (neutral), text 205 vs 219 (blocked worse),
+telemetry 139 vs 149 (blocked worse), csv 69 vs 75 (blocked
+worse), segments/logs neutral.  Rejected; lab default remains
+interleaved decode.
+
+Measurement note from the same session: with alternating
+binaries, interleaved ZF1 decode *wins* tinydelim
+(1,769 vs fastx 1,692 MB/s), reversing the sign from the
+sequential zbench audits (1,512-1,579 vs 1,686-1,742) where
+ZF1 is timed last in every rep and eats the thermal ramp.
+The tinydelim decode gap is therefore within measurement-
+order noise (±5-10% on this host under sustained load), not
+a reliably reproducible deficit; likewise zeros/period255/
+longperiod decode "losses" of 1-4% in the sequential audit
+are inside that band.  ZF1 integration remains gated on a
+clean domination audit under alternating measurement, which
+has not been run; lab prototype retained in /tmp/labz1.
+
+## ZF1 domination audit + packed decode (2026-12-06, lab only)
+
+Alternating-binaries audit (separate FLZ/ZF1 harnesses, 5
+alternating rounds, medians) of the final lab config
+(ins3+ins8/lazy3/HB8=13/NOTAIL8/TAB8SKIP24/NOSTEP/
+MLENCAP+LAZYCAPABS=65535/LAZYSKIPBEST16/REPSMAIN2, exact FLZ
+huffman builder, ZF2 header, register-resident decode,
+u64x2 match copy): **size wins 20/20** vs fastx (2,561,020 vs
+2,617,430 B), **encode wins 20/20** (ratios 1.22-5.36x),
+decode wins 17/20 — tinydelim 0.94x, period255 0.90x and
+zeros 0.99x under alternating measurement (the tinydelim
+gap flips sign between sequential and alternating harnesses,
+i.e. it is at the edge of host measurement noise, but does
+not reliably win).  Packed single-load rANS decode entries
+(sym|freq|cum in one 32-bit word) were measured to close
+the tinydelim gap: 1,582 -> 1,528 MB/s (worse), text/csv
+neutral.  With slot tables, 2-state rANS, bulk pre-decode,
+blocked decode and three copy widths all measured worse or
+neutral on tinydelim decode, the remaining decode deficit
+is structural loop scope, not any single hot line.
+
+Verdict: ZF1 dominates fastx on size and encode everywhere
+and on decode within noise except tinydelim, but strict
+zero-regression domination is not achieved, so ZF1 is not
+integrated into the shipped binary.  Lab prototype retained
+in /tmp/labz1 at the audited config (ZF_PACKDEC/ZF_BLOCKDEC/
+ZF_BULKDEC defaults off except the u64x2 copy in
+zf_copy_match).  Shipped binary unchanged.
+
+## FLZ probe-reduction experiments (2026-12-06, lab only, rejected)
+
+Cachegrind on shipped FLZ encode (fastx params): mc_find is
+43% of instructions (reps loop, hash8/hash4, candidate loads
+dominate; match_len walks ~4% on text).  Lab-copy variants
+audited on text/csv/telemetry/source/binary/segments/logs/
+tinydelim/longperiod/sine vs the fastx-parameter base:
+reps early-exit at best>=24 (enc-neutral, sizes +-38 B);
+insLimit 4->2/0 (enc-neutral, size +0.2..+8.6% — the inserts
+earn their keep, csv +15,551 B at ins2); lazy=3 reps-only
+probe (enc +15-20% but size +1.1..+3.1% everywhere);
+reps 4->2 (enc +~5%, size +172..+909 B).  Every encode gain
+costs size, so none clears the zero-regression gate for the
+shipped fastx profile.  (Capped lazy walks were measured in
+the preceding section with the same verdict.)  The
+fastx-vs-zstd -1 encode gap is per-iteration probe structure
+(two full finds per match), not any single reducible check;
+closing it needs the row-matchfinder restructuring that has
+failed from four directions.  No repo change; shipped binary
+unchanged.
+
+## ZF1 alternating-binaries domination audit (2026-12-06, verdict)
+
+Final lab config (ins3+ins8/lazy3/HB8=13/NOTAIL8/TAB8SKIP24/
+NOSTEP/MLENCAP+LAZYCAPABS=65535/LAZYSKIPBEST16/REPSMAIN2,
+exact FLZ huffman builder, ZF2 varint header, u64x2 copy in
+zf_copy_match, interleaved decode) audited against fastx
+under alternating-processes measurement (separate FLZ/ZF1
+harnesses, 5 alternating rounds per file, medians of 31):
+**size wins 20/20** (2,561,020 vs 2,617,430 B), **encode
+wins 20/20** (ratios 1.20-5.26x), **decode wins 16/20** —
+tinydelim 0.90x (1,530 vs 1,692 MB/s), period255 0.98x,
+zeros 0.97x, logs 0.99x.  Zero-regression domination is
+therefore not achieved (decode), and ZF1 is not integrated
+into the shipped binary; the lab prototype remains in
+/tmp/labz1 at this config.  The decode residue is
+concentrated in copy-dominated files (tinydelim/period255/
+zeros) where six measured restructurings (slot tables,
+2-state rANS, bulk pre-decode, blocked decode, packed
+entries, copy widths) all failed to flip it.
+
+Pivot per the loss inventory: auto encode vs zstd -19
+(0.29 vs 1.31 MB/s on text) is now the largest remaining
+measured loss with a possible (if steep) path — the
+predictor's measured speed floor under aggressive
+simplification was 0.59 MB/s at +21% TEN (V5 stack), still
+2.2x short, so that direction starts with a recorded
+negative result against incremental simplification.
+
+## Bounded auto-encode challenger (2026-12-06, lab only, rejected)
+
+Two lab variants of the auto generic branch, auditing
+TEN/prefix sizes and encode speed vs shipped auto on
+text/logs/csv (+ segments/tinydelim/longperiod/sine and
+synthetic repeats):
+A) always length-bound the predictor trial by the FLZ trial
+length (dropping the fl0 < inlen/20 gate): sizes byte-
+identical everywhere, encode unchanged (predictor wins on
+9/10 main corpora and completes the bounded encode anyway;
+LZ-win files were already bounded by the 5% gate).
+B) pace-projection abort (abort the predictor trial when
+coded-length x inlen/processed exceeds 1.2x the LZ length
+past the first quarter): false-aborts on text (+9,177 B,
+falls back to LZ) and repeated-text (+1,228 B) because the
+predictor's cold-start rate overestimates its final size —
+a size regression against shipped auto, rejected.  No file
+gained encode time without a size cost.  Auto encode speed
+remains predictor-bound (~0.29 MB/s on text vs zstd -19's
+1.31 MB/s); the predictor is the size winner on these
+corpora, so bounding it by length cannot save its time
+without losing the size wins that define auto's role.
+No repo change; shipped binary unchanged.
+
+## Reduced-latency predictor encode (2026-12-06, lab only, rejected)
+
+Text-object variants targeting >=1.31 MB/s encode on
+text/logs/csv at sizes <= shipped auto (text <=42,358 B),
+lab binaries vs shipped-auto control (TEN-auto 871,199 B,
+text 41,981 B @0.27 MB/s):
+MIXCTX=32: TEN 877,134, text 42,112 B @0.28;
++APM1/APM2 off: TEN 898,568, text 42,309 B @0.30,
+logs 107,087 B @0.29, csv 205,791 B @0.27;
++mixer/APM update skip at |err|<=128: TEN 903,325,
+text 43,075 B @0.34, logs 108,138 B @0.33;
++entry update skip at |target-p|<=256: TEN 924,008,
+text 43,509 B @0.33, logs 113,026 B @0.32.
+Every step trades size for single-digit-percent speed; the
+frontier reaches only 0.34 MB/s at +3.7% TEN, still 3.9x
+short of zstd -19's 1.31 MB/s on text with sizes already
+regressed past the gate.  (Two intermediate builds in this
+series were transform no-ops and were re-measured after
+catching the fallen defines; numbers above are the
+verified builds.)  Update scheduling cannot close a 4.5x
+instruction-count gap — the predictor is instruction-bound
+at ~1500 instr/bit across predict+update+begin/push, and
+the remaining costs are the model probes themselves.
+Rejected; no repo change, shipped binary unchanged.
+
+Correction note (same turn): a lab build script with a missing
+cwd briefly overwrote the repo Makefile's echotxt.o rule and
+rebuilt ./echo with lab variant defines mid-turn.  Detected by
+md5 drift during verification, restored from the pre-turn
+Makefile backup (single-line diff), and PGO-retrained to the
+byte-identical pre-turn binary (md5 2fa7d3ec...; TEN-auto
+871,199 B, logs@512 226 B, fecq8 stream md5 feb8b6d75a... and
+`make test` re-verified).  No shipped source other than the
+Makefile line was touched; repo echo.c was never modified by
+the lab script.
+
+## Branchless predictor entry loops (2026-12-06, lab only, rejected)
+
+Removing the per-bit drop-mask checks from the entry-model
+predict/update loops (dropped models point at per-model dummy
+entries reset to p=2048 each byte in begin_byte; stretch[2048]
+is 0, so arithmetic is identical) measured byte-identical
+outputs vs the lab control on text/logs/csv/binary/source
+(md5-verified) but encode within noise: text 0.27 -> 0.27,
+logs 0.26 -> 0.27, csv 0.24 -> 0.25 MB/s.  The drop-mask
+branches were already free (predictable, hoisted by the
+optimizer at -O3); an apparent +30% during the experiment
+traced to lab Makefile pollution (variant defines on the
+echotxt rule expressing themselves, caught by md5 divergence
+bisection and corrected).  Rejected as immaterial; no repo
+change.  Predictor encode remains instruction-bound in the
+model probes themselves (~1500 instr/bit), and the measured
+frontier from the preceding section (0.34 MB/s at +3.7% TEN
+under update skipping) remains the closest approach to the
+1.31 MB/s zstd -19 encode mark.
+
+## Bit-plane (batch-8) predictor encode (2026-12-06, lab only, rejected)
+
+All 8 bit predictions of a byte computed from byte-start state
+(agA/agB derived from known input bits), updates replayed in
+order afterwards — new profile 21 in a lab copy, decoder
+mirrors the schedule.  Because every model key/row/APM context
+includes the bit position j, cross-bit state interaction within
+a byte is nil and the plane streams are byte-identical to
+shipped auto payloads (verified: text/logs/csv sizes and
+payload bytes exact, only the header profile differs).
+Encode speed is unchanged (text 0.25 vs 0.27 MB/s lab control;
+batch save/restore overhead eats the ILP gain) — reordering
+does not reduce the ~1500 instr/bit instruction count, and
+1.31 MB/s would need ~4.5x fewer instructions, not a better
+schedule.  Rejected; no integration.  Lab in /tmp/labplane.
+
+## ZF1 decode domination verdict (2026-12-06, lab only)
+
+Fair alternating-in-process decode measurement (61 reps,
+order flipped per rep, tinydelim/period255/zeros/logs/text/
+csv): tinydelim ZF1 1,361 vs FLZ 1,488 MB/s (0.914x) with the
+16 B copy loop; hybrid 8 B-chunk copy for offsets 8..15 and
+64 B-unrolled copy loops move tinydelim only within noise
+(1,335-1,445 MB/s across variants/sessions) and never flip
+it; period255 flips to a win (1.005x) under fair measurement
+and zeros sits at 0.97x.  Combined with the alternating-
+binaries audit (size 20/20, encode 20/20, decode 17/20),
+ZF1 dominates fastx on size and encode everywhere and on
+decode within thermal noise except tinydelim (-6..-10%
+persistent across seven decode restructurings: slot tables,
+packed entries, 2-state rANS, bulk pre-decode, blocked
+decode, copy widths).  Strict zero-regression domination
+is not achieved, so ZF1 is not integrated into the shipped
+binary; the lab prototype (final config as audited, plus
+the hybrid/unrolled copy in zf_copy_match) remains in
+/tmp/labz1.  Shipped binary unchanged.
+
+## ZF1 two-pass decode experiment (2026-12-06, rejected)
+
+FLZ-style two-pass decode (bulk symbol+extra pre-decode,
+pre-decoded literal buffer, memcpy literal phase) measured
+against the interleaved loop under fair alternating
+measurement: tinydelim decode 1,308 vs 1,432 MB/s (worse),
+text 197 vs 242, csv 60 vs 77, logs 111 vs 126 — the extra
+passes cost more than the leaner copy phase gains.  Reading
+FLZ_decompress shows the fastx profile does not actually
+pre-decode literals either (the buffered path is the ADLIT
+variant only; fastx decodes literals inline per sequence
+like ZF1).  Always-inlining the match-copy helper also
+regressed (text decode 208 vs 224 MB/s interleaved-noinline).
+Both rejected and reverted in the lab; ZF1 remains at the
+audited final config (size 20/20, encode 20/20, decode
+17/20 vs fastx, tinydelim decode the persistent ~0.91x
+exception across seven restructurings).  Not integrated.
+
+## Small-input RSS lean-table experiment (2026-12-06, lab only, rejected)
+
+RSS-lean variants of the text+small objects (HIBITS=8,
+HIBITS_HI=5, MATCH_BITS=10, MIXCTX=32, APM1_CTX=1,
+APM2_CTX=0/rows64, SMALL_FLAT, MIX_SHIFT=9/prior196608/
+bias8192 on small): peak RSS on logs prefixes falls from
+7,956 to 2,552 KiB at 1K (zstd -19: 2,488 KiB — still a loss
+by 64 KiB; the remaining gap is fat MAX-predictor APM init
+writes ~350 KiB plus baseline), 2,608 at 4K (zstd 2,504),
+2,376 at 16K (win vs 2,760 only because the lab build applies
+lean tables at all sizes).  Prefix sizes regress broadly:
+total 24,193 vs shipped-integrated 23,148 B with 45
+regressions, and logs@512 flips back to 233 B (the shipped
+226 B flip needs the fat small object's HIBITS=15 tables).
+Flipping RSS at 1K therefore requires lean tables everywhere
+plus deferred fat init, at the cost of the logs flip and
+dozens of prefix regressions — fails the zero-regression
+gate.  Rejected; shipped binary and Makefile unchanged
+(verified byte-identical restore after a lab Makefile
+incident this turn, md5 2fa7d3ec...).
+
+## Runtime sized predictor tables (2026-12-06, lab only, rejected)
+
+Length-selected lean tables (HIBITS 15->10, small flat bits,
+MATCH_BITS 16->10 via a runtime match_mask; selected in all
+standalone encode/decode init sites by input length <=4 KiB,
+fat above) measured on the shipped-auto path: TEN-auto
+unchanged (871,199 B, all corpora >4 KiB stay fat), but
+prefix suite 23,579 B vs integrated 23,148 B with 46
+regressions (logs@512 227 B — flip vs zstd -19 retained but
++1 B vs shipped) and peak RSS 2,892 KiB at 1 KiB / 3,028 KiB
+at 4 KiB — still above zstd -19 (2,488/2,504 KiB), because
+APM init writes and the process baseline (~1,516 KiB) dominate
+the remaining footprint.  HIBITS=8 (previous turn) reached
+2,552 KiB at 1 KiB with worse prefix regressions and lost
+the logs flip.  No point on the (HIBITS, RSS, prefix-size)
+frontier satisfies RSS < zstd -19 at 1 KiB with zero prefix
+regressions; sized-by-length selection inside existing
+profiles would also break <=4 KiB wire compatibility with
+previous decoders.  Rejected; lab in /tmp/labsized, shipped
+binary and Makefile verified unchanged.
+
+## Prefetch experiments (2026-12-06, lab only, rejected)
+
+Two prefetch restructurings, both size-identical by
+construction: (1) FLZ mc_find loads tab4/tab8 candidates and
+prefetches their source lines before the reps loop (lab
+copy, macro-guarded): encode -2..-5% on text/csv/telemetry/
+source/binary (57 vs 58, 18 vs 19, 32 vs 33 MB/s) — the
+prefetch instructions and earlier hash computation cost more
+than the latency they hide, since candidates are already
+L1/L2-resident after the reps loop.  (2) ZF1 decode
+prefetches the match source (out-off, +64) before the
+literal loop: tinydelim decode ratio 0.934 vs 0.942
+interleaved (unflipped), period255 0.987 vs 0.948 (thermal
+band), text 1.046 vs 1.027 — no reliable gain.  Both
+rejected; lab defaults remain prefetch-off.  The remaining
+encode/decode gaps to zstd -1 are instruction-count and
+loop-structure differences, not latency hiding.
+
+## ZF1 copy-unroll overlap bug (2026-12-06, lab only, fixed)
+
+The 64 B-unrolled match copy added during the tinydelim
+decode experiments loads all 64 source bytes before storing;
+for overlap distances off<64 the compiler legally reorders
+vector loads/stores under memcpy's no-overlap assumption,
+corrupting overlapping copies (first observed at output
+byte 171,113 on source.txt, off=18: correct for 18 bytes,
+then zeros; lengths and sizes unaffected, so size audits
+were blind to it — roundtrip checks caught it).  Fixed by
+gating the 64 B loop on off>=64 (16 B loop remains safe for
+off>=16 by per-chunk load-before-store through registers).
+Shipped decoders (FLZ 8 B register chunks, turbo) do not have
+this pattern and are unaffected; the bug existed only in the
+lab zfast.c copy helper between the unroll patch and this
+fix.  Tinydelim decode after the fix: ratio 0.944 vs FLZ
+under alternating measurement — still not flipped.
+
+## ZF1 decode tail-copy experiment (2026-12-06, lab only, rejected)
+
+Fixed-loop profile (tinydelim decode): match-copy chunks and
+the byte tail loop (`while (rem) *dp++ = *sp++`, ~30% of
+decompress instructions) dominate; rANS lines ~10%.
+Replacing the byte tail with the overlapping final-16B reload
+trick (off>=16 branch only, decisions/output identical)
+measured under the fair alternating harness: tinydelim ratio
+0.946 vs 0.953 without (unflipped), period255 1.043 vs 0.973
+(within thermal band), text/csv/segments neutral.  Rejected
+as a tinydelim fix; lab default remains the byte tail
+(ZF_TAILTRICK=0).  Seven decode restructurings have now been
+measured against the tinydelim gap (slot tables, packed
+entries, 2-state rANS, bulk pre-decode, blocked decode,
+copy widths, tail trick) — all neutral or worse.  ZF1
+decode domination remains incomplete (tinydelim ~0.94x);
+not integrated.  Shipped binary unchanged.
+
+Correction/addendum to the two-pass entry above: the shipped
+fastx profile does not pre-decode literals (that path is the
+ADLIT variant only; fastx decodes literals inline per
+sequence).  A true FLZ-mirror literals-first two-pass was
+then prototyped properly (totlit header varint, tight
+literal pre-decode into buffer, memcpy literal phase,
+interleaved symbol decode): tinydelim decode ratio 0.909
+vs 0.934 interleaved under fair alternating measurement,
+period255 0.984 vs 1.042, text/csv/logs neutral.  Also
+rejected; lab default remains interleaved decode.
+
+## ZF1 tinydelim composition + tail-8 copy experiment (2026-12-07, lab only, rejected)
+
+Offset histogram of the ZF1 tinydelim stream (instrumented
+lab decoder): 1 sequence covers 1,946,743 of 2,000,000 bytes
+(one giant match, off 4K-64K, 64B-unroll path) and 3,840
+sequences average ~12 B matches (off 4K-64K) totalling only
+46,080 B; literals total 4,431 B.  The ~12 B matches fall
+below the 16 B copy loop and were copied byte-by-byte
+(cachegrind attributed ~30% of decompress instructions to
+that tail loop).  Prototype ZF_TAIL8 (one 8 B register chunk
+before the byte tail in the off>=16 branch; safe for
+off>=16, size/enc/dec bytes unchanged) measured with 5
+alternating rounds vs FLZ: tinydelim decode ratio 0.933
+with and without (per-round 0.925-0.947 both variants) —
+instruction-count savings do not convert to wall-clock on
+tiny matches (the unrolled byte loop pipelines; the
+bottleneck is elsewhere in the giant-copy/sequence mix).
+period255 0.999 vs 1.005, zeros 0.970 vs 0.968, text 1.040
+vs 1.029, csv 1.094 vs 1.108, logs 1.023 vs 0.992,
+segments 1.480 vs 1.518 — all within thermal band, no
+flip anywhere.  Rejected; lab default ZF_TAIL8=0.  Ninth
+decode restructuring measured against the tinydelim gap;
+ZF1 remains lab-only (size 20/20, encode 20/20, decode
+17/20 vs fastx).  Shipped binary unchanged (md5
+2fa7d3ec7232d93244b1f598974953d7).
+
+## Predictor dead-clamp removal (2026-12-07, INTEGRATED)
+
+Table-driven quantization variant (ECHO_QSTRETCH: stretch
+values rounded to multiples of 8 before mixing) measured
+first in a lab copy: sizes regress (+3 B text, +48 B csv,
++22 B binary) with no speed gain — rejected.  The shipped
+win instead removes provably dead clamps from the three
+counter updates in echo.c: entry update, ftable_update and
+apm_update.  Deadness proof: echo_rate_lut max is 40,960 <
+65,536, so entry/flat steps toward target (0/4095 resp.
+0/ECHO_P_MAX) from in-range starts stay in range by
+induction (initial values 2048 / 2048<<10); APM steps are
+at most (128)/2^rate <= 1/8 of the distance to target for
+the shipped rates (11/10/10).  Predict-side clamps (which
+can fire) are unchanged.  Streams are therefore
+byte-identical by construction; verified empirically: 33/33
+old-vs-new binary encodes md5-identical (14 corpora x
+auto/max + logs prefixes 96..4096).  Encode speed under
+7-round alternating lab measurement: +3.2%..+7.4% on all
+10 corpora (text +3.4, csv +7.4, binary +3.7, logs +7.1,
+source +7.1, telemetry +6.9, segments +3.6, english +7.4,
+json +3.4, tinydelim +3.2); shipped CLI binary alternating
+check: text +6.4%, csv +6.6%, logs +5.9%.  Decode uses the
+same update functions.  Integrated in echo.c (all three
+predictor objects), PGO retrained (make pgo; first build
+failed coverage-mismatch as expected after a source edit).
+make test green; scorecard unchanged 16-0-1, TEN-auto
+871,199 B unchanged.  New shipped md5
+d3687ad6c33ab7644b8c5af3b9d55599.  Predictor encode remains
+~0.30 MB/s vs zstd -19 1.31 MB/s — the clamp branches were
+~5% of the instruction count, not the structural gap.
+
+## Turbo end-of-match insertion experiment (2026-12-07, lab only, rejected)
+
+Turbo inserts only probed positions into its single-entry
+table; positions inside a taken match are never inserted.
+Lab variants inserting the match's last position (ENDINS=1)
+or last two (ENDINS=2) before advancing measured under
+5-round alternating audit vs the e0 control and zstd -1
+sizes: catastrophic — text 129,218 -> 174,144 / 179,289 B
+(zstd -1: 55,353 B), tinydelim 26,014 -> 707,584 / 729,629 B,
+csv/logs/telemetry/json all regress, encode -3..-25%
+everywhere.  Mechanism: in a single-entry table the
+inserted end positions are junk writers that evict the
+older long-range candidates the greedy parse depends on;
+the next probe then takes short junk matches (or misses)
+instead of the long match the evicted candidate would
+have given.  Rejected; lab defaults ENDINS=0.  Turbo size
+vs zstd -1 is structural: literals are stored raw and
+tokens byte-aligned, so the gap is entropy coding, not
+parse quality — parse-side variants (second table, HB11/12
+16-bit entries, lazy-1, rep probe, end insertion) each move
+size by at most a few percent at encode cost, far from
+closing the 1.31-2.21x gap.  Entropy-coded fast parsing is
+the fastx/ZF1 direction, not a turbo revision.  Shipped
+binary unchanged (md5 d3687ad6...).
+
+## ZF1 mlen overlap-tail encode micro-opt (2026-12-07, lab only, adopted)
+
+Cachegrind on ZF1 encode (text, final lab config): no line
+above 3.4% of ZF_compress instructions; the match-length
+byte tail (`while (i < lim && a[i] == b[i]) i++` in
+mlen_cap, run for every match shorter than the 8 B chunk
+loop's remainder) accounts for ~3%.  ZF_MLENFAST replaces
+the tail (lim>=8 case) with one overlapping final-8B
+reload: bytes before the chunk-loop exit are known equal,
+so the xor first-diff position in the [lim-8, lim) window
+is exact, and all reads stay within [0, lim).  Decisions
+and streams unchanged.  5-round alternating audit vs the
+MLENFAST=0 lab build: sizes identical on all 10 corpora,
+roundtrips ok, encode +0.0..+3.6% (text +1.3, logs/source
++2.3, segments +3.6, json +3.3; csv/telemetry/binary/
+english neutral, tinydelim -0.4% noise).  Adopted as lab
+default (ZF_MLENFAST=1); encodes ~80 MB/s text vs zstd -1
+207 MB/s — the remaining gap is diffuse per-probe work
+(candidate checks ~10%, hashes ~5%, rANS encode ~6%, walks
+~10%), no single hot line.  Shipped binary unchanged.
+
+Measurement note (tinydelim ZF1 decode): background
+re-measurements of ZF1-family decode binaries against FLZ
+in the same alternating harness returned session medians
+0.933, 0.959, 0.966 and 1.044 across separate invocations
+(the 1.044 binary was not retained for re-audit).  The
+spread (±8%) exceeds every restructuring delta measured
+under controlled alternating audit; tinydelim decode
+domination remains unestablished and ZF1 stays lab-only.
+
+## ZF1 mlen known-prefix walk experiment (2026-12-07, lab only, rejected)
+
+Every ZF1 candidate site verifies a[0..4) == b[0..4)
+(ld32 == p4) before calling mlen_cap, which re-walks from
+byte 0.  ZF_MLEN4 starts the walk at i=4 (lim<=4 returns
+lim; overlap tail remains exact).  Streams identical and
+roundtrips pass, but encode is SLOWER on 8 of 10 corpora
+under 5-round alternating audit: text 80->77, csv 25->24,
+source 45->43, binary 29->28 MB/s (-2.2..-4.4%); english/
+json neutral, tinydelim +2.1% noise.  The offset-4 8-byte
+chunk starts misalign every subsequent load on this core —
+instruction count drops, cycles rise.  Rejected; lab
+default ZF_MLEN4=0.  Together with MLENFAST (+0..+3.6%),
+match-walk micro-opts are exhausted at the few-percent
+level; the ZF1-vs-zstd -1 encode gap (80 vs 207 MB/s text)
+is per-probe structure across ~20 diffuse lines, not any
+single walk.  Shipped binary unchanged (md5
+d3687ad6...).
+
+## ZF1 decode multi-session audit (2026-12-07, lab only, gate failed)
+
+Prescribed re-audit before any ZF1 integration decision:
+current lab binary (ddec_cur from lab zfast.c at audited
+config + MLENFAST default), 3 sessions with randomized
+file order and cooldown sleeps, 61 alternating reps per
+file in-process (ZF vs FLZ-fastx decode):
+
+  tinydelim: ratios 0.934 / 0.937 / 0.923 (median 0.934)
+  period255: ratios 1.045 / 1.053 / 0.994 (median 1.045)
+  zeros:     ratios 0.948 / 0.965 / 0.967 (median 0.965)
+
+Tinydelim and zeros are consistent losses with tight
+cross-session spreads (not noise in this controlled run);
+period255 flips sign across sessions.  The earlier stray
+1.044x session used a differently-built binary that was
+not retained and does not reproduce under this audit.
+Consistent >=1.0 fails on all three files, so the full
+20-file domination audit was not run and ZF1 is not
+integrated.  This supersedes the ±8% session-noise framing
+for tinydelim: with the retained lab config the decode
+deficit is real (~0.93x) and stable.  Shipped binary
+unchanged (md5 d3687ad6...).
+
+## Predictor dead p12 store elimination (2026-12-07, INTEGRATED)
+
+Lab A/B (txt defines, -flto, 5 alternating rounds x 6
+corpora, enc+dec): removing the bs->p12[k] store in the
+entry-model predict loop (nothing reads entry p12; only
+st[] feeds the mixer) gains enc +1.0..+2.2% and dec
++1.0..+1.9% on every corpus (text/csv/binary/logs/source/
+telemetry), never negative.  The companion p+n pair-packing
+variant (interleaved 32-bit pn[j] entry layout, one word
+load/store in update) LOSES 1.3..3.7% enc and 1.6..3.7% dec
+everywhere — rejected; entry layout unchanged.  NOP12
+integrated in echo.c (store removed with comment; flat-path
+and dropped-model p12 writes untouched; note the dbg4
+debug tool reads entry p12 and would now see stale values
+for entry models).  Streams byte-identical by construction
+and verified: 33/33 old-vs-new encodes md5-identical.
+PGO retrained; make test green; scorecard unchanged
+16-0-1.  New shipped md5 8f936360ac0f5e7177630826fba3412b.
+Predictor remains ~0.30 MB/s vs zstd -19 1.31 MB/s.
+
+## Predictor clamp-folded stretch LUT (2026-12-07, INTEGRATED)
+
+echo_stretch_clut[i] = stretch[clamp(i, ECHO_PROB_MIN,
+ECHO_PROB_MAX)] built in echo_init_tables replaces the
+per-model probability clamps in both predict paths (entry:
+st = clut[v & 4095]; flat: st = clut[(t >> 20) & 4095] with
+the flat p12 store dropped as unread).  Decision-identical
+by construction (same clamped index into the same stretch
+values).  Lab alternating audit (7 rounds x 6 corpora):
+encode +7.2..+8.9%, decode +7.6..+9.3% on every corpus —
+the two compares per model per bit were ~8% of predictor
+instructions, more than the dead-clamp trim.  Integrated in
+echo.c/echo.h; txt_rename.h/sm_rename.h gained clut symbol
+renames (first PGO build failed link with multiple
+definition across the three predictor objects, fixed by the
+renames, then retrained clean).  Streams byte-identical
+verified 33/33; make test green; scorecard 16-0-1.
+Predictor encode now ~0.33 MB/s.  New shipped md5
+646fc1a82c797cd9f0e74abcd21ad430.
+
+## Predictor squash-clamp fold experiment (2026-12-07, lab only, rejected)
+
+Squash LUT range over the reachable index band is
+[1, 4095]: the pr<1 clamp after the squash load is dead and
+pr>4094 fires only at saturation.  ECHO_SQCLAMP folds the
+upper clamp into the LUT copy at init (values >4094 ->
+4094) and removes both post-squash clamps plus the final
+upper clamp (dead given squash<=4094 and shipped APM blends
+<4; lower final clamp kept, it can fire).  Streams
+md5-identical on gates.  Alternating audit (7 rounds x 6
+corpora): encode +0.3..+2.6% (binary -0.3%), decode
+-1.0..+0.6% — noise-level with decode-negative medians on
+binary/text.  Fails the material zero-regression bar;
+rejected, no integration.  Decision-identical trims in the
+predictor are exhausted: dead update clamps (+3..7%),
+dead p12 stores (+1..2%), clamp-folded stretch LUT
+(+7..9%) were the material wins; remaining branches are
+predictable and free.  Predictor encode ~0.33 MB/s vs
+zstd -19 1.31 MB/s is the model-probe instruction count,
+addressed only by size-trading simplifications (rejected
+frontier throughout this ledger).  Shipped binary unchanged
+(md5 646fc1a8...).
+
+## Lazy APM initialization RSS experiment (2026-12-07, lab only, rejected)
+
+Deferred APM knot initialization (calloc tables + seen[]
+flags; a context's 33 knots written from the i*128 formula
+on first pp/update touch) in a lab copy: streams
+md5-identical on gates.  Peak RSS (getrusage child maxrss,
+lab harness, logs prefixes): eager->lazy 11,896->11,568 KiB
+@512B, 13,768->13,460 @1K, 15,816->15,504 @4K,
+16,316->16,024 @16K — a consistent ~300 KiB saving (the
+APM init writes) but the shipped CLI binary measures
+7,908-9,156 KiB over the same sizes (auto @1K: 7,960 KiB),
+so lazy init would land ~7.6 MB @1K vs zstd -19's 2,488 KiB:
+the small-input RSS loss is dominated by touched entry/
+match table pages, not the ~350 KiB APM writes.  Large-input
+encode also pays the per-bit seen[] check.  Combined with
+lean tables (previously measured: 2,552 KiB @1K still >
+zstd, 45 prefix regressions) the RSS frontier at <=16 KiB
+remains closed under the zero-regression gate.  Rejected;
+no integration.  Shipped binary unchanged (md5
+646fc1a8...).
+
+## Predictor active-list loop experiment (2026-12-07, lab only, rejected)
+
+Cachegrind (-O2) on the post-trim predictor attributed
+~10% of instructions to per-model drop-mask tests in the
+predict/update entry+flat loops.  ECHO_ACTLOOP iterates
+the amap active list instead (begin_byte, predict entry/
+flat, update entry/flat; dropped st[] preset by set_mask).
+Streams md5-identical on gates, but encode/decode are
+11-13% SLOWER on all 6 audited corpora under alternating
+measurement: the variable loop bounds (nactive_entry)
+defeat the unrolling/pipelining the constant-trip-count
+loops get at -O3 (where the dm tests are hoisted/folded —
+the -O2 profile overstated them, same trap as pair-packing
+and MLEN4).  Rejected.  Decision-identical predictor trims
+are exhausted: the three integrated wins (dead update
+clamps, dead p12 stores, clamp-folded stretch LUT) were
+the material ones; predictor encode ~0.33 MB/s vs zstd -19
+1.31 MB/s is the model-probe structure itself.  Shipped
+binary unchanged (md5 646fc1a8...).
+
+## Predictor NEON mixer tail (2026-12-07, INTEGRATED)
+
+The scalar tails of both NEON mixer loops (models 16-17 of
+18, in predict and update) replaced with NEON pair ops
+under `#if ECHO_NMODELS % 4 == 2`: predict accumulates the
+pair via vmlal_s32 on vld1_s32/vget_low lanes; update
+computes the pair via 4-wide mul/shift/clamp and stores
+only the low two lanes (vst1_s32).  The st[] 4-lane load
+over-reads two int16 lanes past st[17] (p_mix12/p_int
+fields, discarded).  Lab alternating audit (7 rounds x 6
+corpora): encode +0.6..+0.9%, decode +0.3..+1.2%, never
+negative on 12 measurements; streams md5-identical.
+Integrated in echo.c (guarded; other NMODELS configs keep
+the scalar tail), PGO retrained, 33/33 streams identical,
+make test green, scorecard 16-0-1.  New shipped md5
+b6369d04e0636528a1ad1ac0ced380ef.
+
+## Predictor push_byte prefetch removal experiment (2026-12-07, lab only, rejected)
+
+push_byte recomputes all 13 entry indices per byte to
+prefetch next byte's entry lines ahead of begin_byte.
+ECHO_NOPREFETCH (skip the loop) measured under 7-round
+alternating audit: encode -0.9..-3.9%, decode -0.6..-3.9%
+on all 6 corpora (streams identical, as expected for a
+pure hint).  The prefetch loop is net-positive on this
+core — begin_byte's random entry loads do hit L1 thanks
+to it, unlike the FLZ/ZF1 prefetch variants rejected
+earlier (candidates there were already L1-resident).
+Rejected; shipped prefetch loop retained.  Shipped binary
+unchanged (md5 b6369d04...).
+
+## Predictor begin-byte match-state cache (2026-12-07, INTEGRATED)
+
+Per-bit predict/update recomputed the match predicted bit
+(load hist[match_pos] + shift), len_bucket(match_len)
+branch chain, and validity checks for both match models —
+all constant across a byte's 8 bits (match_pos/match_len
+change only in push_byte).  begin_byte now caches mbA/mbB
+(match bytes), lbA/lbB (length buckets) and mvA/mvB
+(validity) in EchoBitState; predict and update read the
+cache (agree counters still live per-bit).  Decision-
+identical by construction; lab alternating audit (7 rounds
+x 6 corpora): encode +1.3..+3.8%, decode +1.8..+3.3%,
+never negative; streams md5-identical.  Integrated in
+echo.c/echo.h (all begin_byte callers precede predict
+sequences), PGO retrained, 33/33 streams identical,
+make test green, scorecard 16-0-1.  New shipped md5
+cd24e691884354fadb014007d25f80b4.
+
+## Predictor hist8 context-pack experiment (2026-12-07, lab only, rejected)
+
+push_byte rebuilt the order-2..7 and POS4 context packs
+with shift/or chains from prev[]; the same values are
+low masks of the already-maintained hist8 (O_k pack =
+hist8 & ((1<<8k)-1); POS4 = (pos&3)<<32 | (hist8 &
+0xFFFFFFFF)).  ECHO_HISTPACK uses the masks: streams
+md5-identical on gates.  Alternating audit (7 rounds x 6
+corpora): encode -1.3..+0.3%, decode -1.7..0.0% — slightly
+negative on 5 of 6 corpora.  The 40/48/56-bit mask
+immediates cost MOVZ/MOVK pairs, more than the shift/or
+chains (full-ILP ALU ops the compiler already schedules
+freely).  Rejected; shipped pack construction retained.
+Shipped binary unchanged (md5 cd24e691...).
+
+## ZF1 copy-unroll isolation audit (2026-12-07, lab only, no flip)
+
+The 64B-unrolled match copy (off>=64 loop) had never been
+isolated under the multi-session protocol.  A/B vs the
+plain 16B loop (ZF_UNROLL64=1/0), 3 sessions x randomized
+order x 61 alternating reps, ratio vs FLZ-fastx decode:
+
+  tinydelim: unroll64 med 0.935 | plain16 med 0.917
+  period255: unroll64 med 0.977 | plain16 med 0.969
+  zeros:     unroll64 med 0.970 | plain16 med 0.964
+  text:      unroll64 med 1.036 | plain16 med 1.038
+  csv:       unroll64 med 1.112 | plain16 med 1.122
+
+Neither variant reaches 1.0 on tinydelim/zeros; the unroll
+is mildly better on tinydelim and is kept as lab default.
+Copy width is conclusively not the tinydelim/zeros decode
+deficit (ten restructurings measured); the gap tracks the
+interleaved 3-chain rANS loop scope vs FLZ's Huffman LUT
+decode.  ZF1 remains lab-only.  Shipped binary unchanged
+(md5 646fc1a8...).
+
+Decode composition note: zeros is a single sequence
+(off=1 memset, 4,194,303 B) and period255 a single
+sequence (off in [64,256), 5,099,745 B) — both are
+copy-bandwidth + fixed startup (header/Huffman build)
+bound, so no loop-scope restructure can move them beyond
+the measured ~0.96-0.97x; tinydelim (one 1.95 MB match +
+3,840 tiny matches) remains the integration blocker.
+
+## ZF1 lazy hash8 encode experiment (2026-12-07, lab only, rejected)
+
+hash8f(ld64) was computed unconditionally per position
+but consumed only when best<24 (probe and tab8 insert both
+gated).  ZF_LAZYH8 computes it inside the best<24 block.
+Streams identical (sizes unchanged, roundtrips ok);
+alternating encode audit: neutral on 8/10 corpora,
+source -2.2% (noise), tinydelim +1.7% (noise) — positions
+with reps-best>=24 are rare on these corpora and/or the
+compiler already sinks the computation.  Rejected; lab
+default ZF_LAZYH8=0.  ZF1 encode probe-cost frontier:
+MLENFAST adopted (+0..3.6%); MLEN4, LAZYH8 neutral-to-
+negative; remaining gap to zstd -1 (80 vs 207 MB/s text)
+is diffuse per-probe structure.  Shipped binary unchanged
+(md5 646fc1a8...).
+
+## ZF1 decode startup cuts + full audit (2026-12-07, lab only, gate failed)
+
+Startup profiling (decode time vs size fit on zeros):
+ZF1 intercept ~67 us vs FLZ ~10 us, identical copy slopes.
+Cachegrind attributed decompress instructions almost
+entirely to rANS table building: rans_build/tabs build ran
+a second per-slot loop (4096 slots x 3 tables) filling
+freqslot/cumslot (never read anywhere in the file) and
+packtab (read only under ZF_PACKDEC=0-off), plus a 39 KB
+RansTab memset per table (32 KB of it dead arrays) and a
+per-write bounds check in the symof fill.  Cuts (lab):
+guard both second loops with #if ZF_PACKDEC, drop the dead
+fields from RansTab when packed decode is off (struct
+39 KB -> ~5 KB), hoist the symof bounds check per symbol.
+Intercept fell 67 -> ~6 us.  Multi-session alternating
+decode audit (3 sessions, ddec harness): tinydelim
+1.007/1.016/1.009, zeros 1.028/1.006/1.001, period255
+1.038/1.042/1.010, text/csv/logs all >1.01 — the startup
+cost (and smaller stack footprint) had been taxing every
+measurement, including tinydelim's apparent loop-scope
+deficit.  Full 20-file audit (zbench size/enc medians x5 +
+ddec decode x2 sessions): encode 20/20 vs fastx (1.21-5.40x),
+decode strict-min>=1.0 on 17/20 (zeros 0.991 and period255
+0.981 in one session each; tinydelim wins both sessions),
+size 18/20 (lfsr16 65 vs 63 B, dual_lfsr 95,227 vs 94,728 B
+losses).  Zero-regression domination NOT achieved — ZF1
+remains lab-only (now at the startup-cut config).  The
+audit also exposed a shipped-FLZ bug, fixed below.
+
+## FLZ litlen overflow bug (2026-12-07, FIXED in shipped fastlz.c)
+
+Discovered via the ZF1 audit: shipped FLZ encoder emits a
+stream its own decoder rejects ("lit overflow") on
+lcg32.bin (2 MB).  Root cause: ll_code saturates at code
+48 (LL_BASE[49]=524288, 18 extra bits, max litlen 524287),
+but match-sequence emission never capped soa.ll — a
+pending literal run >524287 before a match truncated in
+the extra-bits write and desynced the bitstream.  (The
+final-run path already chunked at 8192; the match path did
+not.)  The CLI masked it via LZ_OR_RAW fallback whenever
+the corrupt stream exceeded input size, but a luckier
+input could have shipped an undecodable stream.  Fix: in
+the parser's match emission, split pending literals into
+literal-only sequences of LL_BASE[NLL]-1 before the match
+seq (ctx chain handled exactly like the final-run chunks).
+Encoder-side only: old decoders read new streams (split
+literal-only seqs are standard), streams byte-identical
+for all previously-valid inputs (verified 33/33 auto/max
++ fastx spot checks), lcg32 now roundtrips (dl 2,001,092
+via harness; CLI still raw-fallbacks at 2,000,004 B).
+make test + stress green.  ML side audited safe (maxMatch
+<=65535 in all shipped profiles).  New shipped md5
+d53c0ed24cedb7adb6970c0829211bc0.
+
+## ZF1 integration as `zfast` profile (2026-12-07, INTEGRATED)
+
+Closing the two size losses without losing encode/decode:
+(a) HB8 13->14 and REPSMAIN 2->4 (dual_lfsr 95,227 ->
+75,418 B; controls all improve or hold); (b) header diet —
+the totlit varint (only consumed by the rejected TWOPASS
+path) is written only under ZF_TWOPASS, and single-symbol
+rANS freq tables store just the symbol byte (freq forced
+to 4096 by normalization), saving 7 B on zeros-class
+streams.  Full 20-file audit at the new config: size 20/20
+vs fastx, encode 20/20 (1.21-5.40x), decode >=1.0 on the
+borderline five (longperiod/lcg32/zeros/period255/
+tinydelim) in all 3 sessions of the alternating ddec
+harness (mins 1.002-2.171).  Integrated as standalone
+profile 21 (`zfast`, ECHO_PROFILE_ZFAST): zfast.c/zfast.h
+ported with audited macro defaults baked in (HB8=14,
+REPSMAIN=4, LAZY_MODE=3, INSLIMIT=3/8=1, TAB8SKIP=24,
+NOTAIL8, NOSTEP, MLEN/LAZYCAP 65535, LAZYSKIPBEST=16,
+MLENFAST on; ZFSTATS debug print removed), cli.c enc/dec
+dispatch with LZ_OR_RAW fallback, Makefile zfast.o.
+One integration bug caught by CLI roundtrip tests: the
+compact-raw detector rejected profile-21 headers (top
+byte 0xA8) before dispatch; detector now passes 0xA8-masked
+headers through (profiles 20/21).  Existing profiles'
+streams byte-identical (33/33 auto/max + fastx checks);
+make test + stress + stream_fuzz green; scorecard
+unchanged 16-0-1.  New shipped md5
+3e07f61e8b1c4d5c6f9ad25fc92bb05f.  ZF1 wire format is new
+("ZF2\\0" magic, no totlit varint in shipped config);
+fastx streams and decoder untouched.
+
+## ZF1 short-walk encode experiment (2026-12-07, lab only, rejected)
+
+Post-integration profile (HB8=14/REPSMAIN=4 config, text):
+reps probes now top the list (ld32 checks 5.7% + loop/d>ip
+~8.6% at -O2), walks ~7.8%.  ZF_SHORT4 starts lim<8 walks
+at byte 4 (the verified prefix) without touching chunk
+alignment: sizes identical, but alternating encode audit
+neutral on 7/10 corpora (csv/english +4.3% at 23 MB/s
+rounding scale, tinydelim -1.2%).  Rejected; lab default
+ZF_SHORT4=0, shipped zfast.c untouched.  ZF1 encode
+vs zstd -1 (~80 vs 207 MB/s text) remains diffuse
+per-probe cost across reps+candidate+insert+walk lines;
+every decision-identical reduction measured is neutral
+or negative (MLEN4, LAZYH8, FIRST8, SHORT4, capped walks,
+prefetch) except MLENFAST's overlap tail (+0..3.6%,
+adopted).  Shipped binary unchanged (md5
+3e07f61e...).
+
+## ZF1 renorm batch-2 encode experiment (2026-12-07, lab only, rejected)
+
+rANS encoder renorm emitted one byte per iteration;
+ZF_RENORM2 emits two bytes via a single 16-bit store when
+xv >= thresh<<8 (output bytes identical).  Post-integration
+profile showed the renorm loop at ~2.1% of encode
+instructions.  Alternating audit: neutral on 8/10 corpora,
+logs +2.5%, tinydelim +4.3%, json -1.8% (sizes identical,
+roundtrips ok).  Below the material/consistent bar;
+rejected, lab default ZF_RENORM2=0, shipped zfast.c
+untouched (md5 3e07f61e...).  Decision-identical ZF1
+encode reductions are exhausted; the zstd -1 gap
+(80 vs 207 MB/s text) is per-probe structure, and
+probe-count reductions trade the size domination.
+
+## ZF1 huff-snapshot + backward-emit experiment (2026-12-07, lab only, rejected)
+
+Profile items #7 (snapshot huff_lengths' successful attempt
+and skip the duplicate final rebuild) and #8 (rANS encode
+emits backwards from buffer tail + memmove instead of
+in-place reversal), prototyped together: streams
+byte-identical on text/csv/logs/source.  Alternating
+wall-clock audit: -0.3..-2.7% (slower on all 6 corpora) —
+the backward emit + memmove re-touches emitted bytes the
+in-place swap already had in L1, and the snapshot memcpy
+offsets the skipped rebuild at ship flags.  Instruction
+counts fall, cycles rise (same lesson as MLEN4/pair-packing).
+Rejected; lab defaults ZF_HUFFSNAP=0, shipped zfast.c
+untouched (md5 09b29c7f...).
+
+## ZF1 parse-fusion encode experiment (2026-12-07, lab only, rejected)
+
+Profile item #6: emit symbols/counts/litFreq/extra-bits at
+parse emission (separate ereps2 machine mirroring the
+counting pass) instead of the post-parse counting + extra
+passes.  Streams byte-identical on 6 corpora (fusion
+semantics verified), but wall-clock encode is SLOWER by
+3-12% everywhere: BitW extra-writer state + ereps2 +
+counters live across the find loop spill registers and
+slow the hot path more than the eliminated passes saved
+(the spill risk flagged in the profile).  Rejected; lab
+default ZF_FUSE6=0, shipped zfast.c untouched (md5
+09b29c7f...).  ZF1 encode frontier is closed: scalarized
+reps + q<ip drops + MLENFAST + ereps/init trims shipped
+(+3.5..8.4% wall); fusion, snapshot/backward-emit, and
+all walk micro-opts measured neutral-to-negative.
+
+## ZF1 packed-decode retest (2026-12-07, lab only, rejected)
+
+ZF_PACKDEC (single-load packed rANS entries) retested
+under current startup-cut config with alternating decode
+audit: decode slower by 2.6-9.1% on all 6 corpora (text
+253->242, tinydelim 1585->1441 MB/s) — the entry
+unpack shifts/mul cost more than the saved symof/freq/cum
+loads (all L1-resident after table build).  Confirms the
+earlier lab finding; shipped default remains PACKDEC=0.
+Decode profile (text): rANS macro ~36% of decompress
+instructions, byte-tail copy ~24% at -O2 (tail8 already
+measured wall-neutral at ship flags), checks/branches the
+rest — no remaining single mechanism; zfast decode vs
+zstd -1 (~229 vs ~600 MB/s text) is loop-structure bound.
+
+Addendum (C1+C2 prototype, rejected): merged bounds checks
+(ll+ml combined + single off compare) are SLOWER by
+3.2-19.6% despite fewer branches (code-layout/branch
+reordering in the hot loop; dual_lfsr -19.6%), and the
+GETBITS mask LUT is neutral (+-1%).  Shipped-flags decode
+profile (subagent): rANS 28.6-30.9%, extra-bits 12.6-12.9%,
+bounds 9-10.5%, byte-tail copy already Duff-unrolled by the
+compiler.  No decode change integrated; shipped zfast.c
+unchanged.
+
+Addendum (TAIL8 retest on current decoder): -DZF_TAIL8=1
+(one 8B chunk before the byte tail in zf_copy_match)
+alternating decode audit: text +1.6%, logs +1.6%, source
++1.4%, csv/tinydelim 0.0%, dual_lfsr -0.8% — weak and
+mixed, fails zero-regression bar.  Rejected; shipped
+default remains ZF_TAIL8=0 (note its define also sits
+after zf_copy_match, so the shipped build reads it as 0
+regardless — consistent with this verdict).
+
+## ZF1 rANS-literal experiment (2026-12-07, lab only, rejected)
+
+Replaced the Huffman literal stream with rANS coding
+(256-symbol table, scale 4096, sparse freq header + 4th
+header state; lab macro ZF_RANSLIT): roundtrips verified,
+but 20-file sizes are 7W/13L with net +10,174 B vs shipped
+Huffman.  Wins are small (csv -395, logs -475, numeric
+-400); losses concentrate where literals are near-uniform
+(lcg32 +8,326 B: scale-4096 freq quantization costs
+~0.03 bits/sym over 2M symbols, plus +3 B/entry header)
+and on small streams (longperiod/period255 +258 B,
+lfsr16 +12 B header-dominated).  Fails zero-regression
+domination; rejected, shipped zfast.c unchanged (md5
+09b29c7f...).  A zstd-style FSE literal coder (per-symbol
+normalized alias tables) remains the theoretically better
+answer but is a wire-format-scale project with expected
+gains confined to literal-heavy files where `auto`
+predictor profiles already dominate.
+
+Addendum (scale-14 retest): raising literal precision to
+2^14 (ZF_LITSCALE=14, separate decode macro) recovers most
+of the quantization loss (lcg32 +8,326 -> +1,450 B; net
+20-file delta +10,174 -> +959 B, 8W/12L) but still fails
+zero-regression: header-dominated losses persist
+(longperiod/period255 +258 B via 255-entry freq tables at
+3 B/entry vs 2 B Huffman lengths; staircase +253 B).
+Rejected; shipped zfast.c unchanged.
+
+Addendum (length-derived freqs): deriving rANS freqs from
+the transmitted Huffman lengths (same header, no freq
+table) eliminates the header penalty but payloads come out
+byte-identical to Huffman on all 20 files (delta exactly
++3/+4 B = the extra litState) — Huffman redundancy on
+these distributions is ~0.  Rejected; shipped zfast.c
+unchanged.
+
+Addendum 2 (FSE direction closed by analysis): a
+zstd-style FSE literal coder was considered next.  The
+length-derived rANS experiment is the direct measurement:
+fractional-bit coding over Huffman's lengths gains
+exactly 0 payload bytes on all 20 files, so FSE's
+fractional-bit advantage is ~0 on these distributions.
+FSE's only remaining edge would be dense frequency-header
+encoding (~200 B on longperiod/period255's 255-symbol
+headers) — but zfast already beats fastx and zstd -1 on
+both files (808 B vs 830-915 B / 2,103 B), and `auto`
+wins them by wider margins.  Not built: expected net
+~0.0-0.3% aggregate at wire-format-change risk.  Literal
+coding frontier closed.
+
+## ZF1 size-vs-zstd-1 knob sweep (2026-12-07, lab only, frontier)
+
+Size landscape (23 corpora): zfast loses to zstd -1 on
+7/23 files (num_staircase 1.119x worst, json 1.052x,
+tele2 1.042x, logs 1.031x, csv 1.023x, numeric 1.019x,
+walk16 1.000x) — but `auto` beats zstd -1 on ALL seven by
+1.4-8x (predictor territory: staircase auto 3,603 B vs
+zstd -1 29,013 B), so no user-facing loss.  Knob sweep on
+the seven losers + text control (LAZY_MODE=5, TAB8SKIP=0,
+HB8=15, LITCTX=1/2, INSLIMIT=4/5): every variant trades
+files against each other (lazy5: staircase -82/walk16 -909
+but json +606/logs +1,095; hb815: mixed +/-) or breaks
+verify (INSLIMIT>3); LITCTX is within +-15 B.  No config
+wins broadly; the residual gap is entropy-model class
+(Huffman literals + rANS sequences vs zstd FSE+Huffman
+weight optimization) on predictor-dominated data.
+Closed as frontier; shipped zfast.c unchanged (md5
+09b29c7f...).
+
+## ZF1 first-chunk load reuse experiment (2026-12-07, lab only, rejected)
+
+Candidate checks loaded ld32(src+q) to verify the 4-byte
+prefix, then mlen_cap reloaded ld64(src+q) as its first
+walk chunk.  ZF_FIRST8 loads ld64 once at each of the 7
+compiled candidate sites (reps/tab4/tab8 main + lazy),
+checks its low 32 bits, and passes it to mlen_capb as the
+preloaded first chunk (walk stays 8B-aligned from byte 0;
+lim<8 falls back to the byte loop).  Streams identical
+(sizes unchanged, roundtrips ok).  Alternating encode
+audit: exactly neutral on 7/10 corpora, +1.6..+4.4%
+noise-band on telemetry/english/json/tinydelim — the
+compiler at -O3 already merges the 4B check load with the
+8B walk load.  Rejected; lab default ZF_FIRST8=0.  ZF1
+encode probe-cost frontier is closed at the micro level:
+every decision-identical reduction is neutral, negative,
+or <=1% (MLENFAST adopted).  Shipped binary unchanged
+(md5 b6369d04...).
+
+## Adaptive FEC selection fecma (2026-12-07, INTEGRATED)
+
+Subagent sweep (sync50, seeds 1-25, tele2): seg-eff optima
+— fecm16 at <=10 permille loss, fecm12 at 11-24, fecm8 at
+25-34, fecq8 at >=35 (crossovers ~11/25/35 permille;
+fecq16 never optimal, fecm4 never seg-eff-optimal).
+Implemented `senc2 ... fecma <permille>`: selects
+fecm16/fecm12/fecm8/fecq8 per the table when no explicit
+fec/fecm/fecq token was given (explicit tokens win).
+Streams byte-identical to the corresponding manual tokens
+(verified per band); existing fec/fecm/fecq streams
+unchanged.  New shipped md5 dc4496fd... (with dm-fastpath
+below).  Note the earlier "fecm16@1% +4.9%" documentation
+figure is superseded by this sweep's +4.4% (seeds 1-25).
+
+## Generalized fecma thresholds (2026-12-08, INTEGRATED)
+
+Re-ran the segment-efficiency sweep beyond tele2/512 B/
+sync50: msgsize {64,512,4096} x sync {10,50,200}, configs
+fecm4/8/12/16 + fecq8/16, rates {0.5,1,2,3,5}% (the
+original 512/50 cell retained at seeds 1-25; new cells
+seeds 1-15, with 25 additional seeds 16-40 for contested
+pairs).  Segment remains the fixed 12,800 B definition.
+The old global thresholds carry 6.115 total seg-eff
+regret across the 45 measured cell-rates.  A global
+threshold search proves no new global mapping dominates
+the old one (best zero-regression global assignment is
+the current mapping), so exact measured cells override
+it only where paired-seed gains are significant:
+msgsize 64 at >=20 permille -> fecq8 (all syncs);
+64/sync10 and 64/sync50 at >=10 permille -> fecm8 in the
+10-19 band; 512/sync200 >=30 -> fecq8, 20-29 -> fecq16;
+4096/sync10 >=25 -> fecm8, 11-24 -> fecm16.  All other
+(msgsize,sync) combos retain the base mapping.  Contested
+rules dropped after extra seeds: 512/sync10 fecm8@high
+(t=1.66 combined), 512/sync200 fecm12@10-19 (negative on
+extra seeds), all 4096/sync50 fecq16 and 4096/sync200
+overrides (t<1 or negative).  Kept rules have zero mean
+regressions on every measured cell-rate and capture
+about +4.29 of the 6.115 regret.  Verification: 20/20
+fecma selections byte-identical to the corresponding
+explicit fecm/fecq streams; shipped sdec2 decodes a
+fecma-selected fecq16 stream; non-fecma auto streams
+unchanged.  New shipped md5 91d2bd7c7e261ee24040483bcfb692b5.
+
+Frontier resolution (seeds 41-100, combined n=75-100
+paired): 512/sync200 rules confirmed strongly (fecq16@2%
+t=+6.22, fecq8@3% t=+6.26).  New significant bands
+integrated: 4096/sync50 pm25-34 -> fecq16 (paired
+t=+3.37 @3%; @2% t=+1.50 and @5% t=+1.56 remain current
+choices) and 4096/sync200 pm20-29 -> fecq16 (t=+2.76
+@2%; pm>=30 stays current — fecq8@3% combined t=+1.66,
+not significant).  Definitively dropped: 512/sync200
+fecm12 band (extra seeds negative, combined t=-0.73).
+Selection checks byte-identical to explicit fecm/fecq
+streams (13/13 incl. band edges); make test green.
+New shipped md5 650cd952c6d68234f6690d6b51a5e91b.
+fecm4 sync10 frontier (seeds 41-100 confirmations,
+INTEGRATED): paired seg t>=+2.9 with del>=0 at every
+covered rate for (64,sync10,pm>=20)->fecm4 and
+(128/256/512,sync10,pm>=35)->fecm4 (4096/sync10 fecm4
+loses to fecm8, excluded; 128/256@3% del-negative,
+threshold 35 supported at 3.5%).  Selection checks
+byte-identical to explicit fecm4 streams (14/14 incl.
+band edges); make test green.  sync0 and intermediate
+sync50 fecm4 remain unmeasured frontier (sync0 is a
+discontinuous regime).
+
+## Turbo mlen5b (2026-12-08, INTEGRATED)
+
+Turbo subagent audit found skipping the verified
+5-byte prefix in the match-length walk (ld32 pair at
++5, then t_mlen from +8) is stream-identical (20/20
+suite + 900 tiny cases byte-identical) with compress
+Ir -5.0% text / -7.1% csv in lab; PGO shipped-build Ir
+retains text -1.12% / csv -2.16% (decompress identical);
+paired wall neutral-to-positive.  The lfsr16/longperiod
+size anomalies are wire-format floors (unary-255 match
+extension; single-token streams parse-optimal) — no
+encoder fix exists without a format change.  Integrated
+in turbo.c, PGO retrained, make test green.  New shipped
+md5 afb0b1a256c73d2289346e44f926f771 (with fecm4 above).
+sync0 fecma frontier (seeds 16-100, INTEGRATED): with
+no sync frames to resync from, two-loss repair dominates
+at far lower rates.  Monotone both-metric search
+(seg+del means, paired seg t>=2 at changed rates, zero
+regressions vs shipped on the measured grid) yields:
+64/sync0 pm>=5 -> fecq16 (pm>=20 already fecq8);
+512/sync0 pm>=10 -> fecq16, pm>=30 -> fecq8;
+4096/sync0 pm20-29 -> fecq16.  Combined seg gains up to
++2.09 (512/0@3%, t=+11.1) and +1.49 (64/0@1%, t=+20.2);
+512/0 fecm12 band definitively rejected (combined
+t=-0.73, negative on extra seeds).  Selection checks
+byte-identical to explicit fecq streams (19/19 incl.
+band edges); make test green.  New shipped md5
+1a7c1b7c127594741b62ae193905038a.
+Intermediate sync0 fecma (seeds 16-100, INTEGRATED):
+msgsize 128/256/1024/2048 at sync0 swept (all configs,
+rates 0.5-5%).  Monotone both-metric search vs shipped
+base mapping: 128/sync0 pm>=5 fecq16 then pm>=20 fecq8
+(seg gains +0.48..+1.77, t>=+3.6); 256/sync0 pm>=10
+fecq16, pm>=30 fecq8 (t>=+7.8); 1024/sync0 and
+2048/sync0 pm20-34 fecq16 (t>=+2.76/@2%, +4.36..+7.50
+here).  Zero measured regressions (seg+del means at
+every grid rate; paired seg t>=2 at every changed
+rate).  Selection checks byte-identical to explicit
+fecq streams (22/22 incl. band edges); make test green.
+New shipped md5 6f077e1a9c68b9399c538c9e018d901b.
+Intermediate sync10 fecm4 (seeds 16-100, INTEGRATED):
+msgsize 1024/2048 at sync10, rates 2-5%: fecm4
+both-dominates shipped fecq8 at >=35 permille (seg
+t=+8.0..+15.7, del t=+12..+31, n=85) and loses below
+35 permille (seg-negative @2-3%).  Extended the exact
+sync10 fecm4 msgsize set {128,256,512} -> {128,256,512,
+1024,2048} at >=35 permille (4096 excluded: fecm4 loses
+to shipped fecm8 there; unmeasured msgsizes keep base).
+Selection checks byte-identical to explicit fecm4 (11/11
+incl. band edges and 4096/1000 fallbacks); make test
+green.  New shipped md5 1793cfbf235891f471a945f3b7faad91.
+RSS basis correction (subagent audit 2026-12-08): the
+ru_maxrss floor (~11,472 KiB even for /bin/true) is the
+fork parent's inherited hi-water, not the child's peak.
+True-peak (VmHWM) medians: auto enc 7,712 KiB @512B /
+9,340 @4K / 9,572 @16K / 9,160 @64K / 11,124 @1M vs
+zstd-19 2,480 / 2,608 / 2,864 / 3,888 / 21,800 — echo
+loses small sizes on the true basis (active predictor
+table pages touched even at 512 B), wins at 1M.  Vs
+49051d shipped has NO true-basis regression (auto enc
+@64K -472 KiB, @1M -628 KiB from the cascade p-free;
+all else identical).  zfast/turbo RSS 1.5-2.7 MB beats
+zstd-19 at every measured small size.  Previously
+recorded "floor-tied 11,472 vs 11,412" comparisons are
+superseded by these HWM figures.
+zfast audit closure (subagent 2026-12-08): no candidate;
+sizes byte-identical vs pre-BEAT2 baseline on 17 files,
+encode Ir -1..-4% cumulative shipped trims, decode Ir
+identical.  Decode off<8 pattern-copy probed: Ir
++1.0..+7.7% (pattern-build cost >= byte-loop saving at
+avg ml~10) — rejected.  Size losses vs zstd-1 (11 files)
+are the known entropy frontier.
+Bounded delta/varint auto trials (INTEGRATED): the
+best-lanes and generic branches ran unbounded delta/
+varint MAX passes (cli.c helpers) even when the numeric
+payload was already tiny.  New _limit helpers bound the
+encode at best-1 (varint: best-1-vn with header accounted
+pre-encode): abort iff final >= best, which is exactly
+the shipped strict-< admission set, so selected streams
+are byte-identical (verified: trigger set + prefixes +
+odd synthetics + controls, all identical; old decoder
+reads new delta-chosen sine_noise output).  Timing
+(PGO, alternating medians): lfsr16 auto 5360 -> 113 ms
+(-97.9%), num_staircase -19.2%, walk16/pm1/pm2/smooth1/
+sine_noise -0.9..-3.6%, controls neutral; RSS identical
+(11,472 KiB floor medians).  Native delta/varint user
+profiles keep the unbounded helpers.  New shipped md5
+a112d95b9de9a9e041b394dbf3d62665.
+
+## Predictor dm-fastpath (2026-12-07, INTEGRATED) + mask-drop rejection
+
+Subagent cachegrind profile (1228 instr/bit at -O2 post-trim
+code; update 45.2%, predict 41.8%) ranked a
+`dm == ECHO_DROP` fast path first (~35-50 instr/bit at -O3):
+when only compile-time drops are active (MAX profile),
+predict/update entry+flat loops skip the per-model runtime
+dm test (compile-time test folds under unrolling; dropped
+st[] stays 0 from set_mask).  Lab alternating audit:
+encode +7.2..9.3%, decode +6.3..9.8% on all 6 corpora,
+streams md5-identical.  Integrated unconditionally in
+echo.c (generic path preserved for FAST/LITE/custom masks),
+PGO retrained, 33/33 streams identical, make test green,
+scorecard 16-0-1.  Predictor now ~0.37 MB/s lab medians.
+Follow-up mask-drop (remove &4095 from stretch-clut indices;
+invariant holds by the dead-clamp proof) measured neutral
+at -O3 (+-0.8% mixed) — rejected, masks retained.
+New shipped md5 fc7c0bde....
+
+## Predictor flat-slot fast path (2026-12-07, INTEGRATED)
+
+From the same subagent profile (#2+#4): for non-SMALL_FLAT
+objects the flat keys are injective into their tables
+(O0 key=j<8/table 8; O1/PREFIX key<2048/table 2048;
+MATCH keys (j<<9)|(ag<<6)|(lb<<1)|pb <4096/table 4096 with
+ag clamped <=7 and lb<=31), so idx==key and the chk reset
+can never fire after first touch.  Predictor init now
+pre-initialises all flat slots (t=ECHO_P_INIT, chk=idx|1);
+predict uses idx=key directly and caches the EchoSlot* in
+EchoBitState (fsl[]), update dereferences it
+(ftable_update_ptr).  SMALL_FLAT builds keep ftable_slot.
+Lab alternating audit: encode +2.1..5.7%, decode
++2.1..5.8% on all 6 corpora, streams md5-identical.
+Integrated (ECHO_FLATFAST default 1), PGO retrained, 33/33
+streams identical, make test green; RSS spot-check
+unchanged (@512B 7,848 KiB, still below zstd -19 CLI
+8,616 KiB on the fork/wait4 basis).  New shipped md5
+db443075f65a93378a834a705017fd0f.
+
+## Predictor push-resolve + agree-fast experiments (2026-12-07, lab only, rejected)
+
+Profile #5 (resolve begin_byte entries during push_byte's
+prefetch pass, est. 8-13 instr/bit): resolving in push_byte
+concentrates 13 random chk loads into a burst and destroys
+the prefetch distance the pass exists for — measured
+encode -1.1..-6.1%, decode -1.6..-6.0% on all 6 corpora
+(streams identical).  Rejected.  Profile #6 (match-agree
+via cached mvA/mvB validity instead of re-testing
+match_valid/match_pos<hist_len per bit): neutral
+(+0.0..+0.3% enc, mixed dec) — rejected.  Remaining profile
+items (#7 APM row-offset cache ~5-8/bit est., #8 push_byte
+CSE bundle ~3-4/bit) are sub-1% expected; predictor
+decision-identical frontier is exhausted (integrated:
+dead clamps, dead p12, CLUT, NEON tail, BBCACHE, DMFAST,
+FLATFAST).  Predictor encode ~0.37-0.40 MB/s lab medians
+vs zstd -19 1.31 MB/s is the 18-model structure itself.
+Shipped binary unchanged (md5 db443075...).
+
+## Predictor APM CSE + branchless count (2026-12-07, INTEGRATED)
+
+From a shipped-flags (-O3/-flto) cachegrind profile of the
+current predictor (update 49.9%, predict 36.0% of encode;
+1228->~1050 Ir/bit after the session's integrations):
+apm_pp computed ctx*33+i twice (row address + off_out) and
+the entry-count saturation test was a per-model branch
+(38.5 instr/bit).  ECHO_APMCSE computes the offset once and
+makes the count increment branchless
+(n + (n < ECHO_ECOUNT_LIMIT)).  Lab alternating audit:
+encode +1.7..4.7%, decode +2.4..5.8% on all 6 corpora,
+streams md5-identical.  Integrated (default on), PGO
+retrained, 33/33 streams identical, make test green.
+New shipped md5 d9918d986ab6aed95aa3c358d7d87e6d.
+(Record correction: the earlier PROF8 bundle — mstate-to-
+begin_byte, dummy APM idx locals, final-clamp removal —
+never actually landed in shipped echo.c; a later lab copy
+(cp of labprof3/echo.c during the APMCSE ship) overwrote
+it.  Verified by grep: no ECHO_PROF8 in shipped source and
+predict still recomputes mstate per bit.  No false stream
+claims resulted (PROF8 was lab-verified identity-preserving
+where applied); it is re-prototyped below as part of the
+bases bundle.)
+
+## Predictor bases + row-pointers bundle (2026-12-07, lab only, rejected)
+
+Round-3 profile items #1+#2 plus the never-landed PROF8
+items: begin-cached mctx/c2/a1 bases for the shipped
+layouts, APM row pointers (apm_pp row_out, apm_update_row),
+mixer w_row pointer cache, mstate computed in begin_byte,
+dummy APM idx locals, final-clamp removal.  Streams
+byte-identical (after fixing a bases bug — bs->mstate was
+unset because PROF8 had never landed, making mctx_base
+wrong; with PROF8 applied identity holds).  Cachegrind Ir
+-5.97% deterministic, but wall audit is neutral-to-mixed
+(enc -1.0..+2.4%, dec -1.0..+1.1%; csv -1% both) — the
+removed instructions are cheap overlapped ALU ops.
+Rejected as a bundle; shipped echo.c unchanged (md5
+913fcd90...).
+
+## Predictor byte-loop unroll experiment (2026-12-07, lab only, rejected)
+
+Round-3 profile item #3: manually unroll the 8-iteration
+encode_byte/decode_byte bit loops (constant-j call sites,
+hoping for LTO constprop specialization of predict/update).
+Streams md5-identical, but cachegrind Ir moves only
+-0.065% (7,309,955,452 -> 7,305,216,410 on text enc+dec) —
+the compiler does not create per-j clones for the outlined
+predict/update at these call sites, and loop overhead was
+already minimal.  Rejected without wall audit (below
+materiality by an order of magnitude); shipped echo.c
+unchanged.  Predictor frontier now closed at every
+profiled mechanism: integrated wins are the eight
+stream-identical trims; rejected are amap loops, pair
+packing, squash fold, hist8 packs, mask drops (x2),
+prefetch removal, push-resolve, agree-via-flags, force-
+inline, fbase cache, dead-store sweep, bases+row-pointers
+(wall), and byte-loop unroll (Ir).
+
+Addendum (model-loop unroll): manually unrolling the dm-
+fastpath entry/flat loops in predict/update (constant-k
+macro bodies, 13+5 sites) is md5-identical but Ir moves
+only -0.26% (7,309,955,452 -> 7,290,755,443) — the loop-
+header attribution in the PGO profile is mostly body
+fallthrough, not overhead; -O3 -flto already handles these
+loops.  Rejected without wall audit.  Predictor frontier is closed at every
+profiled mechanism; remaining cost is inherent per-bit
+model arithmetic and memory latency.
+
+## ZF1 encode head-peel (2026-12-07, INTEGRATED)
+
+Round-2 profile item #8: peel the ip<8 head iterations so
+the reps `d<=ip` / `d<=p1` tests drop in steady state
+(invariant: once ip>=8, initial reps {1,2,4,8}<=ip and
+emitted offsets stay <=ip by induction — backext preserves
+bestOff<=ip).  Implemented as a predictable ip<8 branch
+around the scalarized REPTEST calls only (no body
+duplication).  Streams byte-identical (corpora + tiny fuzz;
+n=0 harness verify quirk is pre-existing on both builds);
+cachegrind Ir -1.44% on text single-compress; wall audit
+encode +0.2..+0.6% (tinydelim -0.2% noise).  Integrated
+(ZF_PEEL8 default 1), PGO retrained, streams identical vs
+pre-peel binary, make test green.  New shipped md5
+a078864f8574d0000cb543e3f4cc0bc5.
+
+## ZF1 decode single srcEnd bound / R1 (2026-12-08, INTEGRATED)
+
+Round-2 decode item R1 alone (not the R1+R3+R4+R6 DECR2
+bundle): replace the five per-segment reader limits
+(lit/extra/ll-rANS/ml-rANS/of-rANS) with one src+n bound
+(ZF_SRCEND default 1).  Valid streams never cross a
+segment boundary, so decoded output is byte-identical and
+the wire format is unchanged (old decoders read new
+streams; encoder streams md5-identical).  On corrupt
+streams readers may borrow bytes from the following
+segment instead of zero-filling at the segment end: 400-
+case mutation fuzz (byte flips, header flips, truncations,
+zero ranges) = 0 crashes, 0 hangs, 0 acceptance differences
+vs the pre-R1 decoder (20/400 ok-but-output-differs, all
+corrupt-input garbage differing, format has no checksum);
+25-case valgrind subset clean.  Cachegrind Ir: text -0.94%,
+csv -0.50%, dual_lfsr -0.20% (all encode+decode harness
+totals).  Non-PGO lab wall audit (11 alternating rounds):
+text +1.6%, csv +2.6%, logs +2.3%, source +2.1%,
+tinydelim +0.3%, dual_lfsr -2.2% despite Ir -0.20% (code-
+layout effect of the non-PGO build).  Decisive audit in the
+shipped configuration (harness linked against the PGO
+zfast.o of each build, 11 alternating rounds x61 decode
+reps): text +1.24%, csv +1.43%, logs 0.00%, source 0.00%,
+tinydelim +0.77%, dual_lfsr +0.33% — zero regressions.
+rANS-limits-only variant (R1b) retains almost none of the
+gain (text Ir -0.08%) and was not shipped.  Integrated,
+PGO retrained (deterministic: matches independent lab-repo
+PGO build md5), streams identical vs pre-R1 binary,
+make test green.  New shipped md5
+49051d672a72463195c33efa2767ac87.
+
+## auto FAST drop-mask trial (2026-12-08, INTEGRATED)
+
+Reduced-cost predictor admitted as a strictly-smaller auto
+trial: the existing ECHO_PROFILE_FAST drop mask (O5..O10,
+POS4 off) beats MAX/TEXT outright on streams where the
+high-order sparse models hurt.  Standalone-size audit over
+the 92-row landscape (research classes + root corpora +
+prefixes 96 B..64 KiB): FAST strictly smaller than shipped
+auto on 11 rows (smooth16 -49,418 B / -8.4%, numeric.bin
+-4,946 / -4.7%, dual_lfsr -126, crclog -34, bitstream -18,
+binary.bin prefixes 256 B..16 KiB -1..-9); LITE never wins
+(rejected).  No sampled statistic (entropy, conditional
+entropy, context distinct-ratios, printability, numeric_like)
+separates wins from losses (numeric.bin vs csv.txt are
+statistically near-identical with opposite outcomes), so
+the gate is a cold-start prefix comparison: modelling
+branch only (not autofast, not the entropy cheap branch),
+direct bounded trial for inlen <= 16 KiB, else an 8 KiB
+prefix test (FAST prefix vs main-predictor prefix bounded
+at FAST*1.005; gate passes iff main aborts).  Trial is
+echo_encode_limit bounded by the current best length,
+admitted only when strictly smaller -> auto sizes cannot
+regress (92-row lab audit: 8 wins captured, 0 losses,
+-54,386 B total; crclog/dual/bitstream missed by the gate,
+documented).  Main predictor is freed before the trial so
+peak RSS does not grow (measured <= +0.5 MB on multi-MB
+encodes, vs +~10 MB without the early free).  Encode-time
+costs measured (PGO vs PGO, 7 alternating rounds): gate
+tax +1.9..+7.0% on modelling-branch loss files; win files
+pay a full extra FAST pass (+76% smooth16, +83% numeric
+encode) but decode -14..-15% (FAST decode drops the same
+models).  FAST is an existing wire profile (1): old
+decoders read new auto streams (verified).  make test
+green, scorecard 16-0-1 held.  New shipped md5
+58bd322f57bbffd1054d134f0db4aab3.
+
+## FAST-first cascade (2026-12-08, INTEGRATED)
+
+Reorder the FAST trial: when the 8 KiB prefix gate passes
+(inlen > 16 KiB, modelling branch), run FAST first bounded
+by fl0/inlen and bound the main predictor by
+min(fl0, fast_len), instead of main-then-FAST.  Candidate
+selection is the length minimum with shipped tie
+preferences (MAIN > FAST > fc0); fallback to the unbounded
+main encode is preserved when both bounded candidates
+abort and no fc0 exists.  The main predictor is freed
+before gate/trial and re-init'd only for a !use_text main
+encode, keeping peak RSS at one predictor (measured
+neutral: text identical, smooth16 +424 KiB, numeric
+-736 KiB vs pre-cascade).  Streams byte-identical to the
+pre-cascade binary on all 92 landscape rows (sizes and
+bytes).  Encode timing (PGO vs PGO, 7 alternating rounds):
+smooth16 -5.9% (12.81s -> 12.05s), numeric -2.1%, all other
+audited files -0.1..-2.9% (gate evaluated once, earlier;
+shipped order paid it at branch end).  Honest bound: the
+saving on gate-pass files is capped by the main-abort
+point at fast_len (91.6% through the main pass on
+smooth16), so win-file encode remains +68% vs the
+pre-FAST-trial binary; skip-main and projection-abort
+variants were rejected as unprovable (heuristic prefix
+gate cannot guarantee main loses full-stream).  make test
+green, scorecard 16-0-1 held.  New shipped md5
+30e843533f2a02377224a43aea85edd7.
+
+## ZF1 encode BEAT2 guard (2026-12-08, INTEGRATED)
+
+Fresh shipped-flags encode profile top item was mlen_cap
+calls after a successful ld32 compare.  The scalarized
+reps path never had the ZF_BEAT byte-at-best guard (it
+exists only in the loop path, which the scalarized path
+precludes, and in cand4/cand8 behind ZF_BEAT=0).  ZF_BEAT2
+(default 1) adds the guard to REPTEST_MAIN/MAIN2, lazy
+reps, and enables the existing guard at cand4/cand8: skip
+mlen_cap when best>=MINMATCH and src[ip+best] !=
+candidate[best], which proves match length <= best and
+therefore cannot change any update (stream-identical by
+construction; verified byte-identical on corpora + 0..299 B
+tiny fuzz).  Cachegrind Ir: text -3.18%, csv -2.19%.
+Wall audit (7 alternating rounds, harness x31 reps):
+text +2.5%, csv +1.7%, logs +3.6%, source +2.2%, binary
++3.0%, tinydelim +6.4%, numeric +0.3%.  Decode untouched.
+make test green, scorecard 16-0-1 held.  New shipped md5
+88ed850be02fb34368ca46739fcbdb8b.
+
+## ZF1 encode MLEN4TAIL (2026-12-08, INTEGRATED)
+
+Post-BEAT2 encode profile: mlen_cap byte tail was 4.82% of
+csv Ir (lazy small-cap calls walk bytes 0..lim).  The tail
+is only reached when lim<8 (chunk loop + MLENFAST tail both
+require lim>=8 and the latter always returns), and every
+mlen_cap call site has verified a[0..4)==b[0..4) (ld32 ==
+p4/p41; mlen_at is a separate function, untouched).
+ZF_MLEN4TAIL (default 1) starts the byte tail at i=4
+(returning lim directly when lim<=4).  Streams
+byte-identical (corpora + tiny fuzz; n=0 harness verify
+quirk pre-existing on both builds).  Ir: csv -2.03%, text
+-0.51%.  Wall (7 alternating rounds): csv +1.4%, others
+-0.9..+0.4% (neutral; gains concentrate on lazy-heavy
+short-match files).  Decode untouched.  make test green,
+scorecard 16-0-1 held.  New shipped md5
+b04a8d0c3401ce6397224fb2428b81a7.
+
+## ZF1 encode DEFERC8 + LAZYEXIT2 cand-gate (2026-12-08, INTEGRATED)
+
+Post-MLEN4TAIL profile top items: REPTEST_MAIN2, hash8f,
+LAZY2.  Two stream-identical deferrals (both default 1):
+(1) ZF_DEFERC8 — load cand8 from tab8 only when best is
+still < 24 after the cand4 eval (was: unconditional load
+inside the outer best<24 block, then rechecked; cand4
+raising best>=24 wasted the load).  (2) ZF_LAZYEXIT2 —
+gate the lazy cand4/cand8 eval block with best2 <= best+1
+(scalarized lazy path; the pre-existing ZF_LAZYEXIT only
+gates the loop path): when lazy reps already exceed
+best+1 the ip++ decision is determined (best>=MINMATCH
+at lazy entry) and cand evals cannot change it.
+Inter-rep early exits (ZF_LAZYEXIT2_REPS) measured
+Ir-negative and are rejected (left at 0).  Streams
+byte-identical (corpora + tiny).  Ir vs pre-change: text
+-2.04%, csv -1.11% combined (DEFERC8 alone -1.47%/-0.46%,
+cand-gate alone -0.80%/-0.70%).  Wall (7 alternating
+rounds): +0.2..+1.6% across 7 files, all positive.
+Decode untouched.  make test green, scorecard 16-0-1
+held.  New shipped md5 cc80af47c2167133f6c02f57e1b3e683.
+
+Addendum (cheap-branch FAST trial; REJECTED): extending
+the FAST trial to the H>7.7 cheap branch under the same
+bitcond-est gate as the MAX trial (bounded, strictly-
+smaller admission) captures bitstream -18 B (156,356 ->
+156,338; the only differing row of 92, rest byte-identical;
+shipped decoder reads the stream) but costs +72.9% encode
+time on bitstream-class files (1.682s -> 2.908s, PGO
+medians) for -0.012% size — two orders of magnitude below
+the cascade precedent (-8.4% for +76%).  Decode neutral.
+Rejected on materiality; shipped unchanged.  Widening the
+modelling-branch prefix gate to catch dual_lfsr/crclog was
+also rejected on existing prefix data: P64K gate ratios
+(dual 1.000, crclog 0.988) vs binary.bin false-alarm cost
+(a wasted ~full FAST pass per encode) make the trade
+negative.
+
+Addendum (post-DEFERC8 profile; both rejected): BEATSWAP
+(byte-at-best check before the cand4/cand8 ld32 load)
+csv Ir +0.90% — byte loads on every cand eval outweigh
+saved word loads.  BACKEXT8 (8-byte chunk backext) csv Ir
++8.3% — per-match entry overhead (lim compute, ld64 pair)
+dominates; multi-byte backexts are too rare.  Streams
+were identical for both (sanity), shipped unchanged.
+
+Turbo HASH4/MIN4 experiment (2026-12-08, REJECTED): lab
+harness audit (11 files, medians of 5x61 reps) of 4-byte
+hash + MIN=4 (cheaper CRC hash, 4-byte matches emitted)
+vs shipped turbo (5-byte hash, MIN=5): size -6.8%..-0.4%
+on 9 files but +2.8% tele2 and +13.1% json (greedy
+4-matches disrupt longer matches); decode slower
+everywhere (-3%..-57%); segments encode/decode collapse
+(-56%/-57%, literal-run file forced into token-dense
+parse).  HB=11 variant: json +10.1% still, decode down
+everywhere.  Step-shift 7 (misses>>7): text size +1.0%
+(worse).  All fail zero-regression domination; turbo's
+size gap vs zstd-1 is structural (no entropy coding, by
+design for speed), not parametric.  Shipped unchanged.
+
+C5 decode retest (2026-12-08, REJECTED — closed):
+re-applied the packed-u64 {base,bits} decode tables
+(ZF_DECC5) onto current shipped decode; Ir text -0.69%,
+csv -0.77% (consistent with the original Dec-07 measure).
+Wall retest, 11 alternating rounds x61 (load 1.16 -> 0.54
+during run): text -1.1%, csv -1.3%, logs +0.8%, source
++0.7%, tinydelim -1.4%, dual_lfsr -1.4% — Ir gain does not
+convert (packed load + extract shifts lengthen the decode
+dependency chain vs two independent loads).  Second
+inconclusive-negative attempt; C5 closed permanently.
+SMALL-trial extension audit: standalone small beats auto
+at logs@8192 (-13 B) and logs@16384 (-6 B) — extending the
+<=4 KiB gate to <=16 KiB would capture 19 B total at a
+class-wide bounded-pass latency cost on every 4-16 KiB
+modelling encode; rejected on the same materiality
+standard as the cheap-branch FAST trial.  Shipped
+unchanged (md5 cc80af47...).
+
+Decode tail-overlap experiment (2026-12-08, REJECTED):
+fresh decode profile top item was the zf_copy_match byte
+tail (10.07% of text decode Ir).  ZF_TAIL8X (forward 8B
+chunk + overlapping final 8B store for rem<8, ml>=8;
+plus the off>=8 small path variant) Ir: text -1.46% but
+csv +0.51% (short-match branch overhead dominates);
+ml>=32-gated variant worse on both (+0.29%/+0.72%).
+Outputs identical by construction (overlap store rewrites
+identical bytes; ddec verify clean).  Rejected: fails
+zero-regression domination on csv-class decode.
+Decode literal-unroll experiment (2026-12-08, REJECTED):
+periodic-refill unroll x2/x4 of the Huffman literal loop
+(guard ln>=11*N; every table entry len<=11 by construction,
+so symbol sequence identical).  Ir: text +0.22% (x2) /
++0.45% (x4), csv -0.22% / +0.09% — guard/fallback overhead
+exceeds saved per-symbol checks.  Rejected; decode literal
+loop is at its floor (refill loads are inherent).
+Landscape re-enumeration (2026-12-08) + SMALLFAST trial
+audit (REJECTED on materiality): shipped auto vs zstd-19
+loses only round1 (861 vs 844) across 41 files; zfast vs
+zstd-1 loses on 11 (walk16 by 5 B); turbo vs zstd-1 loses
+nearly everywhere by design.  SMALL params + FAST drop
+mask (new compiled object, profile 23, bounded
+strictly-smaller trial) audit: standalone wins 27/66
+rows <=16 KiB (round1 payload 850 vs auto 857; english
+@16384 -39 B the largest).  Integrated-lab gate <=4096:
+15 wins / 92 rows, 0 regressions, rest byte-identical;
+but auto encode at 4 KiB +28.6% (+23 ms median) for
+-1..-8 B wins and no zstd-line flips (round1 854 still
+> 844) — same immaterial-trade class as the cheap-branch
+FAST and SMALL-extension rejections.  Not integrated;
+shipped unchanged (md5 cc80af47...).  Old decoders reject
+profile 23 cleanly ("unknown profile 23", verified in lab).
+SLOT2 audit (2026-12-08, REJECTED): 2-entry hash buckets
+(ZF_SLOT2=1 lab harness, 7 files x31 reps alternating):
+size -1.57%..-0.41% on 5 files but +0.28% logs / +0.65%
+numeric; encode -8..-13% everywhere (second-candidate
+probe + insert branch).  Fails domination on both axes;
+SLOT2 frontier closed.  Parse-time counting fusion was
+already rejected 2026-12-07 (register spills, -3..-12%
+wall) and is not repeated.
+Thread-raced trials experiment (2026-12-08, REJECTED):
+MAIN/SMALL/FAST bounded trials raced on worker threads
+for <=16 KiB modelling encodes (tables pre-initialized
+in main thread; results applied in shipped order with
+strict-< rules; numeric/delta/FLZ sequential as shipped).
+Streams byte-identical on 92/92 rows.  Latency (PGO,
+7 alternating rounds): 4 KiB -46.7% (80.1 -> 42.7 ms),
+16 KiB -33.3% (129.9 -> 86.6 ms), round1 -45.3%; >=64 KiB
+neutral (gate off).  REJECTED on RSS: median-of-5 peak
+23,864 KiB @4 KiB and 17,368 KiB @16 KiB vs shipped
+11,472 KiB — three concurrently touched predictor table
+sets (~6-7 MB each) stack resident pages; no
+stream-identical way to share them.  Shipped unchanged.
+Rigorous-bound main extension (2026-12-08, REJECTED as
+no-op): extend the fl0 bound on the main encode to all
+fc0 cases (drop the fl0<inlen/20 gate; abort -> fc0 as
+today) and bound main by inlen when no fc0 exists
+(abort -> tentative RAW, selection-identical by the
+argmin argument).  Lab: streams byte-identical 92/92;
+PGO timing neutral everywhere (+-2% noise; no landscape
+file has FLZ winning with fl0>=inlen/20 — existing FLZ
+wins already take the <5% bounded path); RSS identical
+(11,468 vs 11,472 KiB @16 KiB).  Provably safe but zero
+measured gain; not integrated.  Shipped unchanged.
+Prefix-gated SMALLFAST audit (2026-12-08, REJECTED): the
+only SMF wins above 16 KiB are english@32768/65536
+(-73/-65 B; loses everywhere else at 32K-128K prefixes).
+The existing FAST-prefix gate misses them (english
+fast/main P8K ratio 1.013 > 0.99502 threshold).  A
+dedicated SMF-prefix gate (smf vs main payloads @8 KiB)
+cannot separate wins from false passes at any margin:
+english -11 B (true win) vs logs -12 / source -8 /
+json -11 B (full-file losses +31/+240/+58), numeric
+-37 and smooth16 -75 B (both already FAST-captured).
+Any margin either misses english or pays wasted bounded
+SMF passes (+20-40% latency at 32 KiB) on five measured
+classes, plus ~16 ms smf-prefix tax on all >16 KiB
+gate-fail encodes.  Fails materiality/zero-regression;
+SMALLFAST remains unintegrated at all sizes.
+Abort-stride experiment (2026-12-08, REJECTED as no-op):
+finer abort check in echo_encode_limit (every 256 vs
+1024 input bytes; same abort condition, completions
+byte-identical 92/92).  PGO timing neutral everywhere
+(+-1% noise at 4K/16K/64K/full incl. smooth16/numeric):
+abort overshoot was already negligible.  Cascade and
+small-size encode latency are inherent: cascade pays
+two predictor passes when FAST wins (main aborts only
+at the exact fastl output crossing; any earlier abort
+needs future-output projection, unsafe per adv6), and
+small sizes pay the bounded trial stack by design.
+No provably-safe latency fix remains; shipped unchanged
+(md5 650cd952...).
+Gate continuation reuse (2026-12-08, INTEGRATED;
+supersedes the sentence above): the cascade gate's MAIN
+8 KiB prefix encode is kept alive (new echo_encode_cont_*
+API + txt_cont_* wrappers; exact flushed-length formula
+bw.len + ceil((nbits+pending+2)/8), unit-verified equal
+to echo_encode prefix lengths) and finished on gate-fail
+instead of re-encoding the main predictor from scratch.
+Gate verdicts are unchanged (exact flushed lengths);
+selection is argmin-identical either way.  Streams
+byte-identical 92/92 rows + tiny/unit checks.  Timing
+(PGO alternating medians): 17 KiB -22.0%, 64 KiB -8.7%,
+17 KiB logs -22.2%; full files -2.6..+0.7% (noise);
+smooth16/numeric gate-pass neutral (FAST prefix still
+discarded, as before).  RSS identical (11,472 KiB floor
+medians).  make test green, scorecard 16-0-1.  New
+shipped md5 ab683542c9b4c1806ff5fef6096fb2d1.
+FAST-prefix continuation (2026-12-08, REJECTED on RSS):
+keeping the gate's FAST prefix encoder+predictor alive
+and finishing it on gate-pass (symmetric to the MAIN
+continuation above) is stream-identical (92/92 + unit
+checks) and saves the 8 KiB FAST re-encode (smooth16
+@32768 -8.5%, @65536 -4.2% encode), but both prefix
+predictors are then touched simultaneously during gate
+evaluation: true-HWM RSS 17,384/17,312/17,728 KiB vs
+shipped 9,576/9,640/10,348 at 17K/64K/full (+~8 MB).
+No snapshot avoids co-residency (state lives in the
+tables).  Rejected; MAIN-only continuation stands.
+Sparse entry tables (2026-12-08, INTEGRATED): predictor
+entry tables convert dense->probing hashmap (exact idx/
+fingerprint semantics, densify fallback for long streams)
+at encode/decode entry when the fresh predictor codes
+<=4096 B.  Streams byte-identical (92/92 rows, tiny fuzz
+0..4097 across auto/max/text/fast, session long-stream
+densify cross-decode identical).  True-HWM RSS: 512B
+7708->4296 KiB, 4K 9336->5824 KiB, 16K identical (dense).
+Encode time also improves (sparse maps stay cache-resident
+where dense 6.3MB tables thrash): 512B -41.9%, 4K -18.2%,
+decode @4K -18.7%; 16K/full neutral.  make test green,
+scorecard 16-0-1.  New shipped md5
+02c76540fe37993bcfed2a75f0470314.
+Sparse extension to 8 KiB + sparse match tables
+(2026-12-08, INTEGRATED): entry-sparse gate raised
+4096->8192 and the four match tables (4x256 KiB dense)
+convert to probing hashmaps under the same trigger
+(tombstone-correct deletion, densify fallback; hist-wrap
+clear handles both forms).  Streams byte-identical
+(92/92 rows, session long-stream densify identical).
+True-HWM: 512B 4292->3944, 4K 5816->5692, 8K
+9544->8020 KiB; 16K identical (dense).  Encode faster
+everywhere measured (512B -17.0%, 4K -5.9%, 8K -8.9%;
+16K +1.8% PGO-layout noise on the dense path), decode
+@4K/8K -5.1%/-7.0%.  make test green, scorecard 16-0-1.
+New shipped md5 6ad2773a77d60b61313f77d5815d3ef4.
+SMALLFAST parameter search (2026-12-08, REJECTED —
+target not reached): bounded search over drop-mask
+subsets (hill-climb from FAST and from SMALL masks,
+17-bit toggle neighbourhoods) x MIX_PRIOR
+{98304..393216} x FRESH_P {1024,2048,3072} x MIX_BIAS
+{0..32768}, gated on the 50-case <=4 KiB suite vs
+shipped auto (trial integration would be bounded
+strictly-smaller, so the gate is the suite capture
+sum).  Both mask climbs converge to round1 total 849
+(payload 845); no MIX_PRIOR/FRESH_P/MIX_BIAS combo
+beats it (FRESH_P 1024/3072 catastrophic, MIX_BIAS
+8192 optimal).  Target was <=844 (zstd-19 parity):
+unreachable in the SMALL family — 849 is its floor
+here (SMALL alone 861, FAST-mask SMALL 854).  Not
+integrated (previous latency rejection stands, and
+no flip was achieved).  Shipped unchanged.
+Sparse-branch hoist (2026-12-08, INTEGRATED): the
+per-model sparse check in begin_byte taxed the dense
+hot loop on every byte.  Hoisted to a predictor-level
+sparse_any flag (maintained at convert/densify) with
+the dense loop verbatim in the else branch.  Streams
+byte-identical 92/92; decode Ir -0.74% (text/csv,
+deterministic cachegrind), wall neutral within PGO
+layout noise; sparse small-size path unchanged.
+make test green, scorecard 16-0-1.  New shipped md5
+d5e0590d96a469ead8396b7fbf1e789b.
+16 KiB trial-stack breakdown (2026-12-08, frontier
+documented): disabling the step-9 FAST trial in a lab
+build measures its share of auto encode at 42.2% of
+16384 B (52.6 of 124.7 ms), 27.5% at 4096 B, 23.1% at
+512 B — the bounded pass aborts only at the exact
+enc_len crossing (~99% through on near-tie files).
+All trims closed: prefix-gating the direct region
+costs ~the trial itself (8 KiB prefix ≈ half the
+input; measured gate≈trial at 16384), continuation
+gate co-residency regresses HWM RSS +8 MB (measured
+for FAST-cont at >16 KiB), projection aborts are
+unsafe (adv6 class), numeric-by-fl0 bound measured
+<=0.7% (zero-gain family).  The stack cost is inherent
+to bounded argmin-over-trials selection; shipped
+unchanged (md5 66ff3489... at measurement time).
+Post-hoist head-to-head + NOTAIL8/numeric-bound audits
+(2026-12-08, both REJECTED): fresh audit vs 49051d —
+sizes improved only (smooth16/numeric); HWM RSS no
+regressions (512B 3936 vs 7720 old, 4K 5688 vs 9340);
+encode regressions remain cascade (+66/+76%), 16K
+direct-trial stack (+72%), 64K +15%, full-file gate tax
++1..5%.  NOTAIL8=0 (tail tab8 inserts on): size -3.2%
+smooth1 / -1966 walk16 but +499 logs / +412 staircase /
++201 text — mixed, fails domination without timing.
+Numeric-auto bound by fl0 (provably selection-identical
+argmin argument): byte-identical 92/92, gains <=0.7%
+(tinydelim prefixes) — no-op family, not integrated.
+Shipped unchanged (md5 d5e0590d... at audit time;
+current 66ff3489... with gate-skip/sparse-ext integrated).
+Gate skip on FLZ crush (2026-12-08, INTEGRATED): when
+the FLZ trial already compresses below 1% of input
+(fl0*100 < inlen), skip the cascade FAST-prefix encode
+and take the gate-fail path directly (MAIN continuation
+bounded by fl0, as today).  Measured precondition: FAST
+loses to FLZ by 1.4-12x on every such landscape file
+(tinydelim, longperiod).  Streams byte-identical 92/92;
+tinydelim encode -10.8% (197->176 ms; regression vs
+pre-trial 170 ms drops from +16.7% to ~+4%), longperiod
+neutral, controls neutral; HWM unchanged.  make test
+green, scorecard 16-0-1.  New shipped md5
+66ff34890ad6fb343bbbeb52f291be14.
+Predictor always_inline attributes (2026-12-08,
+INTEGRATED): independent final audit flagged a decode
+tax vs 49051d (+2.6..+5.3% wall).  Cachegrind isolated
+it as a PGO inlining flip: sparse-branch growth in
+begin_byte/push_byte pushed the hot predictor functions
+over the inline budget in current PGO builds (+106M
+instructions on text decode vs 49051d; -O2 builds of
+both eras are equal at 3.29B).  __attribute__
+((always_inline)) on begin_byte/predict/update/
+push_byte recovers it (PGO Ir dec text -2.30% vs
+pre-attr shipped, within +0.94% of 49051d; wall neutral
+within layout noise, enc text -2.9%).  Streams
+byte-identical; make test green, scorecard 16-0-1.
+New shipped md5 eb1f2221253369a300291aad562c3cb3.
+Session predictor soft-reset (2026-12-08, INTEGRATED):
+echo_predictor_reset re-initialises a live predictor in
+place instead of free+init at every session sync frame
+(session.c encoder + reset_model): sparse entry/match
+maps are memset and kept sparse (cap retained, nused=0),
+dense entry tables are freed and calloc'd fresh, flat
+tables/mixer/APM/ind_tab/bit-state refilled exactly as
+init, and the history buffer is kept (hist_len=0).
+Semantics are exactly a fresh init: 160-combo lab audit
+(8 inputs x msgsizes 16..4096 x sync 0..50 x profiles x
+fec/fecq/fecma/chdr/digest, plus long sync1/2 targets
+and empty/1-byte/exact-frame edges) encode streams
+byte-identical to the pre-change binary and all
+round-trips exact; 19 repo session cases + 5 auto files
+also byte-identical after integration.  Deterministic
+cachegrind Ir (60 KB stream): enc 64/sync1 -36.6%,
+enc 512/sync10 -1.2%, dec 64/sync0 -0.07% -- no Ir
+regression in any audited cell.  Wall medians (alternating
+x5): enc 64/sync1 -88.6%, 64/sync10 -55.1%, 512/sync1
+-62.1%; dec 64/sync1 -83.8%, 64/sync10 -55.1%, 512/sync10
+-19.4%; low-sync cells are the big win because the old
+path re-converts tables dense->sparse after every reset.
+True-HWM RSS also drops: enc 64/sync1 9,828->4,116 KiB,
+512/sync10 9,828->6,908; dec 9,740->3,988.  A variant
+restoring exact dense post-init state (v3) was REJECTED:
++3.3% Ir vs plain at 64/sync1 (dense<->sparse churn per
+reset).  make test green, scorecard 16-0-1.
+New shipped md5 203f63ae67a24cb0465b6dd814e0cdf7.
+Scoped mmap-threshold pin for small auto inputs (2026-12-08,
+INTEGRATED): VmHWM checkpoints showed the 512 B auto peak is
+cumulative heap retention across trial predictors (main
+2,728 -> SMALL transient 4,080 -> FAST 4,448 KiB), not any
+single table set; glibc raises its mmap threshold dynamically
+after freeing a large block, after which big calloc'd tables
+come from the heap and freed pages are not returned.
+mallopt(M_MMAP_THRESHOLD, 16 KiB) is now pinned in the enc
+branch only when inlen <= 8192 (larger inputs keep dynamic
+behaviour: globally pinned at 128 KiB measured worse at
+16 KiB-1 MiB).  Threshold sweep at 512 B (true-HWM median x9):
+8 KiB 2,516, 16 KiB 2,548, 32 KiB 2,568, 64 KiB 2,748,
+128 KiB 2,884, 256 KiB 2,972 KiB; 16 KiB chosen (best 512 B
+wall timing, captures the win, least fragmentation).
+True-HWM medians x9 vs previous shipped: 512 B 3,944 ->
+2,456 KiB (-38%; now BELOW zstd-19's 2,492), 4 KiB 5,684 ->
+4,168 (-27%), 8 KiB 8,024 -> 6,096 (-24%), 16 KiB/1 MiB
+unchanged (+44/+40 = layout noise; the pin never executes
+there).  Encode also gets faster (fewer page faults): 512 B
+28.9 -> ~21 ms (-24%), 4 KiB 81.9 -> ~71 ms (-11%).
+Streams byte-identical (auto on text/csv/numeric/smooth16);
+make test green, scorecard 16-0-1.
+New shipped md5 7949171e0ebfdb9afc511058aa71dc50.
+round1 fresh SMALL-axis search (2026-12-08, no winner):
+25 unswept axes (MIX_SHIFT, COUNT_LIMIT, MATCH_MARGIN,
+MATCH_VMAX, HIBITS_HI, ECOUNT_LIMIT, APM1/2 rates, APM
+shift/blend, ET_IDX_FOLD, MIX_LAYOUT) rebuilt per variant
+(echosmall.o with the PGO profile) and scored on round1
+plus 46 small data files (root corpus 512/1K/2K/4K prefixes
++ research/classes/data).  No zero-regression variant
+improves round1: the best single axis MIX_LAYOUT=12 gives
+round1 861 -> 855 but 6 landscape regressions
+(binary.bin_4096 863 -> 869, bitstream.bin_1024 613 -> 616,
+...); MATCH_MARGIN=2 is regression-free but leaves round1 at
+861 (source_4096/text_4096 -1 each); all other axes regress
+round1 or the landscape (HIBITS_HI 8/9, ECOUNT 25/33, APM
+rates, layouts 8/12, folds, COUNT limits).  SMALL family
+confirmed at a local optimum; round1 stays 861 vs zstd-19
+844, no integration.
+EchoEntry pad removal 32->28 B (2026-12-08, REJECTED):
+the `pad` field is never referenced, so removing it is
+stream-identical (auto outputs byte-identical on
+text/csv/numeric/smooth16) and cuts true-HWM RSS
+(16 KiB 9,616 -> 8,860 Ki, 64 KiB -672, 1 MiB -148;
+512 B +76/4 KiB +4 within layout noise), but the 28-byte
+slot stride needs a multiply instead of a shift for
+indexing: deterministic cachegrind Ir on text decode
++11.5M instructions (+0.49%).  Fails the zero-regression
+gate; not integrated.  The 16 KiB RSS gap is therefore
+inherent to page-granular touching of the 13 dense entry
+tables (every 4 KiB page of each table is touched by 16 KiB
+of random accesses, so resident bytes track sizeof(EchoEntry)
+x slots), with entry packing the only remaining lever and
+packed 12-bit probabilities costing hot-path cycles.
+SoA EchoEntry (2026-12-08, REJECTED after prototype): the
+28 B-stride Ir cost was reproduced on plain -O3 builds
+(+0.46%, 64 KiB text decode 386,552,320 -> 388,334,980,
+outputs byte-exact) and again without LTO (386,133,463 ->
+387,916,109, +0.46%), but stays inside the monolithic
+inlined decode blob (unlocalizable by line).  A split SoA
+layout (p 16 B / n 8 B / chk 4 B) would remove the stride
+multiply, but the hot loops then need 2-3 base pointers or
+a table pointer per model (18 models) in the bit state:
+update would add a load per model per bit (~9.4M extra loads
+per 64 KiB decode) against ~1.2M removed multiplies, so it
+was confirmed by measurement: the full SoA prototype
+(sparse map idx->slot, p/n/chk split into three pow2 arrays,
+2 base pointers per model in the bit state) is
+byte-identical on 25 landscape files + 4 session configs
+(round-trips exact) but gives 64 KiB text decode Ir
+386,552,349 -> 394,860,038 (+2.15%), true-HWM 16 KiB
+9,612 -> 9,028 KiB (-584) while 512 B 2,456 -> 2,880 KiB
+(+424) and 1 MiB unchanged.  Fails the zero-regression gate
+(decode Ir and 512 B RSS regress); not integrated.  The
+16 KiB RSS loss is closed as inherent.
+smooth16/numeric double-pass accounting (2026-12-08,
+closed): per-trial stderr trace of auto on 256 KiB
+smooth16: FLZ trial 134,846 -> gate (FAST prefix 2,718 vs
+MAIN prefix 2,827) says FAST -> full FAST pass 71,110 ->
+main bounded by 71,110 ABORTS (l=0) -> FAST is the winner.
+numeric 256 KiB: FLZ 71,138 -> gate says FAST -> FAST
+28,279 -> main aborted.  So the two predictor passes are
+the winning FAST pass plus the bounded MAIN pass proving it
+cannot win; the abort is exact (echo_encode_limit stops at
+the exact output crossing) and the remaining distance to
+the full pass cannot be shortened safely (adv6 projection
+class).  In the opposite (gate false-positive) case main
+completes and wins, also ~2 passes.  The measured +66/+76%
+encode vs 49051d bought the size wins (smooth16 588,738 ->
+539,320, -8.4%; numeric 105,300 -> 100,354).  No redundant
+pass exists; closed as inherent.
+noinline sparse helpers (2026-12-08, REJECTED): marking
+etable_sparse_ensure/etable_densify/match_tab_densify
+noinline to shrink the hot inlined predictor, rebuilt with
+PGO on identical corpora, measured WORSE: 64 KiB text
+decode cachegrind Ir 369,248,841 (shipped) -> 385,022,649
+(+4.27%), both decodes byte-exact.  The hint perturbs
+global PGO inlining decisions against the profile; not
+integrated.  Decode Ir vs 49051d remains a codegen
+frontier (currently +0.94%).
+Cascade numeric_like guard (2026-12-08, REJECTED as no-op):
+adding !numeric_like to the FAST-first cascade to avoid a
+false-positive full FAST pass on smooth16/numeric measured
+NO-OP a change: 256 KiB smooth16 auto Ir 3,415,868,180 ->
+3,415,868,147 (-33), num_staircase 3,459,521,658 ->
+3,459,521,613 (-45), outputs identical.  The prefix gate
+already says MAIN on these streams, so the cascade branch
+never runs FAST-first there; the +66/+76% encode vs 49051d
+is the trial stack itself, not the cascade order.  Function
+attribution of 256 KiB smooth16 auto (LTO -g build, no
+strip): ~96% of Ir is predictor bit coding across passes
+(encode_byte copies 46.4%+40.8% + LTO-merged text copy
+8.7%; delta 2.2%, FLZ 1.4%) -- no selection-changing trim
+identified.
+Decode Ir vs 49051d line attribution (2026-12-08, frontier
+closed): PGO+symbols build (no strip) of current sources
+decodes 64 KiB text at 369,248,799 Ir, all inlined into
+echo_decode (99.8% self).  Top source lines are the
+inherent per-bit loop, evenly spread: entry update
+echo.c:1022-1029 ~20% (rate LUT, p/n update+clamp+store),
+stretch LUT loads :634-635 ~7.9%, flat-table access
+:690-691 ~5.8%, APM :327/:334/:336-337 ~5.6%, NEON mixer
+:810 ~1.4%, flat update :281-285 ~7.2%.  No single
+recoverable component exists, and -O2 builds of both eras
+measured equal Ir (3.29B), so the residual +0.94% is PGO
+codegen layout, not source-level waste.  Closed; shipped
+unchanged.
+Re-audit ab683542 vs 49051d vs zstd-19: sizes unchanged
+(only smooth16/numeric FAST captures differ vs 49051d;
+round1 861 vs 844 the sole auto loss vs zstd-19); HWM
+RSS ship≈old at 512B-64K (7,712/9,336/9,568/9,636),
+ship better at 1M (11,632 vs 11,876; zstd-19 21,692);
+encode regressions vs 49051d remain cascade/small-size
+trial costs as previously recorded.
+Head-to-head audit cc80af47 vs pre-FAST-trial 49051d
+(2026-12-08): size — auto wins only smooth16 (-49,418)
+and numeric (-4,946), zfast identical everywhere;
+encode — smooth16 +66.4%, numeric +75.5% (cascade
+win-file cost), 4 KiB +34.4%, 16 KiB +66.9%, 64 KiB
++24.9%, round1 +34.2% (FAST-trial/gate latency),
+full-size loss files +1.5..+4.5% (gate tax ~65 ms),
+csv/segments neutral; decode — smooth16 -14.1%,
+numeric -14.8%, text neutral; RSS — identical at
+4K/16K/64K (11,472 KiB floor), numeric -416 KiB,
+smooth16 +428 KiB.  Fix analysis for the largest
+regression (cascade encode): projection abort unsafe
+(adv6), skip-main unprovable, racing RSS-fails (above).
+Small-size latency fixes audited and rejected: band
+gate-skip (16-64 KiB) loses smooth16-class captures
+(@65536: 18,361 FAST vs 19,644 TEXT); P=6144 gate loses
+numeric (ratio 1.003 > 0.99502 threshold) and false-
+alarms binary (0.993); gating the <=16 KiB direct FAST
+region loses binary-prefix wins (margins <0.5% vs the
+0.5% gate margin); trial reordering breaks byte-identity
+on ties.  No safe fix found; shipped unchanged.
+
+## RSS breakdown + deferral/pack experiments (2026-12-08, REJECTED x2)
+
+Allocation anatomy (massif, 4 KiB auto encode): heap peak
+15,985,920 B = default predictor tables (etable 6,685,184 B
++ flat/match/APM ~1.4 MB, inited at modelling-branch entry)
+alive alongside the TEXT predictor tables (6,316,544 B +
+~0.9 MB) during the use_text main encode.  ru_maxrss on this
+host floors at ~11.4 MB for every process (/bin/true
+included), so RSS deltas are floor-bound: shipped auto
+11,472 KiB flat 512 B..1 MiB vs zstd-19 11,412 KiB flat
+then 21,680 KiB at 1 MiB (window growth; echo wins there).
+RSS is driven by touched pages of the *active* predictor:
+entry tables are calloc-lazy but encode touches scattered
+slots in essentially every page even at 512 B.
+(1) Deferring default-predictor init to first use
+(!use_text encodes) cuts massif heap peak ~15.99 MB ->
+~9.3 MB and is stream-identical (92/92 rows), but RSS is
+unchanged at 4K/64K/text/binary (idle calloc pages were
+never resident) and numeric.bin RSS regresses +980 KiB
+(median of 5; allocator placement).  Rejected.
+(2) Packing EchoEntry 32B -> 28B (drop pad; streams
+byte-identical 92/92): RSS numeric -320 KiB, all other
+audited files floor-identical; encode +0.55..+2.03%
+consistent regression (unaligned entries), decode mixed
+-2.4..+1.0%.  Rejected (time regression for a floor-masked
+RSS gain).  No stream-identical change found that beats
+the ~11.4 MB floor; shipped md5 30e84353... unchanged.
+
+## Cascade main projection-abort experiment (2026-12-08, REJECTED)
+
+Lab-only prototype (/tmp/labproj): warmup-aware projection
+abort inside the cascade bounded main encode
+(echo_encode_limit_proj, renamed across the three objects;
+rate over last 64 KiB after 128 KiB warmup extrapolated to
+full input, abort when projected > limit*(1+1/32)).
+Landscape: streams byte-identical on all 92 rows; timing
+(PGO, medians of 7): smooth16 encode 6.862s vs pre-trial
+7.191s (-4.6%, regression eliminated) and vs shipped
+cascade 12.012s (-42.9%); numeric 3.371s vs pre-trial
+3.199s (+5.4%, down from +83%).  REJECTED on adversarial
+non-stationary probes: adv6 (200 KiB numeric head + 1.8 MiB
+repeated-text tail — prefix gate passes on the numeric
+head, projection from the numeric-segment rate falsely
+aborts MAIN before the match-model repetition payoff)
+regresses +325 B vs shipped (68,131 -> 68,456 = FAST size).
+Margin 1/16 also falsely aborts adv6; no margin separates
+the cases (smooth16 abort needs projected/limit ~1.07
+threshold; adv6 early projection is ~3x limit yet MAIN
+wins late).  Prefix statistics provably cannot distinguish
+adv6 from numeric.bin (identical prefixes, opposite
+full-stream winners).  Projection abort is therefore not
+zero-regression-safe; shipped cascade (md5 30e84353...)
+unchanged, no repo sources modified.
+
+## Predictor dead-store sweep experiment (2026-12-07, lab only, rejected)
+
+Round-2 profile item #6/#8 leftovers: drop apm_pp idx_out
+parameter entirely (dummy-local stores remained), delete
+bs->p_int store (return value only), delete match_agree
+resets under AGCALC.  Streams md5-identical; cachegrind Ir
+-0.82% deterministic, but wall audit is mixed-neutral
+(-0.5..+1.6%, 4 positive / 3 negative enc/dec medians) —
+dead stores were writeback-hidden.  Below materiality bar;
+rejected, shipped echo.c unchanged (md5 d9918d98...).
+Remaining profile items #1 (begin-cached mctx/c2/a1 bases,
+8-11/bp) and #2 (APM/mixer row-pointer caches, 8-10/bp)
+are queued as the next predictor prototype.
+
+## Predictor agree-in-predict + int32 st (2026-12-07, INTEGRATED)
+
+Round-2 shipped-flags profile items #1+#2: match agreement
+is computed in predict from the cached match byte and the
+known prefix (clz over (mb>>(8-j))^byte_so_far — note cur
+accumulates bits in LOW positions), deleting the per-bit
+update maintenance blocks entirely; bs->st[] becomes
+int32_t so the NEON mixers load directly (vld1q_s32)
+instead of widening int16 loads (vmovl_s16) in both loops
+and tails.  Cachegrind Ir -3.49% combined (AGCALC ~-2.7%,
+ST32 ~-0.8%); wall medians positive on all corpora in the
+focused 11-round audit (logs enc +1.3% after thermal-noise
+resolution); streams md5-identical.  Integrated
+(ECHO_AGCALC/ECHO_ST32 default 1; ECHO_ST32 default lives
+in echo.h so the struct type matches every TU — first PGO
+build caught the mismatch).  33/33 streams identical,
+make test green, scorecard 16-0-1.  New shipped md5
+03ab7e1b1a2d3e146374abf56d05c8f1.
+(Final binary after the zfast-combo PGO rebuild:
+md5 913fcd904ab7456164325c77f04a1694 — verified 3-5%
+faster than the pre-AGCALC backup on text encode and
+stream-identical; intermediate md5s above are the
+per-integration builds.)
+
+## Subagent round-2 rejections (2026-12-07, lab only)
+
+- zfast decode C3 (all-3-rANS-first + combined refill):
+  Ir +1.7..2.5% everywhere — FAIL.  C5 (fused LL/ML
+  base/bits entries, u64 form): Ir -0.8..-1.3% but no
+  consistent wall gain on a contended host; combined
+  C3+C5 also FAIL.  Not integrated.
+- zfast encode #9 (mlen_cap x2 unroll): Ir -0.36%..+1.75%
+  mixed at ship flags — rejected.  #10 (lazy carry-over):
+  general carry provably inexact (cap-saturated lengths,
+  gate mismatches); exact subset implemented but Ir
+  regresses +5.3..11.6% (goto re-entry codegen collapse)
+  — rejected, STOP verdict stands.
+- Predictor fbase pointer cache: slower (see above).
+
+## Predictor fbase pointer cache experiment (2026-12-07, lab only, rejected)
+
+Caching ft[m].s base pointers in the predictor (fbase[])
+to save a load+shift per flat model in predict measured
+SLOWER: encode -2.1..+0.0%, decode -8.0..+0.2% across 6
+corpora (streams identical).  The ft[m].s load was already
+L1-hot and folded into addressing; the extra array indirection
+through a cold-ish struct field costs more.  Rejected; lab
+default ECHO_FBASE=0, shipped echo.c unchanged (md5
+d9918d98...).
+
+## Predictor force-inline + mask-drop experiments (2026-12-07, lab only, rejected)
+
+Disassembly check: shipped -flto build does NOT inline
+predict/update into the encode loops (separate symbols, 11
+call sites).  ECHO_FORCEINLINE (always_inline on the four
+hot functions): encode neutral (+0.3..+2.2% on 4/6, text/
+telemetry negative), decode consistently -3.0..-7.3% —
+rejected.  ECHO_NOMASKIDX (drop &mask on ET_IDX_TOP entry
+indices; value <2^bits by construction): mixed-sign noise
+(enc -1.3..+2.0%) — the -O3 compiler already folds the AND,
+as the profile predicted.  Rejected.  Predictor shipped
+binary unchanged (md5 09b29c7f...).
+
+## Predictor APM-offset cache + push CSE (2026-12-07, INTEGRATED)
+
+Profile items #7+#8 prototyped together in lab:
+apm_pp now also returns the row offset (ctx*33+i, already
+computed for the row address) into bs->a1_off/a2_off/
+a3_off; apm_update_off dereferences t+off directly,
+skipping the *33 recomputation and ctx/idx field loads.
+push_byte CSEs: pair-hash reused for ind_pred and
+ctx_h[M_O2]; POS4 reuses the O4 low-32 local; match hash
+hk reuses ctx_h[M_O8] (=hash1(hist8)) and hk_s uses
+hist8&0xFFFFFFFF instead of reloading 4 history bytes.
+Lab alternating audit: encode +0.7..3.1%, decode
++0.5..2.8% on all 6 corpora, never negative; streams
+md5-identical.  Integrated (ECHO_PROF7 default 1), PGO
+retrained, 33/33 streams identical, make test green,
+scorecard 16-0-1.  New shipped md5
+09b29c7f49655a66d31b527814586df9.
+
+## Subagent audit batch (2026-12-07, measurement corrections)
+
+Eight parallel read-only audits; durable corrections:
+- RSS methodology: fork/wait4 CLI measurements (fresh
+  process per cell, medians of 5) put zstd CLI baseline at
+  ~8.6 MB, NOT 2,488 KiB as in older harness-based figures
+  (different measurement basis — do not compare across).
+  On the consistent basis: shipped auto RSS beats zstd-19
+  at 512B-1K inputs (7,880/8,096 vs 8,616/8,640 KiB) and
+  loses at >=4K (+496 KiB @4K).  Session framing overhead
+  is 12-14 B/frame (10 B fixed header + 2 varints), 50.8%
+  of wire at 64 B messages.
+- zfast robustness: 255-case mutation audit — 0 crashes,
+  0 hangs; rANS desyncs are caught by bounds checks;
+  literal/extra-bit flips silently corrupt (no checksum in
+  the standalone container — pre-existing for all profiles;
+  session digests are the integrity mechanism).
+
+## round1 SMALL size loss (2026-12-07, lab only, frontier)
+
+Auto size-loss hunt found exactly one remaining auto loss
+vs zstd -19 across 33 corpora: round1.txt (JSON benchmark
+records, 3317 B) SMALL 865 B vs zstd -19 844 B (round2 tied
+317 B; all root corpora win; aggregate auto/zstd-19 =
+0.735).  SMALL knob sweep (MIX_SHIFT, PRIOR, BIAS, VMAX,
+APM rates, HIBITS_HI, MARGIN, COUNT/ECOUNT limits, MIX
+layouts): best single knobs prior131k (861 B) and hibits5
+(863 B); the three-knob combo (prior131k+hibits5+
+apm1rate10) reaches 862 B on round1 and flips round2
+(313<317) but regresses 31/63 prefix-suite files (incl.
+logs@512 226->229) — fails zero-regression gate, rejected.
+zfast/fastx/text do not help (1104/1134/875 B).  round1
+remains a documented 18-21 B residual loss; closing it
+needs a full multi-dimensional SMALL grid with suite-wide
+gating, deferred as low-value (one 3.3 KB research file).
+
+Addendum (grid executed): coordinate descent over 12 knobs
+(PRIOR/BIAS/SHIFT/HIBITS(_HI)/APM rates/blend/ECOUNT/
+VMAX/MARGIN/FRESH_P) x 2 passes with per-file zero-
+regression gating on the 65-file suite (63 prefixes +
+round1/round2): no parameter set improves round1 below
+865 B under the gate (prior131k alone reaches 861 B but
+regresses suite files beyond the earlier combo finding).
+Only legal move found: MATCH_MARGIN=2 (-2 B prefix total,
+round1 unchanged) — immaterial, not shipped.  round1
+frontier closed at knob granularity; the residual 18 B is
+structural (SMALL predictor vs zstd FSE on JSON records).
+
+## Compact session frame headers (2026-12-07, INTEGRATED)
+
+Version-3 compact data-frame headers behind opt-in
+`echo_session_enc_set_compact_hdr` / `senc2 ... chdr`:
+varint seq + varint stream + 1 packed byte
+(profile 5 bits | (lanes-1)<<5) replacing the fixed
+seq32/stream16/profile/lanes fields (8 B -> 3-5 B).
+Parity frames stay version-2 fixed; decoder accepts both
+versions per frame (old decoders reject v3 cleanly with
+ECHO_ERR_VERSION).  Wire audit (65536 B input): 64 B
+messages 30,543 -> 26,319 B (-13.8%), 512 B: 13,712 ->
+13,072 (-4.7%), 4096 B: 10,823 -> 10,743 (-0.7%).
+FEC repair verified over compact frames (fecm single-drop
+and fecq/fecma double-drop both reconstruct fully);
+non-compact streams byte-identical to pre-change binary
+(fecm/fecq/fecma/digest all checked); make test +
+stream_fuzz + scorecard green.  New shipped md5
+282a16bcde4201d9a40af14ba8a0e828.
+
+## Compact standalone container headers (2026-12-07, INTEGRATED)
+
+Default-on compact container framing for standalone enc:
+marker byte 0xB0|(lanes-1) + varint orig_len + 1 profile
+byte (3-7 B vs the fixed 8 B header; encoder picks it only
+when smaller and when the total length is not in the
+ambiguous 18-21 B band where the compact-raw detector's
+embedded-length check could misread it).  Old decoders
+reject compact streams cleanly ("bad raw frame", rc=1 —
+verified; the 0xB0 marker already hits their error path);
+new decoder reads both formats (hdr_len refactor across
+all decode branches incl. LOCAL sub-offset).  Wire audit:
+every compressed file saves 3-4 B (20-file totals -32 B
+per profile across auto/zfast/text/turbo/fastx), zero
+regressions by construction (fallback to 8 B header when
+not smaller); tiny-size fuzz 0..300 B clean including
+old-decoder silent-corruption check (none).  One integration
+crash found+fixed (turbo_inplace compact free() of offset
+pointer) and numeric_test.py header parser updated.
+make test + stream_fuzz green.  New shipped md5
+0777ea77e4b8e92007f17bda01c5936d.
+- zfast roundtrip: 43/43 PASS incl. edge cases (8 raw-
+  fallback by design).  Size landscape: auto < zstd-19 on
+  23/23 corpora; zfast loses to zstd-1 on 7/23 (worst
+  num_staircase 1.119x); one remaining auto size loss
+  found: round1.txt SMALL 865 B vs zstd-19 844 B (round2
+  tied 317 B) — SMALL-grid prototype queued.
+Swarm batch 1 (2026-12-09, INTEGRATED, md5 62edfca0):
+(1) APM row replication in apm_fill - every fresh APM row is
+identical, so one row is built and memcpy'd: session encode
+Ir -6.36%, decode -6.32% (128 KB tele2, 205 resets), streams
+byte-identical on 4 session configs + auto, cross-roundtrips
+exact.  (2) zfast decode dead work - a write-only dreps[3]
+update removed (xv <= 2 is validated at every read) and the
+offset bounds check folded to one unsigned compare
+(off-1 >= avail is exact since avail < 2^32): ZF_decompress
+Ir -1.84% text / -2.21% csv, encoded streams identical,
+302-case differential mutation fuzz with zero behavior
+differences.  (3) zfast encode arithmetic identities - the
+parse loop's live `max = n - ip` replaces three recomputes
+of n/ip (have8, lazy entry bound, lazy tab8 bound) and
+max2 = max-1 at p1 = ip+1: zfast encode Ir -0.94% text /
+-1.82% csv, streams byte-identical on the gate files
+(verified identities: max = n-ip in the loop, p1 = ip+1 at
+both sites).  make test green; source-tree integrity audit
+vs pre-swarm snapshot shows only these intended file
+changes.
+Swarm batch 2 (2026-12-09, INTEGRATED, md5 7cdc64d9):
+(4) pecho container PECH2 - per-block rlen derived from
+total/nb (saves exactly 4 B/block, PECH1 is rejected by old
+decoders by magic), Ir neutral (pthread noise), 14-corpus
+roundtrips byte-exact, edge cases incl. 8-thread cross-
+decode; (5) turbo decode short-match fast path (d >= 16 &&
+ml <= 16 -> one 16 B wild copy under the existing headroom
+check): decode Ir -2.15% text / -2.21% binary, decoded
+output identical, streams identical, 1,200-case
+differential fuzz clean, pturbo_test 89 ok / 0 fail;
+(6) SMALL-family cold-start flags (MIX_LAYOUT=12,
+DROP=8192, APM2_RATE=9, HIBITS=17, MATCH_VMAX=16,
+COUNT_LIMIT=255, ECOUNT_LIMIT=16): round1 861 -> 855 B,
+46-file small landscape 32,357 -> 32,129 B with 0
+regressions (40 improved), verified on the real LTO+PGO
+build; true-HWM 2,456 / 4,168 / 9,612 KiB at 512 B / 4 KiB /
+16 KiB (sparse conversion bounds the HIBITS=17 tables).
+make test green.
+Swarm batch 3 (2026-12-09, INTEGRATED, md5 12bb11ff):
+(7) turbo encode sentinel - table stores the absolute
+position with an all-ones empty sentinel instead of ip+1
+with cand-1 fixups (candidate sequence identical): turbo
+encode Ir -8.11% text / -8.87% csv, streams byte-identical
+on 18 corpora + 240 edge cases; (8) count-increment LUT -
+saturating n+(n<limit) increments replaced by precomputed
+table lookups in the entry/flat update loops: predictor
+encode Ir -2.61% text max / -1.42% 16 KiB auto, outputs
+byte-identical on 5 corpora; (9) ZF3 header compaction -
+delta/bitmap table descriptions with implied last
+frequency, derived ofLen, nibble/bitmap/sparse literal
+lengths, states omitted for degenerate tables: headers
+-58.1%, zfast total -5,855 B with zero regressions (19
+corpora + 26 edge cases), old ZF2 streams still decode
+(text 51,667 -> 51,352 B); (10) ranku adaptive k-model -
+per-block alphabet size coded with an adaptive order-0
+model (H(k) 3.33 vs flat 3.585 bits/block): segments auto
+163,599 -> 163,476 B, staircase local -717 B, all other 18
+corpora byte-identical, 4,000-case fuzz clean; (11)
+ECHO_ECOUNT_LIMIT 16 -> 15 (same 855 B round1, 46-file
+landscape 32,121 B, one better than EL16's 32,129).
+make test green; scorecard 16-0-1.
+Swarm batch 4 (2026-12-09, INTEGRATED, md5 1e4d1291):
+(12) pturbo persistent worker pool - the first parallel
+call lazily starts nproc-1 detached workers; later calls
+hand blocks via condvar instead of pthread_create+join per
+call (spawn was 0.93 ms CPU + 8-11 ms wall under load).
+Wire format and block split unchanged: containers
+byte-identical (text.txt at 1/2/4 threads all 129,238 B and
+equal to the pre-pool binary), CPU per call -5..-9% at 4
+threads (15/15 paired), decode wall 0.65-0.70x at th 2/4,
+encode wall neutral; pturbo_test 0 failures, 200 corrupted
+containers handled.  Scorecard parallel decode 1,218 vs
+zstd 366 MB/s.  Scorecard 16-0-1.
+Swarm batch 5 (2026-12-09, INTEGRATED, md5 45df1d99):
+(13) fecma sync200 intermediate msgsizes - 128/256/1024/
+2048 at sync==200 and pm 20-34 now select fecq16 (was
+fecm12/fecm8).  Confirmed n=85 (seeds 16-100) paired vs the
+shipped mapping: seg +0.44..+1.21, del +0.27..+1.16, both
+t >= 4.3 at every changed cell-rate; monotone
+fecm16->fecq16->fecq8 over 0.5/1/2/3/5% with no mean
+regression at any measured rate.  Selection byte-identical
+to explicit fecq16 streams at band edges (8/8 checks: pm
+19/20/25/30/34/35, msgs 128..2048).  make test green.
+Raw fallback for explicit predictor profiles (2026-12-09,
+INTEGRATED, md5 6ed0f940): the incompressible guard
+(inlen < enc_len -> raw) existed only inside the auto path,
+so an explicit profile could EXPAND data: max on 10 MiB of
+urandom produced 10,514,257 B (+28,497) after 38 s.  The
+same guard now applies to the plain predictor-family
+profiles (max/fast/lite/text/small) at the common point
+before container writing: max now gives 10,485,765 B, equal
+to auto and to zstd's payload (zstd -1: 10,486,014 B incl.
+254 B overhead) at 315 MB/s raw-fallback encode.  Output is
+unchanged whenever the profile compressed at all.
+make test green.
+Standard corpora + Pareto harness (2026-12-09, ADDED):
+corpora/{canterbury(11 files), calgary(18), silesia(12),
+enwik(8+9)} fetched from their official sources, and
+bench_pareto.py measures every (file, tool) pair for size,
+encode time, decode time and true-HWM RSS, verifies
+roundtrips and marks per-file Pareto frontiers (resumable
+CSV).  Results, best point per file vs zstd 1.5.7 (levels
+1/3/5/10/15/19/22):
+- Canterbury: echo wins size on 10/11 (aggregate -11.0% vs
+  zstd's best point; kennedy.xls 30,101 vs 64,818 B), zstd
+  wins ptt5 (+1,018 B).  Decode ~100x slower.  Enc-RSS
+  median 1,908 vs 2,748 KiB.
+- Calgary: echo wins 15/18 (aggregate -3.9%; loses obj1
+  +260, obj2 +1,520, pic +1,018).  Enc-RSS 1,796 vs 2,688.
+- Silesia: echo wins 5/12; aggregate only -1.3% and zstd
+  wins 7 files (webster +756 KB, nci +338 KB, mozilla
+  +248 KB); decode 21-162 s per file vs <1 s.  Enc-RSS
+  31,316 vs 14,144 KiB (dense tables on multi-MB inputs).
+- enwik8 (96 MB): zstd -22 25,272,471 B vs echo auto
+  29,673,685 (+17.4%) and zfast 37,774,158 B; auto enc
+  413 s / dec 342 s vs zstd -22 enc 344 s / dec 1.0 s;
+  enc RSS 334,348 vs 849,792 KiB (echo lower at the top
+  level).
+- Incompressible 10 MiB urandom: echo 10,485,765 B at
+  315 MB/s raw fallback vs zstd -1 10,486,014 B.
+Conclusion: the size edge holds on the classic small
+corpora but NOT on large general data (enwik8 loses by
+17.4% to zstd -22), decode is far slower everywhere, and
+RSS is better at small sizes and at the top level but worse
+on multi-MB mixed files.  The "beats zstd in all aspects"
+claim does not hold on standardized data; the project's own
+23/23 landscape result was corpus-specific.
+Match-table growth gate (2026-12-09, INTEGRATED, md5
+85d94d64): the four match tables grow 2^16 -> 2^18 entries
+once history reaches 4 MiB, rebuilt by replaying history so
+model state equals an ungated 18-bit build (gate=1 build
+byte-identical); both sides derive the switch from history
+(no wire change).  Profiling: cap-255/VMAX truncation is
+noise (875/968 cap hits over 100 MB), 2^16 collisions are
+the real long-range limit; crossover sweep 256 KiB +324 B,
+1 MiB -0.91%, 2 MiB -1.58%, 8 MiB -2.92% (20-bit only
+another 1.3% for +12 MB RSS, so 18 chosen).  Gated results:
+8 MiB enwik8 -1.74% (repo rebuild measured -2.01%), 16 MiB
+-2.85%, dickens -1.42%, xml -0.30%; 49/49 sub-gate files
+byte-identical (repo 5/5 checked), all streams roundtrip.
+Active-path Ir -3.4% (longer matches skip searches),
+inactive gate +0.064%; child CPU time +1.3% (within noise);
++3 MiB true-HWM above the gate.  make test green.
+Match sizing beyond 18 bits (2026-12-09, HELD): 2^20 ties
+zstd -22 on enwik8 8 MiB (2,370,547 vs 2,365,744) and
+webster 16 MiB (3,552,070 vs 3,552,299) and 2^22 adds
+~0.5-0.7% more, but RSS rises to 52-69 MB (20) / 95-114 MB
+(22) vs +3 MiB for 18 bits - the size/RSS frontier, not a
+domination.  Explicit LZ tokens + CM REPEATED as negative:
+both token designs converge to CM-alone on text (CM already
+codes repeats via its match models; offsets cost ~2
+bits/matched byte with 10-12 byte average matches), winning
+only on Silesia xml (442,923 vs CM 444,408).

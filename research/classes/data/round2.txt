@@ -1,0 +1,8 @@
+{"file": "dual_lfsr.bin", "raw": 2000000, "echo": 74518, "zstd19": 74637, "zstd19_long27": 74369, "zstd/echo": 1.0016, "zstdlong/echo": 0.998, "echo/raw": 0.0373, "entropy": {}}
+{"file": "crclog.bin", "raw": 2000000, "echo": 27599, "zstd19": 36060, "zstd19_long27": 36085, "zstd/echo": 1.3066, "zstdlong/echo": 1.3075, "echo/raw": 0.0138, "entropy": {}}
+{"file": "longperiod.bin", "raw": 20000000, "echo": 11146, "zstd19": 1957, "zstd19_long27": 1956, "zstd/echo": 0.1756, "zstdlong/echo": 0.1755, "echo/raw": 0.0006, "entropy": {}}
+file                         raw      echo    zstd19    long27    z/e   zl/e     H0     H1     H2
+-------------------------------------------------------------------------------------------------
+dual_lfsr.bin            2000000     74518     74637     74369   1.00   1.00   0.00   0.00   0.00
+crclog.bin               2000000     27599     36060     36085   1.31   1.31   0.00   0.00   0.00
+longperiod.bin          20000000     11146      1957      1956   0.18   0.18   0.00   0.00   0.00

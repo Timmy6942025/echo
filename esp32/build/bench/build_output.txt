@@ -1,0 +1,113 @@
+Building profile 'tiny' with CC=gcc -O3 -std=c11 -Wall -Wextra -DECHO_HIBITS=11 -DECHO_HIBITS_HI=8 -DECHO_MATCH_BITS=13 -DECHO_MATCH_CANDS=2 -DECHO_MATCH_VMAX=32 -DECHO_APM1_SHIFT=5 -DECHO_HIST_MAX=(1u<<20) -DECHO_DROP=ECHO_DROP_LITE -DPROFILE_NAME="tiny" -I/home/timmy/echo/esp32/build/tiny -I/home/timmy/echo
+In file included from /home/timmy/echo/session.h:4,
+                 from /home/timmy/echo/esp32/build/tiny/session.c:1:
+/home/timmy/echo/echo.h:61:9: warning: "ECHO_MATCH_BITS" redefined
+   61 | #define ECHO_MATCH_BITS 19
+      |         ^~~~~~~~~~~~~~~
+<command-line>: note: this is the location of the previous definition
+/home/timmy/echo/echo.h:63:9: warning: "ECHO_HIST_MAX" redefined
+   63 | #define ECHO_HIST_MAX (1u << 26)   /* 64 MB history cap */
+      |         ^~~~~~~~~~~~~
+<command-line>: note: this is the location of the previous definition
+=== profile tiny     : ECHO_HIBITS=11 ECHO_HIBITS_HI=8 ECHO_MATCH_BITS=13 ===
+  compile flags: CANDS=2 VMAX=32 APM1_SHIFT=5 HIST_MAX=2^20 DROP=0x000169fc (6/17 models active, 4/12 entry models active)
+  entry big    6 * 2^11 * 32 B =     393216 B (  384.0 KiB)
+  entry small  6 * 2^8  * 32 B =      49152 B (   48.0 KiB)
+  match        5 * 2^13 *  4 B =     163840 B (  160.0 KiB)
+  flat         12296 * 8 B        =      98368 B (   96.1 KiB)
+  apm1           64 * 33 * 2 B    =       4224 B (    4.1 KiB)
+  apm2         64 * 33 * 2 B      =       4224 B (    4.1 KiB)
+  ind_tab      65536 B            =      65536 B (   64.0 KiB)
+  LUT RAM      stretch+squash+rate=      18432 B (   18.0 KiB)
+  mixer        32*18*4 B          =       2304 B (    2.2 KiB)
+  ------------------------------------------------------------
+  fixed heap (tables only)        =     778560 B (  760.3 KiB,  0.74 MiB)
+  + LUTs + mixer (per predictor)  =     799296 B (  780.6 KiB,  0.76 MiB)
+  + history cap (dynamic)         =    1048576 B ( 1024.0 KiB,  1.00 MiB)
+  sizeof(EchoPredictor) = 3160 B; frozen LUTs in flash = 18432 B
+
+Building profile 'balanced' with CC=gcc -O3 -std=c11 -Wall -Wextra -DECHO_HIBITS=12 -DECHO_HIBITS_HI=9 -DECHO_MATCH_BITS=15 -DECHO_MATCH_CANDS=3 -DECHO_MATCH_VMAX=64 -DECHO_APM1_SHIFT=4 -DECHO_HIST_MAX=(1u<<20) -DECHO_DROP=ECHO_DROP_FAST -DPROFILE_NAME="balanced" -I/home/timmy/echo/esp32/build/balanced -I/home/timmy/echo
+In file included from /home/timmy/echo/session.h:4,
+                 from /home/timmy/echo/esp32/build/balanced/session.c:1:
+/home/timmy/echo/echo.h:61:9: warning: "ECHO_MATCH_BITS" redefined
+   61 | #define ECHO_MATCH_BITS 19
+      |         ^~~~~~~~~~~~~~~
+<command-line>: note: this is the location of the previous definition
+/home/timmy/echo/echo.h:63:9: warning: "ECHO_HIST_MAX" redefined
+   63 | #define ECHO_HIST_MAX (1u << 26)   /* 64 MB history cap */
+      |         ^~~~~~~~~~~~~
+<command-line>: note: this is the location of the previous definition
+=== profile balanced : ECHO_HIBITS=12 ECHO_HIBITS_HI=9 ECHO_MATCH_BITS=15 ===
+  compile flags: CANDS=3 VMAX=64 APM1_SHIFT=4 HIST_MAX=2^20 DROP=0x000008f8 (11/17 models active, 6/12 entry models active)
+  entry big    6 * 2^12 * 32 B =     786432 B (  768.0 KiB)
+  entry small  6 * 2^9  * 32 B =      98304 B (   96.0 KiB)
+  match        5 * 2^15 *  4 B =     655360 B (  640.0 KiB)
+  flat         12296 * 8 B        =      98368 B (   96.1 KiB)
+  apm1          128 * 33 * 2 B    =       8448 B (    8.2 KiB)
+  apm2         64 * 33 * 2 B      =       4224 B (    4.1 KiB)
+  ind_tab      65536 B            =      65536 B (   64.0 KiB)
+  LUT RAM      stretch+squash+rate=      18432 B (   18.0 KiB)
+  mixer        32*18*4 B          =       2304 B (    2.2 KiB)
+  ------------------------------------------------------------
+  fixed heap (tables only)        =    1716672 B ( 1676.4 KiB,  1.64 MiB)
+  + LUTs + mixer (per predictor)  =    1737408 B ( 1696.7 KiB,  1.66 MiB)
+  + history cap (dynamic)         =    1048576 B ( 1024.0 KiB,  1.00 MiB)
+  sizeof(EchoPredictor) = 3160 B; frozen LUTs in flash = 18432 B
+
+Building profile 'max' with CC=gcc -O3 -std=c11 -Wall -Wextra -DECHO_HIBITS=13 -DECHO_HIBITS_HI=10 -DECHO_MATCH_BITS=16 -DECHO_MATCH_CANDS=4 -DECHO_MATCH_VMAX=64 -DECHO_APM1_SHIFT=2 -DECHO_HIST_MAX=(1u<<20) -DECHO_DROP=0u -DPROFILE_NAME="max" -I/home/timmy/echo/esp32/build/max -I/home/timmy/echo
+In file included from /home/timmy/echo/session.h:4,
+                 from /home/timmy/echo/esp32/build/max/session.c:1:
+/home/timmy/echo/echo.h:61:9: warning: "ECHO_MATCH_BITS" redefined
+   61 | #define ECHO_MATCH_BITS 19
+      |         ^~~~~~~~~~~~~~~
+<command-line>: note: this is the location of the previous definition
+/home/timmy/echo/echo.h:63:9: warning: "ECHO_HIST_MAX" redefined
+   63 | #define ECHO_HIST_MAX (1u << 26)   /* 64 MB history cap */
+      |         ^~~~~~~~~~~~~
+<command-line>: note: this is the location of the previous definition
+=== profile max      : ECHO_HIBITS=13 ECHO_HIBITS_HI=10 ECHO_MATCH_BITS=16 ===
+  compile flags: CANDS=4 VMAX=64 APM1_SHIFT=2 HIST_MAX=2^20 DROP=0x00000000 (17/17 models active, 12/12 entry models active)
+  entry big    6 * 2^13 * 32 B =    1572864 B ( 1536.0 KiB)
+  entry small  6 * 2^10 * 32 B =     196608 B (  192.0 KiB)
+  match        5 * 2^16 *  4 B =    1310720 B ( 1280.0 KiB)
+  flat         12296 * 8 B        =      98368 B (   96.1 KiB)
+  apm1          512 * 33 * 2 B    =      33792 B (   33.0 KiB)
+  apm2         64 * 33 * 2 B      =       4224 B (    4.1 KiB)
+  ind_tab      65536 B            =      65536 B (   64.0 KiB)
+  LUT RAM      stretch+squash+rate=      18432 B (   18.0 KiB)
+  mixer        32*18*4 B          =       2304 B (    2.2 KiB)
+  ------------------------------------------------------------
+  fixed heap (tables only)        =    3282112 B ( 3205.2 KiB,  3.13 MiB)
+  + LUTs + mixer (per predictor)  =    3302848 B ( 3225.4 KiB,  3.15 MiB)
+  + history cap (dynamic)         =    1048576 B ( 1024.0 KiB,  1.00 MiB)
+  sizeof(EchoPredictor) = 3160 B; frozen LUTs in flash = 18432 B
+
+Building profile 'full' with CC=gcc -O3 -std=c11 -Wall -Wextra -DECHO_HIBITS=16 -DECHO_HIBITS_HI=11 -DECHO_MATCH_BITS=19 -DECHO_MATCH_CANDS=4 -DECHO_MATCH_VMAX=64 -DECHO_APM1_SHIFT=0 -DECHO_HIST_MAX=(1u<<26) -DECHO_DROP=0u -DPROFILE_NAME="full" -I/home/timmy/echo/esp32/build/full -I/home/timmy/echo
+In file included from /home/timmy/echo/session.h:4,
+                 from /home/timmy/echo/esp32/build/full/session.c:1:
+/home/timmy/echo/echo.h:63:9: warning: "ECHO_HIST_MAX" redefined
+   63 | #define ECHO_HIST_MAX (1u << 26)   /* 64 MB history cap */
+      |         ^~~~~~~~~~~~~
+<command-line>: note: this is the location of the previous definition
+=== profile full     : ECHO_HIBITS=16 ECHO_HIBITS_HI=11 ECHO_MATCH_BITS=19 ===
+  compile flags: CANDS=4 VMAX=64 APM1_SHIFT=0 HIST_MAX=2^26 DROP=0x00000000 (17/17 models active, 12/12 entry models active)
+  entry big    6 * 2^16 * 32 B =   12582912 B (12288.0 KiB)
+  entry small  6 * 2^11 * 32 B =     393216 B (  384.0 KiB)
+  match        5 * 2^19 *  4 B =   10485760 B (10240.0 KiB)
+  flat         12296 * 8 B        =      98368 B (   96.1 KiB)
+  apm1         2048 * 33 * 2 B    =     135168 B (  132.0 KiB)
+  apm2         64 * 33 * 2 B      =       4224 B (    4.1 KiB)
+  ind_tab      65536 B            =      65536 B (   64.0 KiB)
+  LUT RAM      stretch+squash+rate=      18432 B (   18.0 KiB)
+  mixer        32*18*4 B          =       2304 B (    2.2 KiB)
+  ------------------------------------------------------------
+  fixed heap (tables only)        =   23765184 B (23208.2 KiB, 22.66 MiB)
+  + LUTs + mixer (per predictor)  =   23785920 B (23228.4 KiB, 22.68 MiB)
+  + history cap (dynamic)         =   67108864 B (65536.0 KiB, 64.00 MiB)
+  sizeof(EchoPredictor) = 3160 B; frozen LUTs in flash = 18432 B
+
+Binaries:
+  esp32/echo_tiny    <- profile tiny
+  esp32/echo_mcu     <- profile balanced
+  esp32/echo_max     <- profile max
+  esp32/echo_full    <- profile full

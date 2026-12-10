@@ -1,0 +1,16 @@
+cli.c: In function ‘main’:
+cli.c:154:47: warning: conversion from ‘size_t’ {aka ‘long unsigned int’} to ‘double’ may change value [-Wconversion]
+  154 |                 inlen ? (double)(enc_len + 8) / inlen : 0.0,
+      |                                               ^
+cli.c:155:45: warning: conversion from ‘size_t’ {aka ‘long unsigned int’} to ‘double’ may change value [-Wconversion]
+  155 |                 secs, inlen && secs ? inlen / secs / 1e6 : 0.0);
+      |                                             ^
+cli.c:195:42: warning: conversion from ‘size_t’ {aka ‘long unsigned int’} to ‘double’ may change value [-Wconversion]
+  195 |                 in.len ? (double)out.len / in.len : 0.0, secs);
+      |                                          ^
+cli.c:284:42: warning: conversion from ‘size_t’ {aka ‘long unsigned int’} to ‘double’ may change value [-Wconversion]
+  284 |                 in.len ? (double)out.len / in.len : 0.0, profile, secs);
+      |                                          ^
+cli.c:351:55: warning: conversion from ‘size_t’ {aka ‘long unsigned int’} to ‘double’ may change value [-Wconversion]
+  351 |                 outlen, secs, outlen && secs ? outlen / secs / 1e6 : 0.0);
+      |                                                       ^

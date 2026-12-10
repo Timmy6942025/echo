@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""Echo test harness: round-trip, determinism, edge cases, fuzz."""
+import os
+import random
+import subprocess
+import sys
+import tempfile
+
+ECHO = "./echo"
+TMP = tempfile.mkdtemp(prefix="echo_test_")
+FAILS = 0
+
+
+def run(args):
+    r = subprocess.run(args, capture_output=True)
+    if r.returncode != 0:
+        raise RuntimeError(f"{args} failed: {r.stderr.decode(errors='replace')}")
+    return r
+
+
+def roundtrip(name, data, expect_identical=True, profile=None):
+    global FAILS
+    src = os.path.join(TMP, "in.bin")
+    enc = os.path.join(TMP, "out.echo")
+    dec = os.path.join(TMP, "out.bin")
+    with open(src, "wb") as f:
+        f.write(data)
+    cmd = [ECHO, "enc", src, enc] + ([profile] if profile else [])
+    run(cmd)
+    run([ECHO, "dec", enc, dec])
+    with open(dec, "rb") as f:
+        got = f.read()
+    if got != data:
+        FAILS += 1
+        print(f"FAIL {name}: round-trip mismatch ({len(data)} -> {len(got)})")
+        return
+    # determinism: same input must produce byte-identical output
+    enc2 = os.path.join(TMP, "out2.echo")
+    run([ECHO, "enc", src, enc2] + ([profile] if profile else []))
+    with open(enc, "rb") as f:
+        a = f.read()
+    with open(enc2, "rb") as f:
+        b = f.read()
+    if a != b:
+        FAILS += 1
+        print(f"FAIL {name}: non-deterministic output")
+        return
+    raw = len(data)
+    size = len(a)
+    ratio = f"{size / raw:.3f}" if raw else "n/a"
+    print(f"ok   {name:22} {raw:8} -> {size:8}  ({ratio})")
+
+
+def main():
+    global FAILS
+
+    # 1. Edge cases
+    roundtrip("empty", b"")
+    roundtrip("one byte", b"\x00")
+    roundtrip("one byte 0xff", b"\xff")
+    roundtrip("two bytes", b"\x01\x02")
+    roundtrip("7 bytes", bytes(range(7)))
+    roundtrip("255 bytes asc", bytes(range(256))[1:])
+    roundtrip("all zeros 4k", b"\x00" * 4096)
+    roundtrip("all 0xff 4k", b"\xff" * 4096)
+    roundtrip("alternating", b"\xaa\x55" * 2048)
+    roundtrip("incrementing 64k", bytes(i & 0xFF for i in range(65536)))
+
+    # 1b. Fast byte-level coder profile
+    for name in ("generated text", "repetitive", "random-ish"):
+        if name == "generated text":
+            data = b"The quick brown fox jumps over the lazy dog.\n" * 200
+        elif name == "repetitive":
+            data = bytes(range(64)) * 100
+        else:
+            data = bytes((i * 73 + 19) & 0xFF for i in range(5000))
+        roundtrip("byte profile: " + name, data, profile="byte")
+        roundtrip("lz profile: " + name, data, profile="lz")
+        roundtrip("lzs profile: " + name, data, profile="lzs")
+        roundtrip("o5 profile: " + name, data, profile="o5")
+        roundtrip("lzsf profile: " + name, data, profile="lzsf")
+
+    # 1d. Delta-transform profile (16-bit deltas + MAX predictor)
+    import math
+    delta_data = b"".join(
+        int(20000 + 15000 * math.sin(i / 37.0) + ((i * 29) % 61) - 30).to_bytes(2, "little", signed=False)
+        for i in range(4000))
+    for name, data in [("delta sine", delta_data),
+                       ("delta text", b"the quick brown fox\n" * 300),
+                       ("delta odd", bytes((i * 91 + 7) & 0xFF for i in range(1001))),
+                       ("delta empty", b"")]:
+        roundtrip(name, data, profile="delta")
+
+    # 1e. Zigzag-varint delta profile
+    for name, data in [("varint sine", delta_data),
+                       ("varint pm2", bytes((i // 2 + (i % 2)) & 0xFF for i in range(4000))),
+                       ("varint text", b"the quick brown fox\n" * 300),
+                       ("varint odd", bytes((i * 91 + 7) & 0xFF for i in range(1001))),
+                       ("varint empty", b"")]:
+        roundtrip(name, data, profile="varint")
+
+    # 1c. Parallel stateless LZ
+    for name, data in [("plz text", b"the quick brown fox\n"*500),
+                       ("plz random", bytes((i*97+13)&0xFF for i in range(5000)))]:
+        src = os.path.join(TMP, "in.bin")
+        with open(src, "wb") as f: f.write(data)
+        run([ECHO, "encplz", src, os.path.join(TMP, "p.plz"), "2"])
+        run([ECHO, "decplz", os.path.join(TMP, "p.plz"), os.path.join(TMP, "p.out")])
+        got = open(os.path.join(TMP, "p.out"), "rb").read()
+        print(("ok   " if got == data else "FAIL ") + name)
+        if got != data: FAILS += 1
+
+    # 2. Structured patterns
+    roundtrip("repeated line", b"the quick brown fox jumps\n" * 1000)
+    roundtrip("period 3", b"abc" * 10000)
+    roundtrip("period 251", bytes(i % 251 for i in range(50000)))
+    roundtrip("long run", b"A" * 100000)
+    roundtrip("json-ish", b'{"id":123,"temp":22.5,"ok":true}\n' * 2000)
+
+    # 3. Random fuzz
+    rng = random.Random(20261127)
+    for i in range(24):
+        n = rng.choice([1, 2, 3, 5, 17, 100, 1000, 5000, 40000])
+        mode = i % 3
+        if mode == 0:
+            data = bytes(rng.getrandbits(8) for _ in range(n))
+        elif mode == 1:
+            alphabet = bytes(rng.getrandbits(8) for _ in range(rng.randint(2, 12)))
+            data = bytes(rng.choice(alphabet) for _ in range(n))
+        else:
+            base = bytes(rng.getrandbits(8) for _ in range(rng.randint(1, 40)))
+            data = (base * (n // len(base) + 1))[:n]
+        roundtrip(f"fuzz[{i}] n={n} m={mode}", data)
+
+    # 3a. Compact raw marker boundaries (0xA0..0xFE = lengths 1..95)
+    for n in (1, 7, 8, 15, 63, 95, 96, 127, 200):
+        data = bytes((i * 37 + 11) & 0xFF for i in range(n))
+        src = os.path.join(TMP, "rawmark.in")
+        with open(src, "wb") as f: f.write(data)
+        enc = os.path.join(TMP, "rawmark.echo")
+        run([ECHO, "enc", src, enc, "raw"])
+        sz = os.path.getsize(enc)
+        want = n + (1 if n <= 95 else 1 + len(bytes([n])) if n < 128 else 1 + 2)
+        run([ECHO, "dec", enc, os.path.join(TMP, "rawmark.out")])
+        got = open(os.path.join(TMP, "rawmark.out"), "rb").read()
+        print(("ok   " if got == data and sz == want else "FAIL ") +
+              f"raw marker n={n} size={sz}")
+        if got != data or sz != want: FAILS += 1
+
+    # 3b. Compact raw frames: truncation and bit flips must be rejected
+    #     cleanly (exit 0/1), never crash.
+    src = os.path.join(TMP, "rawfuzz.bin")
+    with open(src, "wb") as f:
+        f.write(bytes((i * 13 + 7) & 0xFF for i in range(4096)))
+    enc = os.path.join(TMP, "rawfuzz.echo")
+    run([ECHO, "enc", src, enc, "raw"])
+    with open(enc, "rb") as f:
+        base = f.read()
+    crashes = 0
+    for t in range(160):
+        buf = bytearray(base)
+        if t % 2 == 0:
+            buf = buf[:rng.randrange(0, len(buf))]
+        else:
+            for _ in range(1 + rng.randrange(4)):
+                i = rng.randrange(len(buf))
+                buf[i] ^= 1 << rng.randrange(8)
+        p = os.path.join(TMP, "rawfuzz.in")
+        with open(p, "wb") as f:
+            f.write(buf)
+        r = subprocess.run([ECHO, "dec", p, os.path.join(TMP, "rawfuzz.out")],
+                           capture_output=True)
+        if r.returncode not in (0, 1):
+            crashes += 1
+    if crashes:
+        FAILS += 1
+        print(f"FAIL compact raw fuzz: {crashes} crashes")
+    else:
+        print("ok   compact raw fuzz      160 mutated frames")
+
+    # 3c. Varint frames: mutations must never crash.
+    src = os.path.join(TMP, "varfuzz.bin")
+    with open(src, "wb") as f:
+        f.write(b"".join(int(1000 + 800 * math.sin(i / 23.0)).to_bytes(2, "little", signed=False)
+                         for i in range(3000)))
+    enc = os.path.join(TMP, "varfuzz.echo")
+    run([ECHO, "enc", src, enc, "varint"])
+    with open(enc, "rb") as f:
+        base = f.read()
+    crashes = 0
+    for t in range(80):
+        buf = bytearray(base)
+        if t % 2 == 0:
+            buf = buf[:rng.randrange(0, len(buf))]
+        else:
+            for _ in range(1 + rng.randrange(4)):
+                i = rng.randrange(len(buf))
+                buf[i] ^= 1 << rng.randrange(8)
+        p = os.path.join(TMP, "varfuzz.in")
+        with open(p, "wb") as f:
+            f.write(buf)
+        r = subprocess.run([ECHO, "dec", p, os.path.join(TMP, "varfuzz.out")],
+                           capture_output=True)
+        if r.returncode not in (0, 1):
+            crashes += 1
+    if crashes:
+        FAILS += 1
+        print(f"FAIL varint fuzz: {crashes} crashes")
+    else:
+        print("ok   varint fuzz          80 mutated frames")
+
+    # 4. Corpus files present in the directory
+    for name in ["telemetry.txt", "source.txt", "english.txt",
+                 "binary.bin", "random.bin"]:
+        if os.path.exists(name):
+            with open(name, "rb") as f:
+                roundtrip(name, f.read())
+
+    print()
+    if FAILS:
+        print(f"{FAILS} FAILURE(S)")
+        sys.exit(1)
+    print("all tests passed")
+
+
+if __name__ == "__main__":
+    main()

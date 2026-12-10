@@ -1,0 +1,24 @@
+==3343496== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+valgrind enc rc=0 english.txt max
+==3343708== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+valgrind dec rc=0 english.txt max
+==3343843== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+valgrind enc rc=0 english.txt numeric
+==3343891== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+valgrind dec rc=0 english.txt numeric
+==3343949== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+valgrind enc rc=0 english.txt auto
+==3344074== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+valgrind dec rc=0 english.txt auto
+==3344328== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+valgrind enc rc=0 num_walk_pm1.bin max
+==3344579== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+valgrind dec rc=0 num_walk_pm1.bin max
+==3345028== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+valgrind enc rc=0 num_walk_pm1.bin numeric
+==3345760== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+valgrind dec rc=0 num_walk_pm1.bin numeric
+==3345779== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+valgrind enc rc=0 num_walk_pm1.bin auto
+==3345816== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+valgrind dec rc=0 num_walk_pm1.bin auto

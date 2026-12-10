@@ -1,0 +1,5 @@
+echo rc=0
+cli rc=0
+proto rc=0
+session rc=0
+numeric rc=0

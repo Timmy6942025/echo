@@ -1,0 +1,8 @@
+gcc-O0               86dd6e928adabe25 2301
+gcc-O2               86dd6e928adabe25 2301
+gcc-O3               86dd6e928adabe25 2301
+gcc-O3-native        86dd6e928adabe25 2301
+gcc-Os               86dd6e928adabe25 2301
+clang-O2             86dd6e928adabe25 2301
+clang-O3-native      86dd6e928adabe25 2301
+gcc-O2-fastmath      86dd6e928adabe25 2301

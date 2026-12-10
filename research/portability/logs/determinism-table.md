@@ -1,0 +1,32 @@
+| Corpus | Profile | Bytes (all 8 builds) | SHA-256 (all 8 builds) |
+|---|---|---:|---|
+| english.txt | max | 65842 | `1c6d1d0f669287eafae5d8565e4f3024d87f7b50a10e4ff5b0a488c29cc39d1a` |
+| english.txt | fast | 65834 | `40e627b88ac02c937e31175e1ccba3e412598da6126da91e3f18ec92d3dbc127` |
+| english.txt | lite | 70151 | `81308fe60d58b5f26bd3fc12b752430b5dcb45b0705ecbfd3b9805120d9b3d62` |
+| english.txt | numeric | 109192 | `4790fa83b694b45eac83ed4455126f0e8e47ee294074b328bb111dcf78941d2e` |
+| english.txt | raw | 103514 | `f7aeb2e38abfbde4f2227644ff6606a76d8295c1c9756e72e6cd50fc4c12790e` |
+| english.txt | auto | 65842 | `1c6d1d0f669287eafae5d8565e4f3024d87f7b50a10e4ff5b0a488c29cc39d1a` |
+| source.txt | max | 54904 | `b1c6d84cce7b1e6eb333ad5df056a9c6f48e5ab120d9f0c7f2f30e6ff804a1b3` |
+| source.txt | fast | 55008 | `74af5ecc331ccd62fd3cebedbed0d582b4d0539aa2ea0f141290a17811efa4c8` |
+| source.txt | lite | 67145 | `7458cede54c153f4b449463b489ef5eac94a448c9abf5ff6c3994715b7ae8312` |
+| source.txt | numeric | 310044 | `f5205511c33898138e9a1729c5c085930460c4e7669e49799b565d682d4b8774` |
+| source.txt | raw | 300008 | `869c799b6bb00fd129281b3358e7a839c87d6042ba27767ddf4a5e98f284cd0b` |
+| source.txt | auto | 54904 | `b1c6d84cce7b1e6eb333ad5df056a9c6f48e5ab120d9f0c7f2f30e6ff804a1b3` |
+| json.txt | max | 29808 | `aea08798dcfce124c4a4928b48f03d9b730054773127592091e8162427b86131` |
+| json.txt | fast | 30154 | `8d30141be2bccb09e9b8bf3fabf4ef180b26f914f19c67dc97027de9d92d7406` |
+| json.txt | lite | 34261 | `604c976a994ba37e0a16071da03450d0d5b65ec5252d5f6a9f7f7a09478fc18b` |
+| json.txt | numeric | 406316 | `be7f2bf6b865228b4dc01ddf075b824dfc16006096139512a49bddfc7b95b3b6` |
+| json.txt | raw | 386708 | `f100f247ba451482d845c398ee4df818d384703f8443557c398713adb9449042` |
+| json.txt | auto | 29808 | `aea08798dcfce124c4a4928b48f03d9b730054773127592091e8162427b86131` |
+| num_walk_pm1.bin | max | 34809 | `fb0882b8da583566bec0d0ae7e84d58b7ea61ae27ea574bb114ac61336b84e8a` |
+| num_walk_pm1.bin | fast | 35030 | `9c5242d76661edefa1982ecc455bf841d7716393b8c6751f699e53c117416bdd` |
+| num_walk_pm1.bin | lite | 38398 | `47a0d5ae1c71c6b9f5a813bcf4487f39e05a442ca1a04f5ceaa35fd13d7f0c1e` |
+| num_walk_pm1.bin | numeric | 25021 | `c42b39c29a82166e501dc7ec5d8a5bfb634ec1e255bdb587fb5bb9e58ecc8862` |
+| num_walk_pm1.bin | raw | 400008 | `f1fed4fe541a9ba3f06929e785bfa354abd7d691fc3a70b41f66c99e17713688` |
+| num_walk_pm1.bin | auto | 25021 | `c42b39c29a82166e501dc7ec5d8a5bfb634ec1e255bdb587fb5bb9e58ecc8862` |
+| random.bin | max | 201399 | `13b6693b2b597faa5fc2298ac8773f3b1df0734ac1dd1f3b40dbfb640ad826db` |
+| random.bin | fast | 201399 | `f01f59f6cda55415361ad245b5e7c746c776d241000105bec21e81b896893532` |
+| random.bin | lite | 201408 | `715e24b5cdd2eb7720419ead47bc840d9ebe393e55281e6e4fa4594d25cc0bf3` |
+| random.bin | numeric | 212514 | `ceed61bb1d45cbc19c2eb88e98c1fe735c898b61c9518c600ef7a11cd430056d` |
+| random.bin | raw | 200008 | `f2350089ab98a98d22c0ed569534100c8573658c82879b5461b839bb220cba9b` |
+| random.bin | auto | 200008 | `f2350089ab98a98d22c0ed569534100c8573658c82879b5461b839bb220cba9b` |

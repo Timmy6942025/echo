@@ -1,0 +1,15 @@
+echo.c: In function ‘apm_pp’:
+echo.c:138:36: warning: conversion to ‘unsigned int’ from ‘int’ may change the sign of the result [-Wsign-conversion]
+  138 |     uint32_t v = ((uint32_t)row[0] * (128 - w) + (uint32_t)row[1] * w) >> 7;
+      |                                    ^
+echo.c:138:67: warning: conversion to ‘unsigned int’ from ‘int’ may change the sign of the result [-Wsign-conversion]
+  138 |     uint32_t v = ((uint32_t)row[0] * (128 - w) + (uint32_t)row[1] * w) >> 7;
+      |                                                                   ^
+echo.c: In function ‘echo_dec_init’:
+echo.c:679:59: warning: conversion to ‘uint32_t’ {aka ‘unsigned int’} from ‘int’ may change the sign of the result [-Wsign-conversion]
+  679 |     for (int i = 0; i < 32; i++) d->code = (d->code << 1) | echo_br_bit(&d->br);
+      |                                                           ^
+echo.c: In function ‘echo_dec_bit’:
+echo.c:705:34: warning: conversion to ‘uint32_t’ {aka ‘unsigned int’} from ‘int’ may change the sign of the result [-Wsign-conversion]
+  705 |         d->code = (d->code << 1) | echo_br_bit(&d->br);
+      |                                  ^

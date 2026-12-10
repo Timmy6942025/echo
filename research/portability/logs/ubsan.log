@@ -1,0 +1,96 @@
+in=16384 enc=11258 ratio=0.687 time=0.353s (0.05 MB/s)
+ubsan enc rc=0 english.txt max
+out=16384 time=0.349s (0.05 MB/s)
+ubsan dec rc=0 english.txt max
+in=16384 enc=11256 ratio=0.687 time=0.253s (0.06 MB/s)
+ubsan enc rc=0 english.txt fast
+out=16384 time=0.254s (0.06 MB/s)
+ubsan dec rc=0 english.txt fast
+in=16384 enc=11907 ratio=0.727 time=0.171s (0.10 MB/s)
+ubsan enc rc=0 english.txt lite
+out=16384 time=0.180s (0.09 MB/s)
+ubsan dec rc=0 english.txt lite
+in=16384 enc=17237 ratio=1.052 time=0.034s (0.49 MB/s)
+ubsan enc rc=0 english.txt numeric
+out=16384 time=0.011s (1.55 MB/s)
+ubsan dec rc=0 english.txt numeric
+in=16384 enc=16392 ratio=1.000 time=0.000s (172.46 MB/s)
+ubsan enc rc=0 english.txt raw
+out=16384 time=0.000s (399.61 MB/s)
+ubsan dec rc=0 english.txt raw
+in=16384 enc=11258 ratio=0.687 time=0.373s (0.04 MB/s)
+ubsan enc rc=0 english.txt auto
+out=16384 time=0.341s (0.05 MB/s)
+ubsan dec rc=0 english.txt auto
+in=16384 enc=4438 ratio=0.271 time=0.339s (0.05 MB/s)
+ubsan enc rc=0 source.txt max
+out=16384 time=0.334s (0.05 MB/s)
+ubsan dec rc=0 source.txt max
+in=16384 enc=4440 ratio=0.271 time=0.256s (0.06 MB/s)
+ubsan enc rc=0 source.txt fast
+out=16384 time=0.262s (0.06 MB/s)
+ubsan dec rc=0 source.txt fast
+in=16384 enc=5421 ratio=0.331 time=0.172s (0.10 MB/s)
+ubsan enc rc=0 source.txt lite
+out=16384 time=0.170s (0.10 MB/s)
+ubsan dec rc=0 source.txt lite
+in=16384 enc=17353 ratio=1.059 time=0.033s (0.49 MB/s)
+ubsan enc rc=0 source.txt numeric
+out=16384 time=0.011s (1.54 MB/s)
+ubsan dec rc=0 source.txt numeric
+in=16384 enc=16392 ratio=1.000 time=0.000s (162.22 MB/s)
+ubsan enc rc=0 source.txt raw
+out=16384 time=0.000s (315.08 MB/s)
+ubsan dec rc=0 source.txt raw
+in=16384 enc=4438 ratio=0.271 time=0.363s (0.05 MB/s)
+ubsan enc rc=0 source.txt auto
+out=16384 time=0.350s (0.05 MB/s)
+ubsan dec rc=0 source.txt auto
+in=16384 enc=1765 ratio=0.108 time=0.299s (0.05 MB/s)
+ubsan enc rc=0 num_walk_pm1.bin max
+out=16384 time=0.296s (0.06 MB/s)
+ubsan dec rc=0 num_walk_pm1.bin max
+in=16384 enc=1777 ratio=0.108 time=0.224s (0.07 MB/s)
+ubsan enc rc=0 num_walk_pm1.bin fast
+out=16384 time=0.223s (0.07 MB/s)
+ubsan dec rc=0 num_walk_pm1.bin fast
+in=16384 enc=2008 ratio=0.123 time=0.156s (0.11 MB/s)
+ubsan enc rc=0 num_walk_pm1.bin lite
+out=16384 time=0.153s (0.11 MB/s)
+ubsan dec rc=0 num_walk_pm1.bin lite
+in=16384 enc=1042 ratio=0.064 time=0.006s (2.80 MB/s)
+ubsan enc rc=0 num_walk_pm1.bin numeric
+out=16384 time=0.001s (11.99 MB/s)
+ubsan dec rc=0 num_walk_pm1.bin numeric
+in=16384 enc=16392 ratio=1.000 time=0.000s (252.06 MB/s)
+ubsan enc rc=0 num_walk_pm1.bin raw
+out=16384 time=0.000s (192.75 MB/s)
+ubsan dec rc=0 num_walk_pm1.bin raw
+in=16384 enc=1042 ratio=0.064 time=0.003s (5.63 MB/s)
+ubsan enc rc=0 num_walk_pm1.bin auto
+out=16384 time=0.002s (10.18 MB/s)
+ubsan dec rc=0 num_walk_pm1.bin auto
+in=16384 enc=16511 ratio=1.008 time=0.346s (0.05 MB/s)
+ubsan enc rc=0 random.bin max
+out=16384 time=0.355s (0.05 MB/s)
+ubsan dec rc=0 random.bin max
+in=16384 enc=16511 ratio=1.008 time=0.270s (0.06 MB/s)
+ubsan enc rc=0 random.bin fast
+out=16384 time=0.276s (0.06 MB/s)
+ubsan dec rc=0 random.bin fast
+in=16384 enc=16513 ratio=1.008 time=0.171s (0.10 MB/s)
+ubsan enc rc=0 random.bin lite
+out=16384 time=0.171s (0.10 MB/s)
+ubsan dec rc=0 random.bin lite
+in=16384 enc=17422 ratio=1.063 time=0.034s (0.48 MB/s)
+ubsan enc rc=0 random.bin numeric
+out=16384 time=0.011s (1.51 MB/s)
+ubsan dec rc=0 random.bin numeric
+in=16384 enc=16392 ratio=1.000 time=0.000s (287.44 MB/s)
+ubsan enc rc=0 random.bin raw
+out=16384 time=0.000s (204.80 MB/s)
+ubsan dec rc=0 random.bin raw
+in=16384 enc=16392 ratio=1.000 time=0.000s (73.14 MB/s)
+ubsan enc rc=0 random.bin auto
+out=16384 time=0.000s (165.49 MB/s)
+ubsan dec rc=0 random.bin auto

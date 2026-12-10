@@ -1,0 +1,3 @@
+-19 -T1                   c03d7bfe8dc8b278 56141
+-19 -T4                   c03d7bfe8dc8b278 56141
+-19 --single-thread       c03d7bfe8dc8b278 56141

@@ -1,0 +1,36 @@
+/* Symbol renaming macros: compile echo.c a second time with the text-tuned
+ * constants under a private namespace so both predictors can coexist. */
+#define echo_br_bit sm_br_bit
+#define echo_br_init sm_br_init
+#define echo_bw_align sm_bw_align
+#define echo_bw_bit sm_bw_bit
+#define echo_bw_free sm_bw_free
+#define echo_bw_init sm_bw_init
+#define echo_dec_bit sm_dec_bit
+#define echo_dec_free sm_dec_free
+#define echo_dec_init sm_dec_init
+#define echo_decode sm_decode
+#define echo_enc_bit sm_enc_bit
+#define echo_enc_flush sm_enc_flush
+#define echo_enc_free sm_enc_free
+#define echo_enc_init sm_enc_init
+#define echo_encode sm_encode
+#define echo_encode_limit sm_encode_limit
+#define echo_init_tables sm_init_tables
+#define echo_predictor_begin_byte sm_predictor_begin_byte
+#define echo_predictor_digest sm_predictor_digest
+#define echo_predictor_drop_mask sm_predictor_drop_mask
+#define echo_predictor_free sm_predictor_free
+#define echo_predictor_init sm_predictor_init
+#define echo_predictor_predict sm_predictor_predict
+#define echo_predictor_push_byte sm_predictor_push_byte
+#define echo_predictor_set_mask sm_predictor_set_mask
+#define echo_predictor_set_profile sm_predictor_set_profile
+#define echo_predictor_update sm_predictor_update
+#define echo_rate_lut sm_rate_lut
+#define echo_squash_lut sm_squash_lut
+#define echo_stretch_lut sm_stretch_lut
+#define echo_stretch_clut sm_stretch_clut
+#define echo_encode_cont_begin sm_encode_cont_begin
+#define echo_encode_cont_finish sm_encode_cont_finish
+#define echo_encode_cont_abandon sm_encode_cont_abandon

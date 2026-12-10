@@ -1,0 +1,29 @@
+
+=== Per-profile encode (host: aarch64, gcc 14) ===
+profile   file                 raw      comp    ratio    cpu_s   wall_s  MBps_cpu roundtrip
+tiny      telemetry.txt     177500     16380    0.092    0.630   19.510     0.282 PASS
+tiny      tele2.txt         373835     68378    0.183    1.473    1.619     0.254 PASS
+tiny      json.txt          386700     40074    0.104    1.409    1.843     0.274 PASS
+balanced  telemetry.txt     177500     15422    0.087    0.771    0.915     0.230 PASS
+balanced  tele2.txt         373835     58258    0.156    1.907    2.200     0.196 PASS
+balanced  json.txt          386700     34148    0.088    1.570    1.666     0.246 PASS
+max       telemetry.txt     177500     15274    0.086    1.037    1.159     0.171 PASS
+max       tele2.txt         373835     56316    0.151    2.382    4.572     0.157 PASS
+max       json.txt          386700     32744    0.085    2.535    3.111     0.153 PASS
+full      telemetry.txt     177500     14814    0.083    1.169    1.490     0.152 PASS
+full      tele2.txt         373835     54735    0.146    2.939    9.876     0.127 PASS
+full      json.txt          386700     31568    0.082    2.973   23.220     0.130 PASS
+
+=== Compressed size vs full profile (bytes; lower is better) ===
+file                 full       tiny  vs_full   balanced  vs_full        max  vs_full
+telemetry.txt       14814      16380   +10.6%      15422    +4.1%      15274    +3.1%
+tele2.txt           54735      68378   +24.9%      58258    +6.4%      56316    +2.9%
+json.txt            31568      40074   +26.9%      34148    +8.2%      32744    +3.7%
+
+=== Encode CPU seconds vs full profile ===
+file                full      tiny  balanced       max
+telemetry.txt      1.169     0.630     0.771     1.037
+tele2.txt          2.939     1.473     1.907     2.382
+json.txt           2.973     1.409     1.570     2.535
+
+TSV: /home/timmy/echo/esp32/build/bench/bench.tsv

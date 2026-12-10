@@ -1,0 +1,5 @@
+Comparisons: 30 (corpus x profile)
+All-byte-identical: 30/30
+Mismatches: 0
+fast-math differs from gcc-O2 on 0/30: none
+gcc-O3-native differs from gcc-O2 on 0/30: none

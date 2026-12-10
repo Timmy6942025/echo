@@ -1,0 +1,68 @@
+BUILD gcc-O0: gcc -O0 -std=c11 -Wall -Wextra echo.c cli.c proto.c session.c numeric.c -lm -o bin/echo-gcc-O0
+  rc=0
+c631eef4c16a2b71c428767ad33f53ae799d7253af0245dee217a9c7e9ece50b  /home/timmy/echo/research/portability/bin/echo-gcc-O0
+BUILD gcc-O2: gcc -O2 -std=c11 -Wall -Wextra echo.c cli.c proto.c session.c numeric.c -lm -o bin/echo-gcc-O2
+  rc=0
+36252629b69276360473e06f9ca04607accab7a346696a6dfe3be99399c62358  /home/timmy/echo/research/portability/bin/echo-gcc-O2
+BUILD gcc-O3: gcc -O3 -std=c11 -Wall -Wextra echo.c cli.c proto.c session.c numeric.c -lm -o bin/echo-gcc-O3
+  rc=0
+8c92dc9b4ad71677194e1a4d36de7840c12db8d5de815fbde8cd00e5f28b544f  /home/timmy/echo/research/portability/bin/echo-gcc-O3
+BUILD gcc-O3-native: gcc -O3 -march=native -std=c11 -Wall -Wextra echo.c cli.c proto.c session.c numeric.c -lm -o bin/echo-gcc-O3-native
+  rc=0
+d6227e4e67a932274d41b3afb37b40fd91a07b11371def517b4c363650b08618  /home/timmy/echo/research/portability/bin/echo-gcc-O3-native
+BUILD gcc-Os: gcc -Os -std=c11 -Wall -Wextra echo.c cli.c proto.c session.c numeric.c -lm -o bin/echo-gcc-Os
+  rc=0
+b2c1f1997f9b48278f1e1af4cec08d6537e28793c93b38656d531ba63a1badf1  /home/timmy/echo/research/portability/bin/echo-gcc-Os
+BUILD clang-O2: clang-18 -O2 -std=c11 -Wall -Wextra echo.c cli.c proto.c session.c numeric.c -lm -o bin/echo-clang-O2
+  rc=0
+3132efe15e6c7d18e5c7a9062ea8ee8b1bc0f2585b2c8fbecbbc97fc507d82bd  /home/timmy/echo/research/portability/bin/echo-clang-O2
+BUILD clang-O3-native: clang-18 -O3 -march=native -std=c11 -Wall -Wextra echo.c cli.c proto.c session.c numeric.c -lm -o bin/echo-clang-O3-native
+  rc=0
+8bdaeb909e093a3eb8f8c941289ac2b682d83e76d88cd1ca4bfc2834c08e8efa  /home/timmy/echo/research/portability/bin/echo-clang-O3-native
+BUILD gcc-O2-fastmath: gcc -O2 -ffast-math -std=c11 -Wall -Wextra echo.c cli.c proto.c session.c numeric.c -lm -o bin/echo-gcc-O2-fastmath
+  rc=0
+b9c55d28625d14b577c9319249a55b8b390aeb5dd50f7fcffbd77d0a12d66dc0  /home/timmy/echo/research/portability/bin/echo-gcc-O2-fastmath
+=== compiler versions ===
+gcc (Debian 14.2.0-19) 14.2.0
+Debian clang version 18.1.8 (18+b1)
+=== ILP32 probe (expected unsupported on aarch64) ===
+gcc -mabi=ilp32 logs/probe.c -o logs/probe
+/usr/bin/ld: skipping incompatible /usr/lib/gcc/aarch64-linux-gnu/14/libgcc.a when searching for -lgcc
+/usr/bin/ld: cannot find -lgcc: No such file or directory
+/usr/bin/ld: skipping incompatible /usr/lib/gcc/aarch64-linux-gnu/14/../../../aarch64-linux-gnu/libgcc_s.so.1 when searching for libgcc_s.so.1
+/usr/bin/ld: skipping incompatible /lib/aarch64-linux-gnu/libgcc_s.so.1 when searching for libgcc_s.so.1
+/usr/bin/ld: skipping incompatible /usr/lib/aarch64-linux-gnu/libgcc_s.so.1 when searching for libgcc_s.so.1
+/usr/bin/ld: skipping incompatible /lib/aarch64-linux-gnu/libgcc_s.so.1 when searching for libgcc_s.so.1
+/usr/bin/ld: skipping incompatible /usr/lib/aarch64-linux-gnu/libgcc_s.so.1 when searching for libgcc_s.so.1
+/usr/bin/ld: cannot find libgcc_s.so.1: No such file or directory
+/usr/bin/ld: skipping incompatible /usr/lib/gcc/aarch64-linux-gnu/14/../../../aarch64-linux-gnu/libgcc_s.so.1 when searching for libgcc_s.so.1
+/usr/bin/ld: skipping incompatible /lib/aarch64-linux-gnu/libgcc_s.so.1 when searching for libgcc_s.so.1
+/usr/bin/ld: skipping incompatible /usr/lib/aarch64-linux-gnu/libgcc_s.so.1 when searching for libgcc_s.so.1
+/usr/bin/ld: skipping incompatible /lib/aarch64-linux-gnu/libgcc_s.so.1 when searching for libgcc_s.so.1
+/usr/bin/ld: skipping incompatible /usr/lib/aarch64-linux-gnu/libgcc_s.so.1 when searching for libgcc_s.so.1
+/usr/bin/ld: skipping incompatible /usr/lib/gcc/aarch64-linux-gnu/14/libgcc.a when searching for -lgcc
+/usr/bin/ld: cannot find -lgcc: No such file or directory
+collect2: error: ld returned 1 exit status
+  rc=1
+gcc -m32 logs/probe.c -o logs/probe
+gcc: error: unrecognized command-line option ‘-m32’
+  rc=1
+gcc -mx32 logs/probe.c -o logs/probe
+gcc: error: unrecognized command-line option ‘-mx32’
+  rc=1
+=== dynamic libm dependency of codec ===
+echo-clang-O2:      6: 0000000000000000     0 FUNC    GLOBAL DEFAULT  UND log2@GLIBC_2.29 (3)
+   112: 0000000000000000     0 FUNC    GLOBAL DEFAULT  UND log2@GLIBC_2.29
+echo-clang-O3-native:      6: 0000000000000000     0 FUNC    GLOBAL DEFAULT  UND log2@GLIBC_2.29 (3)
+   109: 0000000000000000     0 FUNC    GLOBAL DEFAULT  UND log2@GLIBC_2.29
+echo-gcc-O0:      7: 0000000000000000     0 FUNC    GLOBAL DEFAULT  UND log2@GLIBC_2.29 (3)
+   135: 0000000000000000     0 FUNC    GLOBAL DEFAULT  UND log2@GLIBC_2.29
+echo-gcc-O2:      6: 0000000000000000     0 FUNC    GLOBAL DEFAULT  UND log2@GLIBC_2.29 (3)
+   108: 0000000000000000     0 FUNC    GLOBAL DEFAULT  UND log2@GLIBC_2.29
+echo-gcc-O2-fastmath: no log2 symbol
+echo-gcc-O3:      6: 0000000000000000     0 FUNC    GLOBAL DEFAULT  UND log2@GLIBC_2.29 (3)
+   108: 0000000000000000     0 FUNC    GLOBAL DEFAULT  UND log2@GLIBC_2.29
+echo-gcc-O3-native:      6: 0000000000000000     0 FUNC    GLOBAL DEFAULT  UND log2@GLIBC_2.29 (3)
+    99: 0000000000000000     0 FUNC    GLOBAL DEFAULT  UND log2@GLIBC_2.29
+echo-gcc-Os:      6: 0000000000000000     0 FUNC    GLOBAL DEFAULT  UND log2@GLIBC_2.29 (3)
+   111: 0000000000000000     0 FUNC    GLOBAL DEFAULT  UND log2@GLIBC_2.29

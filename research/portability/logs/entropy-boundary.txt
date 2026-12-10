@@ -1,0 +1,8 @@
+gcc-O0               d2a3c86b5432ab91 15549
+gcc-O2               d2a3c86b5432ab91 15549
+gcc-O3               d2a3c86b5432ab91 15549
+gcc-O3-native        d2a3c86b5432ab91 15549
+gcc-Os               d2a3c86b5432ab91 15549
+clang-O2             d2a3c86b5432ab91 15549
+clang-O3-native      d2a3c86b5432ab91 15549
+gcc-O2-fastmath      d2a3c86b5432ab91 15549

@@ -1,0 +1,16 @@
+PASS enc=gcc-O0 dec=gcc-O0
+PASS enc=gcc-O0 dec=clang-O3-native
+PASS enc=gcc-O2 dec=gcc-O0
+PASS enc=gcc-O2 dec=clang-O3-native
+PASS enc=gcc-O3 dec=gcc-O0
+PASS enc=gcc-O3 dec=clang-O3-native
+PASS enc=gcc-O3-native dec=gcc-O0
+PASS enc=gcc-O3-native dec=clang-O3-native
+PASS enc=gcc-Os dec=gcc-O0
+PASS enc=gcc-Os dec=clang-O3-native
+PASS enc=clang-O2 dec=gcc-O0
+PASS enc=clang-O2 dec=clang-O3-native
+PASS enc=clang-O3-native dec=gcc-O0
+PASS enc=clang-O3-native dec=clang-O3-native
+PASS enc=gcc-O2-fastmath dec=gcc-O0
+PASS enc=gcc-O2-fastmath dec=clang-O3-native

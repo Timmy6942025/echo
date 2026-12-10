@@ -1,0 +1,1800 @@
+#include "echo.h"
+#include "tables.h"
+
+#include <stdlib.h>
+#ifndef ECHO_AGCALC
+#define ECHO_AGCALC 1
+#endif
+#ifndef ECHO_ST32
+#define ECHO_ST32 1
+#endif
+#ifndef ECHO_APMCSE
+#define ECHO_APMCSE 1
+#endif
+#ifndef ECHO_PROF7
+#define ECHO_PROF7 1
+#endif
+#ifndef ECHO_FLATFAST
+#define ECHO_FLATFAST 1
+#endif
+#include <string.h>
+#if defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#define ECHO_NEON 1
+#endif
+
+int16_t echo_stretch_lut[ECHO_LUT_SIZE];
+int16_t echo_stretch_clut[ECHO_LUT_SIZE];
+uint16_t echo_squash_lut[2 * ECHO_LUT_OFFSET];
+uint16_t echo_rate_lut[ECHO_COUNT_MAX + 1];
+/* Saturating count increments n + (n < limit), precomputed.  The per-bit
+ * update loops replace "cmp; cinc" (entry) / "tst; and; cinc" (flat) with
+ * a single indexed load. */
+static uint8_t echo_next_ecount[256];
+static uint16_t echo_next_fcount[ECHO_COUNT_MAX + 1];
+
+/* ------------------------------------------------------------------ */
+/* LUTs — frozen in tables.h, so no libm is needed at runtime.         */
+/* ------------------------------------------------------------------ */
+
+void echo_init_tables(void) {
+    static int done = 0;
+    if (done) return;
+    done = 1;
+    memcpy(echo_stretch_lut, echo_stretch_table, sizeof(echo_stretch_lut));
+    /* Clamp-folded stretch LUT: clut[i] == stretch[clamp(i, MIN, MAX)],
+     * so predict needs no per-model probability clamps. */
+    for (int i = 0; i < ECHO_LUT_SIZE; i++) {
+        int v = i < ECHO_PROB_MIN ? ECHO_PROB_MIN
+                                  : (i > ECHO_PROB_MAX ? ECHO_PROB_MAX : i);
+        echo_stretch_clut[i] = echo_stretch_lut[v];
+    }
+    memcpy(echo_squash_lut, echo_squash_table, sizeof(echo_squash_lut));
+    memcpy(echo_rate_lut, echo_rate_table, sizeof(echo_rate_lut));
+    for (unsigned i = 0; i < 256; i++)
+        echo_next_ecount[i] = (uint8_t)(i + (i < ECHO_ECOUNT_LIMIT));
+    for (unsigned i = 0; i <= ECHO_COUNT_MAX; i++)
+        echo_next_fcount[i] = (uint16_t)(i + (i < ECHO_COUNT_LIMIT));
+}
+
+static inline uint64_t hash1(uint64_t k) {
+    k *= 0x9E3779B97F4A7C15ULL;
+    k ^= k >> 29;
+    return k;
+}
+
+static inline uint32_t len_bucket(uint32_t ml) {
+    if (ml < 16) return ml;
+    if (ml < 32) return 16 + ((ml - 16) >> 2);   /* 16..19 */
+    if (ml < 64) return 20 + ((ml - 32) >> 3);   /* 20..23 */
+    if (ml < 256) return 24 + ((ml - 64) >> 5);  /* 24..29 */
+    return 31;
+}
+
+/* ------------------------------------------------------------------ */
+/* Tables                                                              */
+/* ------------------------------------------------------------------ */
+
+enum {
+    M_O2 = 0, M_O3, M_O4, M_O5, M_O6, M_O7, M_O8, M_O10, M_WORD, M_SPARSE,
+    M_IND, M_POS4, M_RUN,
+    M_O0, M_O1, M_PREFIX, M_MATCH_A, M_MATCH_B
+};
+
+/* Entry-table sizes (log2 entries). */
+static const int entry_bits[ECHO_NENTRY] = {
+    ECHO_HIBITS,    ECHO_HIBITS,    ECHO_HIBITS,
+    ECHO_HIBITS_HI, ECHO_HIBITS_HI, ECHO_HIBITS_HI,
+    ECHO_HIBITS_HI, ECHO_HIBITS_HI,
+    ECHO_HIBITS,    ECHO_HIBITS,    ECHO_HIBITS,
+    ECHO_HIBITS_HI, ECHO_RUN_BITS,
+};
+
+/* Cold-start mixer prior/bias (per-object overridable; defaults are the
+ * shipped values, so existing objects encode byte-identically). */
+#ifndef ECHO_MIX_PRIOR
+#define ECHO_MIX_PRIOR 131072
+#endif
+#ifndef ECHO_MIX_BIAS
+#define ECHO_MIX_BIAS 16384
+#endif
+
+/* Flat-table sizes (log2 slots). */
+#ifdef ECHO_SMALL_FLAT
+static const int flat_bits[ECHO_NFLAT] = { 3, 10, 10, 11, 11 };
+#else
+static const int flat_bits[ECHO_NFLAT] = { 3, 11, 11, 12, 12 };
+#endif
+
+static const EchoEntry entry_fresh = {
+    {ECHO_FRESH_P,ECHO_FRESH_P,ECHO_FRESH_P,ECHO_FRESH_P,
+     ECHO_FRESH_P,ECHO_FRESH_P,ECHO_FRESH_P,ECHO_FRESH_P},
+    {0,0,0,0,0,0,0,0}, 0, 0
+};
+
+/* Tables are calloc'd and initialised lazily: a zero checksum never matches
+ * a real fingerprint (which is forced odd), so the first touch of a slot
+ * resets it. Session start therefore costs no table writes at all. */
+static void etable_init(EchoEntryTable *t, int bits) {
+    size_t size = (size_t)1 << bits;
+    t->mask = (uint32_t)(size - 1);
+    t->e = calloc(size, sizeof(EchoEntry));
+    if (!t->e) abort();
+    t->map = NULL; t->cap = 0; t->nused = 0;
+}
+
+typedef struct { uint32_t idx; EchoEntry ent; } EchoSparseEntry;
+
+static void etable_densify(EchoPredictor *p, int k) {
+    EchoEntryTable *t = &p->et[k];
+    uint32_t slots = t->mask + 1;
+    EchoEntry *dense = calloc(slots, sizeof(EchoEntry));
+    if (!dense) abort();
+    EchoSparseEntry *mp = (EchoSparseEntry *)t->map;
+    for (uint32_t i = 0; i < t->cap; i++)
+        if (mp[i].ent.chk) dense[mp[i].idx] = mp[i].ent;
+    free(mp);
+    t->e = dense; t->map = NULL; t->cap = 0; t->nused = 0;
+    p->sparse_any = 0;
+    for (int j = 0; j < ECHO_NENTRY; j++) if (p->et[j].cap) { p->sparse_any = 1; break; }
+}
+
+static inline EchoEntry *etable_sparse_ensure(EchoPredictor *p, int k, uint32_t idx, uint32_t fp) {
+    EchoEntryTable *t = &p->et[k];
+    EchoSparseEntry *mp = (EchoSparseEntry *)t->map;
+    uint32_t capm = t->cap - 1;
+    uint32_t s = (idx * 2654435761u) & capm;
+    for (;;) {
+        EchoSparseEntry *se = &mp[s];
+        if (se->ent.chk == 0) {
+            if ((t->nused + 1) * 2 > t->cap) {
+                etable_densify(p, k);
+                EchoEntry *e = &t->e[idx];
+                if (e->chk != fp) { *e = entry_fresh; e->chk = fp; }
+                return e;
+            }
+            se->idx = idx; se->ent = entry_fresh; se->ent.chk = fp;
+            t->nused++;
+            return &se->ent;
+        }
+        if (se->idx == idx) {
+            if (se->ent.chk != fp) { se->ent = entry_fresh; se->ent.chk = fp; }
+            return &se->ent;
+        }
+        s = (s + 1) & capm;
+    }
+}
+
+typedef struct { uint32_t key; uint32_t val; } EchoMatchSparseEntry;
+
+static uint32_t *match_dense_ptr(EchoPredictor *p, int t) {
+    return t == 0 ? p->match_tab : t == 1 ? p->match_tab2 : t == 2 ? p->match_tab3 : p->match_tab_s;
+}
+static void match_tables_grow(EchoPredictor *p);
+
+static void match_tab_densify(EchoPredictor *p, int t) {
+    uint32_t *dense = calloc((size_t)p->match_mask + 1, sizeof(uint32_t));
+    if (!dense) abort();
+    EchoMatchSparseEntry *mp = (EchoMatchSparseEntry *)p->match_map[t];
+    for (uint32_t i = 0; i < p->match_cap[t]; i++)
+        if (mp[i].val) dense[mp[i].key - 1] = mp[i].val;
+    free(mp);
+    p->match_map[t] = NULL; p->match_cap[t] = 0; p->match_nused[t] = 0;
+    switch (t) {
+        case 0: p->match_tab = dense; break;
+        case 1: p->match_tab2 = dense; break;
+        case 2: p->match_tab3 = dense; break;
+        default: p->match_tab_s = dense; break;
+    }
+}
+
+static inline uint32_t mtab_get(EchoPredictor *p, int t, uint32_t slot) {
+    if (!p->match_map[t]) return match_dense_ptr(p, t)[slot];
+    EchoMatchSparseEntry *mp = (EchoMatchSparseEntry *)p->match_map[t];
+    uint32_t capm = p->match_cap[t] - 1;
+    uint32_t s = (slot * 2654435761u) & capm;
+    for (;;) {
+        if (mp[s].key == 0) return 0;
+        if (mp[s].key == slot + 1) return mp[s].val;
+        s = (s + 1) & capm;
+    }
+}
+
+static inline void mtab_set(EchoPredictor *p, int t, uint32_t slot, uint32_t val) {
+    if (!p->match_map[t]) { match_dense_ptr(p, t)[slot] = val; return; }
+    EchoMatchSparseEntry *mp = (EchoMatchSparseEntry *)p->match_map[t];
+    uint32_t capm = p->match_cap[t] - 1;
+    uint32_t s = (slot * 2654435761u) & capm;
+    uint32_t first_tomb = UINT32_MAX;
+    for (;;) {
+        EchoMatchSparseEntry *se = &mp[s];
+        if (se->key == 0) {
+            if (!val) return;
+            if ((p->match_nused[t] + 1) * 2 > p->match_cap[t]) {
+                match_tab_densify(p, t);
+                match_dense_ptr(p, t)[slot] = val;
+                return;
+            }
+            uint32_t at = first_tomb != UINT32_MAX ? first_tomb : s;
+            mp[at].key = slot + 1; mp[at].val = val;
+            if (at == s) p->match_nused[t]++;
+            return;
+        }
+        if (se->key == slot + 1) { se->val = val; return; }
+        if (se->val == 0 && first_tomb == UINT32_MAX) first_tomb = s;
+        s = (s + 1) & capm;
+    }
+}
+
+static void etable_sparse_convert(EchoPredictor *p, size_t hint) {
+    for (int k = 0; k < ECHO_NENTRY; k++) {
+        EchoEntryTable *t = &p->et[k];
+        if (t->cap) continue;
+        uint32_t slots = t->mask + 1;
+        uint32_t cap = 1024;
+        while (cap < 2 * hint && cap < slots) cap <<= 1;
+        if (cap >= slots) continue;
+        free(t->e); t->e = NULL;
+        t->map = calloc(cap, sizeof(EchoSparseEntry));
+        if (!t->map) abort();
+        t->cap = cap; t->nused = 0;
+    }
+    for (int j = 0; j < ECHO_NENTRY; j++) if (p->et[j].cap) { p->sparse_any = 1; break; }
+    for (int t = 0; t < 4; t++) {
+        if (p->match_map[t]) continue;
+        uint32_t cap = 1024;
+        while (cap < 2 * hint && cap < p->match_mask + 1) cap <<= 1;
+        if (cap >= p->match_mask + 1) continue;
+        free(match_dense_ptr(p, t));
+        switch (t) {
+            case 0: p->match_tab = NULL; break;
+            case 1: p->match_tab2 = NULL; break;
+            case 2: p->match_tab3 = NULL; break;
+            default: p->match_tab_s = NULL; break;
+        }
+        p->match_map[t] = calloc(cap, sizeof(EchoMatchSparseEntry));
+        if (!p->match_map[t]) abort();
+        p->match_cap[t] = cap; p->match_nused[t] = 0;
+    }
+}
+
+static void ftable_init(EchoFlatTable *t, int bits) {
+    size_t size = (size_t)1 << bits;
+    t->mask = (uint32_t)(size - 1);
+    t->s = calloc(size, sizeof(EchoSlot));
+    if (!t->s) abort();
+}
+
+static inline size_t ftable_slot(EchoFlatTable *t, uint64_t key) {
+    size_t idx = (size_t)(key & t->mask);
+    uint32_t fp = (uint32_t)key | 1u;
+    EchoSlot *sl = &t->s[idx];
+    if (sl->chk != fp) {
+        sl->chk = fp;
+        sl->t = ECHO_P_INIT;
+    }
+    return idx;
+}
+
+static inline uint16_t ftable_prob(const EchoFlatTable *t, size_t idx) {
+    uint32_t p = t->s[idx].t >> 20;
+    if (p < ECHO_PROB_MIN) p = ECHO_PROB_MIN;
+    if (p > ECHO_PROB_MAX) p = ECHO_PROB_MAX;
+    return (uint16_t)p;
+}
+
+static inline void ftable_update_ptr(EchoSlot *sl, int bit) {
+    uint32_t s = sl->t;
+    uint32_t n = s & ECHO_COUNT_MAX;
+    int32_t p = (int32_t)(s >> 10);
+    int32_t target = bit ? (int32_t)ECHO_P_MAX : 0;
+    p += (int32_t)(((int64_t)(target - p) * echo_rate_lut[n]) >> 16);
+    /* No clamp needed: rate_lut[n] <= 40960 < 65536 and p starts in
+     * [0, ECHO_P_MAX], so the step toward target stays in range. */
+    n = echo_next_fcount[n];
+    sl->t = ((uint32_t)p << 10) | n;
+}
+static inline void ftable_update(EchoFlatTable *t, size_t idx, int bit) {
+    ftable_update_ptr(&t->s[idx], bit);
+}
+
+/* ------------------------------------------------------------------ */
+/* APM (secondary symbol estimation)                                   */
+/* ------------------------------------------------------------------ */
+
+static void apm_fill(EchoApm *a) {
+    /* Every APM row is identical at fresh state, so build one row and
+     * replicate it.  Byte-for-byte the same table as the old per-entry
+     * loop, but ~10x fewer instructions per reset. */
+    for (int i = 0; i < ECHO_APM_KNOTS; i++) {
+        int v = i * 128;
+        if (v > 4095) v = 4095;
+        a->t[i] = (uint16_t)v;
+    }
+    for (int c = 1; c < a->nctx; c++)
+        memcpy(a->t + (size_t)c * ECHO_APM_KNOTS, a->t,
+               ECHO_APM_KNOTS * sizeof(uint16_t));
+}
+static void apm_init(EchoApm *a, int nctx) {
+    a->nctx = nctx;
+    a->t = malloc((size_t)nctx * ECHO_APM_KNOTS * sizeof(uint16_t));
+    if (!a->t) abort();
+    apm_fill(a);
+}
+
+static void apm_free(EchoApm *a) { free(a->t); }
+
+static inline int apm_pp(const EchoApm *a, int ctx, int p12,
+                         int *idx_out, int *w_out, int *off_out) {
+    int i = p12 >> 7;
+    int w = p12 & 127;
+    *idx_out = i;
+    *w_out = w;
+#if ECHO_APMCSE
+    int off = ctx * ECHO_APM_KNOTS + i;
+    *off_out = off;
+    const uint16_t *row = a->t + off;
+#else
+    *off_out = ctx * ECHO_APM_KNOTS + i;
+    const uint16_t *row = a->t + (size_t)ctx * ECHO_APM_KNOTS + i;
+#endif
+    uint32_t v = ((uint32_t)row[0] * (128 - w) + (uint32_t)row[1] * w) >> 7;
+    return (int)v;
+}
+
+static inline void apm_update_off(EchoApm *a, int off, int w, int bit,
+                                    int rate) {
+    int target = bit ? 4095 : 0;
+    uint16_t *row = a->t + off;
+    int v0 = row[0], v1 = row[1];
+    v0 += ((target - v0) * (128 - w)) >> rate;
+    v1 += ((target - v1) * w) >> rate;
+    /* No clamp needed: w <= 127 and rate >= 10 in all shipped objects,
+     * so each step is at most 1/8 of the distance to target. */
+    row[0] = (uint16_t)v0;
+    row[1] = (uint16_t)v1;
+}
+
+static inline void apm_update(EchoApm *a, int ctx, int i, int w, int bit,
+                              int rate) {
+    int target = bit ? 4095 : 0;
+    uint16_t *row = a->t + (size_t)ctx * ECHO_APM_KNOTS + i;
+    int v0 = row[0], v1 = row[1];
+    v0 += ((target - v0) * (128 - w)) >> rate;
+    v1 += ((target - v1) * w) >> rate;
+    /* No clamp needed: w <= 127 and rate >= 10 in all shipped objects,
+     * so each step is at most 1/8 of the distance to target. */
+    row[0] = (uint16_t)v0;
+    row[1] = (uint16_t)v1;
+}
+
+/* ------------------------------------------------------------------ */
+/* Predictor                                                           */
+/* ------------------------------------------------------------------ */
+
+void echo_predictor_set_mask(EchoPredictor *p, uint32_t drop_mask) {
+    int n = 0, ne = 0;
+    memset(p->apos, 0xFF, sizeof(p->apos));
+    for (int k = 0; k < ECHO_NMODELS; k++) {
+        /* MATCH_A/B may be disabled at compile time for tiny builds. */
+        if (drop_mask & (1u << k)) continue;
+        p->amap[n] = (uint8_t)k;
+        p->apos[k] = (uint8_t)n;
+        if (k < ECHO_NENTRY) ne++;
+        n++;
+    }
+    p->nactive = n;
+    p->nactive_entry = ne;
+    p->drop_mask = drop_mask;
+    for (int k = 0; k < ECHO_NMODELS; k++) {
+        if (p->apos[k] == 0xFF) { p->bs.p12[k] = 2048; p->bs.st[k] = 0; }
+    }
+}
+
+int echo_predictor_set_profile(EchoPredictor *p, unsigned profile) {
+    uint32_t mask;
+    switch (profile) {
+    case ECHO_PROFILE_MAX:  mask = ECHO_DROP; break;
+    case ECHO_PROFILE_FAST: mask = ECHO_DROP | ECHO_DROP_FAST; break;
+    case ECHO_PROFILE_LITE: mask = ECHO_DROP | ECHO_DROP_LITE; break;
+    default: return -1;
+    }
+    echo_predictor_set_mask(p, mask);
+    return 0;
+}
+
+uint32_t echo_predictor_drop_mask(const EchoPredictor *p) { return p->drop_mask; }
+uint64_t echo_predictor_digest(const EchoPredictor *p) { return p->stream_digest; }
+
+void echo_predictor_init(EchoPredictor *p) {
+    echo_init_tables();
+    for (int k = 0; k < ECHO_NENTRY; k++)
+        etable_init(&p->et[k], entry_bits[k]);
+    for (int k = 0; k < ECHO_NFLAT; k++)
+        ftable_init(&p->ft[k], flat_bits[k]);
+#if ECHO_FLATFAST && !ECHO_SMALL_FLAT
+    /* Injective keys (see predict): pre-initialise so predict can use
+     * idx==key directly without the chk reset check. */
+    for (int m = 0; m < ECHO_NFLAT; m++) {
+        size_t sz = (size_t)1 << flat_bits[m];
+        for (size_t i = 0; i < sz; i++) {
+            p->ft[m].s[i].t = ECHO_P_INIT;
+            p->ft[m].s[i].chk = (uint32_t)i | 1u;
+        }
+    }
+#endif
+    /* Start the mixer at a strengthened equal-weight average of the model
+     * predictions instead of a zero vector, which starts at p=0.5 (see the
+     * SPEC cold-start entries): numerator 131072 (2x the plain average) in
+     * both objects (the text object previously used 196608/3x), plus a
+     * small positive bias weight (16384, an acc shift of +64).  The text
+     * object also drops the POS4 model at compile time (ECHO_DROP=2048 in
+     * the Makefile) and the max object drops O7|O8 (ECHO_DROP=96); `dm`
+     * below ORs ECHO_DROP into the runtime mask so the loops const-fold
+     * the skips and the NEON mixer path stays enabled.  (O7|O8 are
+     * already inside ECHO_DROP_FAST/LITE, so those profiles are
+     * unaffected.)  This cuts the cold-start cost on short inputs and,
+     * for the reduced models, is ~7-12 % faster at equal-or-smaller
+     * sizes (see SPEC). */
+    for (int c = 0; c < ECHO_MIXCTX; c++) {
+        for (int k = 0; k < ECHO_NMODELS; k++)
+#if ECHO_MIXCTX == 512
+            p->w[c][k] = ECHO_MIX_PRIOR / ECHO_NMODELS;
+#else
+            p->w[c][k] = ECHO_MIX_PRIOR / ECHO_NMODELS;
+#endif
+        p->w[c][ECHO_NMODELS] = ECHO_MIX_BIAS;
+    }
+
+    memset(p->prev, 0, sizeof(p->prev));
+    p->pos = 0;
+    p->hist8 = 0;
+    memset(p->ctx_h, 0, sizeof(p->ctx_h));
+    p->hist = NULL;
+    p->hist_len = 0;
+    p->hist_cap = 0;
+    p->sparse_any = 0;
+    for (int t = 0; t < 4; t++) { p->match_map[t] = NULL; p->match_cap[t] = 0; p->match_nused[t] = 0; }
+
+    p->match_tab = calloc(ECHO_MATCH_SIZE, sizeof(uint32_t));
+    p->match_tab2 = calloc(ECHO_MATCH_SIZE, sizeof(uint32_t));
+    p->match_tab3 = calloc(ECHO_MATCH_SIZE, sizeof(uint32_t));
+    p->match_tab_s = calloc(ECHO_MATCH_SIZE, sizeof(uint32_t));
+    if (!p->match_tab || !p->match_tab2 || !p->match_tab3 ||        !p->match_tab_s) abort();
+    p->match_mask = ECHO_MATCH_SIZE - 1;
+    p->match_bits = ECHO_MATCH_BITS;
+    p->match_pos = 0; p->match_len = 0; p->match_valid = 0; p->match_agree = 0;
+    p->match_pos_s = 0; p->match_len_s = 0; p->match_valid_s = 0;
+    p->match_agree_s = 0;
+
+    p->word_hash = 0;
+    p->run_zero = 0;
+    p->ind_tab = calloc(65536, 1);
+    if (!p->ind_tab) abort();
+    p->ind_pred = 0;
+
+    /* APM1 context also carries the low bit of the absolute position. */
+    apm_init(&p->apm1, ECHO_APM1_ROWS);
+    apm_init(&p->apm2, ECHO_APM2_ROWS);
+#if ECHO_APM3_BLEND > 0
+    apm_init(&p->apm3, ECHO_APM3_ROWS);
+#endif
+
+    memset(&p->bs, 0, sizeof(p->bs));
+    p->stream_digest = 0xcbf29ce484222325ULL;
+    echo_predictor_set_mask(p, ECHO_DROP);
+}
+
+#if !defined(TXT_BUILD) && !defined(SMALL_BUILD)
+void echo_predictor_reset(EchoPredictor *p) {
+    for (int k = 0; k < ECHO_NENTRY; k++) {
+        EchoEntryTable *t = &p->et[k];
+        if (t->cap) {
+            memset(t->map, 0, t->cap * sizeof(EchoSparseEntry));
+            t->nused = 0;
+        } else {
+            uint32_t slots = t->mask + 1;
+            free(t->e);
+            t->e = calloc(slots, sizeof(EchoEntry));
+            if (!t->e) abort();
+            t->map = NULL;
+            t->nused = 0;
+        }
+    }
+    p->sparse_any = 0;
+    for (int j = 0; j < ECHO_NENTRY; j++) if (p->et[j].cap) { p->sparse_any = 1; break; }
+    for (int m = 0; m < ECHO_NFLAT; m++) {
+#if ECHO_FLATFAST && !ECHO_SMALL_FLAT
+        size_t sz = (size_t)1 << flat_bits[m];
+        for (size_t i = 0; i < sz; i++) {
+            p->ft[m].s[i].t = ECHO_P_INIT;
+            p->ft[m].s[i].chk = (uint32_t)i | 1u;
+        }
+#else
+        memset(p->ft[m].s, 0, ((size_t)1 << flat_bits[m]) * sizeof(EchoSlot));
+#endif
+    }
+    for (int c = 0; c < ECHO_MIXCTX; c++) {
+        for (int k = 0; k < ECHO_NMODELS; k++)
+            p->w[c][k] = ECHO_MIX_PRIOR / ECHO_NMODELS;
+        p->w[c][ECHO_NMODELS] = ECHO_MIX_BIAS;
+    }
+    memset(p->prev, 0, sizeof(p->prev));
+    p->pos = 0;
+    p->hist8 = 0;
+    memset(p->ctx_h, 0, sizeof(p->ctx_h));
+    p->hist_len = 0;
+    if (p->match_bits > ECHO_MATCH_BITS) {
+        /* Drop grown tables so the reset predictor is byte-identical to a
+         * fresh one (and small inputs keep the shipped RSS). */
+        for (int t = 0; t < 4; t++) {
+            free(match_dense_ptr(p, t));
+            uint32_t *nt = calloc(ECHO_MATCH_SIZE, sizeof(uint32_t));
+            if (!nt) abort();
+            switch (t) {
+                case 0: p->match_tab = nt; break;
+                case 1: p->match_tab2 = nt; break;
+                case 2: p->match_tab3 = nt; break;
+                default: p->match_tab_s = nt; break;
+            }
+        }
+        p->match_mask = ECHO_MATCH_SIZE - 1;
+        p->match_bits = ECHO_MATCH_BITS;
+    } else
+    for (int t = 0; t < 4; t++) {
+        if (p->match_map[t]) {
+            memset(p->match_map[t], 0, p->match_cap[t] * sizeof(EchoMatchSparseEntry));
+            p->match_nused[t] = 0;
+        } else {
+            memset(match_dense_ptr(p, t), 0, ((size_t)p->match_mask + 1) * sizeof(uint32_t));
+        }
+    }
+    p->match_pos = 0; p->match_len = 0; p->match_valid = 0; p->match_agree = 0;
+    p->match_pos_s = 0; p->match_len_s = 0; p->match_valid_s = 0;
+    p->match_agree_s = 0;
+    p->word_hash = 0;
+    p->run_zero = 0;
+    memset(p->ind_tab, 0, 65536);
+    p->ind_pred = 0;
+    apm_fill(&p->apm1);
+    apm_fill(&p->apm2);
+#if ECHO_APM3_BLEND > 0
+    apm_fill(&p->apm3);
+#endif
+    memset(&p->bs, 0, sizeof(p->bs));
+    p->stream_digest = 0xcbf29ce484222325ULL;
+    echo_predictor_set_mask(p, ECHO_DROP);
+}
+
+#endif
+
+void echo_predictor_free(EchoPredictor *p) {
+    for (int k = 0; k < ECHO_NENTRY; k++) { free(p->et[k].e); p->et[k].e = NULL; free(p->et[k].map); p->et[k].map = NULL; p->et[k].cap = 0; }
+    for (int k = 0; k < ECHO_NFLAT; k++) { free(p->ft[k].s); p->ft[k].s = NULL; }
+    free(p->hist);          p->hist = NULL;
+    free(p->match_tab);     p->match_tab = NULL;
+    free(p->match_tab2);    p->match_tab2 = NULL;
+    free(p->match_tab3);    p->match_tab3 = NULL;
+    free(p->match_tab_s);   p->match_tab_s = NULL;
+    for (int t = 0; t < 4; t++) { free(p->match_map[t]); p->match_map[t] = NULL; p->match_cap[t] = 0; p->match_nused[t] = 0; }
+    free(p->ind_tab);       p->ind_tab = NULL;
+    apm_free(&p->apm1);     p->apm1.t = NULL;
+    apm_free(&p->apm2);     p->apm2.t = NULL;
+#if ECHO_APM3_BLEND > 0
+    apm_free(&p->apm3);     p->apm3.t = NULL;
+#endif
+}
+
+__attribute__((always_inline)) void echo_predictor_begin_byte(EchoPredictor *p) {
+    EchoBitState *bs = &p->bs;
+    uint32_t dm = p->drop_mask | ECHO_DROP;
+    if (__builtin_expect(p->sparse_any, 0)) {
+        for (int k = 0; k < ECHO_NENTRY; k++) {
+            if (dm & (1u << k)) { bs->eptr[k] = NULL; continue; }
+            uint64_t h = p->ctx_h[k];
+#if ECHO_ET_IDX_TOP && ECHO_ET_IDX_FOLD == 1
+        size_t idx = (size_t)(((h >> (64 - entry_bits[k])) ^ (h >> 32)) & p->et[k].mask);
+#elif ECHO_ET_IDX_TOP && ECHO_ET_IDX_FOLD == 2
+        size_t idx = (size_t)(((h >> (64 - entry_bits[k])) ^ (h >> (64 - 2 * entry_bits[k]))) & p->et[k].mask);
+#elif ECHO_ET_IDX_TOP
+        size_t idx = (size_t)((h >> (64 - entry_bits[k])) & p->et[k].mask);
+#else
+        size_t idx = (size_t)((h >> ECHO_ET_IDX_SHIFT) & p->et[k].mask);
+#endif
+            uint32_t fp = (uint32_t)(h >> 32) | 1u;
+            EchoEntry *e;
+            if (p->et[k].cap) {
+                e = etable_sparse_ensure(p, k, (uint32_t)idx, fp);
+            } else {
+                e = &p->et[k].e[idx];
+                if (e->chk != fp) {
+                    *e = entry_fresh;
+                    e->chk = fp;
+                }
+            }
+            bs->eptr[k] = e;
+        }
+    } else {
+        for (int k = 0; k < ECHO_NENTRY; k++) {
+            if (dm & (1u << k)) { bs->eptr[k] = NULL; continue; }
+            uint64_t h = p->ctx_h[k];
+#if ECHO_ET_IDX_TOP && ECHO_ET_IDX_FOLD == 1
+        size_t idx = (size_t)(((h >> (64 - entry_bits[k])) ^ (h >> 32)) & p->et[k].mask);
+#elif ECHO_ET_IDX_TOP && ECHO_ET_IDX_FOLD == 2
+        size_t idx = (size_t)(((h >> (64 - entry_bits[k])) ^ (h >> (64 - 2 * entry_bits[k]))) & p->et[k].mask);
+#elif ECHO_ET_IDX_TOP
+        size_t idx = (size_t)((h >> (64 - entry_bits[k])) & p->et[k].mask);
+#else
+        size_t idx = (size_t)((h >> ECHO_ET_IDX_SHIFT) & p->et[k].mask);
+#endif
+            EchoEntry *e = &p->et[k].e[idx];
+            uint32_t fp = (uint32_t)(h >> 32) | 1u;
+            if (e->chk != fp) {
+                *e = entry_fresh;
+                e->chk = fp;
+            }
+            bs->eptr[k] = e;
+        }
+    }
+    /* Cache this byte's match state: match byte, length bucket and
+     * validity are constant across the 8 bit positions. */
+    bs->mbA = 0; bs->lbA = 0; bs->mvA = 0;
+    if (p->match_valid && p->match_pos < p->hist_len) {
+        bs->mbA = p->hist[p->match_pos];
+        bs->lbA = len_bucket(p->match_len);
+        bs->mvA = 1;
+    }
+    bs->mbB = 0; bs->lbB = 0; bs->mvB = 0;
+    if (p->match_valid_s && p->match_pos_s < p->hist_len) {
+        bs->mbB = p->hist[p->match_pos_s];
+        bs->lbB = len_bucket(p->match_len_s);
+        bs->mvB = 1;
+    }
+}
+
+__attribute__((always_inline)) uint16_t echo_predictor_predict(EchoPredictor *p, int j, uint8_t byte_so_far) {
+    EchoBitState *bs = &p->bs;
+    uint32_t dm = p->drop_mask | ECHO_DROP;
+    bs->bitpos = j;
+
+    /* ---- Byte-context models: one cache line holds all 8 bit positions. */
+    if (dm == ECHO_DROP) {
+        /* Fast path (MAX profile): only compile-time drops are inactive;
+         * their st[] entries stay 0 from set_mask. */
+        for (int k = 0; k < ECHO_NENTRY; k++) {
+            if (ECHO_DROP & (1u << k)) continue;
+            EchoEntry *e = bs->eptr[k];
+            uint32_t v = e->p[j];
+            bs->st[k] = echo_stretch_clut[v & 4095u];
+        }
+    } else
+    for (int k = 0; k < ECHO_NENTRY; k++) {
+        if (dm & (1u << k)) { bs->p12[k] = 2048; bs->st[k] = 0; continue; }
+        EchoEntry *e = bs->eptr[k];
+        uint32_t v = e->p[j];
+        /* bs->p12[k] intentionally not stored: nothing reads the entry
+         * models' p12 (only st[] feeds the mixer).  The clamp-folded
+         * LUT applies the [ECHO_PROB_MIN, ECHO_PROB_MAX] clamp. */
+        bs->st[k] = echo_stretch_clut[v & 4095u];
+    }
+
+    /* ---- Per-bit models. */
+    uint8_t prefix = byte_so_far;
+    uint64_t key[ECHO_NFLAT] = {0};
+    key[0] = (uint64_t)j;                                   /* order 0 */
+    key[1] = ((uint64_t)j << 8) | p->prev[0];               /* order 1 */
+    key[2] = ((uint64_t)j << 8) | prefix;                   /* prefix  */
+
+    int pbA = (bs->mbA >> (7 - j)) & 1;
+    uint32_t lbA = bs->lbA, agA = 0;
+#if ECHO_AGCALC
+    if (bs->mvA && j) {
+        uint32_t diff = (uint32_t)((bs->mbA >> (8 - j)) ^ byte_so_far);
+        agA = diff ? (uint32_t)(__builtin_clz(diff) - (32 - j)) : (uint32_t)j;
+    }
+#else
+    if (bs->mvA) {
+        agA = (uint32_t)p->match_agree;
+        if (agA > 7) agA = 7;
+    }
+#endif
+    key[3] = ((uint64_t)j << 9) | (agA << 6) | ((uint64_t)lbA << 1) | (uint64_t)pbA;
+
+    int pbB = (bs->mbB >> (7 - j)) & 1;
+    uint32_t lbB = bs->lbB, agB = 0;
+#if ECHO_AGCALC
+    if (bs->mvB && j) {
+        uint32_t diff = (uint32_t)((bs->mbB >> (8 - j)) ^ byte_so_far);
+        agB = diff ? (uint32_t)(__builtin_clz(diff) - (32 - j)) : (uint32_t)j;
+    }
+#else
+    if (bs->mvB) {
+        agB = (uint32_t)p->match_agree_s;
+        if (agB > 7) agB = 7;
+    }
+#endif
+    key[4] = ((uint64_t)j << 9) | (agB << 6) | ((uint64_t)lbB << 1) | (uint64_t)pbB;
+
+    if (dm == ECHO_DROP) {
+        for (int m = 0; m < ECHO_NFLAT; m++) {
+            int k = ECHO_NENTRY + m;
+            if (ECHO_DROP & (1u << k)) continue;
+#if ECHO_FLATFAST && !ECHO_SMALL_FLAT
+            bs->fsl[m] = &p->ft[m].s[(size_t)key[m]];
+            bs->st[k] = echo_stretch_clut[(bs->fsl[m]->t >> 20) & 4095u];
+#else
+            size_t idx = ftable_slot(&p->ft[m], key[m]);
+            bs->fidx[m] = idx;
+            bs->st[k] = echo_stretch_clut[(p->ft[m].s[idx].t >> 20) & 4095u];
+#endif
+        }
+    } else
+    for (int m = 0; m < ECHO_NFLAT; m++) {
+        int k = ECHO_NENTRY + m;
+        if (dm & (1u << k)) { bs->p12[k] = 2048; bs->st[k] = 0; continue; }
+#if ECHO_FLATFAST && !ECHO_SMALL_FLAT
+        bs->fsl[m] = &p->ft[m].s[(size_t)key[m]];
+        /* Flat p12 store dropped (unread, like the entry path); the
+         * clamp-folded LUT indexes the raw probability. */
+        bs->st[k] = echo_stretch_clut[(bs->fsl[m]->t >> 20) & 4095u];
+#else
+        size_t idx = ftable_slot(&p->ft[m], key[m]);
+        bs->fidx[m] = idx;
+        /* Flat p12 store dropped (unread, like the entry path); the
+         * clamp-folded LUT indexes the raw probability. */
+        bs->st[k] = echo_stretch_clut[(p->ft[m].s[idx].t >> 20) & 4095u];
+#endif
+    }
+
+    /* ---- Context-dependent logistic mixing. */
+    uint32_t ml = p->match_valid ? p->match_len : 0;
+    int mstate = ml >= 16 ? 3 : (ml >= 8 ? 2 : (ml > 0 ? 1 : 0));
+    bs->mstate = mstate;
+    uint8_t pv = p->prev[0];
+    int cls = pv == 0 ? 0 : 1;
+#if ECHO_MIXCTX <= 32
+    int mctx = (j << 2) | mstate;
+    (void)cls;
+#elif ECHO_MIXCTX == 64
+#if ECHO_MIX_LAYOUT == 1
+    int mctx = (mstate << 4) | (cls << 3) | j;
+#elif ECHO_MIX_LAYOUT == 2
+    int mctx = (mstate << 4) | ((agA & 1) << 3) | j;
+#else
+    int mctx = (mstate << 4) | ((p->pos & 1) << 3) | j;
+#endif
+#elif ECHO_MIXCTX == 128
+#if ECHO_MIX_LAYOUT == 1
+    int mctx = (mstate << 5) | (cls << 4) | ((p->pos & 1) << 3) | j;
+#elif ECHO_MIX_LAYOUT == 2
+    int mctx = (mstate << 5) | ((agA & 3) << 3) | j;
+#elif ECHO_MIX_LAYOUT == 3
+    int mctx = ((p->pos & 3) << 5) | ((agA & 3) << 3) | j;
+#else
+    int mctx = (mstate << 5) | ((p->pos & 3) << 3) | j;
+#endif
+#elif ECHO_MIXCTX == 256
+#if ECHO_MIX_LAYOUT == 4
+    int mctx = ((p->pos & 3) << 6) | ((agA & 7) << 3) | j;
+#elif ECHO_MIX_LAYOUT == 5
+    int mctx = (mstate << 6) | ((agA & 7) << 3) | j;
+#elif ECHO_MIX_LAYOUT == 13
+    int mctx = ((agA & 7) << 5) | ((agB & 3) << 3) | j;
+#elif ECHO_MIX_LAYOUT == 58
+    int mctx = (cls << 7) | ((agA >= 4 ? 1 : 0) << 6) |
+               (((agB >> 1) & 1) << 5) | ((p->pos & 3) << 3) | j;
+#else
+    int mctx = ((cls << 2) | (p->pos & 3)) << 5 | (j << 2) | mstate;
+#endif
+#elif ECHO_MIXCTX == 512
+#if ECHO_MIX_LAYOUT == 12
+    int mctx = ((agA & 7) << 6) | ((agB & 7) << 3) | j;
+#elif ECHO_MIX_LAYOUT == 6
+    int mctx = (mstate << 7) | ((agA & 7) << 4) | ((p->pos & 1) << 3) | j;
+#elif ECHO_MIX_LAYOUT == 7
+    int mctx = (mstate << 7) | ((agA & 7) << 4) | (cls << 3) | j;
+#elif ECHO_MIX_LAYOUT == 8
+    int mctx = (mstate << 7) | ((agA & 7) << 4) | ((p->match_valid_s ? 1 : 0) << 3) | j;
+#elif ECHO_MIX_LAYOUT == 9
+    int mctx = (mstate << 7) | ((agA & 7) << 4) | ((agB & 1) << 3) | j;
+#elif ECHO_MIX_LAYOUT == 16
+    int mctx = (mstate << 7) | ((agA & 7) << 4) | (((agB >> 1) & 1) << 3) | j;
+#elif ECHO_MIX_LAYOUT == 17
+    int mctx = (mstate << 7) | ((agA & 7) << 4) | (((agB >> 2) & 1) << 3) | j;
+#elif ECHO_MIX_LAYOUT == 18
+    int mctx = (mstate << 7) | ((agA & 7) << 4) | ((agB >= 4 ? 1 : 0) << 3) | j;
+#elif ECHO_MIX_LAYOUT == 19
+    int mctx = (mstate << 7) | ((agA & 7) << 4) | ((agB >= 1 ? 1 : 0) << 3) | j;
+#elif ECHO_MIX_LAYOUT == 20
+    int mctx = (mstate << 7) | ((agA & 7) << 4) | ((p->match_len >= 32 ? 1 : 0) << 3) | j;
+#elif ECHO_MIX_LAYOUT == 21
+    int mctx = (mstate << 7) | ((agA & 7) << 4) | ((p->match_len_s >= 8 ? 1 : 0) << 3) | j;
+#elif ECHO_MIX_LAYOUT == 22
+    int mctx = (mstate << 7) | ((agA & 7) << 4) | (((p->match_len_s >= 16 ? 3 : (p->match_len_s > 0 ? 1 : 0))) << 3) | j;
+#else
+    int mctx = (mstate << 7) | ((agA & 7) << 4) | ((p->pos & 1) << 3) | j;
+#endif
+#elif ECHO_MIXCTX == 1024
+#if ECHO_MIX_LAYOUT == 10
+    int mctx = (mstate << 8) | ((agA & 7) << 5) | ((agB & 3) << 3) | j;
+#else
+    int mctx = (mstate << 8) | ((agA & 7) << 5) | ((p->pos & 3) << 3) | j;
+#endif
+#elif ECHO_MIXCTX == 2048
+    int mctx = (mstate << 9) | ((agA & 7) << 6) | ((agB & 7) << 3) | j;
+#else
+    int mctx = ((cls << 2) | (p->pos & 3)) << 5 | (j << 2) | mstate;
+#endif
+    bs->mix_ctx = mctx;
+
+    int64_t acc = (int64_t)p->w[mctx][ECHO_NMODELS] * 256;   /* bias */
+#if ECHO_NEON
+    if (ECHO_DROP || !dm) {  /* compile-time-dropped models have st==0 */
+        /* int32 x int32 -> int64 lane-wise multiply-accumulate. Products fit
+         * int32 (|w| <= 2^20, |st| <= 2047); the 64-bit lanes cannot overflow
+         * with 18 terms. Results are bit-identical to the scalar loop. */
+        int64x2_t vacc = vdupq_n_s64(0);
+        for (int k = 0; k + 3 < ECHO_NMODELS; k += 4) {
+#if ECHO_ST32
+            int32x4_t sx = vld1q_s32(&bs->st[k]);
+#else
+            int32x4_t sx = vmovl_s16(vld1_s16(&bs->st[k]));
+#endif
+            vacc = vmlal_s32(vacc, vld1_s32(&p->w[mctx][k]), vget_low_s32(sx));
+            vacc = vmlal_s32(vacc, vld1_s32(&p->w[mctx][k + 2]), vget_high_s32(sx));
+        }
+        acc += vgetq_lane_s64(vacc, 0) + vgetq_lane_s64(vacc, 1);
+#if ECHO_NMODELS % 4 == 2
+        {   /* last pair via NEON (st over-read lanes discarded) */
+            int k = ECHO_NMODELS - 2;
+#if ECHO_ST32
+            int32x4_t sx = vld1q_s32(&bs->st[k]);
+#else
+            int32x4_t sx = vmovl_s16(vld1_s16(&bs->st[k]));
+#endif
+            int64x2_t vacc2 = vmlal_s32(vdupq_n_s64(0),
+                                        vld1_s32(&p->w[mctx][k]),
+                                        vget_low_s32(sx));
+            acc += vgetq_lane_s64(vacc2, 0) + vgetq_lane_s64(vacc2, 1);
+        }
+#else
+        for (int k = ECHO_NMODELS & ~3; k < ECHO_NMODELS; k++)
+            acc += (int64_t)p->w[mctx][k] * bs->st[k];
+#endif
+    } else
+#endif
+    for (int k = 0; k < ECHO_NMODELS; k++) {
+        if (dm & (1u << k)) continue;
+        acc += (int64_t)p->w[mctx][k] * bs->st[k];
+    }
+    acc >>= 16;
+    if (acc > 2047) acc = 2047;
+    if (acc < -2047) acc = -2047;
+    int t = (int)acc;
+
+    int pr = echo_squash_lut[t + ECHO_LUT_OFFSET];
+    if (pr < 1) pr = 1;
+    if (pr > 4094) pr = 4094;
+    bs->p_mix12 = (uint16_t)pr;
+
+    /* ---- Two-stage APM chain. */
+#if ECHO_APM1_CTX == 1
+    int c1 = (p->prev[0] << 3) | j;
+#elif ECHO_APM1_CTX == 2
+    int c1 = ((p->prev[0] >> 2) << 5) | ((p->pos & 3) << 3) | j;
+#elif ECHO_APM1_CTX == 3
+    int c1 = (p->prev[0] << 4) | ((p->pos & 1) << 3) | j;
+#elif ECHO_APM1_CTX == 4
+    int c1 = (p->prev[0] << 5) | ((p->pos & 3) << 3) | j;
+#elif ECHO_APM1_CTX == 5
+    int c1 = (p->prev[0] << 4) | (((p->prev[1] >> 7) & 1) << 3) | j;
+#elif ECHO_APM1_CTX == 6
+    int c1 = (p->prev[0] << 4) | ((agA & 1) << 3) | j;
+#elif ECHO_APM1_CTX == 7
+    int c1 = (p->prev[0] << 4) | (((agA >> 1) & 1) << 3) | j;
+#elif ECHO_APM1_CTX == 8
+    int c1 = (p->prev[0] << 4) | ((agA >= 4 ? 1 : 0) << 3) | j;
+#elif ECHO_APM1_CTX == 9
+    int c1 = (p->prev[0] << 4) | ((agA == 7 ? 1 : 0) << 3) | j;
+#elif ECHO_APM1_CTX == 10
+    int c1 = (p->prev[0] << 5) | ((agA & 3) << 3) | j;
+#elif ECHO_APM1_CTX == 11
+    int c1 = (p->prev[0] << 5) | ((agA & 1) << 4) | ((agB & 1) << 3) | j;
+#elif ECHO_APM1_CTX == 12
+    int c1 = (p->prev[0] << 6) | ((agA & 7) << 3) | j;
+#elif ECHO_APM1_CTX == 13
+    int c1 = ((p->prev[0] >> 1) << 6) | ((agA & 7) << 3) | j;
+#elif ECHO_APM1_CTX == 14
+    int c1 = ((p->prev[0] >> 2) << 7) | ((agA & 7) << 4) | ((agB & 1) << 3) | j;
+#elif ECHO_APM1_CTX == 15
+    int c1 = ((p->prev[0] >> 1) << 5) | ((agA & 3) << 3) | j;
+#elif ECHO_APM1_CTX == 16
+    int c1 = ((p->prev[0] >> 2) << 6) | ((agA & 7) << 3) | j;
+#elif ECHO_APM1_CTX == 17
+    int c1 = ((p->prev[0] >> 3) << 7) | ((agA & 7) << 4) | ((agB & 1) << 3) | j;
+#elif ECHO_APM1_CTX == 18
+    int c1 = ((p->prev[0] >> 1) << 4) | ((agA & 1) << 3) | j;
+#elif ECHO_APM1_CTX == 19
+    int c1 = ((p->prev[0] >> 2) << 5) | ((agA & 3) << 3) | j;
+#elif ECHO_APM1_CTX == 20
+    int c1 = ((p->prev[0] >> 3) << 6) | ((agA & 7) << 3) | j;
+#else
+    int c1 = ((p->prev[0] >> ECHO_APM1_SHIFT) << 4) |
+             ((p->pos & 1) << 3) | j;
+#endif
+#if ECHO_PROF7
+    int q = apm_pp(&p->apm1, c1, pr, &bs->a1_idx, &bs->a1_w, &bs->a1_off);
+#else
+    int q = apm_pp(&p->apm1, c1, pr, &bs->a1_idx, &bs->a1_w, &bs->a1_off);
+    bs->a1_ctx = c1;
+#endif
+    pr = (pr * (4 - ECHO_APM_BLEND1) + q * ECHO_APM_BLEND1) >> 2;
+
+#if ECHO_APM2_CTX == 0
+    int c2 = (mstate << 3) | j;
+#elif ECHO_APM2_CTX == 1
+    int c2 = (mstate << 4) | (cls << 3) | j;
+#elif ECHO_APM2_CTX == 2
+    int c2 = (mstate << 4) | (((pv >> 7) & 1) << 3) | j;
+#elif ECHO_APM2_CTX == 3
+    int c2 = (mstate << 4) | ((pv < 32) << 3) | j;
+#elif ECHO_APM2_CTX == 4
+    int c2 = (mstate << 4) | ((p->pos & 1) << 3) | j;
+#elif ECHO_APM2_CTX == 5
+    int c2 = (mstate << 5) | (((pv >> 6) & 3) << 3) | j;
+#elif ECHO_APM2_CTX == 6
+    int c2 = (mstate << 5) | ((cls << 4) | (((pv >> 7) & 1) << 3)) | j;
+#elif ECHO_APM2_CTX == 7
+    int c2 = (mstate << 5) | (((pv >= 32) + (pv >= 128)) << 3) | j;
+#elif ECHO_APM2_CTX == 8
+    int c2 = (mstate << 6) | (cls << 5) | (((pv >> 6) & 3) << 3) | j;
+#elif ECHO_APM2_CTX == 9
+    int c2 = (mstate << 5) | ((p->pos & 3) << 3) | j;
+#elif ECHO_APM2_CTX == 10
+    int c2 = (mstate << 6) | (((pv >> 5) & 7) << 3) | j;
+#elif ECHO_APM2_CTX == 11
+    int c2 = (mstate << 6) | ((((pv >> 6) & 3) << 1) | (p->pos & 1)) << 3 | j;
+#elif ECHO_APM2_CTX == 12
+    int c2 = (mstate << 5) | ((ml & 3) << 3) | j;
+#elif ECHO_APM2_CTX == 13
+    int c2 = (mstate << 6) | ((ml & 7) << 3) | j;
+#elif ECHO_APM2_CTX == 14
+    int c2 = (mstate << 6) | ((((ml & 3) << 1) | ((pv >> 7) & 1)) << 3) | j;
+#elif ECHO_APM2_CTX == 15
+    int c2 = (mstate << 5) | (((ml >> 3) & 3) << 3) | j;
+#elif ECHO_APM2_CTX == 16
+    int c2 = (mstate << 7) | ((ml & 15) << 3) | j;
+#elif ECHO_APM2_CTX == 17
+    int c2 = (mstate << 7) | ((((ml & 7) << 1) | ((pv >> 7) & 1)) << 3) | j;
+#elif ECHO_APM2_CTX == 18
+    int c2 = (mstate << 8) | ((ml & 15) << 4) | (((pv >> 7) & 1) << 3) | j;
+#elif ECHO_APM2_CTX == 19
+    int c2 = (mstate << 7) | ((ml & 7) << 4) | ((p->pos & 1) << 3) | j;
+#elif ECHO_APM2_CTX == 20
+    int c2 = (mstate << 6) | ((ml < 7 ? ml : 7) << 3) | j;
+#elif ECHO_APM2_CTX == 21
+    int c2 = (mstate << 8) | ((ml & 31) << 3) | j;
+#elif ECHO_APM2_CTX == 22
+    int c2 = (mstate << 9) | ((ml & 63) << 3) | j;
+#elif ECHO_APM2_CTX == 23
+    int c2 = (mstate << 8) | ((ml < 15 ? ml : 15) << 4) | (((pv >> 7) & 1) << 3) | j;
+#elif ECHO_APM2_CTX == 24
+    int c2 = (mstate << 7) | ((ml < 15 ? ml : 15) << 3) | j;
+#elif ECHO_APM2_CTX == 25
+    int c2 = (mstate << 8) | ((ml < 15 ? ml : 15) << 4) | j;
+#elif ECHO_APM2_CTX == 26
+    int c2 = (mstate << 4) | ((ml < 7 ? ml : 7) << 3) | j;
+#elif ECHO_APM2_CTX == 27
+    int c2 = (mstate << 10) | ((ml & 127) << 3) | j;
+#elif ECHO_APM2_CTX == 28
+    int c2 = (mstate << 8) | ((ml < 31 ? ml : 31) << 3) | j;
+#elif ECHO_APM2_CTX == 29
+    int c2 = (mstate << 9) | ((ml < 63 ? ml : 63) << 3) | j;
+#elif ECHO_APM2_CTX == 30
+    int c2 = (mstate << 9) | ((ml < 31 ? ml : 31) << 4) | (((pv >> 7) & 1) << 3) | j;
+#elif ECHO_APM2_CTX == 31
+    int c2 = (mstate << 9) | ((ml < 31 ? ml : 31) << 4) | (cls << 3) | j;
+#elif ECHO_APM2_CTX == 32
+    int c2 = (mstate << 9) | ((ml < 31 ? ml : 31) << 4) | ((p->pos & 1) << 3) | j;
+#elif ECHO_APM2_CTX == 33
+    int c2 = (mstate << 8) | ((agA & 7) << 5) | ((ml & 3) << 3) | j;
+#elif ECHO_APM2_CTX == 34
+    int c2 = (mstate << 9) | ((agA & 7) << 6) | ((ml & 7) << 3) | j;
+#elif ECHO_APM2_CTX == 35
+    int c2 = (mstate << 6) | ((agA & 7) << 3) | j;
+#elif ECHO_APM2_CTX == 36
+    int c2 = (mstate << 7) | ((agA & 7) << 4) | (((pv >> 7) & 1) << 3) | j;
+#elif ECHO_APM2_CTX == 37
+    int c2 = (mstate << 7) | ((agA & 7) << 4) | (cls << 3) | j;
+#elif ECHO_APM2_CTX == 38
+    int c2 = (mstate << 7) | ((agA & 7) << 4) | ((ml & 1) << 3) | j;
+#else
+    int c2 = (mstate << 4) | ((p->pos & 1) << 3) | j;
+#endif
+#if ECHO_PROF7
+    q = apm_pp(&p->apm2, c2, pr, &bs->a2_idx, &bs->a2_w, &bs->a2_off);
+#else
+    q = apm_pp(&p->apm2, c2, pr, &bs->a2_idx, &bs->a2_w, &bs->a2_off);
+    bs->a2_ctx = c2;
+#endif
+    pr = (pr * (4 - ECHO_APM_BLEND2) + q * ECHO_APM_BLEND2) >> 2;
+
+#if ECHO_APM3_BLEND > 0
+#if ECHO_APM3_CTX == 1
+    int c3 = (mstate << 5) | ((agA & 3) << 3) | j;
+#elif ECHO_APM3_CTX == 2
+    int c3 = (mstate << 7) | ((agA & 7) << 4) | ((agB & 1) << 3) | j;
+#elif ECHO_APM3_CTX == 3
+    int c3 = (mstate << 6) | ((agA & 3) << 4) | ((agB & 1) << 3) | j;
+#else
+    int c3 = (mstate << 6) | ((agA & 7) << 3) | j;
+#endif
+#if ECHO_PROF7
+    q = apm_pp(&p->apm3, c3, pr, &bs->a3_idx, &bs->a3_w, &bs->a3_off);
+#else
+    q = apm_pp(&p->apm3, c3, pr, &bs->a3_idx, &bs->a3_w, &bs->a3_off);
+    bs->a3_ctx = c3;
+#endif
+    pr = (pr * (4 - ECHO_APM3_BLEND) + q * ECHO_APM3_BLEND) >> 2;
+#endif
+
+    if (pr < 1) pr = 1;
+    if (pr > 4094) pr = 4094;
+    bs->p_int = (uint16_t)((pr << 4) | (pr >> 8));
+    return bs->p_int;
+}
+
+__attribute__((always_inline)) void echo_predictor_update(EchoPredictor *p, int x) {
+    EchoBitState *bs = &p->bs;
+    uint32_t dm = p->drop_mask | ECHO_DROP;
+    int j = bs->bitpos;
+
+    if (dm == ECHO_DROP) {
+        for (int k = 0; k < ECHO_NENTRY; k++) {
+            if (ECHO_DROP & (1u << k)) continue;
+            EchoEntry *e = bs->eptr[k];
+            uint32_t n = e->n[j];
+            int32_t pv = e->p[j];
+            int32_t target = x ? 4095 : 0;
+            pv += ((target - pv) * (int32_t)echo_rate_lut[n]) >> 16;
+            e->p[j] = (uint16_t)pv;
+#if ECHO_APMCSE
+            e->n[j] = echo_next_ecount[n];
+#else
+            if (n < ECHO_ECOUNT_LIMIT) e->n[j] = (uint8_t)(n + 1);
+#endif
+        }
+    } else
+    for (int k = 0; k < ECHO_NENTRY; k++) {
+        if (dm & (1u << k)) continue;
+        EchoEntry *e = bs->eptr[k];
+        uint32_t n = e->n[j];
+        int32_t pv = e->p[j];
+        int32_t target = x ? 4095 : 0;
+        pv += ((target - pv) * (int32_t)echo_rate_lut[n]) >> 16;
+        /* No clamp needed (same rate bound as ftable_update). */
+        e->p[j] = (uint16_t)pv;
+#if ECHO_APMCSE
+        e->n[j] = echo_next_ecount[n];
+#else
+        if (n < ECHO_ECOUNT_LIMIT) e->n[j] = (uint8_t)(n + 1);
+#endif
+    }
+    if (dm == ECHO_DROP) {
+        for (int m = 0; m < ECHO_NFLAT; m++) {
+            if (ECHO_DROP & (1u << (ECHO_NENTRY + m))) continue;
+#if ECHO_FLATFAST && !ECHO_SMALL_FLAT
+            ftable_update_ptr(bs->fsl[m], x);
+#else
+            ftable_update(&p->ft[m], bs->fidx[m], x);
+#endif
+        }
+    } else
+    for (int m = 0; m < ECHO_NFLAT; m++) {
+        if (dm & (1u << (ECHO_NENTRY + m))) continue;
+#if ECHO_FLATFAST && !ECHO_SMALL_FLAT
+        ftable_update_ptr(bs->fsl[m], x);
+#else
+        ftable_update(&p->ft[m], bs->fidx[m], x);
+#endif
+    }
+
+#if !ECHO_AGCALC
+    /* Track whether the match prediction is still agreeing within this byte. */
+    if (p->match_valid && p->match_pos < p->hist_len &&
+        p->match_agree == j) {
+        int pb = (bs->mbA >> (7 - j)) & 1;
+        if (pb == x) p->match_agree++;
+    }
+    if (p->match_valid_s && p->match_pos_s < p->hist_len &&
+        p->match_agree_s == j) {
+        int pb = (bs->mbB >> (7 - j)) & 1;
+        if (pb == x) p->match_agree_s++;
+    }
+#endif
+
+    int32_t err = (x << 12) - (int32_t)bs->p_mix12;
+    int mc = bs->mix_ctx;
+#if ECHO_NEON
+    if (ECHO_DROP || !dm) {  /* compile-time-dropped models have st==0 */
+        /* |err| <= 4096, |st| <= 2047 -> int32 product cannot overflow;
+         * arithmetic shift and clamp are identical to the scalar path. */
+        int32x4_t hi = vdupq_n_s32(ECHO_WCLAMP);
+        int32x4_t lo = vdupq_n_s32(-ECHO_WCLAMP);
+        for (int k = 0; k + 3 < ECHO_NMODELS; k += 4) {
+#if ECHO_ST32
+            int32x4_t sx = vld1q_s32(&bs->st[k]);
+#else
+            int32x4_t sx = vmovl_s16(vld1_s16(&bs->st[k]));
+#endif
+            int32x4_t d = vshrq_n_s32(vmulq_n_s32(sx, err), ECHO_MIX_SHIFT);
+            int32x4_t w = vaddq_s32(vld1q_s32(&p->w[mc][k]), d);
+            vst1q_s32(&p->w[mc][k], vminq_s32(vmaxq_s32(w, lo), hi));
+        }
+#if ECHO_NMODELS % 4 == 2
+        {   /* last pair via NEON; only the low two lanes are stored */
+            int k = ECHO_NMODELS - 2;
+#if ECHO_ST32
+            int32x4_t sx = vld1q_s32(&bs->st[k]);
+#else
+            int32x4_t sx = vmovl_s16(vld1_s16(&bs->st[k]));
+#endif
+            int32x4_t d = vshrq_n_s32(vmulq_n_s32(sx, err), ECHO_MIX_SHIFT);
+            int32x4_t w = vaddq_s32(vcombine_s32(vld1_s32(&p->w[mc][k]),
+                                                  vdup_n_s32(0)), d);
+            vst1_s32(&p->w[mc][k], vget_low_s32(vminq_s32(vmaxq_s32(w, lo), hi)));
+        }
+#else
+        for (int k = ECHO_NMODELS & ~3; k < ECHO_NMODELS; k++) {
+            int32_t d = (int32_t)(((int64_t)err * bs->st[k]) >> ECHO_MIX_SHIFT);
+            p->w[mc][k] += d;
+            if (p->w[mc][k] > ECHO_WCLAMP) p->w[mc][k] = ECHO_WCLAMP;
+            if (p->w[mc][k] < -ECHO_WCLAMP) p->w[mc][k] = -ECHO_WCLAMP;
+        }
+#endif
+    } else
+#endif
+    for (int k = 0; k < ECHO_NMODELS; k++) {
+        if (dm & (1u << k)) continue;
+        int64_t d = ((int64_t)err * bs->st[k]) >> ECHO_MIX_SHIFT;
+        p->w[mc][k] += (int32_t)d;
+        if (p->w[mc][k] > ECHO_WCLAMP) p->w[mc][k] = ECHO_WCLAMP;
+        if (p->w[mc][k] < -ECHO_WCLAMP) p->w[mc][k] = -ECHO_WCLAMP;
+    }
+    int64_t db = ((int64_t)err * 256) >> (ECHO_MIX_SHIFT + 2);
+    p->w[mc][ECHO_NMODELS] += (int32_t)db;
+    if (p->w[mc][ECHO_NMODELS] > ECHO_WCLAMP) p->w[mc][ECHO_NMODELS] = ECHO_WCLAMP;
+    if (p->w[mc][ECHO_NMODELS] < -ECHO_WCLAMP) p->w[mc][ECHO_NMODELS] = -ECHO_WCLAMP;
+
+#if ECHO_PROF7
+    apm_update_off(&p->apm1, bs->a1_off, bs->a1_w, x, ECHO_APM1_RATE);
+    apm_update_off(&p->apm2, bs->a2_off, bs->a2_w, x, ECHO_APM2_RATE);
+#if ECHO_APM3_BLEND > 0
+    apm_update_off(&p->apm3, bs->a3_off, bs->a3_w, x, ECHO_APM3_RATE);
+#endif
+#else
+    apm_update(&p->apm1, bs->a1_ctx, bs->a1_idx, bs->a1_w, x, ECHO_APM1_RATE);
+    apm_update(&p->apm2, bs->a2_ctx, bs->a2_idx, bs->a2_w, x, ECHO_APM2_RATE);
+#if ECHO_APM3_BLEND > 0
+    apm_update(&p->apm3, bs->a3_ctx, bs->a3_idx, bs->a3_w, x, ECHO_APM3_RATE);
+#endif
+#endif
+}
+
+__attribute__((always_inline)) void echo_predictor_push_byte(EchoPredictor *p, uint8_t b) {
+    p->stream_digest = (p->stream_digest ^ (uint64_t)b) * 1099511628211ULL;
+    if (p->hist_len == p->hist_cap) {
+        size_t nc = p->hist_cap ? p->hist_cap * 2 : 65536;
+        if (nc > ECHO_HIST_MAX) nc = ECHO_HIST_MAX;
+        if (nc == p->hist_cap) {
+            memmove(p->hist, p->hist + ECHO_HIST_MAX / 2, ECHO_HIST_MAX / 2);
+            p->hist_len = ECHO_HIST_MAX / 2;
+            for (int t = 0; t < 4; t++) {
+                if (p->match_map[t]) { memset(p->match_map[t], 0, p->match_cap[t] * sizeof(EchoMatchSparseEntry)); p->match_nused[t] = 0; }
+                else memset(match_dense_ptr(p, t), 0, ((size_t)p->match_mask + 1) * sizeof(uint32_t));
+            }
+            p->match_valid = 0;
+            p->match_valid_s = 0;
+        } else {
+            uint8_t *nh = realloc(p->hist, nc);
+            if (!nh) abort();
+            p->hist = nh;
+            p->hist_cap = nc;
+        }
+    }
+    p->hist[p->hist_len++] = b;
+    if (p->match_bits < ECHO_MATCH_BITS_BIG && p->hist_len >= ECHO_MATCH_GATE)
+        match_tables_grow(p);
+
+    {
+        uint32_t ih = (uint32_t)(hash1(((uint64_t)p->prev[1] << 8) | p->prev[0]) & 0xFFFF);
+        p->ind_tab[ih] = b;
+    }
+    p->hist8 = (p->hist8 << 8) | b;
+    memmove(&p->prev[1], &p->prev[0], 15);
+    p->prev[0] = b;
+    p->pos++;
+    uint64_t pairh;
+    {
+        pairh = hash1(((uint64_t)p->prev[1] << 8) | p->prev[0]);
+        uint32_t ih = (uint32_t)(pairh & 0xFFFF);
+        p->ind_pred = p->ind_tab[ih];
+    }
+
+    if ((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') ||
+        (b >= '0' && b <= '9') || b == '_')
+        p->word_hash = p->word_hash * 1099511628211ULL + b + 1;
+    else
+        p->word_hash = 0;
+
+#if ECHO_PROF7
+    p->ctx_h[M_O2] = pairh;
+#else
+    p->ctx_h[M_O2] = hash1(((uint64_t)p->prev[1] << 8) | p->prev[0]);
+#endif
+    p->ctx_h[M_O3] = hash1(((uint64_t)p->prev[2] << 16) |
+                           ((uint64_t)p->prev[1] << 8) | p->prev[0]);
+#if ECHO_PROF7
+    uint64_t lo32 = ((uint64_t)p->prev[3] << 24) |
+                    ((uint64_t)p->prev[2] << 16) |
+                    ((uint64_t)p->prev[1] << 8) | (uint64_t)p->prev[0];
+    p->ctx_h[M_O4] = hash1(lo32);
+#else
+    p->ctx_h[M_O4] = hash1(((uint64_t)p->prev[3] << 24) |
+                           ((uint64_t)p->prev[2] << 16) |
+                           ((uint64_t)p->prev[1] << 8) | p->prev[0]);
+#endif
+    p->ctx_h[M_O5] = hash1(((uint64_t)p->prev[4] << 32) |
+                           ((uint64_t)p->prev[3] << 24) |
+                           ((uint64_t)p->prev[2] << 16) |
+                           ((uint64_t)p->prev[1] << 8) | p->prev[0]);
+    p->ctx_h[M_O6] = hash1(((uint64_t)p->prev[5] << 40) |
+                           ((uint64_t)p->prev[4] << 32) |
+                           ((uint64_t)p->prev[3] << 24) |
+                           ((uint64_t)p->prev[2] << 16) |
+                           ((uint64_t)p->prev[1] << 8) | p->prev[0]);
+    p->ctx_h[M_O7] = hash1(((uint64_t)p->prev[6] << 48) |
+                           ((uint64_t)p->prev[5] << 40) |
+                           ((uint64_t)p->prev[4] << 32) |
+                           ((uint64_t)p->prev[3] << 24) |
+                           ((uint64_t)p->prev[2] << 16) |
+                           ((uint64_t)p->prev[1] << 8) | p->prev[0]);
+    p->ctx_h[M_O8] = hash1(p->hist8);
+    p->ctx_h[M_O10] = hash1(p->hist8 ^ hash1(((uint64_t)p->prev[9] << 8) |
+                                             (uint64_t)p->prev[8]));
+    p->ctx_h[M_IND] = hash1(((uint64_t)p->ind_pred << 8) | p->prev[0]);
+#if ECHO_PROF7
+    p->ctx_h[M_POS4] = hash1(((uint64_t)(p->pos & 3) << 32) | lo32);
+#else
+    p->ctx_h[M_POS4] = hash1(((uint64_t)(p->pos & 3) << 32) |
+                             ((uint64_t)p->prev[3] << 24) |
+                             ((uint64_t)p->prev[2] << 16) |
+                             ((uint64_t)p->prev[1] << 8) | p->prev[0]);
+#endif
+    if (b == 0) { if (p->run_zero < 15) p->run_zero++; }
+    else p->run_zero = 0;
+    p->ctx_h[M_RUN] = hash1(p->run_zero);
+    p->ctx_h[M_WORD] = hash1(p->word_hash);
+    p->ctx_h[M_SPARSE] = hash1(((uint64_t)p->prev[1] << 32) |
+                               ((uint64_t)p->prev[2] << 24) |
+                               ((uint64_t)p->prev[3] << 16) |
+                               ((uint64_t)p->prev[4] << 8) | p->prev[5]);
+
+    /* Next byte's contexts are already known: prefetch those cache lines so
+     * the following begin_byte's random loads hit L1. */
+    for (int k = 0; k < ECHO_NENTRY; k++) {
+#if ECHO_ET_IDX_TOP && ECHO_ET_IDX_FOLD == 1
+        size_t idx = (size_t)(((p->ctx_h[k] >> (64 - entry_bits[k])) ^ (p->ctx_h[k] >> 32)) & p->et[k].mask);
+#elif ECHO_ET_IDX_TOP && ECHO_ET_IDX_FOLD == 2
+        size_t idx = (size_t)(((p->ctx_h[k] >> (64 - entry_bits[k])) ^ (p->ctx_h[k] >> (64 - 2 * entry_bits[k]))) & p->et[k].mask);
+#elif ECHO_ET_IDX_TOP
+        size_t idx = (size_t)((p->ctx_h[k] >> (64 - entry_bits[k])) & p->et[k].mask);
+#else
+        size_t idx = (size_t)((p->ctx_h[k] >> ECHO_ET_IDX_SHIFT) & p->et[k].mask);
+#endif
+        if (p->et[k].cap) {
+            EchoSparseEntry *mp = (EchoSparseEntry *)p->et[k].map;
+            __builtin_prefetch(&mp[(idx * 2654435761u) & (p->et[k].cap - 1)], 0, 1);
+        } else {
+            __builtin_prefetch(&p->et[k].e[idx], 0, 1);
+        }
+    }
+
+    p->match_agree = 0;
+    p->match_agree_s = 0;
+
+    /* Continue an existing match if it predicted the byte just seen. */
+    int continued = 0;
+    if (p->match_valid && p->match_pos + 1 < p->hist_len &&
+        p->hist[p->match_pos] == b) {
+        p->match_pos++;
+        if (p->match_len < 255) p->match_len++;
+        continued = 1;
+    } else {
+        p->match_valid = 0;
+    }
+
+    int continued_s = 0;
+    if (p->match_valid_s && p->match_pos_s + 1 < p->hist_len &&
+        p->hist[p->match_pos_s] == b) {
+        p->match_pos_s++;
+        if (p->match_len_s < 255) p->match_len_s++;
+        continued_s = 1;
+    } else {
+        p->match_valid_s = 0;
+    }
+
+    if (p->hist_len >= 8) {
+        const uint8_t *h = p->hist + p->hist_len;
+
+#if ECHO_PROF7
+        uint64_t hk = p->ctx_h[M_O8];
+#else
+        uint64_t hk = hash1(((uint64_t)h[-8] << 56) | ((uint64_t)h[-7] << 48) |
+                            ((uint64_t)h[-6] << 40) | ((uint64_t)h[-5] << 32) |
+                            ((uint64_t)h[-4] << 24) | ((uint64_t)h[-3] << 16) |
+                            ((uint64_t)h[-2] << 8) | (uint64_t)h[-1]);
+#endif
+        uint32_t slot = (uint32_t)(hk & p->match_mask);
+        uint32_t c1 = mtab_get(p, 0, slot);
+        uint32_t c2 = mtab_get(p, 1, slot);
+        uint32_t c3 = mtab_get(p, 2, slot);
+        mtab_set(p, 2, slot, c2);
+        mtab_set(p, 1, slot, c1);
+        mtab_set(p, 0, slot, (uint32_t)(p->hist_len + 1));
+
+        if (!continued) {
+            uint32_t best_pos = 0, best_len = 0;
+            uint32_t cands[3] = { c1, c2, c3 };
+            for (int t = 0; t < ECHO_MATCH_CANDS; t++) {
+                if (cands[t] == 0) continue;
+                uint32_t cand = cands[t] - 1;
+                if (cand >= p->hist_len) continue;
+                uint32_t ml = 0;
+                while (ml < ECHO_MATCH_VMAX && cand > ml &&
+                       p->hist[cand - 1 - ml] == p->hist[p->hist_len - 1 - ml])
+                    ml++;
+                if (ml > best_len + ECHO_MATCH_MARGIN) { best_len = ml; best_pos = cand; }
+            }
+            if (best_len > 0) {
+                p->match_pos = best_pos;
+                p->match_len = best_len;
+                p->match_valid = 1;
+            }
+        }
+
+#if ECHO_PROF7
+        uint64_t hk_s = hash1(p->hist8 & 0xFFFFFFFFULL);
+#else
+        uint64_t hk_s = hash1(((uint64_t)h[-4] << 24) | ((uint64_t)h[-3] << 16) |
+                              ((uint64_t)h[-2] << 8) | (uint64_t)h[-1]);
+#endif
+        uint32_t slot_s = (uint32_t)(hk_s & p->match_mask);
+        uint32_t stored_s = mtab_get(p, 3, slot_s);
+        mtab_set(p, 3, slot_s, (uint32_t)(p->hist_len + 1));
+        if (!continued_s && stored_s != 0) {
+            uint32_t cand = stored_s - 1;
+            if (cand < p->hist_len) {
+                uint32_t ml = 0;
+                while (ml < 255 && cand > ml &&
+                       p->hist[cand - 1 - ml] == p->hist[p->hist_len - 1 - ml])
+                    ml++;
+                if (ml > 0) {
+                    p->match_pos_s = cand;
+                    p->match_len_s = ml;
+                    p->match_valid_s = 1;
+                }
+            }
+        }
+    }
+}
+
+/* Grow the four match tables to ECHO_MATCH_BITS_BIG once the history
+ * reaches ECHO_MATCH_GATE.  The enlarged tables are rebuilt by replaying
+ * the history through the same insert/rotate sequence push_byte uses, so
+ * their state is exactly what it would have been had the tables been this
+ * size from the start: only memory changes, not the model.  push_byte
+ * calls this at the same history length on both the encoder and the
+ * decoder, so the switch is deterministic without any wire-format change.
+ * Inputs below the gate never call it: their output and memory use are
+ * exactly the shipped ones. */
+static void match_tables_grow(EchoPredictor *p) {
+    uint32_t nsize = ECHO_MATCH_SIZE_BIG;
+    uint32_t nmask = nsize - 1;
+    uint32_t *nt[4];
+    for (int t = 0; t < 4; t++) {
+        nt[t] = NULL;
+        if (p->match_map[t]) goto keep;   /* only small inputs use sparse maps */
+        nt[t] = calloc(nsize, sizeof(uint32_t));
+        if (!nt[t]) abort();
+    }
+    for (uint32_t L = 8; L < p->hist_len; L++) {
+        const uint8_t *h = p->hist + L;
+        uint64_t hk = hash1(((uint64_t)h[-8] << 56) | ((uint64_t)h[-7] << 48) |
+                            ((uint64_t)h[-6] << 40) | ((uint64_t)h[-5] << 32) |
+                            ((uint64_t)h[-4] << 24) | ((uint64_t)h[-3] << 16) |
+                            ((uint64_t)h[-2] << 8) | (uint64_t)h[-1]);
+        uint32_t slot = (uint32_t)(hk & nmask);
+        uint32_t c1 = nt[0][slot], c2 = nt[1][slot];
+        nt[2][slot] = c2;
+        nt[1][slot] = c1;
+        nt[0][slot] = L + 1;
+        uint64_t hk_s = hash1(((uint64_t)h[-4] << 24) | ((uint64_t)h[-3] << 16) |
+                              ((uint64_t)h[-2] << 8) | (uint64_t)h[-1]);
+        nt[3][(uint32_t)(hk_s & nmask)] = L + 1;
+    }
+    for (int t = 0; t < 4; t++) {
+        free(match_dense_ptr(p, t));
+        switch (t) {
+            case 0: p->match_tab = nt[0]; break;
+            case 1: p->match_tab2 = nt[1]; break;
+            case 2: p->match_tab3 = nt[2]; break;
+            default: p->match_tab_s = nt[3]; break;
+        }
+    }
+    p->match_mask = nmask;
+    p->match_bits = ECHO_MATCH_BITS_BIG;
+    return;
+keep:
+    for (int t = 0; t < 4; t++) free(nt[t]);
+}
+
+/* ------------------------------------------------------------------ */
+/* Bit writer / reader                                                 */
+/* ------------------------------------------------------------------ */
+
+void echo_bw_init(EchoBitWriter *bw) {
+    bw->data = NULL; bw->len = 0; bw->cap = 0; bw->bitbuf = 0; bw->nbits = 0;
+}
+void echo_bw_free(EchoBitWriter *bw) { free(bw->data); bw->data = NULL; }
+
+static void bw_push(EchoBitWriter *bw, uint8_t b) {
+    if (bw->len == bw->cap) {
+        size_t nc = bw->cap ? bw->cap * 2 : 4096;
+        uint8_t *nd = realloc(bw->data, nc);
+        if (!nd) abort();
+        bw->data = nd;
+        bw->cap = nc;
+    }
+    bw->data[bw->len++] = b;
+}
+
+void echo_bw_bit(EchoBitWriter *bw, int bit) {
+    bw->bitbuf = (bw->bitbuf << 1) | (bit & 1);
+    if (++bw->nbits == 8) {
+        bw_push(bw, (uint8_t)bw->bitbuf);
+        bw->bitbuf = 0; bw->nbits = 0;
+    }
+}
+
+void echo_bw_align(EchoBitWriter *bw) {
+    if (bw->nbits > 0) {
+        bw->bitbuf <<= (8 - bw->nbits);
+        bw_push(bw, (uint8_t)bw->bitbuf);
+        bw->bitbuf = 0; bw->nbits = 0;
+    }
+}
+
+void echo_br_init(EchoBitReader *br, const uint8_t *data, size_t len) {
+    br->data = data; br->len = len; br->pos = 0; br->bitbuf = 0; br->nbits = 0;
+}
+
+int echo_br_bit(EchoBitReader *br) {
+    if (br->nbits == 0) {
+        uint8_t b = (br->pos < br->len) ? br->data[br->pos++] : 0;
+        br->bitbuf = b; br->nbits = 8;
+    }
+    br->nbits--;
+    return (br->bitbuf >> br->nbits) & 1;
+}
+
+/* ------------------------------------------------------------------ */
+/* Range coder                                                         */
+/* ------------------------------------------------------------------ */
+
+#define RC_HALF      0x80000000u
+#define RC_QUARTER   0x40000000u
+#define RC_3QUARTER  0xC0000000u
+
+void echo_enc_init(EchoEncoder *e) {
+    e->low = 0; e->high = 0xFFFFFFFFu; e->pending = 0;
+    echo_bw_init(&e->bw);
+}
+
+static void enc_emit(EchoEncoder *e, int bit) {
+    echo_bw_bit(&e->bw, bit);
+    while (e->pending > 0) {
+        echo_bw_bit(&e->bw, !bit);
+        e->pending--;
+    }
+}
+
+void echo_enc_bit(EchoEncoder *e, uint16_t p1_int, int bit) {
+    uint64_t range = (uint64_t)(e->high - e->low) + 1;
+    /* Lower interval = bit 0, size (1 - p1); upper = bit 1, size p1. */
+    uint32_t split = (uint32_t)(e->low + ((range * (65536u - p1_int)) >> 16));
+    if (bit) e->low = split;
+    else e->high = split - 1;
+
+    for (;;) {
+        if (e->high < RC_HALF) {
+            enc_emit(e, 0);
+        } else if (e->low >= RC_HALF) {
+            enc_emit(e, 1);
+            e->low -= RC_HALF;
+            e->high -= RC_HALF;
+        } else if (e->low >= RC_QUARTER && e->high < RC_3QUARTER) {
+            e->pending++;
+            e->low -= RC_QUARTER;
+            e->high -= RC_QUARTER;
+        } else {
+            break;
+        }
+        e->low <<= 1;
+        e->high = (e->high << 1) | 1;
+    }
+}
+
+void echo_enc_flush(EchoEncoder *e) {
+    /* Emit one disambiguating bit plus all pending bits (LZMA-style flush). */
+    e->pending++;
+    if (e->low < RC_QUARTER) enc_emit(e, 0);
+    else enc_emit(e, 1);
+    echo_bw_align(&e->bw);
+}
+
+void echo_enc_free(EchoEncoder *e) { echo_bw_free(&e->bw); }
+
+void echo_dec_init(EchoDecoder *d, const uint8_t *data, size_t len) {
+    d->low = 0; d->high = 0xFFFFFFFFu; d->pending = 0;
+    echo_br_init(&d->br, data, len);
+    d->code = 0;
+    for (int i = 0; i < 32; i++) d->code = (d->code << 1) | echo_br_bit(&d->br);
+}
+
+int echo_dec_bit(EchoDecoder *d, uint16_t p1_int) {
+    uint64_t range = (uint64_t)(d->high - d->low) + 1;
+    uint32_t split = (uint32_t)(d->low + ((range * (65536u - p1_int)) >> 16));
+    int bit;
+    if (d->code < split) { d->high = split - 1; bit = 0; }
+    else { d->low = split; bit = 1; }
+
+    for (;;) {
+        if (d->high < RC_HALF) {
+            /* no-op */
+        } else if (d->low >= RC_HALF) {
+            d->code -= RC_HALF;
+            d->low -= RC_HALF;
+            d->high -= RC_HALF;
+        } else if (d->low >= RC_QUARTER && d->high < RC_3QUARTER) {
+            d->code -= RC_QUARTER;
+            d->low -= RC_QUARTER;
+            d->high -= RC_QUARTER;
+        } else {
+            break;
+        }
+        d->low <<= 1;
+        d->high = (d->high << 1) | 1;
+        d->code = (d->code << 1) | echo_br_bit(&d->br);
+    }
+    return bit;
+}
+
+void echo_dec_free(EchoDecoder *d) { (void)d; }
+
+/* ------------------------------------------------------------------ */
+/* High-level                                                          */
+/* ------------------------------------------------------------------ */
+
+static void encode_byte(EchoEncoder *e, EchoPredictor *p, uint8_t b) {
+    uint8_t cur = 0;
+    echo_predictor_begin_byte(p);
+    for (int j = 0; j < 8; j++) {
+        int x = (b >> (7 - j)) & 1;
+        uint16_t prob = echo_predictor_predict(p, j, cur);
+        echo_enc_bit(e, prob, x);
+        echo_predictor_update(p, x);
+        cur = (uint8_t)((cur << 1) | x);
+    }
+    echo_predictor_push_byte(p, b);
+}
+
+static uint8_t decode_byte(EchoDecoder *d, EchoPredictor *p) {
+    uint8_t cur = 0, out = 0;
+    echo_predictor_begin_byte(p);
+    for (int j = 0; j < 8; j++) {
+        uint16_t prob = echo_predictor_predict(p, j, cur);
+        int x = echo_dec_bit(d, prob);
+        echo_predictor_update(p, x);
+        cur = (uint8_t)((cur << 1) | x);
+        out = (uint8_t)((out << 1) | x);
+    }
+    echo_predictor_push_byte(p, out);
+    return out;
+}
+
+uint8_t *echo_encode(const uint8_t *in, size_t inlen, size_t *outlen,
+                     EchoPredictor *p) {
+    if (inlen <= 8192 && p->pos == 0) etable_sparse_convert(p, inlen);
+    EchoEncoder e;
+    echo_enc_init(&e);
+    for (size_t i = 0; i < inlen; i++) encode_byte(&e, p, in[i]);
+    echo_enc_flush(&e);
+    *outlen = e.bw.len;
+    uint8_t *out = e.bw.data;
+    e.bw.data = NULL;
+    echo_enc_free(&e);
+    return out;
+}
+
+uint8_t *echo_encode_limit(const uint8_t *in, size_t inlen, size_t *outlen,
+                           EchoPredictor *p, size_t limit) {
+    if (inlen <= 8192 && p->pos == 0) etable_sparse_convert(p, inlen);
+    EchoEncoder e;
+    echo_enc_init(&e);
+    for (size_t i = 0; i < inlen; i++) {
+        encode_byte(&e, p, in[i]);
+        if ((i & 1023) == 1023 && e.bw.len > limit) {
+            free(e.bw.data);
+            e.bw.data = NULL;
+            echo_enc_free(&e);
+            return NULL;
+        }
+    }
+    echo_enc_flush(&e);
+    if (e.bw.len > limit) {
+        free(e.bw.data);
+        e.bw.data = NULL;
+        echo_enc_free(&e);
+        return NULL;
+    }
+    *outlen = e.bw.len;
+    uint8_t *out = e.bw.data;
+    e.bw.data = NULL;
+    echo_enc_free(&e);
+    return out;
+}
+
+EchoEncCont *echo_encode_cont_begin(const uint8_t *in, size_t n,
+                                    EchoPredictor *p, size_t *prefix_len) {
+    EchoEncCont *c = malloc(sizeof(*c));
+    if (!c) abort();
+    echo_enc_init(&c->enc);
+    c->pred = p;
+    for (size_t i = 0; i < n; i++) encode_byte(&c->enc, p, in[i]);
+    /* Exact flushed length: bw.len completed bytes plus the bytes
+     * echo_enc_flush would append (pending+2 bits incl. the
+     * disambiguating bit, then align). */
+    *prefix_len = c->enc.bw.len +
+        (size_t)((c->enc.bw.nbits + c->enc.pending + 2 + 7) >> 3);
+    return c;
+}
+
+uint8_t *echo_encode_cont_finish(EchoEncCont *c, const uint8_t *in, size_t n,
+                                 size_t *outlen, size_t limit) {
+    for (size_t i = 0; i < n; i++) {
+        encode_byte(&c->enc, c->pred, in[i]);
+        if ((i & 1023) == 1023 && c->enc.bw.len > limit) {
+            echo_encode_cont_abandon(c);
+            return NULL;
+        }
+    }
+    echo_enc_flush(&c->enc);
+    if (c->enc.bw.len > limit) {
+        echo_encode_cont_abandon(c);
+        return NULL;
+    }
+    *outlen = c->enc.bw.len;
+    uint8_t *out = c->enc.bw.data;
+    c->enc.bw.data = NULL;
+    echo_encode_cont_abandon(c);
+    return out;
+}
+
+void echo_encode_cont_abandon(EchoEncCont *c) {
+    if (!c) return;
+    echo_enc_free(&c->enc);
+    free(c);
+}
+
+uint8_t *echo_decode(const uint8_t *in, size_t inlen, size_t *outlen,
+                     EchoPredictor *p, size_t expected_len) {
+    if (expected_len <= 8192 && p->pos == 0) etable_sparse_convert(p, expected_len);
+    EchoDecoder d;
+    echo_dec_init(&d, in, inlen);
+    uint8_t *out = malloc(expected_len ? expected_len : 1);
+    if (!out) abort();
+    for (size_t i = 0; i < expected_len; i++) out[i] = decode_byte(&d, p);
+    echo_dec_free(&d);
+    *outlen = expected_len;
+    return out;
+}
+
+#ifdef TXT_BUILD
+/* Self-contained wrappers for the text-tuned build: allocate the predictor
+ * with this translation unit's own struct layout and expose opaque buffers. */
+uint8_t *txt_encode_buf(const uint8_t *src, size_t n, size_t *outlen) {
+    echo_init_tables();
+    EchoPredictor p;
+    echo_predictor_init(&p);
+    echo_predictor_set_profile(&p, ECHO_PROFILE_MAX);
+    uint8_t *r = echo_encode(src, n, outlen, &p);
+    echo_predictor_free(&p);
+    return r;
+}
+uint8_t *txt_encode_buf_limit(const uint8_t *src, size_t n, size_t *outlen,
+                              size_t limit) {
+    echo_init_tables();
+    EchoPredictor p;
+    echo_predictor_init(&p);
+    echo_predictor_set_profile(&p, ECHO_PROFILE_MAX);
+    uint8_t *r = echo_encode_limit(src, n, outlen, &p, limit);
+    echo_predictor_free(&p);
+    return r;
+}
+EchoEncCont *txt_cont_begin(const uint8_t *in, size_t n, size_t *prefix_len) {
+    echo_init_tables();
+    EchoPredictor *p = malloc(sizeof(EchoPredictor));
+    if (!p) abort();
+    echo_predictor_init(p);
+    echo_predictor_set_profile(p, ECHO_PROFILE_MAX);
+    EchoEncCont *c = echo_encode_cont_begin(in, n, p, prefix_len);
+    return c;
+}
+uint8_t *txt_cont_finish(EchoEncCont *c, const uint8_t *in, size_t n,
+                         size_t *outlen, size_t limit) {
+    EchoPredictor *p = c->pred;
+    uint8_t *out = echo_encode_cont_finish(c, in, n, outlen, limit);
+    echo_predictor_free(p);
+    free(p);
+    return out;
+}
+void txt_cont_abandon(EchoEncCont *c) {
+    EchoPredictor *p = c->pred;
+    echo_encode_cont_abandon(c);
+    echo_predictor_free(p);
+    free(p);
+}
+uint8_t *txt_decode_buf(const uint8_t *src, size_t n, size_t *outlen, size_t want) {
+    echo_init_tables();
+    EchoPredictor p;
+    echo_predictor_init(&p);
+    echo_predictor_set_profile(&p, ECHO_PROFILE_MAX);
+    uint8_t *r = echo_decode(src, n, outlen, &p, want);
+    echo_predictor_free(&p);
+    return r;
+}
+#endif
+
+#ifdef SMALL_BUILD
+/* Small-input specialist wrappers (same shape as the text build above;
+ * this translation unit is compiled with the tuned constants). */
+uint8_t *sm_encode_buf(const uint8_t *src, size_t n, size_t *outlen) {
+    echo_init_tables();
+    EchoPredictor p;
+    echo_predictor_init(&p);
+    echo_predictor_set_profile(&p, ECHO_PROFILE_MAX);
+    uint8_t *r = echo_encode(src, n, outlen, &p);
+    echo_predictor_free(&p);
+    return r;
+}
+uint8_t *sm_encode_buf_limit(const uint8_t *src, size_t n, size_t *outlen,
+                             size_t limit) {
+    echo_init_tables();
+    EchoPredictor p;
+    echo_predictor_init(&p);
+    echo_predictor_set_profile(&p, ECHO_PROFILE_MAX);
+    uint8_t *r = echo_encode_limit(src, n, outlen, &p, limit);
+    echo_predictor_free(&p);
+    return r;
+}
+uint8_t *sm_decode_buf(const uint8_t *src, size_t n, size_t *outlen, size_t want) {
+    echo_init_tables();
+    EchoPredictor p;
+    echo_predictor_init(&p);
+    echo_predictor_set_profile(&p, ECHO_PROFILE_MAX);
+    uint8_t *r = echo_decode(src, n, outlen, &p, want);
+    echo_predictor_free(&p);
+    return r;
+}
+#endif

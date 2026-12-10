@@ -1,0 +1,1887 @@
+#include "echo.h"
+#include "proto.h"
+#include "session.h"
+#include "numeric.h"
+#include "fb.h"
+#include "fastlz.h"
+#include "turbo.h"
+#include "zfast.h"
+#include "pturbo.h"
+#include "plz.h"
+#include "pecho.h"
+#include "ranku.h"
+
+/* Text-tuned predictor (separate compiled model). */
+extern uint8_t *txt_encode_buf(const uint8_t *, size_t, size_t *);
+extern uint8_t *txt_encode_buf_limit(const uint8_t *, size_t, size_t *, size_t);
+extern uint8_t *txt_decode_buf(const uint8_t *, size_t, size_t *, size_t);
+extern EchoEncCont *txt_cont_begin(const uint8_t *, size_t, size_t *);
+extern uint8_t *txt_cont_finish(EchoEncCont *, const uint8_t *, size_t, size_t *, size_t);
+extern void txt_cont_abandon(EchoEncCont *);
+/* Small-input tuned predictor (separate compiled model, auto trial <=4 KiB). */
+extern uint8_t *sm_encode_buf(const uint8_t *, size_t, size_t *);
+extern uint8_t *sm_encode_buf_limit(const uint8_t *, size_t, size_t *, size_t);
+extern uint8_t *sm_decode_buf(const uint8_t *, size_t, size_t *, size_t);
+extern size_t AD_compress(const uint8_t *, size_t, uint8_t *, size_t, const FLZParams *);
+extern size_t AD_decompress(const uint8_t *, size_t, uint8_t *, size_t);
+extern size_t AD_compressBound(size_t);
+extern void AD_defaults(FLZParams *);
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <malloc.h>
+#include <time.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/stat.h>
+
+static uint8_t *read_file(const char *path, size_t *len) {
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) { perror("open"); exit(1); }
+    struct stat st;
+    if (fstat(fd, &st) != 0) { perror("fstat"); exit(1); }
+    size_t n = (size_t)st.st_size;
+    uint8_t *buf = malloc(n ? n : 1);
+    if (!buf) abort();
+    size_t done = 0;
+    while (done < n) {
+        ssize_t r = read(fd, buf + done, n - done);
+        if (r <= 0) { perror("read"); exit(1); }
+        done += (size_t)r;
+    }
+    close(fd);
+    *len = n;
+    return buf;
+}
+
+static void write_file(const char *path, const uint8_t *buf, size_t len) {
+    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (fd < 0) { perror("open"); exit(1); }
+    size_t done = 0;
+    while (done < len) {
+        ssize_t r = write(fd, buf + done, len - done);
+        if (r <= 0) { perror("write"); exit(1); }
+        done += (size_t)r;
+    }
+    close(fd);
+}
+
+/* Fixed-point log2 (Q12) for entropy sampling.  Keeping this in integers
+ * removes the only libm import and makes the auto-profile decision
+ * bit-identical on every platform. */
+static const uint16_t log2_q12[128] = {
+       0,   46,   92,  137,  182,  226,  271,  315,
+     358,  402,  445,  487,  530,  572,  613,  655,
+     696,  737,  778,  818,  858,  898,  937,  977,
+    1016, 1054, 1093, 1131, 1169, 1207, 1244, 1282,
+    1319, 1355, 1392, 1428, 1465, 1500, 1536, 1572,
+    1607, 1642, 1677, 1712, 1746, 1780, 1814, 1848,
+    1882, 1915, 1949, 1982, 2015, 2047, 2080, 2112,
+    2145, 2177, 2208, 2240, 2272, 2303, 2334, 2365,
+    2396, 2427, 2457, 2488, 2518, 2548, 2578, 2608,
+    2637, 2667, 2696, 2725, 2754, 2783, 2812, 2841,
+    2869, 2897, 2926, 2954, 2982, 3009, 3037, 3065,
+    3092, 3119, 3146, 3174, 3200, 3227, 3254, 3280,
+    3307, 3333, 3359, 3386, 3412, 3437, 3463, 3489,
+    3514, 3540, 3565, 3590, 3615, 3640, 3665, 3690,
+    3715, 3739, 3764, 3788, 3812, 3836, 3861, 3885,
+    3908, 3932, 3956, 3979, 4003, 4026, 4050, 4073,
+};
+
+static unsigned ilog2_q12(uint32_t x) {
+    unsigned e = 31u - (unsigned)__builtin_clz(x);
+    unsigned m = (unsigned)(((uint64_t)x << (31 - e)) >> 24);
+    return (e << 12) + log2_q12[m - 128];
+}
+
+static size_t put_varint(uint8_t *p, uint64_t v) {
+    size_t n = 0;
+    while (v >= 0x80) { p[n++] = (uint8_t)(v | 0x80); v >>= 7; }
+    p[n++] = (uint8_t)v;
+    return n;
+}
+
+static int get_varint(const uint8_t *p, size_t len, uint64_t *v, size_t *used) {
+    uint64_t x = 0;
+    unsigned shift = 0;
+    for (size_t i = 0; i < len && i < 10; i++) {
+        uint8_t b = p[i];
+        if (shift >= 64 || (shift == 63 && (b & 0x7E))) return -1;
+        x |= (uint64_t)(b & 0x7F) << shift;
+        if (!(b & 0x80)) { *v = x; *used = i + 1; return 0; }
+        shift += 7;
+    }
+    return -1;
+}
+
+/* 16-bit little-endian delta transform.  The transformed stream is coded by
+ * the normal MAX predictor; it captures smooth numeric signals whose deltas
+ * are too large for the specialised numeric coder (e.g. noisy sine waves). */
+static uint8_t *delta_transform(const uint8_t *in, size_t n) {
+    uint8_t *out = malloc(n ? n : 1);
+    uint16_t prev = 0;
+    size_t i = 0;
+    for (; i + 1 < n; i += 2) {
+        uint16_t v = (uint16_t)(in[i] | ((uint16_t)in[i + 1] << 8));
+        uint16_t d = (uint16_t)(v - prev);
+        out[i] = (uint8_t)d;
+        out[i + 1] = (uint8_t)(d >> 8);
+        prev = v;
+    }
+    if (i < n) out[i] = in[i];
+    return out;
+}
+
+static void delta_untransform(uint8_t *buf, size_t n) {
+    uint16_t prev = 0;
+    for (size_t i = 0; i + 1 < n; i += 2) {
+        uint16_t d = (uint16_t)(buf[i] | ((uint16_t)buf[i + 1] << 8));
+        uint16_t v = (uint16_t)(prev + d);
+        buf[i] = (uint8_t)v;
+        buf[i + 1] = (uint8_t)(v >> 8);
+        prev = v;
+    }
+}
+
+static uint8_t *delta_max_encode(const uint8_t *in, size_t inlen, size_t *outlen) {
+    uint8_t *dbuf = delta_transform(in, inlen);
+    EchoPredictor dp;
+    echo_predictor_init(&dp);
+    uint8_t *out = echo_encode(dbuf, inlen, outlen, &dp);
+    echo_predictor_free(&dp);
+    free(dbuf);
+    return out;
+}
+
+/* Bounded variants for auto trials: encode with limit best-1 so a
+ * completed result is exactly the strict-< admission set
+ * (echo_encode_limit aborts iff output exceeds the limit, and
+ * completions are byte-identical to the unbounded helpers). */
+static uint8_t *delta_max_encode_limit(const uint8_t *in, size_t inlen,
+                                       size_t *outlen, size_t best) {
+    if (!best) { *outlen = 0; return NULL; }
+    uint8_t *dbuf = delta_transform(in, inlen);
+    EchoPredictor dp;
+    echo_predictor_init(&dp);
+    uint8_t *out = echo_encode_limit(dbuf, inlen, outlen, &dp, best - 1);
+    echo_predictor_free(&dp);
+    free(dbuf);
+    return out;
+}
+
+/* Zigzag varint transform of 16-bit little-endian deltas.  Small deltas
+ * cost one byte instead of two, which the MAX predictor compresses well on
+ * +/-1..2 walks and staircases.  The transformed length is carried as a
+ * varint prefix because it is not derivable from the original length. */
+static uint8_t *varint_transform(const uint8_t *in, size_t n, size_t *outlen) {
+    size_t pairs = n / 2;
+    uint8_t *out = malloc(3 * pairs + (n & 1) + 1);
+    size_t o = 0;
+    uint16_t prev = 0;
+    size_t i = 0;
+    for (; i + 1 < n; i += 2) {
+        uint16_t v = (uint16_t)(in[i] | ((uint16_t)in[i + 1] << 8));
+        int32_t d = (int32_t)(int16_t)(uint16_t)(v - prev);
+        uint32_t z = ((uint32_t)d << 1) ^ (uint32_t)(d >> 31);
+        while (z >= 0x80) { out[o++] = (uint8_t)((z & 0x7F) | 0x80); z >>= 7; }
+        out[o++] = (uint8_t)z;
+        prev = v;
+    }
+    if (i < n) out[o++] = in[i];
+    *outlen = o;
+    return out;
+}
+
+static int varint_untransform(const uint8_t *buf, size_t blen, size_t orig,
+                              uint8_t *out) {
+    size_t pairs = orig / 2;
+    size_t p = 0;
+    uint16_t prev = 0;
+    for (size_t k = 0; k < pairs; k++) {
+        uint32_t z = 0;
+        unsigned shift = 0;
+        for (;;) {
+            if (p >= blen || shift > 21) return -1;
+            uint8_t b = buf[p++];
+            z |= (uint32_t)(b & 0x7F) << shift;
+            if (!(b & 0x80)) break;
+            shift += 7;
+        }
+        int32_t d = (int32_t)(z >> 1) ^ -(int32_t)(z & 1);
+        uint16_t v = (uint16_t)(prev + (uint16_t)d);
+        out[2 * k] = (uint8_t)v;
+        out[2 * k + 1] = (uint8_t)(v >> 8);
+        prev = v;
+    }
+    if (orig & 1) {
+        if (p >= blen) return -1;
+        out[orig - 1] = buf[p];
+    }
+    return 0;
+}
+
+static uint8_t *varint_max_encode_limit(const uint8_t *in, size_t inlen,
+                                        size_t *outlen, size_t best) {
+    size_t vl = 0;
+    uint8_t *vb = varint_transform(in, inlen, &vl);
+    uint8_t vh[10];
+    size_t vn = put_varint(vh, (uint64_t)vl);
+    if (vn + 1 >= best) { free(vb); *outlen = 0; return NULL; }
+    EchoPredictor vp;
+    echo_predictor_init(&vp);
+    size_t cl = 0;
+    uint8_t *cb = echo_encode_limit(vb, vl, &cl, &vp, best - 1 - vn);
+    echo_predictor_free(&vp);
+    free(vb);
+    if (!cb) { *outlen = 0; return NULL; }
+    uint8_t *out = malloc(vn + cl);
+    if (!out) abort();
+    memcpy(out, vh, vn);
+    memcpy(out + vn, cb, cl);
+    free(cb);
+    *outlen = vn + cl;
+    return out;
+}
+
+static uint8_t *varint_max_encode(const uint8_t *in, size_t inlen, size_t *outlen) {
+    size_t vl = 0;
+    uint8_t *vb = varint_transform(in, inlen, &vl);
+    EchoPredictor vp;
+    echo_predictor_init(&vp);
+    size_t cl = 0;
+    uint8_t *cb = echo_encode(vb, vl, &cl, &vp);
+    echo_predictor_free(&vp);
+    free(vb);
+    uint8_t vh[10];
+    size_t vn = put_varint(vh, (uint64_t)vl);
+    uint8_t *out = malloc(vn + cl);
+    if (!out) abort();
+    memcpy(out, vh, vn);
+    memcpy(out + vn, cb, cl);
+    free(cb);
+    *outlen = vn + cl;
+    return out;
+}
+
+/* 8-byte big-endian header: bits 59-63 = profile, bits 57-58 = lanes,
+ * bits 0-56 = original length.  The profile field grew from 4 to 5 bits
+ * when the turbo profile (16) was added; streams are not compatible with
+ * the old 4-bit layout. */
+static void put_u64be(uint8_t *p, uint64_t v) {
+    for (int i = 0; i < 8; i++) p[7 - i] = (uint8_t)(v >> (i * 8));
+}
+static uint64_t get_u64be(const uint8_t *p) {
+    uint64_t v = 0;
+    for (int i = 0; i < 8; i++) v = (v << 8) | p[i];
+    return v;
+}
+
+/* Encode the `local` profile and keep the smaller of the block-order-0 and
+ * alphabet-rank representations.  The first payload byte is the subtype. */
+static uint8_t *local_encode_best(const uint8_t *in, size_t inlen, size_t *outlen)
+{
+    size_t al = 0, bl = 0;
+    uint8_t *a = malloc(inlen + (inlen >> 3) + 1024);
+    if (a) {
+        a[0] = 0;
+        if (fb_encode_local(in, inlen, a + 1, &al) != 0) { free(a); a = NULL; }
+        else al += 1;
+    }
+    uint8_t *b = malloc(2 * inlen + 1024);
+    if (b) {
+        b[0] = 1;
+        if (ranku_encode(in, inlen, b + 1, &bl) != 0) { free(b); b = NULL; }
+        else bl += 1;
+    }
+    uint8_t *best;
+    size_t bestlen;
+    if (a && (!b || al <= bl)) { best = a; bestlen = al; free(b); }
+    else if (b) { best = b; bestlen = bl; free(a); }
+    else { free(a); *outlen = 0; return NULL; }
+    *outlen = bestlen;
+    return best;
+}
+
+/* ------------------------------------------------------------------ */
+/* Block container: per-block codec switching (opt-in profile 22).     */
+/*                                                                     */
+/* Payload after the CLI header:                                       */
+/*   u8  version (1)                                                   */
+/*   u32 block_size                                                    */
+/*   u32 nblocks                                                       */
+/*   nblocks x { u8 codec, u32 enc_len }                                */
+/*   block payloads in order                                           */
+/* codec: 0 = raw, 1 = zfast (ZF1), 2 = CM predictor (MAX profile).     */
+/* The CM predictor is shared across a run of CM blocks (the range      */
+/* coder still restarts per block, so blocks stay independently         */
+/* decodable); after a skipped block it is reset on both sides.  The    */
+/* encoder picks codecs in an analysis pass over the all-CM path, then  */
+/* emits them, so no trial ever runs on the predictor that produces     */
+/* the stream.                                                         */
+#define BLK_CODEC_RAW   0
+#define BLK_CODEC_ZFAST 1
+#define BLK_CODEC_CM    2
+#define BLK_VERSION     1
+
+static void blk_put32(uint8_t *p, uint32_t v) {
+    p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8);
+    p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24);
+}
+static uint32_t blk_get32(const uint8_t *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+typedef struct { uint8_t codec; uint32_t enc_len; } BlkEnt;
+
+static uint8_t *block_encode(const uint8_t *in, size_t inlen, size_t *outlen,
+                             unsigned bsize, unsigned gain) {
+    if (bsize < 4096) bsize = 4096;
+    if (gain > 100) gain = 100;
+    size_t nblk = inlen ? (inlen + bsize - 1) / bsize : 0;
+    BlkEnt *ent = calloc(nblk ? nblk : 1, sizeof(*ent));
+    uint8_t **pay = calloc(nblk ? nblk : 1, sizeof(*pay));
+    if (!ent || !pay) abort();
+    int stats = getenv("ECHO_BLK_STATS") != NULL;
+    size_t total = 0;
+
+    /* Pass 1 (analysis): run the CM over the whole input exactly as if every
+     * block were CM (the all-CM path) and compare each block against zfast.
+     * These lengths choose the codecs; the analysis predictor is then
+     * thrown away, so its state can never leak into the emitted stream.
+     * Cost is one CM pass, which the encoder pays anyway. */
+    {
+        EchoPredictor a;
+        echo_predictor_init(&a);
+        echo_predictor_set_profile(&a, ECHO_PROFILE_MAX);
+        size_t off = 0;
+        for (size_t b = 0; b < nblk; b++) {
+            size_t n = inlen - off;
+            if (n > bsize) n = bsize;
+            size_t zcap = ZF_compressBound(n);
+            uint8_t *zc = malloc(zcap ? zcap : 1);
+            if (!zc) abort();
+            size_t zl = ZF_compress(in + off, n, zc, zcap);
+            free(zc);
+            size_t cl = 0;
+            uint8_t *cc = echo_encode(in + off, n, &cl, &a);
+            free(cc);
+            size_t base = n;
+            if (zl && zl < base) base = zl;
+            if (cl * 100 < base * (size_t)(100 - gain))
+                ent[b].codec = BLK_CODEC_CM;
+            else if (zl && zl <= n)
+                ent[b].codec = BLK_CODEC_ZFAST;
+            else
+                ent[b].codec = BLK_CODEC_RAW;
+            if (stats)
+                fprintf(stderr, "blk %zu raw=%zu zf=%zu cm=%zu pick=%u\n",
+                        b, n, zl, cl, ent[b].codec);
+            off += n;
+        }
+        echo_predictor_free(&a);
+    }
+
+    /* Pass 2 (emit): code each block with its chosen codec.  The CM
+     * predictor carries across a run of CM blocks; after a skipped block
+     * it is reset (a push-through of the skipped bytes was measured to
+     * cost ~4 s of decode to save ~38 KB, a bad decode-time trade). */
+    {
+        EchoPredictor p;
+        echo_predictor_init(&p);
+        echo_predictor_set_profile(&p, ECHO_PROFILE_MAX);
+        size_t off = 0;
+        for (size_t b = 0; b < nblk; b++) {
+            size_t n = inlen - off;
+            if (n > bsize) n = bsize;
+            uint8_t *chosen = NULL;
+            size_t chosen_len = 0;
+            if (ent[b].codec == BLK_CODEC_CM) {
+                chosen = echo_encode(in + off, n, &chosen_len, &p);
+            } else if (ent[b].codec == BLK_CODEC_ZFAST) {
+                size_t zcap = ZF_compressBound(n);
+                chosen = malloc(zcap ? zcap : 1);
+                if (!chosen) abort();
+                chosen_len = ZF_compress(in + off, n, chosen, zcap);
+                if (!chosen_len || chosen_len > n) { free(chosen); chosen = NULL; }
+            }
+            if (!chosen) {
+                ent[b].codec = BLK_CODEC_RAW;
+                chosen = malloc(n ? n : 1);
+                if (!chosen) abort();
+                if (n) memcpy(chosen, in + off, n);
+                chosen_len = n;
+            }
+            ent[b].enc_len = (uint32_t)chosen_len;
+            pay[b] = chosen;
+            total += chosen_len;
+            if (ent[b].codec != BLK_CODEC_CM)
+                echo_predictor_reset(&p);
+            off += n;
+        }
+        echo_predictor_free(&p);
+    }
+    size_t hdr = 9 + 5 * nblk;
+    uint8_t *out = malloc(hdr + total ? hdr + total : 1);
+    if (!out) abort();
+    out[0] = BLK_VERSION;
+    blk_put32(out + 1, bsize);
+    blk_put32(out + 5, (uint32_t)nblk);
+    size_t o = hdr;
+    for (size_t b = 0; b < nblk; b++) {
+        out[9 + 5 * b] = ent[b].codec;
+        blk_put32(out + 10 + 5 * b, ent[b].enc_len);
+        memcpy(out + o, pay[b], ent[b].enc_len);
+        o += ent[b].enc_len;
+        free(pay[b]);
+    }
+    free(pay); free(ent);
+    *outlen = o;
+    return out;
+}
+
+static uint8_t *block_decode(const uint8_t *in, size_t inlen, size_t *outlen,
+                             size_t orig) {
+    if (inlen < 9 || in[0] != BLK_VERSION) return NULL;
+    uint32_t bsize = blk_get32(in + 1);
+    uint32_t nblk = blk_get32(in + 5);
+    if (bsize < 1) return NULL;
+    size_t hdr = 9 + 5 * (size_t)nblk;
+    if (hdr > inlen) return NULL;
+    size_t total = 0;
+    for (size_t b = 0; b < nblk; b++) {
+        uint8_t codec = in[9 + 5 * b];
+        if (codec > BLK_CODEC_CM) return NULL;
+        total += blk_get32(in + 10 + 5 * b);
+    }
+    if (total != inlen - hdr) return NULL;
+    uint8_t *out = malloc(orig ? orig : 1);
+    if (!out) abort();
+    EchoPredictor p;
+    echo_predictor_init(&p);
+    echo_predictor_set_profile(&p, ECHO_PROFILE_MAX);
+    size_t ro = 0, io = hdr;
+    for (size_t b = 0; b < nblk; b++) {
+        uint8_t codec = in[9 + 5 * b];
+        size_t cl = blk_get32(in + 10 + 5 * b);
+        size_t n = orig - ro;
+        if (n > bsize) n = bsize;
+        if (codec == BLK_CODEC_CM) {
+            size_t ol = 0;
+            uint8_t *d = echo_decode(in + io, cl, &ol, &p, n);
+            if (!d || ol != n) { free(d); free(out); echo_predictor_free(&p); return NULL; }
+            memcpy(out + ro, d, n);
+            free(d);
+        } else if (codec == BLK_CODEC_ZFAST) {
+            if (ZF_decompress(in + io, cl, out + ro, n) != n) {
+                free(out); echo_predictor_free(&p); return NULL;
+            }
+            echo_predictor_reset(&p);
+        } else {
+            if (cl != n) { free(out); echo_predictor_free(&p); return NULL; }
+            memcpy(out + ro, in + io, n);
+            echo_predictor_reset(&p);
+        }
+        ro += n; io += cl;
+    }
+    echo_predictor_free(&p);
+    if (ro != orig) { free(out); return NULL; }
+    *outlen = orig;
+    return out;
+}
+
+/* Candidate trials for `auto`: each returns a malloc'd payload strictly
+ * smaller than the raw input, or NULL.  FLZ uses the autofast parameters
+ * (hash15, 2 candidates, lazy, 32 insertion steps) and is emitted under
+ * ECHO_PROFILE_LZ exactly like the autofast branch. */
+static uint8_t *flz_autofast_trial(const uint8_t *in, size_t inlen,
+                                   size_t *outlen) {
+    FLZParams fp; FLZ_defaults(&fp);
+    fp.hashBits = 15; fp.candidates = 2; fp.minMatch = 4;
+    fp.lazy = 1; fp.reps = 4; fp.insLimit = 32; fp.hashBytes = 4;
+    fp.ofExact = 0;
+    /* Overlapping matches (len > offset) are a pure encoder win here:
+     * periodic data (period-255 sources, zero runs) was capped at
+     * len<=offset tokens.  Trial-only: explicit profiles keep the
+     * legacy cap and bit-identical output. */
+    fp.overlap = 1; fp.maxMatch = 65535;
+    size_t bound = FLZ_compressBound(inlen);
+    uint8_t *dst = malloc(bound);
+    if (!dst) return NULL;
+    size_t dl = FLZ_compress(in, inlen, dst, bound, &fp);
+    if (!dl || dl >= inlen) { free(dst); return NULL; }
+    *outlen = dl;
+    return dst;
+}
+
+/* FAST (drop-mask) predictor gate: on some structured streams the
+ * high-order sparse models (O5..O10, POS4) hurt more than they help,
+ * and the FAST profile beats MAX/TEXT outright (smooth16: -8.4% of
+ * the auto size).  A cold-start 8 KiB prefix comparison predicts the
+ * full-stream winner well enough: the full FAST trial runs only
+ * when its prefix beats the main predictor's prefix by >0.5%
+ * (main prefix encode bounded at FAST_prefix*1.005 aborts iff FAST
+ * is better by that margin).  The trial itself is bounded by the
+ * current best length and admitted only when strictly smaller, so
+ * auto sizes can never regress. */
+static int fast_prefix_better(const uint8_t *in, size_t inlen, int use_text) {
+    size_t P = inlen < 8192 ? inlen : 8192;
+    EchoPredictor fp;
+    echo_predictor_init(&fp);
+    echo_predictor_set_profile(&fp, ECHO_PROFILE_FAST);
+    size_t fl = 0;
+    uint8_t *fc = echo_encode(in, P, &fl, &fp);
+    echo_predictor_free(&fp);
+    if (!fc) return 0;
+    free(fc);
+    size_t bound = fl + fl / 200 + 1;   /* ~0.5% above the FAST prefix */
+    uint8_t *mc;
+    size_t ml = 0;
+    if (use_text) {
+        mc = txt_encode_buf_limit(in, P, &ml, bound);
+    } else {
+        EchoPredictor tp;
+        echo_predictor_init(&tp);
+        echo_predictor_set_profile(&tp, ECHO_PROFILE_MAX);
+        mc = echo_encode_limit(in, P, &ml, &tp, bound);
+        echo_predictor_free(&tp);
+    }
+    if (mc) { free(mc); return 0; }
+    return 1;
+}
+
+static uint8_t *turbo_trial(const uint8_t *in, size_t inlen, size_t *outlen) {
+    size_t bound = TURBO_compressBound(inlen);
+    uint8_t *dst = malloc(bound);
+    if (!dst) return NULL;
+    size_t dl = TURBO_compress(in, inlen, dst, bound);
+    if (!dl || dl >= inlen) { free(dst); return NULL; }
+    *outlen = dl;
+    return dst;
+}
+
+/* Empirical H(next bit | previous byte, bit position) of a sample, in
+ * Q12 bits/byte.  Byte entropy alone misclassifies bit-correlated data
+ * (bitstream.bin: 7.96 bits/B byte entropy but 3.05 bits/B here, and the
+ * MAX predictor codes it to 39% of raw).  Integer-only via the shared
+ * log2 table, so the auto decision is platform-identical. */
+static unsigned bitcond_q12(const uint8_t *in, size_t n) {
+    static uint32_t cnt[256][8][2];
+    memset(cnt, 0, sizeof(cnt));
+    size_t samp = n < 65536 ? n : 65536;
+    if (samp < 2) return 32768u;
+    for (size_t i = 1; i < samp; i++) {
+        uint8_t pb = in[i - 1], b = in[i];
+        for (int pos = 0; pos < 8; pos++)
+            cnt[pb][pos][(b >> (7 - pos)) & 1]++;
+    }
+    uint64_t bits = 0;
+    for (int pb = 0; pb < 256; pb++)
+        for (int pos = 0; pos < 8; pos++) {
+            uint32_t c0 = cnt[pb][pos][0], c1 = cnt[pb][pos][1];
+            uint32_t nn = c0 + c1;
+            if (!nn) continue;
+            unsigned ln = ilog2_q12(nn);
+            if (c0) bits += (uint64_t)c0 * (ln - ilog2_q12(c0));
+            if (c1) bits += (uint64_t)c1 * (ln - ilog2_q12(c1));
+        }
+    return (unsigned)(bits / (samp - 1));
+}
+
+int main(int argc, char **argv) {
+    if (argc >= 4 && argc <= 5 && strcmp(argv[1], "enc") == 0) {
+        unsigned profile = ECHO_PROFILE_AUTO, lanes = 1;
+        unsigned blk_bsize = 1u << 20, blk_gain = 0;
+        if (argc == 5) {
+            if (strcmp(argv[4], "fast") == 0) profile = ECHO_PROFILE_FAST;
+            else if (strcmp(argv[4], "lite") == 0) profile = ECHO_PROFILE_LITE;
+            else if (strcmp(argv[4], "max") == 0) profile = ECHO_PROFILE_MAX;
+            else if (strcmp(argv[4], "numeric") == 0) profile = ECHO_PROFILE_NUMERIC;
+            else if (strcmp(argv[4], "raw") == 0) profile = ECHO_PROFILE_RAW;
+            else if (strcmp(argv[4], "auto") == 0) profile = ECHO_PROFILE_AUTO;
+            else if (strcmp(argv[4], "byte") == 0) profile = ECHO_PROFILE_BYTE;
+            else if (strcmp(argv[4], "lz") == 0) profile = ECHO_PROFILE_LZ;
+            else if (strcmp(argv[4], "autofast") == 0) profile = ECHO_PROFILE_AUTOFAST;
+            else if (strcmp(argv[4], "lzs") == 0) profile = ECHO_PROFILE_LZS;
+            else if (strcmp(argv[4], "o5") == 0) profile = ECHO_PROFILE_O5;
+            else if (strcmp(argv[4], "lzsf") == 0) profile = ECHO_PROFILE_LZSF;
+            else if (strcmp(argv[4], "text") == 0) profile = ECHO_PROFILE_TEXT;
+            else if (strcmp(argv[4], "small") == 0) profile = ECHO_PROFILE_SMALL;
+            else if (strcmp(argv[4], "adlz") == 0) profile = ECHO_PROFILE_ADLZ;
+            else if (strcmp(argv[4], "fastx") == 0) profile = 14u;
+            else if (strcmp(argv[4], "inl") == 0) profile = 15u;
+            else if (strcmp(argv[4], "turbo") == 0) profile = 16u;
+            else if (strcmp(argv[4], "zfast") == 0) profile = ECHO_PROFILE_ZFAST;
+            else if (strcmp(argv[4], "delta") == 0) profile = ECHO_PROFILE_DELTA;
+            else if (strcmp(argv[4], "varint") == 0) profile = ECHO_PROFILE_VARINT;
+            else if (strcmp(argv[4], "local") == 0) profile = ECHO_PROFILE_LOCAL;
+            else if (strncmp(argv[4], "block", 5) == 0) {
+                profile = ECHO_PROFILE_BLOCK;
+                unsigned kb = 1024, g = 0;
+                if (argv[4][5] == ':' && sscanf(argv[4] + 6, "%u:%u", &kb, &g) >= 1) {
+                    if (kb) blk_bsize = kb * 1024u;
+                    blk_gain = g;
+                }
+            }
+            else profile = (unsigned)strtoul(argv[4], NULL, 10);
+        }
+        size_t inlen;
+        uint8_t *in = read_file(argv[2], &inlen);
+#if defined(__GLIBC__)
+        /* Small inputs run several trial predictors whose table sets stack
+         * on the retained heap once glibc has raised the mmap threshold.
+         * Pin it at the initial value only for this size class so freed
+         * trial tables are returned to the OS (measured true-HWM RSS at
+         * 512 B auto: -664 KiB, 4 KiB: -1004 KiB); larger inputs keep
+         * glibc's dynamic behaviour (measured neutral-to-worse when
+         * pinned).  Output is unaffected. */
+        if (inlen <= 8192) mallopt(M_MMAP_THRESHOLD, 16 * 1024);
+#endif
+        echo_dbg:;
+        EchoPredictor p;
+        memset(&p, 0, sizeof(p));
+        int need_predictor = !(profile == ECHO_PROFILE_NUMERIC || profile == ECHO_PROFILE_RAW ||
+            profile == ECHO_PROFILE_BYTE || profile == ECHO_PROFILE_LZ ||
+            profile == ECHO_PROFILE_LZS || profile == ECHO_PROFILE_LZSF ||
+            profile == ECHO_PROFILE_ADLZ || profile == 14u || profile == 15u ||
+            profile == 16u || profile == ECHO_PROFILE_ZFAST ||
+            profile == ECHO_PROFILE_O5 || profile == ECHO_PROFILE_AUTO ||
+            profile == ECHO_PROFILE_SMALL ||
+            profile == ECHO_PROFILE_AUTOFAST || profile == ECHO_PROFILE_LOCAL ||
+            profile == ECHO_PROFILE_BLOCK);
+        int predictor_ready = 0;
+        if (need_predictor) { echo_predictor_init(&p); predictor_ready = 1; }
+        if (profile != ECHO_PROFILE_NUMERIC && profile != ECHO_PROFILE_RAW &&
+            profile != ECHO_PROFILE_AUTO && profile != ECHO_PROFILE_BYTE &&
+            profile != ECHO_PROFILE_LZ && profile != ECHO_PROFILE_LZS && profile != ECHO_PROFILE_AUTOFAST &&
+            profile != ECHO_PROFILE_LZS && profile != ECHO_PROFILE_O5 &&
+            profile != ECHO_PROFILE_LZSF &&
+            profile != ECHO_PROFILE_TEXT &&
+            profile != ECHO_PROFILE_SMALL &&
+            profile != ECHO_PROFILE_ADLZ &&
+            profile != ECHO_PROFILE_DELTA &&
+            profile != ECHO_PROFILE_VARINT &&
+            profile != ECHO_PROFILE_LOCAL &&
+            profile != 14u &&
+            profile != 15u &&
+            profile != 16u &&
+            profile != ECHO_PROFILE_ZFAST &&
+            profile != ECHO_PROFILE_BLOCK &&
+            echo_predictor_set_profile(&p, profile) != 0) {
+            fprintf(stderr, "unknown profile %u\n", profile);
+            return 1;
+        }
+        clock_t t0 = clock();
+        size_t enc_len = 0;
+        uint8_t *enc = NULL;
+        /* LZ match finders reject tiny inputs; fall back to verbatim bytes. */
+        #define LZ_OR_RAW(dl, dst) do { \
+            if (!(dl) || (dl) >= inlen) { \
+                free(dst); \
+                enc = malloc(inlen ? inlen : 1); \
+                if (inlen) memcpy(enc, in, inlen); \
+                enc_len = inlen; profile = ECHO_PROFILE_RAW; \
+            } else { enc = dst; enc_len = dl; } \
+        } while (0)
+        int turbo_inplace = 0;
+        if (profile == 16u) {
+            size_t bound = TURBO_compressBound(inlen);
+            /* Leave 8 bytes of headroom so the CLI header can be written in
+             * front of the payload, avoiding a second output buffer. */
+            uint8_t *dst = malloc(bound + 8);
+            size_t dl = dst ? TURBO_compress(in, inlen, dst + 8, bound) : 0;
+            if (dl && dl < inlen) {
+                enc = dst + 8; enc_len = dl; turbo_inplace = 1;
+            } else {
+                free(dst);
+                enc = malloc(inlen ? inlen : 1);
+                if (inlen) memcpy(enc, in, inlen);
+                enc_len = inlen; profile = ECHO_PROFILE_RAW;
+            }
+        } else if (profile == 15u) {
+            FLZParams fp; FLZ_defaults(&fp);
+            fp.hashBits = 13; fp.candidates = 1; fp.minMatch = 4;
+            fp.lazy = 0; fp.reps = 4; fp.insLimit = 8; fp.hashBytes = 4;
+            fp.ofExact = 0; fp.accel = 0; fp.litCtx = 1;
+            uint8_t *dst = malloc(FLZ_compressBound(inlen));
+            size_t dl = FLZ_compress(in, inlen, dst, FLZ_compressBound(inlen), &fp);
+            LZ_OR_RAW(dl, dst);
+        } else if (profile == 14u) {
+            FLZParams fp; FLZ_defaults(&fp);
+            fp.hashBits = 13; fp.candidates = 2; fp.minMatch = 4;
+            fp.lazy = 1; fp.reps = 4; fp.insLimit = 4; fp.hashBytes = 4;
+            fp.ofExact = 0; fp.accel = 0; fp.litCtx = 1;
+            /* Overlapping matches: audited 20 corpora vs legacy — size
+             * never regresses (periodic classes improve up to 100x) and
+             * encode speed is equal or better.  Other FLZ profiles keep
+             * the legacy cap (single-corpus +55..135 B regressions). */
+            fp.overlap = 1; fp.maxMatch = 65535;
+            uint8_t *dst = malloc(FLZ_compressBound(inlen));
+            size_t dl = FLZ_compress(in, inlen, dst, FLZ_compressBound(inlen), &fp);
+            LZ_OR_RAW(dl, dst);
+        } else if (profile == ECHO_PROFILE_ZFAST) {
+            uint8_t *dst = malloc(ZF_compressBound(inlen));
+            size_t dl = ZF_compress(in, inlen, dst, ZF_compressBound(inlen));
+            LZ_OR_RAW(dl, dst);
+        } else if (profile == ECHO_PROFILE_ADLZ) {
+            FLZParams prm;
+            AD_defaults(&prm);
+            prm.hashBits = 15; prm.candidates = 2; prm.minMatch = 4;
+            prm.lazy = 1; prm.reps = 4; prm.insLimit = 32; prm.hashBytes = 4;
+            prm.ofExact = 0;
+            uint8_t *dst = malloc(AD_compressBound(inlen));
+            size_t dl = AD_compress(in, inlen, dst, AD_compressBound(inlen), &prm);
+            LZ_OR_RAW(dl, dst);
+        } else if (profile == ECHO_PROFILE_LZSF) {
+            FLZParams fp; FLZ_defaults(&fp);
+            fp.hashBits = 13; fp.candidates = 2; fp.minMatch = 4;
+            fp.lazy = 1; fp.reps = 4; fp.insLimit = 4; fp.hashBytes = 4;
+            fp.ofExact = 0; fp.accel = 8;
+            uint8_t *dst = malloc(FLZ_compressBound(inlen));
+            size_t dl = FLZ_compress(in, inlen, dst, FLZ_compressBound(inlen), &fp);
+            LZ_OR_RAW(dl, dst);
+        } else if (profile == ECHO_PROFILE_O5) {
+            uint8_t *dst = malloc(inlen + 16);
+            size_t dl = 0;
+            int rc = fb_encode_o5(in, inlen, dst, &dl);
+            if (rc) { fprintf(stderr, "o5 encode failed\n"); return 1; }
+            enc = dst; enc_len = dl;
+        } else if (profile == ECHO_PROFILE_LZS) {
+            FLZParams fp; FLZ_defaults(&fp);
+            fp.hashBits = 15; fp.candidates = 2; fp.minMatch = 4;
+            fp.lazy = 1; fp.reps = 4; fp.insLimit = 32; fp.hashBytes = 4;
+            fp.ofExact = 0;
+            uint8_t *dst = malloc(FLZ_compressBound(inlen));
+            size_t dl = FLZ_compress(in, inlen, dst, FLZ_compressBound(inlen), &fp);
+            LZ_OR_RAW(dl, dst);
+        } else if (profile == ECHO_PROFILE_LZ) {
+            FLZParams fp;
+            FLZ_defaults(&fp);
+            fp.hashBits = 11; fp.candidates = 4; fp.minMatch = 5;
+            fp.lazy = 2; fp.reps = 8; fp.insLimit = 4; fp.hashBytes = 8;
+            fp.ofExact = 2;
+            uint8_t *dst = malloc(FLZ_compressBound(inlen));
+            size_t dl = FLZ_compress(in, inlen, dst, FLZ_compressBound(inlen), &fp);
+            LZ_OR_RAW(dl, dst);
+        } else if (profile == ECHO_PROFILE_BYTE) {
+            uint8_t *dst = malloc(inlen + 16);
+            size_t dl = 0;
+            if (!dst || fb_encode(in, inlen, dst, &dl) != 0) {
+                fprintf(stderr, "byte encode failed\n");
+                return 1;
+            }
+            enc = dst; enc_len = dl;
+        } else if (profile == ECHO_PROFILE_LOCAL) {
+            size_t dl = 0;
+            uint8_t *dst = local_encode_best(in, inlen, &dl);
+            if (!dst || dl + 8 >= inlen) {
+                free(dst);
+                enc_len = inlen;
+                enc = malloc(inlen ? inlen : 1);
+                if (inlen) memcpy(enc, in, inlen);
+                profile = ECHO_PROFILE_RAW;
+            } else {
+                enc = dst; enc_len = dl;
+            }
+        } else if (profile == ECHO_PROFILE_BLOCK) {
+            enc = block_encode(in, inlen, &enc_len, blk_bsize, blk_gain);
+        } else if (profile == ECHO_PROFILE_RAW) {
+            enc_len = inlen;
+            enc = malloc(inlen ? inlen : 1);
+            if (inlen) memcpy(enc, in, inlen);
+        } else if (profile == ECHO_PROFILE_DELTA) {
+            uint8_t *dbuf = delta_transform(in, inlen);
+            enc = echo_encode(dbuf, inlen, &enc_len, &p);
+            free(dbuf);
+        } else if (profile == ECHO_PROFILE_VARINT) {
+            enc = varint_max_encode(in, inlen, &enc_len);
+        } else if (profile == ECHO_PROFILE_AUTO || profile == ECHO_PROFILE_AUTOFAST) {
+            int autofast = (profile == ECHO_PROFILE_AUTOFAST);
+            /* Cheap sample entropy decides whether to skip the costly modes.
+             * Above 7.5 bits/B no predictor can beat storing bytes verbatim. */
+            if (inlen < 96) {
+                /* Keep sub-96 B messages on the raw fast path: predictor
+                 * setup dominates their latency (the 64 B tiny-message case
+                 * still round-trips in ~4 ms).  Above that the text model
+                 * pays for itself even on a few hundred bytes. */
+                enc_len = inlen;
+                enc = malloc(inlen ? inlen : 1);
+                if (inlen) memcpy(enc, in, inlen);
+                profile = ECHO_PROFILE_RAW;
+                goto have_encoding;
+            }
+            uint32_t hist[256] = {0};
+            size_t samp = inlen < 16384 ? inlen : 16384;
+            for (size_t i = 0; i < samp; i++) hist[in[i]]++;
+            /* Shannon entropy of the sample in Q12 bits/byte.  The
+             * previous bit-length approximation overestimated rare symbols
+             * by ~0.5 bit/B and misclassified structured text as raw. */
+            unsigned ls = ilog2_q12((uint32_t)samp);
+            uint64_t hsum = 0;
+            for (int i = 0; i < 256; i++) if (hist[i])
+                hsum += (uint64_t)hist[i] * (ls - ilog2_q12(hist[i]));
+            unsigned H = (unsigned)(hsum / samp);   /* Q12 */
+            if (H > 31539) {                         /* 7.7 bits/byte */
+                /* Near-uniform data can still have block-local alphabet
+                 * bias (segments.bin is the motivating case).  Estimate the
+                 * mean symbols per 96-byte block from the sample; random
+                 * data has ~60 and skips the two local encodes entirely,
+                 * preserving the raw fast path. */
+                unsigned nb = 0, ndist = 0;
+                for (size_t boff = 0; boff < samp; boff += 96) {
+                    size_t blen = samp - boff < 96 ? samp - boff : 96;
+                    uint8_t seen[256] = {0};
+                    for (size_t q = 0; q < blen; q++) seen[in[boff + q]] = 1;
+                    unsigned d = 0;
+                    for (int q = 0; q < 256; q++) d += seen[q];
+                    ndist += d;
+                    nb++;
+                }
+                double mean_symbols = nb ? (double)ndist / nb : 0.0;
+                /* High sample byte entropy does not imply incompressible:
+                 * block-local alphabets (segments), bit-correlated streams
+                 * (bitstream: order-1 bit entropy 3.05 bits/B, predictor
+                 * reaches 39% of raw) and long-period repeats
+                 * (longperiod: zstd 1,957 B on 20 MB) all live here.
+                 * Trial the cheap candidates first (turbo is ~memcpy on
+                 * random data, so a losing trial costs ~nothing); run the
+                 * bounded predictor last, only when the bit-conditional
+                 * entropy estimate predicts it beats the best so far. */
+                uint8_t *best = NULL;
+                size_t best_len = inlen;
+                unsigned best_prof = ECHO_PROFILE_RAW;
+                int lz_friendly = 0;
+                if (mean_symbols < 48.0) {
+                    size_t dl = 0;
+                    uint8_t *dst = local_encode_best(in, inlen, &dl);
+                    if (dst && dl + 8 < inlen) {
+                        best = dst; best_len = dl;
+                        best_prof = ECHO_PROFILE_LOCAL; lz_friendly = 1;
+                    } else free(dst);
+                }
+                {
+                    size_t tl = 0;
+                    uint8_t *tc = turbo_trial(in, inlen, &tl);
+                    if (tc && tl < best_len) {
+                        free(best); best = tc; best_len = tl;
+                        best_prof = 16u; lz_friendly = 1;
+                    } else free(tc);
+                }
+                if (lz_friendly) {
+                    size_t fl = 0;
+                    uint8_t *fc = flz_autofast_trial(in, inlen, &fl);
+                    if (fc && fl < best_len) {
+                        free(best); best = fc; best_len = fl;
+                        best_prof = ECHO_PROFILE_LZ;
+                    } else free(fc);
+                }
+                if (!autofast) {
+                    unsigned bh = bitcond_q12(in, inlen);
+                    size_t est = (size_t)(((uint64_t)inlen * bh * 5) / 131072)
+                                 + 8192;
+                    if (est < best_len) {
+                        EchoPredictor tp;
+                        echo_predictor_init(&tp);
+                        echo_predictor_set_profile(&tp, ECHO_PROFILE_MAX);
+                        size_t pl = 0;
+                        uint8_t *pc = echo_encode_limit(in, inlen, &pl, &tp,
+                                                        best_len);
+                        echo_predictor_free(&tp);
+                        if (pc && pl < best_len) {
+                            free(best); best = pc; best_len = pl;
+                            best_prof = ECHO_PROFILE_MAX;
+                        } else free(pc);
+                    }
+                }
+                if (best) {
+                    enc = best; enc_len = best_len; profile = best_prof;
+                } else {
+                    enc_len = inlen;
+                    enc = malloc(inlen ? inlen : 1);
+                    if (inlen) memcpy(enc, in, inlen);
+                    profile = ECHO_PROFILE_RAW;
+                }
+            } else {
+                /* AUTO only reaches this point when the input is worth
+                 * modelling; tiny and high-entropy messages returned above.
+                 * Deferring the ~10 MB predictor setup is a large latency win
+                 * for short messages.  AUTOFAST deliberately runs without a
+                 * predictor (its decoder mirrors that). */
+                if (!autofast) {
+                    echo_predictor_init(&p);
+                    predictor_ready = 1;
+                }
+                /* Detect smooth 16-bit LE streams: mostly small deltas. */
+                unsigned best_lanes = 0;
+                unsigned numeric_like = 0;
+                if (inlen >= 4 && (inlen & 1) == 0) {
+                    size_t lim = inlen < 8192 ? inlen : 8192;
+                    const unsigned strides[3] = {1, 2, 4};
+                    double best_score = 0.0;
+                    for (int t = 0; t < 3; t++) {
+                        unsigned st = strides[t];
+                        size_t step = (size_t)st * 2;
+                        int small = 0, total = 0;
+                        for (size_t i = step; i + 1 < lim; i += 2) {
+                            if (((i / 2) % st) == 0) {
+                                int pv = in[i-step] | (in[i-step+1] << 8);
+                                int cv = in[i] | (in[i+1] << 8);
+                                int d = cv - pv;
+                                if (d > 32767) d -= 65536;
+                                if (d < -32768) d += 65536;
+                                if (d >= -2 && d <= 2) small++;
+                                total++;
+                            }
+                        }
+                        double score = total ? (double)small / total : 0.0;
+                        if (score > best_score) { best_score = score; best_lanes = st; }
+                    }
+                    if (best_score < 0.9) best_lanes = 0;
+                    /* Broader test for the delta+MAX candidate: a smooth
+                     * sensor stream can have deltas far beyond +/-2. */
+                    size_t blim = inlen < 8192 ? inlen : 8192;
+                    int near = 0, ntot = 0;
+                    for (size_t i = 2; i + 1 < blim; i += 2) {
+                        int pv = in[i-2] | (in[i-1] << 8);
+                        int cv = in[i] | (in[i+1] << 8);
+                        int d = cv - pv;
+                        if (d > 32767) d -= 65536;
+                        if (d < -32768) d += 65536;
+                        if (d >= -255 && d <= 255) near++;
+                        ntot++;
+                    }
+                    numeric_like = ntot && near * 100 > ntot * 90;
+                }
+                if (autofast && !best_lanes) {
+                    /* Use the long-window LZ config: the larger hash table and
+                     * 32-step insertion limit find distant matches that the
+                     * small fast config misses, with little extra cost. */
+                    FLZParams fp; FLZ_defaults(&fp);
+                    fp.hashBits = 15; fp.candidates = 2; fp.minMatch = 4;
+                    fp.lazy = 1; fp.reps = 4; fp.insLimit = 32; fp.hashBytes = 4;
+                    fp.ofExact = 0;
+                    uint8_t *dst = malloc(FLZ_compressBound(inlen));
+                    size_t dl = FLZ_compress(in, inlen, dst,
+                                             FLZ_compressBound(inlen), &fp);
+                    if (dl && dl < inlen) {
+                        enc = dst; enc_len = dl; profile = ECHO_PROFILE_LZ;
+                        goto have_encoding;
+                    }
+                    free(dst);
+                }
+                if (best_lanes) {
+                    size_t nl = 0;
+                    uint8_t *nc = echo_encode_numeric(in, inlen, &nl, best_lanes);
+                    if (nc && nl < inlen) {
+                        /* Smooth streams still need a predictor comparison:
+                         * staircases can be far smaller under the mixer. */
+                        size_t pl = 0;
+                        EchoPredictor sp;
+                        echo_predictor_init(&sp);
+                        echo_predictor_set_profile(&sp, ECHO_PROFILE_MAX);
+                        /* Bounded by the numeric length: an aborted
+                         * predictor provably loses to numeric, so the
+                         * comparison outcome is unchanged. */
+                        uint8_t *pc = echo_encode_limit(in, inlen, &pl, &sp, nl);
+                        echo_predictor_free(&sp);
+                        size_t bl;
+                        uint8_t *bc;
+                        unsigned bprof, blanes;
+                        if (pl && pl < nl) {
+                            bc = pc; bl = pl; bprof = ECHO_PROFILE_MAX; blanes = 1;
+                            free(nc); nc = NULL;
+                        } else {
+                            free(pc);
+                            bc = nc; bl = nl; bprof = ECHO_PROFILE_NUMERIC; blanes = best_lanes;
+                            nc = NULL;
+                        }
+                        if (numeric_like) {
+                            size_t dl = 0;
+                            uint8_t *dc = delta_max_encode_limit(in, inlen, &dl, bl);
+                            if (dl && dl < bl) {
+                                free(bc); bc = dc; bl = dl;
+                                bprof = ECHO_PROFILE_DELTA; blanes = 1;
+                            } else free(dc);
+                            size_t vl = 0;
+                            uint8_t *vc = varint_max_encode_limit(in, inlen, &vl, bl);
+                            if (vl && vl < bl) {
+                                free(bc); bc = vc; bl = vl;
+                                bprof = ECHO_PROFILE_VARINT; blanes = 1;
+                            } else free(vc);
+                        }
+                        enc = bc; enc_len = bl; profile = bprof; lanes = blanes;
+                        goto have_encoding;
+                    }
+                    free(nc);
+                }
+                /* Pick the predictor variant from the already-computed
+                 * 16 KB sample: printable text favours the text-tuned model,
+                 * binary/structured data favours the default model. Encoding
+                 * both variants would halve throughput for a ~1% gain. */
+                int use_text = 0;
+                if (inlen >= 16) {
+                    size_t printable = 0;
+                    for (size_t i = 0; i < samp; i++) {
+                        uint8_t b = in[i];
+                        if ((b >= 32 && b < 127) || b == 9 || b == 10 || b == 13)
+                            printable++;
+                    }
+                    use_text = printable * 100 > samp * 65;
+                }
+                /* FLZ-first bounded path: when the overlap-LZ trial already
+                 * compresses below 5% of raw, the predictor almost surely
+                 * loses; run it bounded by the FLZ length so a losing
+                 * predictor aborts instead of burning its full encode.
+                 * A completed bounded encode is byte-identical to the
+                 * unbounded one, so the chosen encoding never changes.
+                 * Skipped for numeric-like streams, where delta/varint
+                 * candidates are in play and FLZ essentially never wins. */
+                uint8_t *fc0 = NULL; size_t fl0 = 0;
+                int fl_consumed = 0;
+                if (!autofast && !numeric_like)
+                    fc0 = flz_autofast_trial(in, inlen, &fl0);
+                size_t l = 0;
+                uint8_t *c = NULL;
+                int bounded_done = 0;
+                /* FAST-first cascade (lab): when the prefix gate
+                 * predicts FAST beats the main predictor, run FAST
+                 * first bounded by fl0/inlen and bound the main
+                 * encode by min(fl0, fast_len) so a losing main
+                 * aborts at fast_len instead of running to its full
+                 * length after FAST already paid a full pass (the
+                 * shipped order).  Completed bounded encodes are
+                 * byte-identical, and candidate selection is the
+                 * length minimum with shipped tie preferences
+                 * (MAIN > FAST > fc0), so sizes cannot regress.
+                 * The gate runs here once; step 9 below reuses the
+                 * cached FAST payload instead of re-encoding. */
+                uint8_t *fastc = NULL; size_t fastl = 0;
+                int fast_done = 0, fast_gate_done = 0;
+                if (!autofast && inlen > 16384) {
+                    fast_gate_done = 1;
+                    /* Continuation gate: MAIN prefix state is kept
+                     * alive and finished below on gate-fail instead
+                     * of re-encoding it in full (the FAST prefix
+                     * encode is still discarded, as before).
+                     * Prefix lengths are exact flushed lengths, so
+                     * the verdict matches fast_prefix_better. */
+                    size_t P = 8192, flen = 0, mlen = 0;
+                    /* When the FLZ trial already crushes (<1% of
+                     * input), the FAST prefix verdict cannot win
+                     * (measured: FAST loses to FLZ by 1.4-12x on
+                     * every such landscape file); skip its encode
+                     * and take the gate-fail path directly. */
+                    int skip_gate = (fc0 && fl0 * 100 < inlen);
+                    if (!skip_gate) {
+                        EchoPredictor fp;
+                        echo_predictor_init(&fp);
+                        echo_predictor_set_profile(&fp, ECHO_PROFILE_FAST);
+                        uint8_t *ftmp = echo_encode(in, P, &flen, &fp);
+                        free(ftmp);
+                        echo_predictor_free(&fp);
+                    }
+                    EchoEncCont *mcont = NULL;
+                    EchoPredictor tp;
+                    int have_tp = 0;
+                    if (use_text) {
+                        mcont = txt_cont_begin(in, P, &mlen);
+                    } else {
+                        echo_predictor_init(&tp); have_tp = 1;
+                        mcont = echo_encode_cont_begin(in, P, &tp, &mlen);
+                    }
+                    if (!skip_gate && mlen > flen + flen / 200 + 1) {
+                        if (use_text) txt_cont_abandon(mcont);
+                        else { echo_encode_cont_abandon(mcont); echo_predictor_free(&tp); }
+                        if (predictor_ready) { echo_predictor_free(&p); predictor_ready = 0; }
+                        size_t fast_bound = fc0 ? fl0 : inlen;
+                        EchoPredictor fp;
+                        echo_predictor_init(&fp);
+                        echo_predictor_set_profile(&fp, ECHO_PROFILE_FAST);
+                        fastc = echo_encode_limit(in, inlen, &fastl, &fp, fast_bound);
+                        echo_predictor_free(&fp);
+                        if (fastc) fast_done = 1;
+                        size_t main_bound = fast_bound;
+                        if (fast_done && fastl < main_bound) main_bound = fastl;
+                        if (!use_text) { echo_predictor_init(&p); predictor_ready = 1; }
+                        if (use_text) c = txt_encode_buf_limit(in, inlen, &l, main_bound);
+                        else c = echo_encode_limit(in, inlen, &l, &p, main_bound);
+                        if (c && l <= main_bound) {
+                            if (fast_done && fastl < l) {
+                                free(c);
+                                enc = fastc; enc_len = fastl;
+                                profile = ECHO_PROFILE_FAST; lanes = 1;
+                                fastc = NULL;
+                            } else {
+                                enc = c; enc_len = l;
+                                profile = use_text ? ECHO_PROFILE_TEXT : ECHO_PROFILE_MAX;
+                            }
+                            bounded_done = 1;
+                        } else {
+                            free(c); c = NULL;
+                            if (fast_done && (!fc0 || fastl < fl0)) {
+                                enc = fastc; enc_len = fastl;
+                                profile = ECHO_PROFILE_FAST; lanes = 1;
+                                fastc = NULL;
+                                bounded_done = 1;
+                            } else if (fc0) {
+                                enc = fc0; enc_len = fl0;
+                                profile = ECHO_PROFILE_LZ; lanes = 1;
+                                fc0 = NULL; fl_consumed = 1;
+                                bounded_done = 1;
+                            }
+                            /* else fall through: unbounded main below */
+                        }
+                    } else {
+                        size_t clim = (fc0 && fl0 < inlen / 20) ? fl0 : (size_t)-1;
+                        if (use_text) c = txt_cont_finish(mcont, in + P, inlen - P, &l, clim);
+                        else { c = echo_encode_cont_finish(mcont, in + P, inlen - P, &l, clim); echo_predictor_free(&tp); }
+                        if (fc0 && fl0 < inlen / 20) {
+                            if (c && l <= fl0) {
+                                enc = c; enc_len = l;
+                                profile = use_text ? ECHO_PROFILE_TEXT : ECHO_PROFILE_MAX;
+                            } else {
+                                free(c); c = NULL;
+                                enc = fc0; enc_len = fl0;
+                                profile = ECHO_PROFILE_LZ; lanes = 1;
+                                fc0 = NULL; fl_consumed = 1;
+                            }
+                            bounded_done = 1;
+                        } else {
+                            enc = c; enc_len = l;
+                            profile = use_text ? ECHO_PROFILE_TEXT : ECHO_PROFILE_MAX;
+                            bounded_done = 1;
+                        }
+                    }
+                }
+                if (!bounded_done && fc0 && fl0 < inlen / 20) {
+                    if (use_text) c = txt_encode_buf_limit(in, inlen, &l, fl0);
+                    else c = echo_encode_limit(in, inlen, &l, &p, fl0);
+                    if (c && l <= fl0) {
+                        enc = c; enc_len = l;
+                        profile = use_text ? ECHO_PROFILE_TEXT : ECHO_PROFILE_MAX;
+                    } else {
+                        free(c);
+                        enc = fc0; enc_len = fl0;
+                        profile = ECHO_PROFILE_LZ; lanes = 1;
+                        fc0 = NULL; fl_consumed = 1;
+                    }
+                    bounded_done = 1;
+                }
+                if (!bounded_done) {
+                    if (use_text) { c = txt_encode_buf(in, inlen, &l); profile = ECHO_PROFILE_TEXT; }
+                    else { c = echo_encode(in, inlen, &l, &p); profile = ECHO_PROFILE_MAX; }
+                    enc = c; enc_len = l;
+                }
+                size_t nl = 0; unsigned nlanes = 1;
+                /* Lane trials that exceed the predictor length abort early;
+                 * the chosen encoding is unchanged. */
+                uint8_t *n = echo_encode_numeric_auto_limit(in, inlen, &nl,
+                                                            &nlanes, enc_len);
+                if (n && nl < enc_len) { free(enc); enc = n; enc_len = nl;
+                                    profile = ECHO_PROFILE_NUMERIC; lanes = nlanes; }
+                else free(n);
+                if (numeric_like) {
+                    size_t dl = 0;
+                    uint8_t *dc = delta_max_encode_limit(in, inlen, &dl, enc_len);
+                    if (dl && dl < enc_len) {
+                        free(enc); enc = dc; enc_len = dl;
+                        profile = ECHO_PROFILE_DELTA; lanes = 1;
+                    } else free(dc);
+                    size_t vl = 0;
+                    uint8_t *vc = varint_max_encode_limit(in, inlen, &vl, enc_len);
+                    if (vl && vl < enc_len) {
+                        free(enc); enc = vc; enc_len = vl;
+                        profile = ECHO_PROFILE_VARINT; lanes = 1;
+                    } else free(vc);
+                }
+                /* LZ trial: the predictor wins on structured text, but on
+                 * repetitive/grammar data a long-window LZ match beats
+                 * the per-bit match model (tinydelim, source repeated).
+                 * FLZ encode is ~100x faster than the predictor pass
+                 * already paid for, so the trial is ~free. */
+                if (!autofast && !fl_consumed) {
+                    if (!fc0) fc0 = flz_autofast_trial(in, inlen, &fl0);
+                    if (fc0 && fl0 < enc_len) {
+                        free(enc); enc = fc0; enc_len = fl0;
+                        profile = ECHO_PROFILE_LZ; lanes = 1;
+                    } else free(fc0);
+                    fc0 = NULL;
+                } else free(fc0);
+                if (inlen < enc_len) {
+                    free(enc); enc = malloc(inlen ? inlen : 1);
+                    if (inlen) memcpy(enc, in, inlen);
+                    enc_len = inlen; profile = ECHO_PROFILE_RAW;
+                }
+                /* Small-input specialist (<=4 KiB): tuned cold start +
+                 * faster mixer/flat adaptation.  Bounded by the current
+                 * best length, so it can only replace the encoding when
+                 * strictly smaller; otherwise byte-identical. */
+                if (!autofast && inlen <= 4096) {
+                    size_t sl = 0;
+                    uint8_t *sc = sm_encode_buf_limit(in, inlen, &sl, enc_len);
+                    if (sc && sl < enc_len) {
+                        free(enc); enc = sc; enc_len = sl;
+                        profile = ECHO_PROFILE_SMALL; lanes = 1;
+                    } else free(sc);
+                }
+                /* FAST drop-mask trial (see fast_prefix_better):
+                 * direct for <=16 KiB, prefix-gated above that (the
+                 * cascade above already ran the gate for >16 KiB).
+                 * Bounded by the current best length and admitted
+                 * only when strictly smaller.  The main predictor
+                 * is dead at this point (enc holds its output), so
+                 * free it first: trial/gate predictors then reuse
+                 * the same RSS instead of peaking alongside it. */
+                if (!autofast && enc_len > 0 && fastc && fastl < enc_len) {
+                    free(enc); enc = fastc; enc_len = fastl;
+                    profile = ECHO_PROFILE_FAST; lanes = 1;
+                    fastc = NULL;
+                }
+                if (!autofast && enc_len > 0 && !fast_done && !fast_gate_done &&
+                    (inlen <= 16384 || fast_prefix_better(in, inlen, use_text))) {
+                    if (predictor_ready) {
+                        echo_predictor_free(&p);
+                        predictor_ready = 0;
+                    }
+                    EchoPredictor fp;
+                    echo_predictor_init(&fp);
+                    echo_predictor_set_profile(&fp, ECHO_PROFILE_FAST);
+                    size_t fl2 = 0;
+                    uint8_t *fc2 = echo_encode_limit(in, inlen, &fl2, &fp, enc_len);
+                    echo_predictor_free(&fp);
+                    if (fc2 && fl2 < enc_len) {
+                        free(enc); enc = fc2; enc_len = fl2;
+                        profile = ECHO_PROFILE_FAST; lanes = 1;
+                    } else free(fc2);
+                }
+                free(fastc);
+            }
+        have_encoding: ;
+        } else if (profile == ECHO_PROFILE_NUMERIC) {
+            enc = echo_encode_numeric_auto(in, inlen, &enc_len, &lanes);
+        } else if (profile == ECHO_PROFILE_TEXT) {
+            enc = txt_encode_buf(in, inlen, &enc_len);
+        } else if (profile == ECHO_PROFILE_SMALL) {
+            enc = sm_encode_buf(in, inlen, &enc_len);
+        } else {
+            enc = echo_encode(in, inlen, &enc_len, &p);
+        }
+        /* Incompressible guard for the plain predictor-family profiles.
+         * The auto path already falls back to raw, but an explicit profile
+         * could otherwise EXPAND the input (measured: max on 10 MiB of
+         * urandom gives +28,497 B after 38 s).  Only these profiles own a
+         * plain malloc'd enc buffer at this point; lanes stay 1. */
+        if ((profile == ECHO_PROFILE_MAX || profile == ECHO_PROFILE_FAST ||
+             profile == ECHO_PROFILE_LITE || profile == ECHO_PROFILE_TEXT ||
+             profile == ECHO_PROFILE_SMALL) && inlen < enc_len) {
+            free(enc);
+            enc = malloc(inlen ? inlen : 1);
+            if (inlen) memcpy(enc, in, inlen);
+            enc_len = inlen;
+            profile = ECHO_PROFILE_RAW;
+        }
+        double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
+        uint8_t *out;
+        size_t out_len;
+        if (profile == ECHO_PROFILE_RAW) {
+            /* Compact raw frames.  Profiles 20..31 are reserved, so
+             * 0xA0..0xFF are distinguished from 8-byte headers by
+             * embedded-length consistency (see decoder):
+             *   0xA0..0xFE  payload length 1..95, bytes follow immediately
+             *   0xFF        LEB128 length, then payload
+             * Saves 7 bytes on the smallest messages and 4 on incompressible
+             * data. */
+            if (inlen >= 1 && inlen <= 95) {
+                out_len = 1 + inlen;
+                out = malloc(out_len);
+                out[0] = (uint8_t)(0x9F + inlen);
+                memcpy(out + 1, enc, inlen);
+            } else {
+                uint8_t vh[10];
+                size_t vn = put_varint(vh, (uint64_t)inlen);
+                out_len = 1 + vn + enc_len;
+                out = malloc(out_len ? out_len : 1);
+                out[0] = 0xFF;
+                memcpy(out + 1, vh, vn);
+                if (enc_len) memcpy(out + 1 + vn, enc, enc_len);
+            }
+        } else if (turbo_inplace) {
+            /* compact header when it is smaller (and unambiguous) */
+            uint8_t vh0[10];
+            size_t vn0 = put_varint(vh0, (uint64_t)inlen);
+            size_t chdr = 1 + vn0 + 1;
+            uint8_t marker = (uint8_t)(0xB0u | (uint8_t)(lanes - 1));
+            if (chdr < 8 && chdr + enc_len != (size_t)(marker - 0x9Eu)) {
+                out = enc - chdr;
+                out_len = enc_len + chdr;
+                out[0] = marker;
+                memcpy(out + 1, vh0, vn0);
+                out[1 + vn0] = (uint8_t)profile;
+            } else {
+                out = enc - 8;
+                out_len = enc_len + 8;
+                put_u64be(out, (uint64_t)inlen | ((uint64_t)(profile & 31) << 59) |
+                              ((uint64_t)(lanes - 1) << 57));
+            }
+        } else {
+            uint8_t vh0[10];
+            size_t vn0 = put_varint(vh0, (uint64_t)inlen);
+            size_t chdr = 1 + vn0 + 1;
+            uint8_t marker = (uint8_t)(0xB0u | (uint8_t)(lanes - 1));
+            /* The block profile must always use the compact container: an
+             * 8-byte header with profile 22 starts with 0xB0..0xB7, which
+             * the decoder recognises as a compact-container marker. */
+            if ((chdr < 8 || profile == ECHO_PROFILE_BLOCK) &&
+                chdr + enc_len != (size_t)(marker - 0x9Eu)) {
+                out_len = enc_len + chdr;
+                out = malloc(out_len);
+                out[0] = marker;
+                memcpy(out + 1, vh0, vn0);
+                out[1 + vn0] = (uint8_t)profile;
+                memcpy(out + chdr, enc, enc_len);
+            } else {
+                out_len = enc_len + 8;
+                out = malloc(out_len);
+                put_u64be(out, (uint64_t)inlen | ((uint64_t)(profile & 31) << 59) |
+                              ((uint64_t)(lanes - 1) << 57));
+                memcpy(out + 8, enc, enc_len);
+            }
+        }
+        write_file(argv[3], out, out_len);
+        fprintf(stderr, "in=%zu enc=%zu ratio=%.3f time=%.3fs (%.2f MB/s)\n",
+                inlen, out_len,
+                inlen ? (double)out_len / inlen : 0.0,
+                secs, inlen && secs ? inlen / secs / 1e6 : 0.0);
+        if (turbo_inplace) free(enc - 8);
+        else { free(out); free(enc); }
+        free(in);
+        if (predictor_ready) echo_predictor_free(&p);
+        return 0;
+    }
+
+    /* ---- Streaming protocol demo: split stdin into messages. ---- */
+    if (argc >= 2 && strcmp(argv[1], "senc") == 0) {
+        size_t msgsize = (argc >= 3) ? (size_t)strtoul(argv[2], NULL, 10) : 1024;
+        EchoProfile prof = ECHO_PROFILE_COMPACT;
+        uint32_t sync = 0;
+        for (int i = 3; i < argc; i++) {
+            if (strcmp(argv[i], "robust") == 0) prof = ECHO_PROFILE_ROBUST;
+            else if (strcmp(argv[i], "sync") == 0 && i + 1 < argc)
+                sync = (uint32_t)strtoul(argv[++i], NULL, 10);
+        }
+        if (msgsize == 0) msgsize = 1024;
+
+        EchoBuf in; echo_buf_init(&in);
+        uint8_t tmp[65536];
+        size_t n;
+        while ((n = fread(tmp, 1, sizeof(tmp), stdin)) > 0) echo_buf_append(&in, tmp, n);
+
+        EchoStreamEncoder enc;
+        echo_stream_enc_init(&enc, prof, sync);
+        EchoBuf out; echo_buf_init(&out);
+        clock_t t0 = clock();
+        if (in.len == 0) {
+            echo_stream_encode(&enc, (const uint8_t *)"", 0, &out);
+        } else {
+            for (size_t off = 0; off < in.len; off += msgsize) {
+                size_t m = in.len - off;
+                if (m > msgsize) m = msgsize;
+                echo_stream_encode(&enc, in.data + off, m, &out);
+            }
+        }
+        double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
+        fwrite(out.data, 1, out.len, stdout);
+        fprintf(stderr, "stream: %zu bytes in %u frames -> %zu bytes "
+                "(%.3f) time=%.3fs\n", in.len, enc.frames, out.len,
+                in.len ? (double)out.len / in.len : 0.0, secs);
+        echo_buf_free(&in); echo_buf_free(&out);
+        echo_stream_enc_free(&enc);
+        return 0;
+    }
+
+    if (argc >= 2 && strcmp(argv[1], "sdec") == 0) {
+        EchoProfile prof = ECHO_PROFILE_COMPACT;
+        for (int i = 2; i < argc; i++)
+            if (strcmp(argv[i], "robust") == 0) prof = ECHO_PROFILE_ROBUST;
+
+        EchoBuf in; echo_buf_init(&in);
+        uint8_t tmp[65536];
+        size_t n;
+        while ((n = fread(tmp, 1, sizeof(tmp), stdin)) > 0) echo_buf_append(&in, tmp, n);
+
+        EchoStreamDecoder dec;
+        echo_stream_dec_init(&dec, prof);
+        EchoBuf out; echo_buf_init(&out);
+        size_t off = 0;
+        unsigned ok = 0, bad = 0;
+        clock_t t0 = clock();
+        while (off < in.len) {
+            size_t flen = 0;
+            EchoStatus st = echo_frame_length(in.data + off, in.len - off, prof, &flen);
+            if (st != ECHO_OK || flen == 0) { bad++; break; }
+            size_t used = 0;
+            st = echo_stream_decode(&dec, in.data + off, flen, &out, &used);
+            if (st == ECHO_OK) ok++; else bad++;
+            off += flen;
+        }
+        double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
+        fwrite(out.data, 1, out.len, stdout);
+        fprintf(stderr, "stream: %u frames ok, %u bad -> %zu bytes time=%.3fs\n",
+                ok, bad, out.len, secs);
+        echo_buf_free(&in); echo_buf_free(&out);
+        echo_stream_dec_free(&dec);
+        return 0;
+    }
+
+    /* ---- Parallel block Echo (threads) ---- */
+    if (argc >= 4 && strcmp(argv[1], "encecho") == 0) {
+        int threads = argc >= 5 ? (int)strtoul(argv[4], NULL, 10) : 4;
+        unsigned ep = argc >= 6 ? (unsigned)strtoul(argv[5], NULL, 10) : ECHO_PROFILE_LITE;
+        g_pecho_profile = ep;
+        size_t inlen;
+        uint8_t *in = read_file(argv[2], &inlen);
+        size_t ol = 0;
+        uint8_t *out = pecho_encode(in, inlen, &ol, threads);
+        if (!out) { fprintf(stderr, "pecho encode failed\n"); return 1; }
+        write_file(argv[3], out, ol);
+        fprintf(stderr, "in=%zu enc=%zu threads=%d ratio=%.3f\n",
+                inlen, ol, threads, inlen ? (double)ol / inlen : 0.0);
+        free(out); free(in);
+        return 0;
+    }
+    if (argc == 4 && strcmp(argv[1], "dececho") == 0) {
+        size_t inlen;
+        uint8_t *f = read_file(argv[2], &inlen);
+        size_t ol = 0;
+        uint8_t *out = pecho_decode(f, inlen, &ol);
+        if (!out) { fprintf(stderr, "pecho decode failed\n"); return 1; }
+        write_file(argv[3], out, ol);
+        fprintf(stderr, "out=%zu\n", ol);
+        free(out); free(f);
+        return 0;
+    }
+
+    /* ---- Parallel stateless LZ (threads) ---- */
+    if (argc >= 4 && strcmp(argv[1], "encplz") == 0) {
+        int threads = argc >= 5 ? (int)strtoul(argv[4], NULL, 10) : 4;
+        size_t inlen;
+        uint8_t *in = read_file(argv[2], &inlen);
+        size_t ol = 0;
+        uint8_t *out = plz_encode(in, inlen, &ol, threads);
+        if (!out) { fprintf(stderr, "plz encode failed\n"); return 1; }
+        uint8_t *f = malloc(ol + 1);
+        f[0] = (uint8_t)threads;
+        memcpy(f + 1, out, ol);
+        write_file(argv[3], f, ol + 1);
+        fprintf(stderr, "in=%zu enc=%zu threads=%d ratio=%.3f\n",
+                inlen, ol + 1, threads, inlen ? (double)(ol+1)/inlen : 0.0);
+        free(f); free(out); free(in);
+        return 0;
+    }
+    if (argc == 4 && strcmp(argv[1], "decplz") == 0) {
+        size_t inlen;
+        uint8_t *f = read_file(argv[2], &inlen);
+        if (inlen < 2) { fprintf(stderr, "too short\n"); return 1; }
+        size_t ol = 0;
+        uint8_t *out = plz_decode(f + 1, inlen - 1, &ol);
+        if (!out) { fprintf(stderr, "plz decode failed\n"); return 1; }
+        write_file(argv[3], out, ol);
+        fprintf(stderr, "out=%zu\n", ol);
+        free(out); free(f);
+        return 0;
+    }
+
+    /* ---- Parallel turbo (threads) ---- */
+    if (argc >= 4 && strcmp(argv[1], "encpt") == 0) {
+        int threads = argc >= 5 ? (int)strtoul(argv[4], NULL, 10) : 4;
+        size_t inlen;
+        uint8_t *in = read_file(argv[2], &inlen);
+        size_t ol = 0;
+        uint8_t *out = pturbo_encode(in, inlen, &ol, threads);
+        if (!out) { fprintf(stderr, "pturbo encode failed\n"); return 1; }
+        write_file(argv[3], out, ol);
+        fprintf(stderr, "in=%zu enc=%zu threads=%d ratio=%.3f\n",
+                inlen, ol, threads, inlen ? (double)ol / inlen : 0.0);
+        free(out); free(in);
+        return 0;
+    }
+    if (argc == 4 && strcmp(argv[1], "decpt") == 0) {
+        size_t inlen;
+        uint8_t *in = read_file(argv[2], &inlen);
+        size_t ol = 0;
+        uint8_t *out = pturbo_decode(in, inlen, &ol);
+        if (!out) { fprintf(stderr, "pturbo decode failed\n"); return 1; }
+        write_file(argv[3], out, ol);
+        fprintf(stderr, "out=%zu\n", ol);
+        free(out); free(in);
+        return 0;
+    }
+
+    /* ---- ESP/2 multi-stream session demo. ---- */
+    if (argc >= 2 && strcmp(argv[1], "senc2") == 0) {
+        size_t msgsize = (argc >= 3) ? (size_t)strtoul(argv[2], NULL, 10) : 512;
+        if (!msgsize) msgsize = 512;
+        unsigned profile = ECHO_PROFILE_MAX;
+        uint32_t sync = 0, digest = 0, fec = 0, fec_compact = 0, fec_q = 0;
+        uint32_t fecma_pm = 0; int fecma = 0, chdr = 0;
+        int nstreams = 4;
+        for (int i = 3; i < argc; i++) {
+            if (strcmp(argv[i], "fast") == 0) profile = ECHO_PROFILE_FAST;
+            else if (strcmp(argv[i], "lite") == 0) profile = ECHO_PROFILE_LITE;
+            else if (strcmp(argv[i], "numeric") == 0) profile = ECHO_PROFILE_NUMERIC;
+            else if (strcmp(argv[i], "byte") == 0) profile = ECHO_PROFILE_BYTE;
+            else if (strcmp(argv[i], "sync") == 0 && i + 1 < argc)
+                sync = (uint32_t)strtoul(argv[++i], NULL, 10);
+            else if (strcmp(argv[i], "digest") == 0 && i + 1 < argc)
+                digest = (uint32_t)strtoul(argv[++i], NULL, 10);
+            else if (strcmp(argv[i], "streams") == 0 && i + 1 < argc)
+                nstreams = (int)strtoul(argv[++i], NULL, 10);
+            else if (strcmp(argv[i], "fec") == 0 && i + 1 < argc)
+                fec = (uint32_t)strtoul(argv[++i], NULL, 10);
+            else if (strcmp(argv[i], "fecm") == 0 && i + 1 < argc)
+                fec = (uint32_t)strtoul(argv[++i], NULL, 10), fec_compact = 1;
+            else if (strcmp(argv[i], "fecq") == 0 && i + 1 < argc)
+                fec = (uint32_t)strtoul(argv[++i], NULL, 10), fec_q = 1;
+            else if (strcmp(argv[i], "fecma") == 0 && i + 1 < argc)
+                fecma = 1, fecma_pm = (uint32_t)strtoul(argv[++i], NULL, 10);
+            else if (strcmp(argv[i], "chdr") == 0)
+                chdr = 1;
+        }
+        /* Adaptive FEC: expected loss (permille) -> (mode, group).
+         * Base mapping from the sync-50 seg-eff sweep (seeds 1-25):
+         * <=10 fecm16, 11-24 fecm12, 25-34 fecm8, >=35 fecq8.
+         * Generalized by the msgsize x sync sweep (64/512/4096 x
+         * 10/50/200, seeds 1-15 + 25-seed confirmations): exact
+         * measured (msgsize,sync) cells override the base mapping
+         * only where paired-seed seg-eff gains are significant
+         * (see SPEC.md); all other combos keep the base mapping.
+         * Explicit fec/fecm/fecq tokens take precedence. */
+        if (fecma && !fec && !fec_compact && !fec_q) {
+            /* sync==0 cells (seeds 16-100 sweep): no sync frames
+             * to resync from, so two-loss repair (fecq) dominates
+             * at far lower rates than the sync>=10 bands. */
+            if (sync == 0 && msgsize == 512 && fecma_pm >= 30) { fec = 8; fec_q = 1; }
+            else if (sync == 0 && msgsize == 512 && fecma_pm >= 10) { fec = 16; fec_q = 1; }
+            else if (sync == 0 && msgsize == 4096 && fecma_pm >= 20 && fecma_pm < 30) { fec = 16; fec_q = 1; }
+            else if (sync == 0 && msgsize == 64 && fecma_pm >= 5 && fecma_pm < 20) { fec = 16; fec_q = 1; }
+            else if (sync == 0 && msgsize == 128 && fecma_pm >= 20) { fec = 8; fec_q = 1; }
+            else if (sync == 0 && msgsize == 128 && fecma_pm >= 5) { fec = 16; fec_q = 1; }
+            else if (sync == 0 && msgsize == 256 && fecma_pm >= 30) { fec = 8; fec_q = 1; }
+            else if (sync == 0 && msgsize == 256 && fecma_pm >= 10) { fec = 16; fec_q = 1; }
+            else if (sync == 0 && msgsize == 1024 && fecma_pm >= 20 && fecma_pm < 35) { fec = 16; fec_q = 1; }
+            else if (sync == 0 && msgsize == 2048 && fecma_pm >= 20 && fecma_pm < 35) { fec = 16; fec_q = 1; }
+            else if (msgsize == 64 && sync == 10 && fecma_pm >= 20) { fec = 4; fec_compact = 1; }
+            else if ((msgsize == 128 || msgsize == 256 || msgsize == 512 || msgsize == 1024 || msgsize == 2048) && sync == 10 && fecma_pm >= 35) { fec = 4; fec_compact = 1; }
+            else if (msgsize == 64 && fecma_pm >= 20) { fec = 8; fec_q = 1; }
+            else if (msgsize == 64 && sync == 10 && fecma_pm >= 10) { fec = 8; fec_compact = 1; }
+            else if (msgsize == 64 && sync == 50 && fecma_pm >= 10) { fec = 8; fec_compact = 1; }
+            else if (msgsize == 512 && sync == 200 && fecma_pm >= 30) { fec = 8; fec_q = 1; }
+            else if (msgsize == 512 && sync == 200 && fecma_pm >= 20) { fec = 16; fec_q = 1; }
+            else if ((msgsize == 128 || msgsize == 256 || msgsize == 1024 || msgsize == 2048) && sync == 200 && fecma_pm >= 20 && fecma_pm < 35) { fec = 16; fec_q = 1; }
+            else if (msgsize == 4096 && sync == 50 && fecma_pm >= 25 && fecma_pm < 35) { fec = 16; fec_q = 1; }
+            else if (msgsize == 4096 && sync == 200 && fecma_pm >= 20 && fecma_pm < 30) { fec = 16; fec_q = 1; }
+            else if (msgsize == 4096 && sync == 10 && fecma_pm >= 25) { fec = 8; fec_compact = 1; }
+            else if (msgsize == 4096 && sync == 10 && fecma_pm >= 11) { fec = 16; fec_compact = 1; }
+            else if (fecma_pm >= 35) { fec = 8; fec_q = 1; }
+            else if (fecma_pm >= 25) { fec = 8; fec_compact = 1; }
+            else if (fecma_pm >= 11) { fec = 12; fec_compact = 1; }
+            else { fec = 16; fec_compact = 1; }
+        }
+        if (nstreams < 1 || nstreams > 65535) nstreams = 4;
+
+        EchoBuf in; echo_buf_init(&in);
+        uint8_t tmp[65536];
+        size_t n;
+        while ((n = fread(tmp, 1, sizeof(tmp), stdin)) > 0) echo_buf_append(&in, tmp, n);
+
+        EchoSessionEncoder s;
+        echo_session_enc_init(&s, ECHO_PROFILE_COMPACT, profile, sync, digest);
+        echo_session_enc_set_fec(&s, fec);
+        echo_session_enc_set_fec_compact(&s, (int)fec_compact);
+        echo_session_enc_set_fec_q(&s, (int)fec_q);
+        echo_session_enc_set_compact_hdr(&s, chdr);
+        EchoBuf out; echo_buf_init(&out);
+        clock_t t0 = clock();
+        if (in.len == 0) {
+            echo_session_send(&s, 0, (const uint8_t *)"", 0, &out);
+        } else {
+            size_t off = 0;
+            for (uint32_t i = 0; off < in.len; i++) {
+                size_t m = in.len - off;
+                if (m > msgsize) m = msgsize;
+                echo_session_send(&s, (uint16_t)(i % (unsigned)nstreams),
+                                  in.data + off, m, &out);
+                off += m;
+            }
+        }
+        echo_session_enc_flush_parity(&s, &out);
+        double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
+        fwrite(out.data, 1, out.len, stdout);
+        fprintf(stderr, "session: %zu bytes in %u frames / %d streams -> %zu "
+                "(%.3f) profile=%u fec=%u time=%.3fs\n",
+                in.len, s.frames, nstreams, out.len,
+                in.len ? (double)out.len / in.len : 0.0, profile, fec, secs);
+        echo_buf_free(&in); echo_buf_free(&out); echo_session_enc_free(&s);
+        return 0;
+    }
+
+    if (argc >= 2 && strcmp(argv[1], "sdec2") == 0) {
+        EchoBuf in; echo_buf_init(&in);
+        uint8_t tmp[65536];
+        size_t n;
+        while ((n = fread(tmp, 1, sizeof(tmp), stdin)) > 0) echo_buf_append(&in, tmp, n);
+
+        EchoSessionDecoder s;
+        echo_session_dec_init(&s, ECHO_PROFILE_COMPACT);
+        EchoBuf out; echo_buf_init(&out);
+        size_t off = 0;
+        unsigned ok = 0, bad = 0;
+        clock_t t0 = clock();
+        while (off < in.len) {
+            size_t flen = 0;
+            EchoStatus st = echo_session_frame_length(in.data + off, in.len - off, &flen);
+            if (st != ECHO_OK || flen == 0) { bad++; break; }
+            st = echo_session_recv(&s, in.data + off, flen, &out, NULL);
+            if (st == ECHO_OK) ok++; else bad++;
+            EchoStatus fs;
+            while ((fs = echo_session_flush(&s, &out, NULL)) == ECHO_OK) ok++;
+            if (fs != ECHO_OK && fs != ECHO_ERR_WAIT) bad++;
+            off += flen;
+        }
+        double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
+        fwrite(out.data, 1, out.len, stdout);
+        fprintf(stderr, "session: %u frames ok, %u bad -> %zu bytes time=%.3fs\n",
+                ok, bad, out.len, secs);
+        echo_buf_free(&in); echo_buf_free(&out); echo_session_dec_free(&s);
+        return 0;
+    }
+
+    if (argc >= 4 && argc <= 5 && strcmp(argv[1], "dec") == 0) {
+        size_t inlen;
+        uint8_t *in = read_file(argv[2], &inlen);
+        if (inlen < 1) { fprintf(stderr, "file too short\n"); return 1; }
+        /* Compact raw frames are recognised by embedded-length
+         * consistency: a genuine compact frame is exactly 1+len bytes,
+         * while an 8-byte-header frame with profile >= 20 (top byte
+         * >= 0xA0, e.g. SMALL=20) is always longer.  Inconsistent
+         * >=0xA0 files that are not profile-20 headers keep the old
+         * bad-frame error. */
+        int compact_raw = 0;
+        int compact_container = 0;
+        if (inlen >= 4 && in[0] >= 0xB0 && in[0] <= 0xB3 &&
+            (uint64_t)(in[0] - 0x9F) != (uint64_t)(inlen - 1))
+            compact_container = 1;
+        else if (in[0] == 0xFF) compact_raw = 1;
+        else if (in[0] >= 0xA0 &&
+                 (uint64_t)(in[0] - 0x9F) == (uint64_t)(inlen - 1))
+            compact_raw = 1;
+        else if (in[0] >= 0xA0 && (in[0] & 0xF8) != 0xA0 &&
+                 (in[0] & 0xF8) != 0xA8) {   /* profiles 20 (SMALL), 21 (ZFAST) */
+            fprintf(stderr, "bad raw frame\n");
+            return 1;
+        }
+        if (compact_raw) {
+            /* Compact raw frame (see encoder). */
+            uint64_t orig;
+            size_t vn;
+            if (in[0] == 0xFF) {
+                if (get_varint(in + 1, inlen - 1, &orig, &vn) != 0 ||
+                    orig != (uint64_t)(inlen - 1 - vn)) {
+                    fprintf(stderr, "bad raw frame\n");
+                    return 1;
+                }
+                vn += 1;   /* marker byte */
+            } else {
+                orig = (uint64_t)(in[0] - 0x9F);
+                vn = 1;
+                if (orig != (uint64_t)(inlen - vn)) {
+                    fprintf(stderr, "bad raw frame\n");
+                    return 1;
+                }
+            }
+            clock_t t0 = clock();
+            size_t outlen = (size_t)orig;
+            uint8_t *out = malloc(outlen ? outlen : 1);
+            if (outlen) memcpy(out, in + vn, outlen);
+            double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
+            write_file(argv[3], out, outlen);
+            fprintf(stderr, "out=%zu time=%.3fs (%.2f MB/s)\n",
+                    outlen, secs, outlen && secs ? outlen / secs / 1e6 : 0.0);
+            free(out); free(in);
+            return 0;
+        }
+        if (!compact_container && inlen < 8) { fprintf(stderr, "file too short\n"); return 1; }
+        uint64_t orig;
+        unsigned profile, lanes;
+        size_t hdr_len;
+        if (compact_container) {
+            size_t vn = 0;
+            if (get_varint(in + 1, inlen - 1, &orig, &vn)) { fprintf(stderr, "bad compact header\n"); return 1; }
+            if (1 + vn >= inlen) { fprintf(stderr, "bad compact header\n"); return 1; }
+            profile = in[1 + vn];
+            lanes = (unsigned)(in[0] & 3) + 1;
+            hdr_len = 1 + vn + 1;
+        } else {
+            uint64_t hdr = get_u64be(in);
+            orig = hdr & ((1ULL << 57) - 1);
+            profile = (unsigned)((hdr >> 59) & 31);
+            lanes = (unsigned)((hdr >> 57) & 3) + 1;
+            hdr_len = 8;
+        }
+        int need_predictor = !(profile == ECHO_PROFILE_NUMERIC || profile == ECHO_PROFILE_RAW ||
+            profile == ECHO_PROFILE_BYTE || profile == ECHO_PROFILE_LZ ||
+            profile == ECHO_PROFILE_LZS || profile == ECHO_PROFILE_LZSF ||
+            profile == ECHO_PROFILE_ADLZ || profile == ECHO_PROFILE_TEXT ||
+            profile == ECHO_PROFILE_SMALL ||
+            profile == ECHO_PROFILE_O5 || profile == ECHO_PROFILE_AUTOFAST ||
+            profile == ECHO_PROFILE_LOCAL ||
+            profile == 14u || profile == 15u || profile == 16u ||
+            profile == ECHO_PROFILE_ZFAST ||
+            profile == ECHO_PROFILE_BLOCK);
+        EchoPredictor p;
+        if (need_predictor) echo_predictor_init(&p);
+        if (profile != ECHO_PROFILE_NUMERIC && profile != ECHO_PROFILE_RAW &&
+            profile != ECHO_PROFILE_AUTO && profile != ECHO_PROFILE_BYTE &&
+            profile != ECHO_PROFILE_LZ && profile != ECHO_PROFILE_LZS && profile != ECHO_PROFILE_AUTOFAST &&
+            profile != ECHO_PROFILE_LZS && profile != ECHO_PROFILE_O5 &&
+            profile != ECHO_PROFILE_LZSF &&
+            profile != ECHO_PROFILE_TEXT &&
+            profile != ECHO_PROFILE_SMALL &&
+            profile != ECHO_PROFILE_ADLZ &&
+            profile != ECHO_PROFILE_DELTA &&
+            profile != ECHO_PROFILE_VARINT &&
+            profile != ECHO_PROFILE_LOCAL &&
+            profile != 14u &&
+            profile != 15u &&
+            profile != 16u &&
+            profile != ECHO_PROFILE_ZFAST &&
+            profile != ECHO_PROFILE_BLOCK &&
+            echo_predictor_set_profile(&p, profile) != 0) {
+            fprintf(stderr, "unknown profile %u\n", profile);
+            return 1;
+        }
+        clock_t t0 = clock();
+        size_t outlen;
+        uint8_t *out;
+        if (profile == ECHO_PROFILE_O5) {
+            outlen = (size_t)orig;
+            out = malloc(outlen ? outlen : 1);
+            if (fb_decode_o5(in + hdr_len, inlen - hdr_len, out, outlen)) {
+                fprintf(stderr, "o5 decode failed\n"); return 1;
+            }
+        } else if (profile == ECHO_PROFILE_ADLZ) {
+            outlen = (size_t)orig;
+            out = malloc(outlen ? outlen : 1);
+            if (AD_decompress(in + hdr_len, inlen - hdr_len, out, outlen) != outlen) {
+                fprintf(stderr, "adlz decode failed\n"); return 1;
+            }
+        } else if (profile == 16u) {
+            outlen = (size_t)orig;
+            out = malloc(outlen ? outlen : 1);
+            if (TURBO_decompress(in + hdr_len, inlen - hdr_len, out, outlen) != outlen) {
+                fprintf(stderr, "turbo decode failed: %s\n", TURBO_error());
+                return 1;
+            }
+        } else if (profile == ECHO_PROFILE_ZFAST) {
+            outlen = (size_t)orig;
+            out = malloc(outlen ? outlen : 1);
+            if (ZF_decompress(in + hdr_len, inlen - hdr_len, out, outlen) != outlen) {
+                fprintf(stderr, "zfast decode failed: %s\n", ZF_error());
+                return 1;
+            }
+        } else if (profile == 14u || profile == 15u || profile == ECHO_PROFILE_LZ || profile == ECHO_PROFILE_LZS ||
+                   profile == ECHO_PROFILE_LZSF) {
+            outlen = (size_t)orig;
+            out = malloc(outlen ? outlen : 1);
+            if (FLZ_decompress(in + hdr_len, inlen - hdr_len, out, outlen) != outlen) {
+                fprintf(stderr, "lz decode failed: %s\n", FLZ_error());
+                return 1;
+            }
+        } else if (profile == ECHO_PROFILE_BYTE) {
+            outlen = (size_t)orig;
+            out = malloc(outlen ? outlen : 1);
+            if (fb_decode(in + hdr_len, inlen - hdr_len, out, outlen) != 0) {
+                fprintf(stderr, "byte decode failed\n");
+                return 1;
+            }
+        } else if (profile == ECHO_PROFILE_LOCAL) {
+            outlen = (size_t)orig;
+            out = malloc(outlen ? outlen : 1);
+            if (inlen < hdr_len + 2) { fprintf(stderr, "bad local frame\n"); return 1; }
+            unsigned sub = in[hdr_len];
+            int rc = sub == 0
+                ? fb_decode_local(in + hdr_len + 1, inlen - hdr_len - 1, out, outlen)
+                : sub == 1
+                  ? ranku_decode(in + hdr_len + 1, inlen - hdr_len - 1, out, outlen)
+                  : -1;
+            if (rc != 0) {
+                fprintf(stderr, "local decode failed\n");
+                return 1;
+            }
+        } else if (profile == ECHO_PROFILE_TEXT) {
+            outlen = (size_t)orig;
+            out = txt_decode_buf(in + hdr_len, inlen - hdr_len, &outlen, outlen);
+            if (!out) { fprintf(stderr, "text decode failed\n"); return 1; }
+        } else if (profile == ECHO_PROFILE_SMALL) {
+            outlen = (size_t)orig;
+            out = sm_decode_buf(in + hdr_len, inlen - hdr_len, &outlen, outlen);
+            if (!out) { fprintf(stderr, "small decode failed\n"); return 1; }
+        } else if (profile == ECHO_PROFILE_RAW) {
+            outlen = (size_t)orig;
+            if (outlen + hdr_len != inlen) {
+                fprintf(stderr, "bad raw frame\n");
+                return 1;
+            }
+            out = malloc(outlen ? outlen : 1);
+            if (outlen) memcpy(out, in + hdr_len, outlen);
+        } else if (profile == ECHO_PROFILE_NUMERIC) {
+            out = echo_decode_numeric(in + hdr_len, inlen - hdr_len, &outlen, (size_t)orig, lanes);
+        } else if (profile == ECHO_PROFILE_DELTA) {
+            outlen = (size_t)orig;
+            out = echo_decode(in + hdr_len, inlen - hdr_len, &outlen, &p, (size_t)orig);
+            delta_untransform(out, outlen);
+        } else if (profile == ECHO_PROFILE_VARINT) {
+            uint64_t vl = 0;
+            size_t pn = 0;
+            if (get_varint(in + hdr_len, inlen - hdr_len, &vl, &pn) != 0 ||
+                vl > 3 * ((orig + 1) / 2)) {
+                fprintf(stderr, "bad varint frame\n");
+                return 1;
+            }
+            size_t tlen = 0;
+            uint8_t *t = echo_decode(in + hdr_len + pn, inlen - hdr_len - pn, &tlen, &p,
+                                     (size_t)vl);
+            if (!t || tlen != (size_t)vl) {
+                fprintf(stderr, "varint decode failed\n");
+                free(t);
+                return 1;
+            }
+            outlen = (size_t)orig;
+            out = malloc(outlen ? outlen : 1);
+            if (varint_untransform(t, (size_t)vl, (size_t)orig, out) != 0) {
+                fprintf(stderr, "bad varint payload\n");
+                free(t); free(out);
+                return 1;
+            }
+            free(t);
+        } else if (profile == ECHO_PROFILE_BLOCK) {
+            outlen = (size_t)orig;
+            out = block_decode(in + hdr_len, inlen - hdr_len, &outlen, (size_t)orig);
+            if (!out) { fprintf(stderr, "block decode failed\n"); return 1; }
+        } else {
+            out = echo_decode(in + hdr_len, inlen - hdr_len, &outlen, &p, (size_t)orig);
+        }
+        double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
+        write_file(argv[3], out, outlen);
+        fprintf(stderr, "out=%zu time=%.3fs (%.2f MB/s)\n",
+                outlen, secs, outlen && secs ? outlen / secs / 1e6 : 0.0);
+        free(out); free(in);
+        if (need_predictor) echo_predictor_free(&p);
+        return 0;
+    }
+
+    fprintf(stderr, "usage: %s enc <input> <output>\n       %s dec <input> <output>\n",
+            argv[0], argv[0]);
+    return 1;
+}

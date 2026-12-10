@@ -1,0 +1,192 @@
+==3343496== Memcheck, a memory error detector
+==3343496== Copyright (C) 2002-2024, and GNU GPL'd, by Julian Seward et al.
+==3343496== Using Valgrind-3.24.0 and LibVEX; rerun with -h for copyright info
+==3343496== Command: /home/timmy/echo/research/portability/bin/echo-gcc-O2 enc /home/timmy/echo/research/portability/corpora_small/english.txt /home/timmy/echo/research/portability/logs/v.english.txt.max.echo max
+==3343496== 
+in=16384 enc=11243 ratio=0.686 time=3.126s (0.01 MB/s)
+==3343496== 
+==3343496== HEAP SUMMARY:
+==3343496==     in use at exit: 0 bytes in 0 blocks
+==3343496==   total heap usage: 35 allocs, 35 frees, 23,896,155 bytes allocated
+==3343496== 
+==3343496== All heap blocks were freed -- no leaks are possible
+==3343496== 
+==3343496== For lists of detected and suppressed errors, rerun with: -s
+==3343496== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+valgrind enc rc=0 english.txt max
+==3343708== Memcheck, a memory error detector
+==3343708== Copyright (C) 2002-2024, and GNU GPL'd, by Julian Seward et al.
+==3343708== Using Valgrind-3.24.0 and LibVEX; rerun with -h for copyright info
+==3343708== Command: /home/timmy/echo/research/portability/bin/echo-gcc-O2 dec /home/timmy/echo/research/portability/logs/v.english.txt.max.echo /home/timmy/echo/research/portability/logs/v.english.txt.max.out
+==3343708== 
+out=16384 time=2.909s (0.01 MB/s)
+==3343708== 
+==3343708== HEAP SUMMARY:
+==3343708==     in use at exit: 0 bytes in 0 blocks
+==3343708==   total heap usage: 32 allocs, 32 frees, 23,867,483 bytes allocated
+==3343708== 
+==3343708== All heap blocks were freed -- no leaks are possible
+==3343708== 
+==3343708== For lists of detected and suppressed errors, rerun with: -s
+==3343708== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+valgrind dec rc=0 english.txt max
+==3343843== Memcheck, a memory error detector
+==3343843== Copyright (C) 2002-2024, and GNU GPL'd, by Julian Seward et al.
+==3343843== Using Valgrind-3.24.0 and LibVEX; rerun with -h for copyright info
+==3343843== Command: /home/timmy/echo/research/portability/bin/echo-gcc-O2 enc /home/timmy/echo/research/portability/corpora_small/english.txt /home/timmy/echo/research/portability/logs/v.english.txt.numeric.echo numeric
+==3343843== 
+in=16384 enc=17237 ratio=1.052 time=0.653s (0.03 MB/s)
+==3343843== 
+==3343843== HEAP SUMMARY:
+==3343843==     in use at exit: 0 bytes in 0 blocks
+==3343843==   total heap usage: 43 allocs, 43 frees, 23,992,261 bytes allocated
+==3343843== 
+==3343843== All heap blocks were freed -- no leaks are possible
+==3343843== 
+==3343843== For lists of detected and suppressed errors, rerun with: -s
+==3343843== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+valgrind enc rc=0 english.txt numeric
+==3343891== Memcheck, a memory error detector
+==3343891== Copyright (C) 2002-2024, and GNU GPL'd, by Julian Seward et al.
+==3343891== Using Valgrind-3.24.0 and LibVEX; rerun with -h for copyright info
+==3343891== Command: /home/timmy/echo/research/portability/bin/echo-gcc-O2 dec /home/timmy/echo/research/portability/logs/v.english.txt.numeric.echo /home/timmy/echo/research/portability/logs/v.english.txt.numeric.out
+==3343891== 
+out=16384 time=0.112s (0.15 MB/s)
+==3343891== 
+==3343891== HEAP SUMMARY:
+==3343891==     in use at exit: 0 bytes in 0 blocks
+==3343891==   total heap usage: 31 allocs, 31 frees, 23,807,941 bytes allocated
+==3343891== 
+==3343891== All heap blocks were freed -- no leaks are possible
+==3343891== 
+==3343891== For lists of detected and suppressed errors, rerun with: -s
+==3343891== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+valgrind dec rc=0 english.txt numeric
+==3343949== Memcheck, a memory error detector
+==3343949== Copyright (C) 2002-2024, and GNU GPL'd, by Julian Seward et al.
+==3343949== Using Valgrind-3.24.0 and LibVEX; rerun with -h for copyright info
+==3343949== Command: /home/timmy/echo/research/portability/bin/echo-gcc-O2 enc /home/timmy/echo/research/portability/corpora_small/english.txt /home/timmy/echo/research/portability/logs/v.english.txt.auto.echo auto
+==3343949== 
+in=16384 enc=11243 ratio=0.686 time=3.616s (0.00 MB/s)
+==3343949== 
+==3343949== HEAP SUMMARY:
+==3343949==     in use at exit: 0 bytes in 0 blocks
+==3343949==   total heap usage: 47 allocs, 47 frees, 24,080,475 bytes allocated
+==3343949== 
+==3343949== All heap blocks were freed -- no leaks are possible
+==3343949== 
+==3343949== For lists of detected and suppressed errors, rerun with: -s
+==3343949== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+valgrind enc rc=0 english.txt auto
+==3344074== Memcheck, a memory error detector
+==3344074== Copyright (C) 2002-2024, and GNU GPL'd, by Julian Seward et al.
+==3344074== Using Valgrind-3.24.0 and LibVEX; rerun with -h for copyright info
+==3344074== Command: /home/timmy/echo/research/portability/bin/echo-gcc-O2 dec /home/timmy/echo/research/portability/logs/v.english.txt.auto.echo /home/timmy/echo/research/portability/logs/v.english.txt.auto.out
+==3344074== 
+out=16384 time=3.091s (0.01 MB/s)
+==3344074== 
+==3344074== HEAP SUMMARY:
+==3344074==     in use at exit: 0 bytes in 0 blocks
+==3344074==   total heap usage: 32 allocs, 32 frees, 23,867,483 bytes allocated
+==3344074== 
+==3344074== All heap blocks were freed -- no leaks are possible
+==3344074== 
+==3344074== For lists of detected and suppressed errors, rerun with: -s
+==3344074== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+valgrind dec rc=0 english.txt auto
+==3344328== Memcheck, a memory error detector
+==3344328== Copyright (C) 2002-2024, and GNU GPL'd, by Julian Seward et al.
+==3344328== Using Valgrind-3.24.0 and LibVEX; rerun with -h for copyright info
+==3344328== Command: /home/timmy/echo/research/portability/bin/echo-gcc-O2 enc /home/timmy/echo/research/portability/corpora_small/num_walk_pm1.bin /home/timmy/echo/research/portability/logs/v.num_walk_pm1.bin.max.echo max
+==3344328== 
+in=16384 enc=1759 ratio=0.107 time=3.473s (0.00 MB/s)
+==3344328== 
+==3344328== HEAP SUMMARY:
+==3344328==     in use at exit: 0 bytes in 0 blocks
+==3344328==   total heap usage: 33 allocs, 33 frees, 23,862,095 bytes allocated
+==3344328== 
+==3344328== All heap blocks were freed -- no leaks are possible
+==3344328== 
+==3344328== For lists of detected and suppressed errors, rerun with: -s
+==3344328== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+valgrind enc rc=0 num_walk_pm1.bin max
+==3344579== Memcheck, a memory error detector
+==3344579== Copyright (C) 2002-2024, and GNU GPL'd, by Julian Seward et al.
+==3344579== Using Valgrind-3.24.0 and LibVEX; rerun with -h for copyright info
+==3344579== Command: /home/timmy/echo/research/portability/bin/echo-gcc-O2 dec /home/timmy/echo/research/portability/logs/v.num_walk_pm1.bin.max.echo /home/timmy/echo/research/portability/logs/v.num_walk_pm1.bin.max.out
+==3344579== 
+out=16384 time=3.291s (0.00 MB/s)
+==3344579== 
+==3344579== HEAP SUMMARY:
+==3344579==     in use at exit: 0 bytes in 0 blocks
+==3344579==   total heap usage: 32 allocs, 32 frees, 23,857,999 bytes allocated
+==3344579== 
+==3344579== All heap blocks were freed -- no leaks are possible
+==3344579== 
+==3344579== For lists of detected and suppressed errors, rerun with: -s
+==3344579== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+valgrind dec rc=0 num_walk_pm1.bin max
+==3345028== Memcheck, a memory error detector
+==3345028== Copyright (C) 2002-2024, and GNU GPL'd, by Julian Seward et al.
+==3345028== Using Valgrind-3.24.0 and LibVEX; rerun with -h for copyright info
+==3345028== Command: /home/timmy/echo/research/portability/bin/echo-gcc-O2 enc /home/timmy/echo/research/portability/corpora_small/num_walk_pm1.bin /home/timmy/echo/research/portability/logs/v.num_walk_pm1.bin.numeric.echo numeric
+==3345028== 
+in=16384 enc=1042 ratio=0.064 time=0.179s (0.09 MB/s)
+==3345028== 
+==3345028== HEAP SUMMARY:
+==3345028==     in use at exit: 0 bytes in 0 blocks
+==3345028==   total heap usage: 35 allocs, 35 frees, 23,812,226 bytes allocated
+==3345028== 
+==3345028== All heap blocks were freed -- no leaks are possible
+==3345028== 
+==3345028== For lists of detected and suppressed errors, rerun with: -s
+==3345028== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+valgrind enc rc=0 num_walk_pm1.bin numeric
+==3345760== Memcheck, a memory error detector
+==3345760== Copyright (C) 2002-2024, and GNU GPL'd, by Julian Seward et al.
+==3345760== Using Valgrind-3.24.0 and LibVEX; rerun with -h for copyright info
+==3345760== Command: /home/timmy/echo/research/portability/bin/echo-gcc-O2 dec /home/timmy/echo/research/portability/logs/v.num_walk_pm1.bin.numeric.echo /home/timmy/echo/research/portability/logs/v.num_walk_pm1.bin.numeric.out
+==3345760== 
+out=16384 time=0.042s (0.39 MB/s)
+==3345760== 
+==3345760== HEAP SUMMARY:
+==3345760==     in use at exit: 0 bytes in 0 blocks
+==3345760==   total heap usage: 31 allocs, 31 frees, 23,791,746 bytes allocated
+==3345760== 
+==3345760== All heap blocks were freed -- no leaks are possible
+==3345760== 
+==3345760== For lists of detected and suppressed errors, rerun with: -s
+==3345760== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+valgrind dec rc=0 num_walk_pm1.bin numeric
+==3345779== Memcheck, a memory error detector
+==3345779== Copyright (C) 2002-2024, and GNU GPL'd, by Julian Seward et al.
+==3345779== Using Valgrind-3.24.0 and LibVEX; rerun with -h for copyright info
+==3345779== Command: /home/timmy/echo/research/portability/bin/echo-gcc-O2 enc /home/timmy/echo/research/portability/corpora_small/num_walk_pm1.bin /home/timmy/echo/research/portability/logs/v.num_walk_pm1.bin.auto.echo auto
+==3345779== 
+in=16384 enc=1042 ratio=0.064 time=0.148s (0.11 MB/s)
+==3345779== 
+==3345779== HEAP SUMMARY:
+==3345779==     in use at exit: 0 bytes in 0 blocks
+==3345779==   total heap usage: 33 allocs, 33 frees, 23,799,938 bytes allocated
+==3345779== 
+==3345779== All heap blocks were freed -- no leaks are possible
+==3345779== 
+==3345779== For lists of detected and suppressed errors, rerun with: -s
+==3345779== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+valgrind enc rc=0 num_walk_pm1.bin auto
+==3345816== Memcheck, a memory error detector
+==3345816== Copyright (C) 2002-2024, and GNU GPL'd, by Julian Seward et al.
+==3345816== Using Valgrind-3.24.0 and LibVEX; rerun with -h for copyright info
+==3345816== Command: /home/timmy/echo/research/portability/bin/echo-gcc-O2 dec /home/timmy/echo/research/portability/logs/v.num_walk_pm1.bin.auto.echo /home/timmy/echo/research/portability/logs/v.num_walk_pm1.bin.auto.out
+==3345816== 
+out=16384 time=0.050s (0.32 MB/s)
+==3345816== 
+==3345816== HEAP SUMMARY:
+==3345816==     in use at exit: 0 bytes in 0 blocks
+==3345816==   total heap usage: 31 allocs, 31 frees, 23,791,746 bytes allocated
+==3345816== 
+==3345816== All heap blocks were freed -- no leaks are possible
+==3345816== 
+==3345816== For lists of detected and suppressed errors, rerun with: -s
+==3345816== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+valgrind dec rc=0 num_walk_pm1.bin auto

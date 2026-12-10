@@ -1,0 +1,161 @@
+{
+  "n_values": 200000,
+  "data": "../../walk16.bin",
+  "note": "16 bits charged for v0 in every model",
+  "zstd19_bytes": 54059,
+  "echo_current_bytes": 33675,
+  "entropy_floor_bytes": 400000.0,
+  "symbol_models_bits": {
+    "delta_1_prior1": 200055.8163305923,
+    "delta_1_prior05": 200041.44312201228,
+    "delta_3_prior1": 200116.540776812,
+    "delta_3_prior05": 200074.07746210354,
+    "delta_7_prior1": 200229.4675740732,
+    "delta_7_prior05": 200134.8019083271,
+    "delta2_K1_prior1": 200092.91594450484,
+    "delta2_K3_prior1": 200207.36508482054
+  },
+  "delta_bit_K3_bits": 200101.73844832688,
+  "delta_bit_K3_eq_symbol": false,
+  "delta_bit_K1_bits": 200039.79163860026,
+  "delta_bit_K1_eq_symbol": false,
+  "lpc_bits": {
+    "ord1_R1_mu0.0005": 200029.50756640433,
+    "ord1_R1_mu0.002": 200029.50756640433,
+    "ord1_R1_mu0.008": 200029.50756640433,
+    "ord1_R3_mu0.0005": 200047.53224257397,
+    "ord1_R3_mu0.002": 200047.53224257397,
+    "ord1_R3_mu0.008": 200047.53224257397,
+    "ord1_R7_mu0.0005": 200080.4847550224,
+    "ord1_R7_mu0.002": 200080.4847550224,
+    "ord1_R7_mu0.008": 200080.4847550224,
+    "ord2_R1_mu0.0005": 200029.50756640433,
+    "ord2_R1_mu0.002": 200029.50756640433,
+    "ord2_R1_mu0.008": 200253.90106905135,
+    "ord2_R3_mu0.0005": 200047.53224257397,
+    "ord2_R3_mu0.002": 200047.53224257397,
+    "ord2_R3_mu0.008": 200393.45369674757,
+    "ord2_R7_mu0.0005": 200080.4847550224,
+    "ord2_R7_mu0.002": 200080.4847550224,
+    "ord2_R7_mu0.008": 200426.40620919314,
+    "ord4_R1_mu0.0005": 200029.50756640433,
+    "ord4_R1_mu0.002": 200793.77576553874,
+    "ord4_R1_mu0.008": 228421.18221394747,
+    "ord4_R3_mu0.0005": 200047.53224257397,
+    "ord4_R3_mu0.002": 201316.38887748198,
+    "ord4_R3_mu0.008": 243918.8026515844,
+    "ord4_R7_mu0.0005": 200080.4847550224,
+    "ord4_R7_mu0.002": 201349.34138992295,
+    "ord4_R7_mu0.008": 243951.7551640259,
+    "ord8_R1_mu0.0005": 201943.24328399077,
+    "ord8_R1_mu0.002": 223925.90043743557,
+    "ord8_R1_mu0.008": 334127.29082620714,
+    "ord8_R3_mu0.0005": 203060.7676637394,
+    "ord8_R3_mu0.002": 237100.01887553322,
+    "ord8_R3_mu0.008": 381739.5697424207,
+    "ord8_R7_mu0.0005": 203093.72017617873,
+    "ord8_R7_mu0.002": 237132.97138797425,
+    "ord8_R7_mu0.008": 381772.5222548709
+  },
+  "byte_context_bits": 424321.93524627713,
+  "byte_context_prior025_bits": 289250.4881485805,
+  "byte_context_neighbor_bits": 201897.17529914496,
+  "mix_delta_byte_neighbor_bits": 200123.48215857334,
+  "mix_weights_neighbor": {
+    "delta": 1.916907921077219,
+    "byte": 0.0061744165817646775,
+    "bias": 0.1351392861989824
+  },
+  "mix_delta_byte_bits": 200133.95302369783,
+  "mix_weights": {
+    "delta": 1.891909461424053,
+    "byte": 0.007460145349509187,
+    "bias": 0.13522144788223905
+  },
+  "summary": [
+    {
+      "model": "delta_-1..1 (prior1)",
+      "bits_total": 200055.8163305923,
+      "bits_per_value": 1.0002790816529614,
+      "projected_bytes": 25006.977041324037,
+      "vs_zstd": 2.161756693368714
+    },
+    {
+      "model": "delta_-3..3 (prior1)",
+      "bits_total": 200116.540776812,
+      "bits_per_value": 1.00058270388406,
+      "projected_bytes": 25014.5675971015,
+      "vs_zstd": 2.1611007182176496
+    },
+    {
+      "model": "delta_-7..7 (prior1)",
+      "bits_total": 200229.4675740732,
+      "bits_per_value": 1.001147337870366,
+      "projected_bytes": 25028.68344675915,
+      "vs_zstd": 2.1598818857169992
+    },
+    {
+      "model": "delta-of-delta K=1",
+      "bits_total": 200092.91594450484,
+      "bits_per_value": 1.0004645797225242,
+      "projected_bytes": 25011.614493063105,
+      "vs_zstd": 2.161355877885976
+    },
+    {
+      "model": "delta bit model K=1 (Echo-compatible)",
+      "bits_total": 200039.79163860026,
+      "bits_per_value": 1.0001989581930013,
+      "projected_bytes": 25004.973954825033,
+      "vs_zstd": 2.1619298663403974
+    },
+    {
+      "model": "delta bit model K=3 (Echo-compatible)",
+      "bits_total": 200101.73844832688,
+      "bits_per_value": 1.0005086922416344,
+      "projected_bytes": 25012.71730604086,
+      "vs_zstd": 2.161260583509019
+    },
+    {
+      "model": "LPC order1 R=1 mu=0.0005",
+      "bits_total": 200029.50756640433,
+      "bits_per_value": 1.0001475378320217,
+      "projected_bytes": 25003.68844580054,
+      "vs_zstd": 2.162041017155587
+    },
+    {
+      "model": "LPC order4 R=3 mu=0.002",
+      "bits_total": 201316.38887748198,
+      "bits_per_value": 1.00658194438741,
+      "projected_bytes": 25164.548609685247,
+      "vs_zstd": 2.1482205319269645
+    },
+    {
+      "model": "byte-position counts (uniform prior)",
+      "bits_total": 424321.93524627713,
+      "bits_per_value": 2.121609676231386,
+      "projected_bytes": 53040.24190578464,
+      "vs_zstd": 1.0192072671166352
+    },
+    {
+      "model": "byte-position counts (neighbor prior)",
+      "bits_total": 201897.17529914496,
+      "bits_per_value": 1.0094858764957249,
+      "projected_bytes": 25237.14691239312,
+      "vs_zstd": 2.1420408649066993
+    },
+    {
+      "model": "logistic mix delta+byte (uniform)",
+      "bits_total": 200133.95302369783,
+      "bits_per_value": 1.0006697651184893,
+      "projected_bytes": 25016.74412796223,
+      "vs_zstd": 2.160912696052084
+    },
+    {
+      "model": "logistic mix delta+byte (neighbor)",
+      "bits_total": 200123.48215857334,
+      "bits_per_value": 1.0006174107928667,
+      "projected_bytes": 25015.435269821668,
+      "vs_zstd": 2.1610257593725004
+    }
+  ]
+}

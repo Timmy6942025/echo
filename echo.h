@@ -1,0 +1,425 @@
+#ifndef ECHO_H
+#define ECHO_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+/* ------------------------------------------------------------------ */
+/* Model configuration                                                 */
+/* ------------------------------------------------------------------ */
+
+/* Byte-context models store all 8 bit-position counters for a context in
+ * one 32-byte entry, so a whole byte costs a single cache line. */
+#define ECHO_NENTRY 13
+/* Per-bit models (order 0/1, prefix, match) are tiny and stay in L1. */
+#define ECHO_NFLAT 5
+#define ECHO_NMODELS (ECHO_NENTRY + ECHO_NFLAT)
+
+/* Mixer context: (prev-byte class, position mod 4, bit position, match
+ * length state). ARM64 instructions are 4-byte aligned. */
+#ifndef ECHO_MIXCTX
+#define ECHO_MIXCTX 256
+#endif
+#ifndef ECHO_MIX_SHIFT
+#define ECHO_MIX_SHIFT 11
+#endif
+/* Extra mixer context selector for 64/128-context text builds:
+ * 0 = position, 1 = zero/nonzero previous byte, 2 = match agreement. */
+#ifndef ECHO_MIX_LAYOUT
+#define ECHO_MIX_LAYOUT 0
+#endif
+#ifndef ECHO_WCLAMP
+#define ECHO_WCLAMP (1 << 20)
+#endif
+
+#ifndef ECHO_DROP
+#define ECHO_DROP 0u
+#endif
+#ifndef ECHO_HIBITS
+#define ECHO_HIBITS 15
+#endif
+/* High-order models see sparse contexts; a smaller table is cheaper. */
+#ifndef ECHO_HIBITS_HI
+#define ECHO_HIBITS_HI 11
+#endif
+/* Zero-run model table size; run_zero has 16 distinct values.  A 1-entry
+ * table (0) makes every run-length change reset the counters. */
+#ifndef ECHO_RUN_BITS
+#define ECHO_RUN_BITS 4
+#endif
+/* Entry-table index bits to use from the 64-bit context hash.  0 is the
+ * historical low-bits form; shifting selects better-mixed upper bits. */
+#ifndef ECHO_ET_IDX_SHIFT
+#define ECHO_ET_IDX_SHIFT 44
+#endif
+/* Use the top N bits of the context hash for an N-bit entry table. */
+#ifndef ECHO_ET_IDX_TOP
+#define ECHO_ET_IDX_TOP 0
+#endif
+/* Fold lower hash bits into the table index: 1 = XOR with bits 32+,
+ * 2 = XOR with the next N bits below the selected slice. */
+#ifndef ECHO_ET_IDX_FOLD
+#define ECHO_ET_IDX_FOLD 0
+#endif
+/* Second APM stage: 0 = match state (32 of 64 contexts), 1 = plus zero /
+ * nonzero previous byte, 2 = plus high bit of previous byte, 3 = plus
+ * control/space class.  All four fit the allocated 64 rows. */
+#ifndef ECHO_APM2_CTX
+#define ECHO_APM2_CTX 2
+#endif
+/* First APM stage layout at the same 2048 rows: 0 = 7 bits of previous
+ * byte + position low bit, 1 = all 8 previous-byte bits (no position),
+ * 2 = 6 previous-byte bits + 2 position bits. */
+#ifndef ECHO_APM1_CTX
+#define ECHO_APM1_CTX 2
+#endif
+/* Per-stage adaptation rates. */
+#ifndef ECHO_APM1_RATE
+#define ECHO_APM1_RATE 11
+#endif
+#ifndef ECHO_APM2_RATE
+#define ECHO_APM2_RATE 11
+#endif
+/* Optional third APM stage keyed by match agreement.  Blend 0 disables it. */
+#ifndef ECHO_APM3_BLEND
+#define ECHO_APM3_BLEND 0
+#endif
+#ifndef ECHO_APM3_RATE
+#define ECHO_APM3_RATE 10
+#endif
+#ifndef ECHO_APM3_CTX
+#define ECHO_APM3_CTX 0
+#endif
+#ifndef ECHO_APM3_ROWS
+#define ECHO_APM3_ROWS 256
+#endif
+
+/* Flat counter layout: 22-bit probability | 10-bit observation count. */
+#define ECHO_COUNT_BITS 10
+#define ECHO_COUNT_MAX 1023u
+#ifndef ECHO_COUNT_LIMIT
+#define ECHO_COUNT_LIMIT 64u
+#endif
+#ifndef ECHO_ECOUNT_LIMIT
+#define ECHO_ECOUNT_LIMIT 12
+#endif
+#ifndef ECHO_FRESH_P
+#define ECHO_FRESH_P 2048
+#endif
+#define ECHO_P_INIT (((uint32_t)ECHO_FRESH_P << 20))
+#define ECHO_P_MAX 4194303u
+
+#define ECHO_PROB_MIN 4u
+#define ECHO_PROB_MAX 4092u
+
+#ifndef ECHO_MATCH_MARGIN
+#define ECHO_MATCH_MARGIN 2
+#endif
+#ifndef ECHO_MATCH_CANDS
+#define ECHO_MATCH_CANDS 3
+#endif
+#ifndef ECHO_MATCH_VMAX
+#define ECHO_MATCH_VMAX 64
+#endif
+#ifndef ECHO_MATCH_BITS
+#define ECHO_MATCH_BITS 16
+#endif
+#define ECHO_MATCH_SIZE (1u << ECHO_MATCH_BITS)
+/* Match tables start at ECHO_MATCH_BITS and grow to ECHO_MATCH_BITS_BIG
+ * once the input history reaches ECHO_MATCH_GATE bytes.  Inputs smaller
+ * than the gate never allocate or touch the big tables, so their output
+ * and RSS are exactly the shipped ones.  Both the encoder and the decoder
+ * derive the switch from the history they have already seen, so no wire
+ * format change is needed. */
+#ifndef ECHO_MATCH_BITS_BIG
+#define ECHO_MATCH_BITS_BIG 18
+#endif
+#ifndef ECHO_MATCH_GATE
+#define ECHO_MATCH_GATE (1u << 22)   /* 4 MiB */
+#endif
+#define ECHO_MATCH_SIZE_BIG (1u << ECHO_MATCH_BITS_BIG)
+#define ECHO_HIST_MAX (1u << 26)   /* 64 MB history cap */
+
+#define ECHO_LUT_SIZE 4096
+#define ECHO_LUT_OFFSET 2048
+#define ECHO_APM_KNOTS 33
+#ifndef ECHO_APM1_SHIFT
+#define ECHO_APM1_SHIFT 1
+#endif
+/* Row counts.  Enlarged layouts override these. */
+#ifndef ECHO_APM1_ROWS
+#define ECHO_APM1_ROWS (4096 >> ECHO_APM1_SHIFT)
+#endif
+#ifndef ECHO_APM2_ROWS
+#define ECHO_APM2_ROWS 64
+#endif
+#ifndef ECHO_APM_SHIFT
+#define ECHO_APM_SHIFT 11
+#endif
+/* APM blend weights (out of 4): p = (p*(4-w) + q*w) / 4.  The default
+ * pair is tuned for the full predictor; the text build overrides stage 1. */
+#ifndef ECHO_APM_BLEND1
+#define ECHO_APM_BLEND1 2
+#endif
+#ifndef ECHO_APM_BLEND2
+#define ECHO_APM_BLEND2 1
+#endif
+
+/* ------------------------------------------------------------------ */
+/* Runtime profiles                                                    */
+/* ------------------------------------------------------------------ */
+
+/* Profiles are selected at session start and agreed by both endpoints.
+ * They only disable models; the probability arithmetic is unchanged, so a
+ * profile switch never affects determinism. */
+#define ECHO_PROFILE_MAX  0u   /* all 17 models — best ratio              */
+#define ECHO_PROFILE_FAST 1u   /* drop O5..O10, POS4 — ~25% faster         */
+#define ECHO_PROFILE_LITE 2u   /* minimal model set — MCU / very slow CPU  */
+
+/* Model indices for drop masks. */
+#define ECHO_M_RUN     (1u << 12)
+#define ECHO_M_O2      (1u << 0)
+#define ECHO_M_O3      (1u << 1)
+#define ECHO_M_O4      (1u << 2)
+#define ECHO_M_O5      (1u << 3)
+#define ECHO_M_O6      (1u << 4)
+#define ECHO_M_O7      (1u << 5)
+#define ECHO_M_O8      (1u << 6)
+#define ECHO_M_O10     (1u << 7)
+#define ECHO_M_WORD    (1u << 8)
+#define ECHO_M_SPARSE  (1u << 9)
+#define ECHO_M_IND     (1u << 10)
+#define ECHO_M_POS4    (1u << 11)
+#define ECHO_M_O0      (1u << 13)
+#define ECHO_M_O1      (1u << 14)
+#define ECHO_M_PREFIX  (1u << 15)
+#define ECHO_M_MATCH_A (1u << 16)
+#define ECHO_M_MATCH_B (1u << 17)
+
+#define ECHO_DROP_FAST  (ECHO_M_O5 | ECHO_M_O6 | ECHO_M_O7 | ECHO_M_O8 | \
+                         ECHO_M_O10 | ECHO_M_POS4)
+#define ECHO_DROP_LITE  (ECHO_DROP_FAST | ECHO_M_O4 | ECHO_M_WORD | \
+                         ECHO_M_O1 | ECHO_M_PREFIX | ECHO_M_MATCH_B)
+
+/* ------------------------------------------------------------------ */
+/* Types                                                               */
+/* ------------------------------------------------------------------ */
+
+#ifndef ECHO_ST32
+#define ECHO_ST32 1
+#endif
+/* One byte-context: independent counter per bit position. */
+typedef struct {
+    uint16_t p[8];    /* 12-bit probability of bit == 1 */
+    uint8_t n[8];     /* observation count */
+    uint32_t chk;     /* context fingerprint */
+    uint32_t pad;
+} EchoEntry;
+
+typedef struct {
+    EchoEntry *e;
+    uint32_t mask;
+    /* Sparse mode (cap>0): probing hashmap of touched slots in map
+     * (EchoSparseEntry, echo.c); e is NULL.  Semantics identical to
+     * the dense array (same idx/fingerprint reset). */
+    void *map;
+    uint32_t cap;
+    uint32_t nused;
+} EchoEntryTable;
+
+/* Flat table for per-bit contexts. */
+typedef struct {
+    uint32_t t;       /* (p22 << 10) | count */
+    uint32_t chk;     /* context fingerprint */
+} EchoSlot;
+
+typedef struct {
+    EchoSlot *s;
+    uint32_t mask;
+} EchoFlatTable;
+
+typedef struct {
+    uint16_t *t;      /* nctx * ECHO_APM_KNOTS */
+    int nctx;
+} EchoApm;
+
+typedef struct {
+    EchoEntry *eptr[ECHO_NENTRY];
+    size_t fidx[ECHO_NFLAT];
+    EchoSlot *fsl[ECHO_NFLAT];    /* cached flat slots (predict->update) */
+    uint16_t p12[ECHO_NMODELS];
+    uint16_t p_mix12;
+    uint16_t p_int;
+#if ECHO_ST32
+    int32_t st[ECHO_NMODELS];
+#else
+    int16_t st[ECHO_NMODELS];
+#endif
+    int a1_ctx, a1_idx, a1_w;
+    int a2_ctx, a2_idx, a2_w;
+    int a3_ctx, a3_idx, a3_w;
+    int a1_off, a2_off, a3_off;
+    int mix_ctx, mstate, bitpos;
+    uint8_t mbA, mbB, mvA, mvB;       /* per-byte match cache (begin_byte) */
+    uint32_t lbA, lbB;
+} EchoBitState;
+
+typedef struct {
+    EchoEntryTable et[ECHO_NENTRY];
+    EchoFlatTable ft[ECHO_NFLAT];
+    int32_t w[ECHO_MIXCTX][ECHO_NMODELS + 1];   /* +1 bias input */
+    uint8_t prev[16];
+    uint64_t hist8;
+    uint64_t ctx_h[ECHO_NENTRY];   /* per-byte context hashes */
+
+    /* LZ match models */
+    uint8_t *hist;
+    size_t hist_len, hist_cap;
+    uint32_t *match_tab;
+    uint32_t *match_tab2;
+    uint32_t *match_tab3;
+    uint32_t match_pos;
+    uint32_t match_len;
+    int match_valid;
+    int match_agree;
+
+    uint32_t *match_tab_s;
+    uint32_t match_mask;    /* current match-table mask (grows at the gate) */
+    int match_bits;         /* current match-table bits */
+    /* Sparse match tables (nonzero cap[t] = probing map in match_map[t];
+     * indices 0..3 = match_tab, match_tab2, match_tab3, match_tab_s). */
+    void *match_map[4];
+    uint32_t match_cap[4];
+    uint32_t match_nused[4];
+    uint32_t match_pos_s;
+    uint32_t match_len_s;
+    int match_valid_s;
+    int match_agree_s;
+
+    /* Zero-run length before the next byte (capped at 15). */
+    uint32_t run_zero;
+
+    uint64_t word_hash;
+    uint32_t pos;
+    uint8_t *ind_tab;      /* order-2 context -> last byte that followed */
+    uint8_t ind_pred;
+    uint8_t sparse_any;   /* any entry table in sparse mode (begin_byte dispatch) */
+
+    EchoApm apm1;
+    EchoApm apm2;
+    EchoApm apm3;
+
+    /* Runtime profile: active model list (entry models first) and the
+     * inverse map. Both endpoints must configure the same mask. */
+    uint8_t amap[ECHO_NMODELS];
+    uint8_t apos[ECHO_NMODELS];
+    int nactive, nactive_entry;
+    uint32_t drop_mask;
+
+    /* Rolling digest of every byte pushed into the predictor. Used by the
+     * protocol to detect silent decoder divergence. */
+    uint64_t stream_digest;
+
+    EchoBitState bs;
+} EchoPredictor;
+
+typedef struct {
+    uint8_t *data;
+    size_t len, cap;
+    int bitbuf, nbits;
+} EchoBitWriter;
+
+typedef struct {
+    const uint8_t *data;
+    size_t len, pos;
+    int bitbuf, nbits;
+} EchoBitReader;
+
+typedef struct {
+    uint32_t low, high;
+    int pending;
+    EchoBitWriter bw;
+} EchoEncoder;
+
+typedef struct {
+    uint32_t low, high, code;
+    int pending;
+    EchoBitReader br;
+} EchoDecoder;
+
+extern int16_t echo_stretch_lut[ECHO_LUT_SIZE];
+extern int16_t echo_stretch_clut[ECHO_LUT_SIZE];
+extern uint16_t echo_squash_lut[2 * ECHO_LUT_OFFSET];
+extern uint16_t echo_rate_lut[ECHO_COUNT_MAX + 1];
+
+void echo_init_tables(void);
+
+void echo_predictor_init(EchoPredictor *p);
+void echo_predictor_free(EchoPredictor *p);
+/* Reset a live predictor to fresh-init state, reusing its table
+ * allocations (chk-zero dense tables / fresh sparse maps, APM and
+ * flat re-init in place).  State is identical to a fresh
+ * echo_predictor_init; the caller re-applies any runtime profile
+ * mask afterwards, exactly as after init. */
+void echo_predictor_reset(EchoPredictor *p);
+
+/* Select a runtime model profile. Must be called on both endpoints before
+ * any byte is coded. Returns 0 on success, -1 for an unknown profile. */
+int echo_predictor_set_profile(EchoPredictor *p, unsigned profile);
+/* Direct drop-mask control (used by the tuning scripts and tests). */
+void echo_predictor_set_mask(EchoPredictor *p, uint32_t drop_mask);
+uint32_t echo_predictor_drop_mask(const EchoPredictor *p);
+uint64_t echo_predictor_digest(const EchoPredictor *p);
+
+/* Phase 0: resolve the byte-context entries once per byte. */
+void echo_predictor_begin_byte(EchoPredictor *p);
+/* Phase 1: probability of bit=1 scaled by 65536. */
+uint16_t echo_predictor_predict(EchoPredictor *p, int j, uint8_t byte_so_far);
+/* Phase 2: feed the actual bit. */
+void echo_predictor_update(EchoPredictor *p, int x);
+/* Phase 3: after a full byte, advance byte history and match models. */
+void echo_predictor_push_byte(EchoPredictor *p, uint8_t b);
+
+void echo_bw_init(EchoBitWriter *bw);
+void echo_bw_free(EchoBitWriter *bw);
+void echo_bw_bit(EchoBitWriter *bw, int bit);
+void echo_bw_align(EchoBitWriter *bw);
+
+void echo_br_init(EchoBitReader *br, const uint8_t *data, size_t len);
+int echo_br_bit(EchoBitReader *br);
+
+void echo_enc_init(EchoEncoder *e);
+void echo_enc_bit(EchoEncoder *e, uint16_t p1_int, int bit);
+void echo_enc_flush(EchoEncoder *e);
+void echo_enc_free(EchoEncoder *e);
+
+void echo_dec_init(EchoDecoder *d, const uint8_t *data, size_t len);
+int echo_dec_bit(EchoDecoder *d, uint16_t p1_int);
+void echo_dec_free(EchoDecoder *d);
+
+uint8_t *echo_encode(const uint8_t *in, size_t inlen, size_t *outlen,
+                     EchoPredictor *p);
+/* Bounded encode for candidate trials: identical output to echo_encode
+ * when the coded size stays within limit; returns NULL (freeing the
+ * partial stream) as soon as the coded length exceeds limit.  The coded
+ * length grows monotonically, so an aborted trial provably cannot win. */
+uint8_t *echo_encode_limit(const uint8_t *in, size_t inlen, size_t *outlen,
+                           EchoPredictor *p, size_t limit);
+/* Continuation encode: encode a prefix without flushing, keep the
+ * encoder+predictor state alive, then finish the remaining suffix.
+ * The finished stream is byte-identical to echo_encode over the
+ * concatenated input.  *prefix_len is the exact flushed length of
+ * the prefix alone.  The predictor stays caller-owned. */
+typedef struct {
+    EchoEncoder enc;
+    EchoPredictor *pred;
+} EchoEncCont;
+EchoEncCont *echo_encode_cont_begin(const uint8_t *in, size_t n,
+                                    EchoPredictor *p, size_t *prefix_len);
+uint8_t *echo_encode_cont_finish(EchoEncCont *c, const uint8_t *in, size_t n,
+                                 size_t *outlen, size_t limit);
+void echo_encode_cont_abandon(EchoEncCont *c);
+uint8_t *echo_decode(const uint8_t *in, size_t inlen, size_t *outlen,
+                     EchoPredictor *p, size_t expected_len);
+
+#endif

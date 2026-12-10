@@ -1,0 +1,13 @@
+profile	file	raw	comp	ratio	cpu_s	wall_s	MBps_cpu	roundtrip
+tiny	telemetry.txt	177500	16380	0.092	0.571	0.743	0.311	PASS
+tiny	tele2.txt	373835	68378	0.183	1.438	2.443	0.260	PASS
+tiny	json.txt	386700	40074	0.104	1.423	2.200	0.272	PASS
+balanced	telemetry.txt	177500	15422	0.087	0.752	0.952	0.236	PASS
+balanced	tele2.txt	373835	58258	0.156	1.951	2.915	0.192	PASS
+balanced	json.txt	386700	34148	0.088	1.862	2.573	0.208	PASS
+max	telemetry.txt	177500	15274	0.086	1.066	1.789	0.167	PASS
+max	tele2.txt	373835	56316	0.151	2.400	2.712	0.156	PASS
+max	json.txt	386700	32744	0.085	2.397	2.705	0.161	PASS
+full	telemetry.txt	177500	14814	0.083	1.155	1.870	0.154	PASS
+full	tele2.txt	373835	54735	0.146	2.739	6.218	0.136	PASS
+full	json.txt	386700	31568	0.082	2.769	2.990	0.140	PASS

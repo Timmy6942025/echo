@@ -1,0 +1,36 @@
+/* Symbol renaming macros: compile echo.c a second time with the text-tuned
+ * constants under a private namespace so both predictors can coexist. */
+#define echo_br_bit txt_br_bit
+#define echo_br_init txt_br_init
+#define echo_bw_align txt_bw_align
+#define echo_bw_bit txt_bw_bit
+#define echo_bw_free txt_bw_free
+#define echo_bw_init txt_bw_init
+#define echo_dec_bit txt_dec_bit
+#define echo_dec_free txt_dec_free
+#define echo_dec_init txt_dec_init
+#define echo_decode txt_decode
+#define echo_enc_bit txt_enc_bit
+#define echo_enc_flush txt_enc_flush
+#define echo_enc_free txt_enc_free
+#define echo_enc_init txt_enc_init
+#define echo_encode txt_encode
+#define echo_encode_limit txt_encode_limit
+#define echo_init_tables txt_init_tables
+#define echo_predictor_begin_byte txt_predictor_begin_byte
+#define echo_predictor_digest txt_predictor_digest
+#define echo_predictor_drop_mask txt_predictor_drop_mask
+#define echo_predictor_free txt_predictor_free
+#define echo_predictor_init txt_predictor_init
+#define echo_predictor_predict txt_predictor_predict
+#define echo_predictor_push_byte txt_predictor_push_byte
+#define echo_predictor_set_mask txt_predictor_set_mask
+#define echo_predictor_set_profile txt_predictor_set_profile
+#define echo_predictor_update txt_predictor_update
+#define echo_rate_lut txt_rate_lut
+#define echo_squash_lut txt_squash_lut
+#define echo_stretch_lut txt_stretch_lut
+#define echo_stretch_clut txt_stretch_clut
+#define echo_encode_cont_begin txt_encode_cont_begin
+#define echo_encode_cont_finish txt_encode_cont_finish
+#define echo_encode_cont_abandon txt_encode_cont_abandon

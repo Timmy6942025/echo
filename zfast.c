@@ -1,0 +1,2016 @@
+#include <stdio.h>
+/* ZF1 lab prototype (see zfast.h).  Adapted building blocks: the
+ * canonical-Huffman length builder / bit io below mirror fastlz.c's
+ * (same codebase); the parse is an always-probe single-candidate
+ * finder (hash4 + hash8 tables + 4 reps, reps-only lazy probe,
+ * tail-only inserts) feeding a sequence store; LL/ML/OF symbols are
+ * rANS-coded (freq scale 2^12, magic-reciprocal division with a
+ * verified fallback) with extra bits in a separate forward stream. */
+#include "zfast.h"
+#include <stdlib.h>
+#ifndef ZF_BEAT2
+#define ZF_BEAT2 1
+#endif
+#ifndef ZF_SRCEND
+#define ZF_SRCEND 1
+#endif
+#ifndef ZF_PEEL8
+#define ZF_PEEL8 1
+#endif
+#ifndef ZF_LAZYEXIT2
+#define ZF_LAZYEXIT2 1
+#endif
+#ifndef ZF_LAZYEXIT2_REPS
+#define ZF_LAZYEXIT2_REPS 0
+#endif
+#ifndef ZF_DEFERC8
+#define ZF_DEFERC8 1
+#endif
+#include <string.h>
+
+static const char *g_zf_error = "ok";
+const char *ZF_error(void) { return g_zf_error; }
+
+#ifndef ZF_HB4
+#define ZF_HB4 13
+#endif
+#ifndef ZF_HB8
+#define ZF_HB8 14
+#endif
+#define ZF_MINMATCH 4
+#define ZF_MAXSYM 64
+#define RANS_SCALE 12
+#ifndef ZF_PACKDEC
+#define ZF_PACKDEC 0
+#endif
+#define RANS_L (1u << 24)
+#define LIT_MAXBITS 11
+#define LT_BITS 11
+
+typedef struct { uint32_t ll, ml, off; } ZSeq;
+
+static inline uint32_t ld32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
+static inline uint64_t ld64(const uint8_t *p) { uint64_t v; memcpy(&v, p, 8); return v; }
+static inline void st32(uint8_t *p, uint32_t v) { memcpy(p, &v, 4); }
+static inline uint32_t hash4f(uint32_t v, int bits) { return (v * 2654435761u) >> (32 - bits); }
+static inline uint32_t hash8f(uint64_t v, int bits) {
+    return (uint32_t)((v * 0x9E3779B185EBCA87ull) >> (64 - bits));
+}
+#ifndef ZF_MLENFAST
+#define ZF_MLENFAST 1
+#endif
+#ifndef ZF_MLEN4
+#define ZF_MLEN4 0
+#endif
+#ifndef ZF_MLEN4TAIL
+#define ZF_MLEN4TAIL 1
+#endif
+static __attribute__((always_inline)) inline int mlen_cap(const uint8_t *a, const uint8_t *b, int max, int cap) {
+    int lim = max < cap ? max : cap;
+    int i = 0;
+#if ZF_MLEN4
+    /* Every call site has verified a[0..4) == b[0..4) (ld32 == p4). */
+    if (lim <= 4) return lim;
+    i = 4;
+#endif
+    while (i + 8 <= lim) {
+        uint64_t x = ld64(a + i) ^ ld64(b + i);
+        if (x) return i + (int)(__builtin_ctzll(x) >> 3);
+        i += 8;
+    }
+#if ZF_MLENFAST
+    if (i < lim && lim >= 8) {
+        uint64_t x = ld64(a + lim - 8) ^ ld64(b + lim - 8);
+        if (!x) return lim;
+        return (lim - 8) + (int)(__builtin_ctzll(x) >> 3);
+    }
+#endif
+#if ZF_MLEN4TAIL
+    /* Byte tail is reached only when lim < 8 (the chunk loop and
+     * the MLENFAST last-chunk path both need lim >= 8, and the
+     * latter always returns), i.e. with i == 0.  Every call site
+     * has verified a[0..4) == b[0..4) (ld32 == p4/p41), so the
+     * first 4 bytes need no re-check. */
+    if (i == 0) i = lim < 4 ? lim : 4;
+#endif
+    while (i < lim && a[i] == b[i]) i++;
+    return i;
+}
+#ifndef ZF_FIRST8
+#define ZF_FIRST8 0
+#endif
+/* mlen_cap with the candidate's first 8 bytes already loaded (b0);
+ * identical results to mlen_cap when b0 == ld64(b). */
+static inline int mlen_capb(const uint8_t *a, const uint8_t *b, int max, int cap, uint64_t b0) {
+    int lim = max < cap ? max : cap;
+    int i = 0;
+    if (lim >= 8) {
+        uint64_t x = ld64(a) ^ b0;
+        if (x) return (int)(__builtin_ctzll(x) >> 3);
+        i = 8;
+        while (i + 8 <= lim) {
+            uint64_t x2 = ld64(a + i) ^ ld64(b + i);
+            if (x2) return i + (int)(__builtin_ctzll(x2) >> 3);
+            i += 8;
+        }
+    }
+#if ZF_MLENFAST
+    if (i < lim && lim >= 8) {
+        uint64_t x = ld64(a + lim - 8) ^ ld64(b + lim - 8);
+        if (!x) return lim;
+        return (lim - 8) + (int)(__builtin_ctzll(x) >> 3);
+    }
+#endif
+    while (i < lim && a[i] == b[i]) i++;
+    return i;
+}
+static inline int mlen_at(const uint8_t *a, const uint8_t *b, int max) {
+    int i = 0;
+    while (i + 8 <= max) {
+        uint64_t x = ld64(a + i) ^ ld64(b + i);
+        if (x) return i + (int)(__builtin_ctzll(x) >> 3);
+        i += 8;
+    }
+    while (i < max && a[i] == b[i]) i++;
+    return i;
+}
+
+/* ---- canonical Huffman (adapted from fastlz.c) ---- */
+typedef struct { uint32_t packed[256]; } HuffEnc;
+typedef struct {
+    uint16_t table[1 << LT_BITS];
+    int bits;
+} HuffDec;
+typedef struct { uint32_t w; int a, b, sym; } HNode;
+
+static void huff_lengths(const uint32_t *freq, int nsym, uint8_t *len, int maxBits) {
+    int ns = 0;
+    for (int i = 0; i < nsym; i++) if (freq[i]) ns++;
+    if (ns == 0) { memset(len, 0, nsym); return; }
+    if (ns == 1) {
+        memset(len, 0, nsym);
+        for (int i = 0; i < nsym; i++) if (freq[i]) len[i] = 1;
+        return;
+    }
+    HNode nodes[512];
+    int heap[512], heapn = 0;
+    /* Binary search over bias levels instead of linear retry: depth is
+     * monotonically non-increasing with bias, so log2(16)=4 builds suffice. */
+    int alo = 0, ahi = 16;
+    while (alo < ahi) {
+        int attempt = (alo + ahi) >> 1;
+        uint32_t bias = attempt ? (1u << (attempt - 1)) : 0;
+        int next = 0;
+        heapn = 0;
+        for (int i = 0; i < nsym; i++) if (freq[i]) {
+            nodes[next].w = freq[i] + bias;
+            nodes[next].a = nodes[next].b = -1;
+            nodes[next].sym = i;
+            heap[heapn++] = next++;
+        }
+        /* heapify by weight, then by node index for determinism */
+        for (int i = heapn / 2 - 1; i >= 0; i--) {
+            int v = heap[i];
+            int j = i;
+            while (2 * j + 1 < heapn) {
+                int c = 2 * j + 1;
+                if (c + 1 < heapn && (nodes[heap[c + 1]].w < nodes[heap[c]].w ||
+                    (nodes[heap[c + 1]].w == nodes[heap[c]].w && heap[c + 1] < heap[c]))) c++;
+                if (nodes[heap[c]].w >= nodes[v].w &&
+                    !(nodes[heap[c]].w == nodes[v].w && heap[c] < v)) break;
+                heap[j] = heap[c]; j = c;
+            }
+            heap[j] = v;
+        }
+#define POP() ({ int r = heap[0]; int x = heap[--heapn]; \
+    if (heapn) { int j = 0; while (2*j+1 < heapn) { \
+        int c = 2*j+1; \
+        if (c+1 < heapn && (nodes[heap[c+1]].w < nodes[heap[c]].w || \
+            (nodes[heap[c+1]].w == nodes[heap[c]].w && heap[c+1] < heap[c]))) c++; \
+        if (nodes[heap[c]].w >= nodes[x].w && \
+            !(nodes[heap[c]].w == nodes[x].w && heap[c] < x)) break; \
+        heap[j] = heap[c]; j = c; } heap[j] = x; } r; })
+        while (heapn > 1) {
+            int a = POP(), b = POP();
+            nodes[next].w = nodes[a].w + nodes[b].w;
+            nodes[next].a = a; nodes[next].b = b; nodes[next].sym = -1;
+            /* push */
+            int j = heapn++;
+            heap[j] = next;
+            while (j > 0) {
+                int par = (j - 1) >> 1;
+                if (nodes[heap[par]].w <= nodes[heap[j]].w &&
+                    !(nodes[heap[par]].w == nodes[heap[j]].w && heap[par] > heap[j])) break;
+                int t = heap[par]; heap[par] = heap[j]; heap[j] = t; j = par;
+            }
+            next++;
+        }
+/* POP stays defined */
+        /* compute depths by walking the tree */
+        memset(len, 0, nsym);
+        int stack[512], depth[512], sp = 0;
+        stack[sp] = heap[0]; depth[sp] = 0; sp++;
+        int maxd = 0;
+        while (sp) {
+            sp--;
+            int nd = stack[sp], d = depth[sp];
+            if (nodes[nd].sym >= 0) {
+                len[nodes[nd].sym] = (uint8_t)(d ? d : 1);
+                if (d > maxd) maxd = d;
+            } else {
+                stack[sp] = nodes[nd].a; depth[sp] = d + 1; sp++;
+                stack[sp] = nodes[nd].b; depth[sp] = d + 1; sp++;
+            }
+        }
+        if (maxd <= maxBits) { ahi = attempt; }
+        else { alo = attempt + 1; }
+    }
+    /* final build at the found bias level */
+    {
+        uint32_t bias = alo ? (1u << (alo - 1)) : 0;
+        int next = 0; heapn = 0;
+        for (int i = 0; i < nsym; i++) if (freq[i]) {
+            nodes[next].w = freq[i] + bias;
+            nodes[next].a = nodes[next].b = -1;
+            nodes[next].sym = i;
+            heap[heapn++] = next++;
+        }
+        for (int i = heapn/2-1; i>=0; i--) { /* heapify */
+            int v=heap[i],j=i;
+            while(2*j+1<heapn){int c=2*j+1;
+              if(c+1<heapn&&(nodes[heap[c+1]].w<nodes[heap[c]].w||(nodes[heap[c+1]].w==nodes[heap[c]].w&&heap[c+1]<heap[c])))c++;
+              if(nodes[heap[c]].w>=nodes[v].w&&!(nodes[heap[c]].w==nodes[v].w&&heap[c]<v))break;
+              heap[j]=heap[c];j=c;}heap[j]=v;}
+        while (heapn > 1) {
+            int a = POP(), b = POP();
+            nodes[next].w = nodes[a].w + nodes[b].w;
+            nodes[next].a = a; nodes[next].b = b; nodes[next].sym = -1;
+            int j = heapn++;
+            heap[j] = next;
+            while (j > 0) { int par = (j-1)>>1;
+              if (nodes[heap[par]].w <= nodes[heap[j]].w &&
+                  !(nodes[heap[par]].w == nodes[heap[j]].w && heap[par] > heap[j])) break;
+              int t=heap[par];heap[par]=heap[j];heap[j]=t;j=par; }
+            next++;
+        }
+        memset(len, 0, nsym);
+        int stack[512], depth[512], sp2 = 0;
+        stack[sp2] = heap[0]; depth[sp2] = 0; sp2++;
+        while (sp2) { sp2--; int nd = stack[sp2], d = depth[sp2];
+          if (nodes[nd].sym >= 0) len[nodes[nd].sym] = (uint8_t)(d ? d : 1);
+          else { stack[sp2]=nodes[nd].a; depth[sp2]=d+1; sp2++;
+                 stack[sp2]=nodes[nd].b; depth[sp2]=d+1; sp2++; }
+        }
+        return;
+    }
+    /* fallback: uniform lengths (never expected for n <= 256, maxBits >= 10) */
+    memset(len, 0, nsym);
+    int k = 1; while ((1 << k) < ns) k++;
+    for (int i = 0; i < nsym; i++) if (freq[i]) len[i] = (uint8_t)k;
+#undef POP
+}
+
+
+static inline uint32_t revbits(uint32_t v, int n) {
+    uint32_t r = 0;
+    for (int i = 0; i < n; i++) { r = (r << 1) | (v & 1u); v >>= 1; }
+    return r;
+}
+static void huff_enc_init(HuffEnc *h, const uint8_t *len, int nsym) {
+    uint16_t count[32] = {0}, next[32] = {0};
+    memset(h->packed, 0, sizeof(h->packed));
+    int maxb = 0;
+    for (int i = 0; i < nsym; i++) if (len[i]) { count[len[i]]++; if (len[i] > maxb) maxb = len[i]; }
+    uint32_t code = 0;
+    for (int b = 1; b <= maxb; b++) { next[b] = (uint16_t)code; code = (code + count[b]) << 1; }
+    for (int s = 0; s < nsym; s++) if (len[s]) {
+        uint16_t c = next[len[s]]++;
+        h->packed[s] = ((uint32_t)len[s] << 16) | revbits(c, len[s]);
+    }
+}
+static void huff_dec_init(HuffDec *h, const uint8_t *len, int nsym, int bits) {
+    h->bits = bits;
+    memset(h->table, 0, sizeof(h->table));
+    uint16_t count[32] = {0}, next[32] = {0};
+    int maxb = 0;
+    for (int i = 0; i < nsym; i++) if (len[i]) { count[len[i]]++; if (len[i] > maxb) maxb = len[i]; }
+    uint32_t code = 0;
+    for (int b = 1; b <= maxb; b++) { next[b] = (uint16_t)code; code = (code + count[b]) << 1; }
+    uint32_t tsize = 1u << bits;
+    for (int s = 0; s < nsym; s++) if (len[s] && len[s] <= bits) {
+        uint16_t c = next[len[s]]++;
+        uint32_t l = len[s], mask = (1u << l) - 1;
+        uint32_t step = 1u << l;
+        uint32_t rev = revbits(c, l);
+        uint16_t e = (uint16_t)((s << 5) | l);
+        for (uint32_t idx = rev & mask; idx < tsize; idx += step) h->table[idx] = e;
+    }
+}
+
+/* ---- bit writer / reader (adapted from fastlz.c) ---- */
+typedef struct { uint8_t *p, *end; uint64_t buf; int n; } BitW;
+static inline void bw_put(BitW *b, uint32_t v, int n) {
+    if (!n) return;
+    b->buf |= (uint64_t)v << b->n;
+    b->n += n;
+    if (b->n >= 32) {
+        if (b->p + 4 <= b->end) { st32(b->p, (uint32_t)b->buf); b->p += 4; }
+        else { for (int k = 0; k < 4 && b->p < b->end; k++) *b->p++ = (uint8_t)(b->buf >> (8 * k)); }
+        b->buf >>= 32; b->n -= 32;
+    }
+}
+static inline void bw_sym(BitW *b, const HuffEnc *h, int s) {
+    uint32_t v = h->packed[s];
+    bw_put(b, v & 0xffffu, (int)(v >> 16));
+}
+static void bw_flush(BitW *b) {
+    while (b->n > 0) {
+        if (b->p < b->end) *b->p++ = (uint8_t)b->buf;
+        b->buf >>= 8; b->n -= 8;
+    }
+}
+typedef struct { const uint8_t *p, *lim; uint64_t buf; int n; } BitR;
+static inline void br_fill(BitR *b) {
+    while (b->n < 32 && b->p + 4 <= b->lim) {
+        b->buf |= (uint64_t)ld32(b->p) << b->n; b->p += 4; b->n += 32;
+    }
+    while (b->n < 32 && b->p < b->lim) { b->buf |= (uint64_t)*b->p++ << b->n; b->n += 8; }
+}
+static inline uint32_t br_get(BitR *b, int n) {
+    if (!n) return 0;
+    if (b->n < n) br_fill(b);
+    uint32_t v = (uint32_t)(b->buf & ((n == 32) ? 0xFFFFFFFFu : ((1u << n) - 1u)));
+    b->buf >>= n; b->n -= n;
+    return v;
+}
+static inline int br_sym(BitR *b, const HuffDec *h) {
+    if (b->n < h->bits) br_fill(b);
+    uint32_t idx = (uint32_t)(b->buf & ((1u << h->bits) - 1u));
+    uint16_t e = h->table[idx];
+    int len = e & 31;
+    b->buf >>= len; b->n -= len;
+    return e >> 5;
+}
+
+/* ---- extra-bit symbol coding: sym = highbit(v)+1 (v=0 -> sym 0) ---- */
+static inline int sym_of(uint32_t v) { return v ? 32 - __builtin_clz(v) : 0; }
+static inline int sym_bits(int s) { return s ? s - 1 : 0; }
+static inline uint32_t sym_base(int s) { return s ? (1u << (s - 1)) : 0; }
+
+/* ---- geared LL/ML tables (copied from fastlz.c) ---- */
+#define ZNLL 61
+#define ZNML 52
+static const uint32_t ZLL_BASE[ZNLL + 1] = {
+    0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,
+    16,18,20,22,24,28,32,40,48,64,96,128,192,256,384,512,768,
+    1024,1536,2048,3072,4096,6144,8192,12288,16384,24576,32768,
+    49152,65536,98304,131072,262144,524288,
+    1048576,2097152,4194304,8388608,16777216,33554432,67108864,
+    134217728,268435456,536870912,1073741824,2147483648u
+};
+static const uint32_t ZML_BASE[ZNML + 1] = {
+    0,3,4,5,6,7,8,9,10,12,14,16,20,24,32,40,
+    48,64,96,128,192,256,384,512,768,1024,1536,2048,3072,4096,
+    6144,8192,12288,16384,24576,32768,49152,
+    65536,131072,262144,524288,1048576,2097152,4194304,8388608,
+    16777216,33554432,67108864,134217728,268435456,536870912,
+    1073741824,2147483648u
+};
+static uint8_t ZLL_BITS[ZNLL], ZML_BITS[ZNML];
+static int zll_sym_scan(uint32_t l) {
+    if (l >= ZLL_BASE[ZNLL]) return ZNLL - 1;
+    for (int i = 0; i < ZNLL; i++) if (l < ZLL_BASE[i + 1]) return i;
+    return ZNLL - 1;
+}
+static int zml_sym_scan(uint32_t l) {
+    if (l >= ZML_BASE[ZNML]) return ZNML - 1;
+    for (int i = 1; i < ZNML; i++) if (l < ZML_BASE[i + 1]) return i;
+    return ZNML - 1;
+}
+static uint8_t zll_lut_[1024], zml_lut_[1024];
+static inline int zll_sym(uint32_t l) {
+    return l < 1024 ? zll_lut_[l] : zll_sym_scan(l);
+}
+static inline int zml_sym(uint32_t l) {
+    return l < 1024 ? zml_lut_[l] : zml_sym_scan(l);
+}
+static void zf_init_tables(void) {
+    static int done = 0;
+    if (done) return;
+    for (int i = 0; i < ZNLL; i++) {
+        uint32_t lo = ZLL_BASE[i], hi = ZLL_BASE[i + 1];
+        if (lo >= 1024) break;
+        if (hi > 1024) hi = 1024;
+        for (uint32_t v = lo; v < hi; v++) zll_lut_[v] = (uint8_t)i;
+    }
+    for (uint32_t v = 0; v < 4 && v < 1024; v++) zml_lut_[v] = 1;
+    for (int i = 2; i < ZNML; i++) {
+        uint32_t lo = ZML_BASE[i], hi = ZML_BASE[i + 1];
+        if (lo >= 1024) break;
+        if (hi > 1024) hi = 1024;
+        for (uint32_t v = lo; v < hi; v++) zml_lut_[v] = (uint8_t)i;
+    }
+    for (int i = 0; i < ZNLL; i++) { uint32_t d = ZLL_BASE[i+1]-ZLL_BASE[i]; int b=0; while ((1u<<b)<d) b++; ZLL_BITS[i]=(uint8_t)b; }
+    for (int i = 0; i < ZNML; i++) { uint32_t d = ZML_BASE[i+1]-ZML_BASE[i]; int b=0; while ((1u<<b)<d) b++; ZML_BITS[i]=(uint8_t)b; }
+    done = 1;
+}
+
+/* ---- rANS ---- */
+typedef struct {
+    uint16_t freq[ZF_MAXSYM];
+    uint16_t cum[ZF_MAXSYM];
+    uint64_t inv[ZF_MAXSYM];
+    uint8_t symof[1 << RANS_SCALE];
+#if ZF_PACKDEC
+    uint16_t freqslot[1 << RANS_SCALE];
+    uint16_t cumslot[1 << RANS_SCALE];
+    uint32_t packtab[1 << RANS_SCALE];
+#endif
+} RansTab;
+
+static void rans_build(RansTab *t, const uint32_t *counts, int nsym) {
+    memset(t, 0, sizeof(*t));
+    uint64_t tot = 0;
+    for (int i = 0; i < nsym; i++) tot += counts[i];
+    const uint32_t T = 1u << RANS_SCALE;
+    if (!tot) { t->freq[0] = (uint16_t)T; }
+    else {
+        uint32_t sum = 0;
+        int big = 0;
+        for (int i = 0; i < nsym; i++) if (counts[i]) {
+            uint32_t f = (uint32_t)(((uint64_t)counts[i] * T) / tot);
+            if (!f) f = 1;
+            t->freq[i] = (uint16_t)f;
+            sum += f;
+            if (counts[i] > counts[big]) big = i;
+        }
+        /* adjust to exactly T on the most frequent symbol */
+        if ((int32_t)sum < (int32_t)T) t->freq[big] += (uint16_t)(T - sum);
+        else if (sum > T) t->freq[big] -= (uint16_t)(sum - T);
+    }
+    uint32_t c = 0;
+    for (int i = 0; i < nsym; i++) {
+        t->cum[i] = (uint16_t)c;
+        uint32_t f = t->freq[i];
+        if (f) t->inv[i] = (uint64_t)(((unsigned __int128)1 << 32) / f);
+        for (uint32_t k = 0; k < f; k++) t->symof[c + k] = (uint8_t)i;
+        c += f;
+    }
+#if ZF_PACKDEC
+    for (uint32_t slot = 0; slot < (1u << RANS_SCALE); slot++) {
+        uint32_t sy = t->symof[slot];
+        t->freqslot[slot] = t->freq[sy];
+        t->cumslot[slot] = t->cum[sy];
+        t->packtab[slot] = sy | ((uint32_t)t->freq[sy] << 6) | ((uint32_t)t->cum[sy] << 19);
+    }
+#endif
+}
+
+static inline uint32_t div_magic(uint32_t x, uint32_t f, uint64_t inv) {
+    /* inv = floor(2^32/f): q never exceeds x/f, and is at most one low. */
+    uint32_t q = (uint32_t)(((uint64_t)x * inv) >> 32);
+    uint32_t r = x - q * f;
+    if (__builtin_expect(r >= f, 0)) q++;
+    return q;
+}
+
+/* Encode syms[0..count) in reverse.  Emitted bytes are returned in
+ * forward decode order (collected then reversed).  Returns final state. */
+static void rans_encode2(const RansTab *t, const uint8_t *syms, size_t count,
+                         uint8_t *out, size_t *outlen,
+                         uint32_t *state0, uint32_t *state1) {
+    uint32_t x[2] = {RANS_L, RANS_L};
+    uint8_t *bp = out;
+    for (size_t i = count; i-- > 0;) {
+        int p = (int)(i & 1);
+        uint32_t s = syms[i];
+        uint32_t f = t->freq[s];
+        uint64_t thresh = (uint64_t)f << 20;
+        uint32_t xv = x[p];
+        while ((uint64_t)xv >= thresh) { *bp++ = (uint8_t)xv; xv >>= 8; }
+        uint32_t q = div_magic(xv, f, t->inv[s]);
+        uint32_t r = xv - q * f;
+        x[p] = (q << RANS_SCALE) + r + t->cum[s];
+    }
+    size_t m = (size_t)(bp - out);
+    for (size_t i = 0; i < m / 2; i++) { uint8_t tmp = out[i]; out[i] = out[m - 1 - i]; out[m - 1 - i] = tmp; }
+    *outlen = m;
+    *state0 = x[0];
+    *state1 = x[1];
+}
+
+static uint32_t rans_encode(const RansTab *t, const uint8_t *syms, size_t count,
+                            uint8_t *out, size_t *outlen) {
+    uint32_t x = RANS_L;
+    uint8_t *bp = out;
+    for (size_t i = count; i-- > 0;) {
+        uint32_t s = syms[i];
+        uint32_t f = t->freq[s];
+        uint64_t thresh = (uint64_t)f << 20;
+        while ((uint64_t)x >= thresh) { *bp++ = (uint8_t)x; x >>= 8; }
+        uint32_t q = div_magic(x, f, t->inv[s]);
+        uint32_t r = x - q * f;
+        x = (q << RANS_SCALE) + r + t->cum[s];
+    }
+    size_t m = (size_t)(bp - out);
+    for (size_t i = 0; i < m / 2; i++) { uint8_t tmp = out[i]; out[i] = out[m - 1 - i]; out[m - 1 - i] = tmp; }
+    *outlen = m;
+    return x;
+}
+
+typedef struct {
+    const uint8_t *p, *lim;
+    uint32_t x;
+} RansDec;
+static inline void rans_dec_init(RansDec *d, const uint8_t *p, size_t len, uint32_t x) {
+    d->p = p; d->lim = p + len; d->x = x;
+}
+static inline int rans_decode(RansDec *d, const RansTab *t) {
+    uint32_t x = d->x;
+    uint32_t slot = x & ((1u << RANS_SCALE) - 1u);
+    uint32_t s = t->symof[slot];
+    x = (uint32_t)t->freq[s] * (x >> RANS_SCALE) + (slot - t->cum[s]);
+    while (x < RANS_L) {
+        x = (x << 8) | (d->p < d->lim ? *d->p++ : 0);
+    }
+    d->x = x;
+    return (int)s;
+}
+
+/* ---- parse ---- */
+#ifndef ZF_LAZY_MODE
+#define ZF_LAZY_MODE 3
+#endif
+#ifndef ZF_BEAT
+#define ZF_BEAT 0
+#endif
+#ifndef ZF_INSLIMIT
+#define ZF_INSLIMIT 3
+#endif
+#ifndef ZF_INSLIMIT8
+#define ZF_INSLIMIT8 1
+#endif
+#ifndef ZF_NOSTEP
+#define ZF_NOSTEP 1
+#endif
+#ifndef ZF_STEPSHIFT
+#define ZF_STEPSHIFT 6
+#endif
+#ifndef ZF_MISSCAP
+#define ZF_MISSCAP 4096
+#endif
+#ifndef ZF_LITCTX
+#define ZF_LITCTX 0
+#endif
+/* Header v3 (ZF3): omit the last stream length (derived from the frame
+ * size), delta/bitmap rANS table descriptions with the last frequency
+ * implied, nibble-packed literal code lengths, and implied rANS states
+ * for degenerate tables.  ZF2 streams still decode through the old path. */
+#ifndef ZF_HDR3
+#define ZF_HDR3 1
+#endif
+#ifndef ZF_TIEBREAK
+#define ZF_TIEBREAK 0
+#endif
+#ifndef ZF_ROW
+#define ZF_ROW 0
+#endif
+#ifndef ZF_ROWSTEPS
+#define ZF_ROWSTEPS 8
+#endif
+#ifndef ZF_ROWPF
+#define ZF_ROWPF 1
+#endif
+#ifndef ZF_ROWGATE
+#define ZF_ROWGATE 0
+#endif
+#ifndef ZF_ROWLIT
+#define ZF_ROWLIT 0
+#endif
+#ifndef ZF_SLOT2
+#define ZF_SLOT2 0
+#endif
+#ifndef ZF_REPSEARLY
+#define ZF_REPSEARLY 0
+#endif
+#ifndef ZF_TAB8SKIP
+#define ZF_TAB8SKIP 24
+#endif
+#ifndef ZF_NOTAIL8
+#define ZF_NOTAIL8 1
+#endif
+#ifndef ZF_TAB8ALWAYS
+#define ZF_TAB8ALWAYS 0
+#endif
+#ifndef ZF_NOTAIL
+#define ZF_NOTAIL 0
+#endif
+#ifndef ZF_MLENCAP
+#define ZF_MLENCAP 65535
+#endif
+#ifndef ZF_LAZYCAPABS
+#define ZF_LAZYCAPABS 65535
+#endif
+#ifndef ZF_REPSMAIN
+#define ZF_REPSMAIN 4
+#endif
+#ifndef ZF_PREFETCH
+#define ZF_PREFETCH 0
+#endif
+#ifndef ZF_LAZYSKIPBEST
+#define ZF_LAZYSKIPBEST 16
+#endif
+#define ZF_INVALID 0xFFFFFFFFu
+static inline int find_reps_only(const uint8_t *src, size_t n, size_t pos,
+                                 const uint32_t *reps, int *repIdx, uint32_t *offOut) {
+    int best = 0;
+    uint32_t probe = ld32(src + pos);
+    int max = (int)(n - pos);
+    int nrep = (ZF_LAZY_MODE == 2) ? 1 : 4;
+    for (int r = 0; r < nrep; r++) {
+        uint32_t d = reps[r];
+        if (d == 0 || d > pos) continue;
+        if (ld32(src + pos - d) != probe) continue;
+        int l = mlen_at(src + pos, src + pos - d, max);
+        if (l > best) { best = l; *repIdx = r; *offOut = d; }
+    }
+    return best;
+}
+
+static int put_varint(uint8_t **pp, uint64_t v) {
+    uint8_t *p = *pp;
+    do {
+        uint8_t b = (uint8_t)(v & 0x7F);
+        v >>= 7;
+        if (v) b |= 0x80;
+        *p++ = b;
+    } while (v);
+    *pp = p;
+    return 0;
+}
+static int get_varint(const uint8_t *p, size_t avail, uint64_t *v, size_t *used) {
+    uint64_t x = 0;
+    int sh = 0;
+    size_t i = 0;
+    while (i < avail && i < 10) {
+        uint8_t b = p[i++];
+        x |= (uint64_t)(b & 0x7F) << sh;
+        if (!(b & 0x80)) { *v = x; *used = i; return 0; }
+        sh += 7;
+    }
+    return -1;
+}
+
+size_t ZF_compressBound(size_t n) { return n + n / 2 + n / 8 + 65536; }
+
+size_t ZF_compress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
+    g_zf_error = "ok";
+    if (!src || !dst) { g_zf_error = "null"; return 0; }
+    if (n >= 0x80000000u) { g_zf_error = "too large (lab cap 2^31)"; return 0; }
+    if (cap < ZF_compressBound(n)) { g_zf_error = "dst too small"; return 0; }
+
+    size_t seqCap = n / 4 + 8;
+    ZSeq *seqs = (ZSeq *)malloc(seqCap * sizeof(ZSeq));
+    uint32_t *tab4 = (uint32_t *)calloc((size_t)(ZF_SLOT2 ? 2 : 1) << ZF_HB4, sizeof(uint32_t));
+    uint32_t *tab8 = (uint32_t *)calloc((size_t)1 << ZF_HB8, sizeof(uint32_t));
+#if ZF_ROW
+    size_t ringSize = 4096;
+    while (ringSize < n && ringSize < (1u << 24)) ringSize <<= 1;
+    uint32_t *zprev = (uint32_t *)malloc(ringSize * sizeof(uint32_t));
+    size_t ringMask = ringSize - 1;
+    if (!zprev) { free(seqs); free(tab4); free(tab8); g_zf_error = "oom prev"; return 0; }
+#else
+    uint32_t *zprev = NULL;
+    size_t ringMask = 0;
+    (void)zprev; (void)ringMask;
+#endif
+    if (!seqs || !tab4 || !tab8) { free(seqs); free(tab4); free(tab8); free(zprev); g_zf_error = "oom"; return 0; }
+
+    zf_init_tables();
+    uint32_t reps[4] = {1, 2, 4, 8};
+    size_t ns = 0, ip = 0, anchor = 0;
+    uint32_t misses = 0;
+    while (ip + ZF_MINMATCH <= n) {
+        uint32_t p4 = ld32(src + ip);
+        int best = 0, bestRep = -1;
+        uint32_t bestOff = 0;
+        int max = (int)(n - ip);
+#if ZF_PREFETCH && !ZF_ROW && !ZF_SLOT2
+        uint32_t h4 = hash4f(p4, ZF_HB4);
+        uint32_t cand4 = tab4[h4];
+        tab4[h4] = (uint32_t)ip + 1;
+        if (cand4) __builtin_prefetch(src + cand4 - 1, 0, 0);
+#endif
+#ifndef ZF_NOREPS
+#if !ZF_FIRST8 && !ZF_BEAT && !ZF_REPSEARLY && ZF_REPSMAIN == 4
+#if ZF_BEAT2
+#define ZF_REPTEST_MAIN(RI) do { uint32_t d = reps[RI]; if (d <= ip && ld32(src + ip - d) == p4 && !(best >= ZF_MINMATCH && best < max && src[ip + best] != src[ip - d + best])) { int l = mlen_cap(src + ip, src + ip - d, max, ZF_MLENCAP); if (l > best) { best = l; bestOff = d; bestRep = RI; } } } while (0)
+#else
+#define ZF_REPTEST_MAIN(RI) do { uint32_t d = reps[RI]; if (d <= ip && ld32(src + ip - d) == p4) { int l = mlen_cap(src + ip, src + ip - d, max, ZF_MLENCAP); if (l > best) { best = l; bestOff = d; bestRep = RI; } } } while (0)
+#endif
+#if ZF_PEEL8
+#if ZF_BEAT2
+#define ZF_REPTEST_MAIN2(RI) do { uint32_t d = reps[RI]; if (ld32(src + ip - d) == p4 && !(best >= ZF_MINMATCH && best < max && src[ip + best] != src[ip - d + best])) { int l = mlen_cap(src + ip, src + ip - d, max, ZF_MLENCAP); if (l > best) { best = l; bestOff = d; bestRep = RI; } } } while (0)
+#else
+#define ZF_REPTEST_MAIN2(RI) do { uint32_t d = reps[RI]; if (ld32(src + ip - d) == p4) { int l = mlen_cap(src + ip, src + ip - d, max, ZF_MLENCAP); if (l > best) { best = l; bestOff = d; bestRep = RI; } } } while (0)
+#endif
+        if (ip < 8) { ZF_REPTEST_MAIN(0); ZF_REPTEST_MAIN(1); ZF_REPTEST_MAIN(2); ZF_REPTEST_MAIN(3); }
+        else { ZF_REPTEST_MAIN2(0); ZF_REPTEST_MAIN2(1); ZF_REPTEST_MAIN2(2); ZF_REPTEST_MAIN2(3); }
+#undef ZF_REPTEST_MAIN2
+#else
+        ZF_REPTEST_MAIN(0); ZF_REPTEST_MAIN(1); ZF_REPTEST_MAIN(2); ZF_REPTEST_MAIN(3);
+#endif
+#undef ZF_REPTEST_MAIN
+#else
+        for (int r = 0; r < ZF_REPSMAIN; r++) {
+#if ZF_REPSEARLY
+            if (r && best >= ZF_REPSEARLY) break;
+#endif
+            uint32_t d = reps[r];
+            if (d > ip) continue;
+#if ZF_FIRST8
+            uint64_t b0 = ld64(src + ip - d);
+            if ((uint32_t)b0 != p4) continue;
+#else
+            if (ld32(src + ip - d) != p4) continue;
+#endif
+#if ZF_BEAT
+            if (best >= ZF_MINMATCH && best < max && src[ip + best] != src[ip - d + best]) continue;
+#endif
+#if ZF_FIRST8
+            int l = mlen_capb(src + ip, src + ip - d, max, ZF_MLENCAP, b0);
+#else
+            int l = mlen_cap(src + ip, src + ip - d, max, ZF_MLENCAP);
+#endif
+            if (l > best) { best = l; bestOff = d; bestRep = r; }
+        }
+#endif
+#endif
+#if !(ZF_PREFETCH && !ZF_ROW && !ZF_SLOT2)
+        uint32_t h4 = hash4f(p4, ZF_HB4);
+#if ZF_SLOT2
+        uint32_t cand4 = tab4[h4 * 2];
+        uint32_t cand4b = tab4[h4 * 2 + 1];
+        if (cand4 != (uint32_t)ip + 1) { tab4[h4 * 2 + 1] = cand4; tab4[h4 * 2] = (uint32_t)ip + 1; }
+#elif ZF_ROW
+        uint32_t cand4 = tab4[h4];
+        if (cand4 != (uint32_t)ip + 1) {
+            zprev[ip & ringMask] = cand4 ? cand4 - 1 : ZF_INVALID;
+            tab4[h4] = (uint32_t)ip + 1;
+        }
+#else
+        uint32_t cand4 = tab4[h4];
+        tab4[h4] = (uint32_t)ip + 1;
+#endif
+#endif
+#ifdef ZF_NOTAB8
+        int have8 = 0;
+#else
+        int have8 = max >= 8;
+#endif
+#ifndef ZF_LAZYH8
+#define ZF_LAZYH8 0
+#endif
+#if ZF_LAZYH8
+        uint32_t h8 = 0;
+#else
+        uint32_t h8 = have8 ? hash8f(ld64(src + ip), ZF_HB8) : 0;
+#endif
+        if (best < 24) {
+#if ZF_LAZYH8
+            h8 = have8 ? hash8f(ld64(src + ip), ZF_HB8) : 0;
+#endif
+#if ZF_ROW && !ZF_ROWGATE
+            {
+                uint32_t cand = cand4 ? cand4 - 1 : ZF_INVALID;
+                int steps = 0;
+                while (cand != ZF_INVALID && steps < ZF_ROWSTEPS) {
+                    if (cand >= ip || (size_t)cand + ringMask + 1 <= ip) break;
+                    uint32_t nxt = zprev[cand & ringMask];
+#if ZF_ROWPF
+                    if (nxt != ZF_INVALID && nxt < ip) {
+                        __builtin_prefetch(src + nxt, 0, 0);
+                        __builtin_prefetch(&zprev[nxt & ringMask], 0, 0);
+                    }
+#endif
+                    if (ld32(src + cand) == p4) {
+                        int l = mlen_at(src + ip, src + cand, max);
+                        if (l > best) { best = l; bestOff = (uint32_t)(ip - cand); bestRep = -1; }
+                    }
+                    cand = nxt;
+                    steps++;
+                    if (best >= 32) break;
+                }
+            }
+#elif defined(ZF_UNUSED)
+            if (cand4) {
+                size_t q = (size_t)cand4 - 1;
+                if (ld32(src + q) == p4) {
+                    int l = mlen_cap(src + ip, src + q, max, ZF_MLENCAP);
+                    if (l > best) { best = l; bestOff = (uint32_t)(ip - q); bestRep = -1; }
+                }
+            }
+#else
+            if (cand4) {
+                size_t q = (size_t)cand4 - 1;
+#if ZF_FIRST8
+                uint64_t b0 = ld64(src + q);
+                if ((uint32_t)b0 == p4
+#else
+                if (ld32(src + q) == p4
+#endif
+#if ZF_BEAT || ZF_BEAT2
+                    && !(best >= ZF_MINMATCH && best < max && src[ip + best] != src[q + best])
+#endif
+                    ) {
+#if ZF_FIRST8
+                    int l = mlen_capb(src + ip, src + q, max, ZF_MLENCAP, b0);
+#else
+                    int l = mlen_cap(src + ip, src + q, max, ZF_MLENCAP);
+#endif
+                    if (l > best) { best = l; bestOff = (uint32_t)(ip - q); bestRep = -1; }
+#if ZF_TIEBREAK
+                    else if (l == best && bestRep >= 0 && (uint32_t)(ip - q) < bestOff) { bestOff = (uint32_t)(ip - q); bestRep = -1; }
+#endif
+                }
+            }
+#endif
+#if ZF_SLOT2
+            if (best < 24 && cand4b) {
+                size_t q = (size_t)cand4b - 1;
+                if (ld32(src + q) == p4) {
+                    int l = mlen_cap(src + ip, src + q, max, ZF_MLENCAP);
+                    if (l > best) { best = l; bestOff = (uint32_t)(ip - q); bestRep = -1; }
+                }
+            }
+#endif
+#if ZF_DEFERC8 && !ZF_TAB8ALWAYS
+            if (best < 24) {
+            uint32_t cand8 = have8 ? tab8[h8] : 0;
+            if (cand8) {
+#else
+            uint32_t cand8 = have8 ? tab8[h8] : 0;
+#if ZF_TAB8ALWAYS
+            if (cand8) {
+#else
+            if (best < 24 && cand8) {
+#endif
+#endif
+                size_t q = (size_t)cand8 - 1;
+#if ZF_FIRST8
+                uint64_t b0 = ld64(src + q);
+                if ((uint32_t)b0 == p4
+#else
+                if (ld32(src + q) == p4
+#endif
+#if ZF_BEAT || ZF_BEAT2
+                    && !(best >= ZF_MINMATCH && best < max && src[ip + best] != src[q + best])
+#endif
+                    ) {
+#if ZF_FIRST8
+                    int l = mlen_capb(src + ip, src + q, max, ZF_MLENCAP, b0);
+#else
+                    int l = mlen_cap(src + ip, src + q, max, ZF_MLENCAP);
+#endif
+                    if (l > best) { best = l; bestOff = (uint32_t)(ip - q); bestRep = -1; }
+#if ZF_TIEBREAK
+                    else if (l == best && bestRep >= 0 && (uint32_t)(ip - q) < bestOff) { bestOff = (uint32_t)(ip - q); bestRep = -1; }
+#endif
+                }
+            }
+#if ZF_DEFERC8 && !ZF_TAB8ALWAYS
+            }
+#endif
+        }
+#if ZF_ROW && ZF_ROWGATE
+        if (best < ZF_ROWGATE && cand4 && (ip - anchor) >= (size_t)ZF_ROWLIT) {
+            uint32_t cand = zprev[(cand4 - 1) & ringMask];
+            int steps = 0;
+            while (cand != ZF_INVALID && steps < ZF_ROWSTEPS) {
+                if (cand >= ip || (size_t)cand + ringMask + 1 <= ip) break;
+                uint32_t nxt = zprev[cand & ringMask];
+#if ZF_ROWPF
+                if (nxt != ZF_INVALID && nxt < ip) {
+                    __builtin_prefetch(src + nxt, 0, 0);
+                    __builtin_prefetch(&zprev[nxt & ringMask], 0, 0);
+                }
+#endif
+                if (ld32(src + cand) == p4) {
+                    int l = mlen_at(src + ip, src + cand, max);
+                    if (l > best) { best = l; bestOff = (uint32_t)(ip - cand); bestRep = -1; }
+                }
+                cand = nxt;
+                steps++;
+                if (best >= 32) break;
+            }
+        }
+#endif
+        if (have8 && best < ZF_TAB8SKIP) tab8[h8] = (uint32_t)ip + 1;
+        if (best >= ZF_MINMATCH) {
+            if (best >= ZF_MLENCAP)
+                best = mlen_at(src + ip, src + ip - bestOff, max);
+#if ZF_LAZYSKIPBEST < 1000000
+            if (best < ZF_LAZYSKIPBEST) {
+#endif
+#if ZF_LAZY_MODE == 4
+            /* partial lazy: rep0 + tab4 head only at ip+1 */
+            if (ip + 1 + ZF_MINMATCH <= n) {
+                size_t p1 = ip + 1;
+                uint32_t p41 = ld32(src + p1);
+                int best2 = 0;
+                int max2 = max - 1; /* p1 = ip+1 */
+                if (reps[0] <= p1 && ld32(src + p1 - reps[0]) == p41) {
+                    int l = mlen_at(src + p1, src + p1 - reps[0], max2);
+                    if (l > best2) best2 = l;
+                }
+                if (best2 < 24) {
+#if ZF_SLOT2
+                    uint32_t cv = tab4[hash4f(p41, ZF_HB4) * 2];
+#else
+                    uint32_t cv = tab4[hash4f(p41, ZF_HB4)];
+#endif
+                    if (cv) { size_t q = (size_t)cv - 1;
+#if ZF_FIRST8
+                        uint64_t b0 = ld64(src + q);
+                        if ((uint32_t)b0 == p41) {
+                            int l = mlen_capb(src + p1, src + q, max2, (best + 2 < ZF_LAZYCAPABS ? best + 2 : ZF_LAZYCAPABS), b0);
+#else
+                        if (ld32(src + q) == p41) {
+                            int l = mlen_cap(src + p1, src + q, max2, (best + 2 < ZF_LAZYCAPABS ? best + 2 : ZF_LAZYCAPABS));
+#endif
+                            if (l > best2) best2 = l;
+                        } }
+                }
+                if (best2 > best + 1 && best2 >= ZF_MINMATCH) { ip++; misses = 0; continue; }
+            }
+#elif ZF_LAZY_MODE == 3 || ZF_LAZY_MODE == 5
+            if (max > ZF_MINMATCH) { /* ip+1+MINMATCH <= n */
+                size_t p1 = ip + 1;
+                uint32_t p41 = ld32(src + p1);
+                int best2 = 0;
+                int max2 = max - 1; /* p1 = ip+1 */
+#if !ZF_FIRST8 && !ZF_REPSEARLY && !ZF_LAZYEXIT && ZF_LAZY_MODE == 3
+#if ZF_BEAT2
+#define ZF_REPTEST_LAZY(RI) do { uint32_t d = reps[RI]; if (d <= p1 && ld32(src + p1 - d) == p41 && !(best2 >= ZF_MINMATCH && best2 < max2 && src[p1 + best2] != src[p1 - d + best2])) { int l = mlen_cap(src + p1, src + p1 - d, max2, (best + 2 < ZF_LAZYCAPABS ? best + 2 : ZF_LAZYCAPABS)); if (l > best2) best2 = l; } } while (0)
+#else
+#define ZF_REPTEST_LAZY(RI) do { uint32_t d = reps[RI]; if (d <= p1 && ld32(src + p1 - d) == p41) { int l = mlen_cap(src + p1, src + p1 - d, max2, (best + 2 < ZF_LAZYCAPABS ? best + 2 : ZF_LAZYCAPABS)); if (l > best2) best2 = l; } } while (0)
+#endif
+#if ZF_PEEL8
+#if ZF_BEAT2
+#define ZF_REPTEST_LAZY2(RI) do { uint32_t d = reps[RI]; if (ld32(src + p1 - d) == p41 && !(best2 >= ZF_MINMATCH && best2 < max2 && src[p1 + best2] != src[p1 - d + best2])) { int l = mlen_cap(src + p1, src + p1 - d, max2, (best + 2 < ZF_LAZYCAPABS ? best + 2 : ZF_LAZYCAPABS)); if (l > best2) best2 = l; } } while (0)
+#else
+#define ZF_REPTEST_LAZY2(RI) do { uint32_t d = reps[RI]; if (ld32(src + p1 - d) == p41) { int l = mlen_cap(src + p1, src + p1 - d, max2, (best + 2 < ZF_LAZYCAPABS ? best + 2 : ZF_LAZYCAPABS)); if (l > best2) best2 = l; } } while (0)
+#endif
+#if ZF_LAZYEXIT2 && ZF_LAZYEXIT2_REPS
+                if (ip < 8) { ZF_REPTEST_LAZY(0); if (best2 <= best + 1) { ZF_REPTEST_LAZY(1); if (best2 <= best + 1) { ZF_REPTEST_LAZY(2); if (best2 <= best + 1) ZF_REPTEST_LAZY(3); } } }
+                else { ZF_REPTEST_LAZY2(0); if (best2 <= best + 1) { ZF_REPTEST_LAZY2(1); if (best2 <= best + 1) { ZF_REPTEST_LAZY2(2); if (best2 <= best + 1) ZF_REPTEST_LAZY2(3); } } }
+#else
+                if (ip < 8) { ZF_REPTEST_LAZY(0); ZF_REPTEST_LAZY(1); ZF_REPTEST_LAZY(2); ZF_REPTEST_LAZY(3); }
+                else { ZF_REPTEST_LAZY2(0); ZF_REPTEST_LAZY2(1); ZF_REPTEST_LAZY2(2); ZF_REPTEST_LAZY2(3); }
+#endif
+#undef ZF_REPTEST_LAZY2
+#else
+                ZF_REPTEST_LAZY(0); ZF_REPTEST_LAZY(1); ZF_REPTEST_LAZY(2); ZF_REPTEST_LAZY(3);
+#endif
+#undef ZF_REPTEST_LAZY
+#else
+                for (int r = 0; r < 4; r++) {
+#if ZF_REPSEARLY
+                    if (r && best2 >= ZF_REPSEARLY) break;
+#endif
+#if ZF_LAZY_MODE == 5
+                    if (r && best >= 8) break;
+#endif
+                    uint32_t d = reps[r];
+                    if (d > p1) continue;
+#if ZF_FIRST8
+                    uint64_t b0 = ld64(src + p1 - d);
+                    if ((uint32_t)b0 != p41) continue;
+                    int l = mlen_capb(src + p1, src + p1 - d, max2, (best + 2 < ZF_LAZYCAPABS ? best + 2 : ZF_LAZYCAPABS), b0);
+#else
+                    if (ld32(src + p1 - d) != p41) continue;
+                    int l = mlen_cap(src + p1, src + p1 - d, max2, (best + 2 < ZF_LAZYCAPABS ? best + 2 : ZF_LAZYCAPABS));
+#endif
+                    if (l > best2) best2 = l;
+#if ZF_LAZYEXIT
+                    if (best2 > best + 1) break;
+#endif
+                }
+#endif
+                #if ZF_LAZYEXIT || ZF_LAZYEXIT2
+                if (best2 <= best + 1 && best2 < 24) {
+#else
+                if (best2 < 24) {
+#endif
+#if ZF_SLOT2
+                    uint32_t cv = tab4[hash4f(p41, ZF_HB4) * 2];
+#else
+                    uint32_t cv = tab4[hash4f(p41, ZF_HB4)];
+#endif
+                    if (cv) { size_t q = (size_t)cv - 1;
+#if ZF_FIRST8
+                        uint64_t b0 = ld64(src + q);
+                        if ((uint32_t)b0 == p41) {
+                            int l = mlen_capb(src + p1, src + q, max2, (best + 2 < ZF_LAZYCAPABS ? best + 2 : ZF_LAZYCAPABS), b0);
+#else
+                        if (ld32(src + q) == p41) {
+                            int l = mlen_cap(src + p1, src + q, max2, (best + 2 < ZF_LAZYCAPABS ? best + 2 : ZF_LAZYCAPABS));
+#endif
+                            if (l > best2) best2 = l;
+                        } }
+#if ZF_LAZY_MODE == 5
+                    if (best < 8 && best2 < 24 && p1 + 8 <= n) {
+#else
+                    if (best2 < 24 && max2 >= 8) {
+#endif
+                        uint32_t cv8 = tab8[hash8f(ld64(src + p1), ZF_HB8)];
+                        if (cv8) { size_t q = (size_t)cv8 - 1;
+#if ZF_FIRST8
+                            uint64_t b0 = ld64(src + q);
+                            if ((uint32_t)b0 == p41) {
+                                int l = mlen_capb(src + p1, src + q, max2, (best + 2 < ZF_LAZYCAPABS ? best + 2 : ZF_LAZYCAPABS), b0);
+#else
+                            if (ld32(src + q) == p41) {
+                                int l = mlen_cap(src + p1, src + q, max2, (best + 2 < ZF_LAZYCAPABS ? best + 2 : ZF_LAZYCAPABS));
+#endif
+                                if (l > best2) best2 = l;
+                            } }
+                    }
+                }
+                if (best2 > best + 1 && best2 >= ZF_MINMATCH) { ip++; misses = 0; continue; }
+            }
+#elif ZF_LAZY_MODE != 0
+            /* lazy: reps-only probe at ip+1 */
+            if (ip + 1 + ZF_MINMATCH <= n) {
+                int ri2 = -1; uint32_t off2 = 0;
+                int len2 = find_reps_only(src, n, ip + 1, reps, &ri2, &off2);
+                if (len2 > best + 1 && len2 >= ZF_MINMATCH) { ip++; misses = 0; continue; }
+            }
+#endif
+#if ZF_LAZYSKIPBEST < 1000000
+            }
+#endif
+#ifndef ZF_INSORIG
+#define ZF_INSORIG 0
+#endif
+            size_t ip0 = ip;
+            (void)ip0;
+            /* backward extension over the literal run */
+#ifndef ZF_NOBACKEXT
+            size_t q = ip - bestOff;
+            while (ip > anchor && q > 0 && src[ip - 1] == src[q - 1]) { ip--; q--; best++; }
+#endif
+            seqs[ns].ll = (uint32_t)(ip - anchor);
+            seqs[ns].ml = (uint32_t)best;
+            seqs[ns].off = bestOff;
+            ns++;
+            if (bestRep < 0) {
+                reps[3] = reps[2]; reps[2] = reps[1]; reps[1] = reps[0]; reps[0] = bestOff;
+            } else if (bestRep > 0) {
+#if ZF_REPSMAIN <= 4
+                switch (bestRep) {
+                case 1: { uint32_t v = reps[1]; reps[1] = reps[0]; reps[0] = v; break; }
+                case 2: { uint32_t v = reps[2]; reps[2] = reps[1]; reps[1] = reps[0]; reps[0] = v; break; }
+                default: { uint32_t v = reps[3]; reps[3] = reps[2]; reps[2] = reps[1]; reps[1] = reps[0]; reps[0] = v; break; }
+                }
+#else
+                uint32_t v = reps[bestRep];
+                for (int r = bestRep; r > 0; r--) reps[r] = reps[r - 1];
+                reps[0] = v;
+#endif
+            }
+#if ZF_INSLIMIT
+            for (int k = 1; k <= ZF_INSLIMIT; k++) {
+#if ZF_INSORIG
+                size_t pos = ip0 + (size_t)k;
+#else
+                size_t pos = ip + (size_t)k;
+#endif
+                if (pos + ZF_MINMATCH <= n) {
+#if ZF_SLOT2
+                    { uint32_t hh = hash4f(ld32(src + pos), ZF_HB4) * 2;
+                      if (tab4[hh] != (uint32_t)pos + 1) { tab4[hh+1] = tab4[hh]; tab4[hh] = (uint32_t)pos + 1; } }
+#elif ZF_ROW
+                    { uint32_t hh = hash4f(ld32(src + pos), ZF_HB4);
+                      if (tab4[hh] != (uint32_t)pos + 1) {
+                          zprev[pos & ringMask] = tab4[hh] ? tab4[hh] - 1 : ZF_INVALID;
+                          tab4[hh] = (uint32_t)pos + 1;
+                      } }
+#else
+                    tab4[hash4f(ld32(src + pos), ZF_HB4)] = (uint32_t)pos + 1;
+#endif
+#if ZF_INSLIMIT8
+                    if (pos + 8 <= n) tab8[hash8f(ld64(src + pos), ZF_HB8)] = (uint32_t)pos + 1;
+#endif
+                }
+            }
+#endif
+            size_t end = ip + (size_t)best;
+            ip = end;
+            anchor = ip;
+            misses = 0;
+            /* tail inserts */
+#if ZF_NOTAIL
+            if (0)
+#endif
+            for (int k = 2; k >= 1; k--) {
+                size_t pos = end - (size_t)k;
+                if (pos + ZF_MINMATCH <= n && (size_t)k + ZF_INSLIMIT < (size_t)best) {
+#if ZF_SLOT2
+                    { uint32_t hh = hash4f(ld32(src + pos), ZF_HB4) * 2;
+                      if (tab4[hh] != (uint32_t)pos + 1) { tab4[hh+1] = tab4[hh]; tab4[hh] = (uint32_t)pos + 1; } }
+#elif ZF_ROW
+                    { uint32_t hh = hash4f(ld32(src + pos), ZF_HB4);
+                      if (tab4[hh] != (uint32_t)pos + 1) {
+                          zprev[pos & ringMask] = tab4[hh] ? tab4[hh] - 1 : ZF_INVALID;
+                          tab4[hh] = (uint32_t)pos + 1;
+                      } }
+#else
+                    tab4[hash4f(ld32(src + pos), ZF_HB4)] = (uint32_t)pos + 1;
+#endif
+#if !ZF_NOTAIL8
+                    if (pos + 8 <= n) tab8[hash8f(ld64(src + pos), ZF_HB8)] = (uint32_t)pos + 1;
+#endif
+                }
+            }
+        } else {
+#if ZF_NOSTEP
+            ip += 1;
+#else
+            ip += 1 + (misses >> ZF_STEPSHIFT);
+            if (misses < ZF_MISSCAP) misses++;
+#endif
+        }
+    }
+
+    /* counting + symbol arrays */
+    uint8_t *llSyms = (uint8_t *)malloc(ns ? ns : 1);
+    uint8_t *mlSyms = (uint8_t *)malloc(ns ? ns : 1);
+    uint8_t *ofSyms = (uint8_t *)malloc(ns ? ns : 1);
+    uint8_t *ofRk = (uint8_t *)malloc(ns ? ns : 1);
+    uint32_t llCnt[ZF_MAXSYM] = {0}, mlCnt[ZF_MAXSYM] = {0}, ofCnt[ZF_MAXSYM] = {0};
+    uint64_t sum_ml = 0;
+    uint32_t litFreq[256] = {0};
+    uint32_t litFreq0[256] = {0};
+    if (!llSyms || !mlSyms || !ofSyms || !ofRk) {
+        free(seqs); free(tab4); free(tab8); free(zprev); free(llSyms); free(mlSyms); free(ofSyms); free(ofRk);
+        g_zf_error = "oom syms"; return 0;
+    }
+    {
+        size_t pos = 0;
+        uint32_t e0 = 1, e1 = 2, e2 = 4, e3 = 8;
+        for (size_t i = 0; i < ns; i++) {
+            int s;
+            s = zll_sym(seqs[i].ll); llSyms[i] = (uint8_t)s; llCnt[s]++;
+            s = zml_sym(seqs[i].ml); mlSyms[i] = (uint8_t)s; mlCnt[s]++;
+            uint32_t offi = seqs[i].off;
+            int rk = (e0 == offi) ? 0 : (e1 == offi) ? 1 : (e2 == offi) ? 2 : -1;
+            if (rk >= 0) {
+                ofSyms[i] = 0; ofCnt[0]++; ofRk[i] = (uint8_t)rk;
+                if (rk == 1) { uint32_t v = e1; e1 = e0; e0 = v; }
+                else if (rk == 2) { uint32_t v = e2; e2 = e1; e1 = e0; e0 = v; }
+            } else {
+                s = sym_of(offi); ofSyms[i] = (uint8_t)s; ofCnt[s]++;
+                e3 = e2; e2 = e1; e1 = e0; e0 = offi;
+            }
+            if (ZF_LITCTX && i == 0) { for (uint32_t k = 0; k < seqs[i].ll; k++) litFreq0[src[pos + k]]++; }
+            else { for (uint32_t k = 0; k < seqs[i].ll; k++) litFreq[src[pos + k]]++; }
+            pos += seqs[i].ll + seqs[i].ml;
+            sum_ml += seqs[i].ml;
+        }
+        {
+            size_t tail0 = pos;
+            for (; pos < n; pos++) {
+#if ZF_LITCTX == 2
+                if (pos - tail0 >= 8192) litFreq0[src[pos]]++;
+                else
+#endif
+                litFreq[src[pos]]++;
+            }
+        }
+    }
+
+    RansTab llTab, mlTab, ofTab;
+    rans_build(&llTab, llCnt, ZF_MAXSYM);
+    rans_build(&mlTab, mlCnt, ZF_MAXSYM);
+    rans_build(&ofTab, ofCnt, ZF_MAXSYM);
+
+    uint8_t litLenArr[256];
+    huff_lengths(litFreq, 256, litLenArr, LIT_MAXBITS);
+    HuffEnc huff;
+    huff_enc_init(&huff, litLenArr, 256);
+    uint8_t litLenArr0[256];
+    HuffEnc huff0;
+    memset(&huff0, 0, sizeof(huff0));
+    if (ZF_LITCTX) {
+        huff_lengths(litFreq0, 256, litLenArr0, LIT_MAXBITS);
+        huff_enc_init(&huff0, litLenArr0, 256);
+    }
+
+    /* streams */
+    uint8_t *litBuf = (uint8_t *)malloc(n + n / 8 + 4096);
+    uint8_t *extraBuf = (uint8_t *)malloc(ns * 12 + 4096);
+    size_t ransCap = ns * 2 + 4096;
+    uint8_t *llBuf = (uint8_t *)malloc(ransCap);
+    uint8_t *mlBuf = (uint8_t *)malloc(ransCap);
+    uint8_t *ofBuf = (uint8_t *)malloc(ransCap);
+    if (!litBuf || !extraBuf || !llBuf || !mlBuf || !ofBuf) {
+        free(seqs); free(tab4); free(tab8); free(zprev); free(llSyms); free(mlSyms); free(ofSyms); free(ofRk);
+        free(litBuf); free(extraBuf); free(llBuf); free(mlBuf); free(ofBuf);
+        g_zf_error = "oom streams"; return 0;
+    }
+    size_t litLen = 0, extraLen = 0, llLen = 0, mlLen = 0, ofLen = 0;
+    uint32_t llState, mlState, ofState;
+    {
+        BitW bw; bw.p = litBuf; bw.end = litBuf + (n + n / 8 + 4096); bw.buf = 0; bw.n = 0;
+        size_t pos = 0;
+        for (size_t i = 0; i < ns; i++) {
+            const HuffEnc *he = (ZF_LITCTX && i == 0) ? &huff0 : &huff;
+            for (uint32_t k = 0; k < seqs[i].ll; k++) bw_sym(&bw, he, src[pos + k]);
+            pos += seqs[i].ll + seqs[i].ml;
+        }
+#if ZF_LITCTX == 2
+        {
+            size_t tail0 = pos;
+            for (; pos < n; pos++)
+                bw_sym(&bw, (pos - tail0 >= 8192) ? &huff0 : &huff, src[pos]);
+        }
+#else
+        for (; pos < n; pos++) bw_sym(&bw, &huff, src[pos]);
+#endif
+        bw_flush(&bw);
+        litLen = (size_t)(bw.p - litBuf);
+    }
+    {
+        BitW bw; bw.p = extraBuf; bw.end = extraBuf + (ns * 12 + 4096); bw.buf = 0; bw.n = 0;
+        for (size_t i = 0; i < ns; i++) {
+            int s = llSyms[i];
+            bw_put(&bw, seqs[i].ll - ZLL_BASE[s], ZLL_BITS[s]);
+            s = mlSyms[i];
+            bw_put(&bw, seqs[i].ml - ZML_BASE[s], ZML_BITS[s]);
+            if (ofSyms[i] == 0) {
+                bw_put(&bw, (uint32_t)ofRk[i], 2);
+            } else {
+                s = ofSyms[i];
+                bw_put(&bw, seqs[i].off - sym_base(s), sym_bits(s));
+            }
+        }
+        bw_flush(&bw);
+        extraLen = (size_t)(bw.p - extraBuf);
+    }
+    llState = rans_encode(&llTab, llSyms, ns, llBuf, &llLen);
+    mlState = rans_encode(&mlTab, mlSyms, ns, mlBuf, &mlLen);
+    ofState = rans_encode(&ofTab, ofSyms, ns, ofBuf, &ofLen);
+
+    /* header v2/v3: magic + varint lengths/count + tables + rANS states */
+    uint8_t *op = dst;
+#if ZF_HDR3
+    /* v3: the OF stream length is the remainder of the frame, table
+     * entries use delta/bitmap symbol lists with the last frequency
+     * implied, literal lengths are nibble-packed, and degenerate
+     * rANS tables imply their (unchanged) RANS_L state. */
+    memcpy(op, "ZF3\0", 4); op += 4;
+    put_varint(&op, n);
+    put_varint(&op, ns);
+    put_varint(&op, litLen);
+    put_varint(&op, extraLen);
+    put_varint(&op, llLen);
+    put_varint(&op, mlLen);
+#if ZF_TWOPASS
+    put_varint(&op, (uint64_t)n - sum_ml);
+#endif
+    {
+        const RansTab *tabs[3] = {&llTab, &mlTab, &ofTab};
+        uint32_t states3[3] = {llState, mlState, ofState};
+        int tabCnt3[3];
+        for (int t = 0; t < 3; t++) {
+            int cnt = 0;
+            for (int i = 0; i < ZF_MAXSYM; i++) if (tabs[t]->freq[i]) cnt++;
+            tabCnt3[t] = cnt;
+            *op++ = (uint8_t)cnt;
+            if (cnt == 0) continue;
+            if (cnt == 1) {
+                /* single symbol: freq is forced to 1<<RANS_SCALE and the
+                 * state stays RANS_L, so only the symbol byte is stored */
+                for (int i = 0; i < ZF_MAXSYM; i++) if (tabs[t]->freq[i]) { *op++ = (uint8_t)i; break; }
+                continue;
+            }
+            if (cnt <= 8) {
+                int prev = -1;
+                for (int i = 0; i < ZF_MAXSYM; i++) if (tabs[t]->freq[i]) {
+                    *op++ = (uint8_t)(i - prev - 1); prev = i;
+                }
+            } else {
+                uint64_t bm = 0;
+                for (int i = 0; i < ZF_MAXSYM; i++) if (tabs[t]->freq[i]) bm |= 1ull << i;
+                for (int k = 0; k < 8; k++) *op++ = (uint8_t)(bm >> (8 * k));
+            }
+            int seen = 0;
+            for (int i = 0; i < ZF_MAXSYM; i++) if (tabs[t]->freq[i]) {
+                if (++seen == cnt) break;            /* last freq implied */
+                put_varint(&op, tabs[t]->freq[i]);
+            }
+        }
+        /* literal code lengths: 0=dense nibbles, 1=bitmap+nibbles,
+         * 2=sparse (sym delta, len) pairs */
+        for (int ctx = 0; ctx < (ZF_LITCTX ? 2 : 1); ctx++) {
+            const uint8_t *lens = ctx == 0 ? litLenArr : litLenArr0;
+            int cnt = 0;
+            for (int i = 0; i < 256; i++) if (lens[i]) cnt++;
+            int cDense = (cnt == 256) ? 1 + 128 : 0x7fffffff;
+            int cBitmap = 1 + 32 + (cnt + 1) / 2;
+            int cDelta = 1 + 1 + 2 * cnt;
+            if (cDense <= cBitmap && cDense <= cDelta) {
+                *op++ = 0;
+                for (int i = 0; i < 256; i += 2) *op++ = (uint8_t)(lens[i] | (lens[i + 1] << 4));
+            } else if (cBitmap <= cDelta) {
+                *op++ = 1;
+                uint8_t bm[32];
+                memset(bm, 0, sizeof(bm));
+                for (int i = 0; i < 256; i++) if (lens[i]) bm[i >> 3] |= (uint8_t)(1u << (i & 7));
+                memcpy(op, bm, 32); op += 32;
+                int hi = 0;
+                for (int i = 0; i < 256; i++) if (lens[i]) {
+                    if (!hi) { *op = lens[i]; hi = 1; }
+                    else { *op++ |= (uint8_t)(lens[i] << 4); hi = 0; }
+                }
+                if (hi) op++;
+            } else {
+                *op++ = 2;
+                *op++ = (uint8_t)cnt;
+                int prev = -1;
+                for (int i = 0; i < 256; i++) if (lens[i]) {
+                    *op++ = (uint8_t)(i - prev - 1);
+                    *op++ = lens[i];
+                    prev = i;
+                }
+            }
+        }
+        for (int t = 0; t < 3; t++) {
+            if (tabCnt3[t] >= 2) { st32(op, states3[t]); op += 4; }
+        }
+    }
+#else
+    memcpy(op, "ZF2\0", 4); op += 4;
+    put_varint(&op, n);
+    put_varint(&op, ns);
+    put_varint(&op, litLen);
+    put_varint(&op, extraLen);
+    put_varint(&op, llLen);
+    put_varint(&op, mlLen);
+    put_varint(&op, ofLen);
+#if ZF_TWOPASS
+    put_varint(&op, (uint64_t)n - sum_ml);
+#endif
+    st32(op, llState); op += 4;
+    st32(op, mlState); op += 4;
+    st32(op, ofState); op += 4;
+    /* sparse freq tables: u16 cnt + cnt*(u8 sym, u16 freq) per stream */
+    const RansTab *tabs[3] = {&llTab, &mlTab, &ofTab};
+    for (int t = 0; t < 3; t++) {
+        int cnt = 0;
+        for (int i = 0; i < ZF_MAXSYM; i++) if (tabs[t]->freq[i]) cnt++;
+        op[0] = (uint8_t)cnt; op[1] = (uint8_t)(cnt >> 8); op += 2;
+        if (cnt == 1) {
+            /* single symbol: freq is forced to 1<<RANS_SCALE by the
+             * normalization, so only the symbol byte is stored */
+            for (int i = 0; i < ZF_MAXSYM; i++) if (tabs[t]->freq[i]) { *op++ = (uint8_t)i; break; }
+        } else {
+            for (int i = 0; i < ZF_MAXSYM; i++) if (tabs[t]->freq[i]) {
+                *op++ = (uint8_t)i;
+                op[0] = (uint8_t)tabs[t]->freq[i]; op[1] = (uint8_t)(tabs[t]->freq[i] >> 8); op += 2;
+            }
+        }
+    }
+    /* sparse literal code lengths: u16 cnt + cnt*(u8 sym, u8 len) */
+    {
+        int cnt = 0;
+        for (int i = 0; i < 256; i++) if (litLenArr[i]) cnt++;
+        op[0] = (uint8_t)cnt; op[1] = (uint8_t)(cnt >> 8); op += 2;
+        for (int i = 0; i < 256; i++) if (litLenArr[i]) { *op++ = (uint8_t)i; *op++ = litLenArr[i]; }
+    }
+    if (ZF_LITCTX) {
+        int cnt = 0;
+        for (int i = 0; i < 256; i++) if (litLenArr0[i]) cnt++;
+        op[0] = (uint8_t)cnt; op[1] = (uint8_t)(cnt >> 8); op += 2;
+        for (int i = 0; i < 256; i++) if (litLenArr0[i]) { *op++ = (uint8_t)i; *op++ = litLenArr0[i]; }
+    }
+#endif
+    memcpy(op, litBuf, litLen); op += litLen;
+    memcpy(op, extraBuf, extraLen); op += extraLen;
+    memcpy(op, llBuf, llLen); op += llLen;
+    memcpy(op, mlBuf, mlLen); op += mlLen;
+    memcpy(op, ofBuf, ofLen); op += ofLen;
+
+    free(seqs); free(tab4); free(tab8); free(zprev);
+    free(llSyms); free(mlSyms); free(ofSyms); free(ofRk);
+    free(litBuf); free(extraBuf); free(llBuf); free(mlBuf); free(ofBuf);
+    return (size_t)(op - dst);
+}
+
+static uint32_t rd32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
+
+__attribute__((noinline)) static void zf_copy_match(uint8_t *out, const uint8_t *mp,
+                                                    uint32_t ml, uint32_t off) {
+    if (off >= 16) {
+        const uint8_t *sp = mp;
+        uint8_t *dp = out;
+        uint32_t rem = ml;
+#ifndef ZF_UNROLL64
+#define ZF_UNROLL64 1
+#endif
+        while (ZF_UNROLL64 && off >= 64 && rem >= 64) {
+            uint64_t a0,a1,a2,a3,b0,b1,b2,b3;
+            memcpy(&a0, sp, 8); memcpy(&a1, sp + 8, 8);
+            memcpy(&a2, sp + 16, 8); memcpy(&a3, sp + 24, 8);
+            memcpy(&b0, sp + 32, 8); memcpy(&b1, sp + 40, 8);
+            memcpy(&b2, sp + 48, 8); memcpy(&b3, sp + 56, 8);
+            memcpy(dp, &a0, 8); memcpy(dp + 8, &a1, 8);
+            memcpy(dp + 16, &a2, 8); memcpy(dp + 24, &a3, 8);
+            memcpy(dp + 32, &b0, 8); memcpy(dp + 40, &b1, 8);
+            memcpy(dp + 48, &b2, 8); memcpy(dp + 56, &b3, 8);
+            sp += 64; dp += 64; rem -= 64;
+        }
+        while (rem >= 16) {
+            uint64_t a, b;
+            memcpy(&a, sp, 8); memcpy(&b, sp + 8, 8);
+            memcpy(dp, &a, 8); memcpy(dp + 8, &b, 8);
+            sp += 16; dp += 16; rem -= 16;
+        }
+#if ZF_TAIL8
+        if (rem >= 8) {
+            uint64_t a;
+            memcpy(&a, sp, 8); memcpy(dp, &a, 8);
+            sp += 8; dp += 8; rem -= 8;
+        }
+#endif
+#if ZF_TAILTRICK
+        if (rem && ml >= 16) {
+            const uint8_t *s2 = mp + ml - 16;
+            uint8_t *d2 = out + ml - 16;
+            uint64_t a, b;
+            memcpy(&a, s2, 8); memcpy(&b, s2 + 8, 8);
+            memcpy(d2, &a, 8); memcpy(d2 + 8, &b, 8);
+        } else
+#endif
+        while (rem) { *dp++ = *sp++; rem--; }
+    } else if (off >= 8) {
+        uint32_t k = 0;
+        while (k + 8 <= ml) { uint64_t v; memcpy(&v, mp + k, 8); memcpy(out + k, &v, 8); k += 8; }
+        while (k < ml) { out[k] = mp[k]; k++; }
+    } else if (off == 1) {
+        memset(out, mp[0], ml);
+    } else {
+        for (uint32_t k = 0; k < ml; k++) out[k] = mp[k];
+    }
+}
+
+size_t ZF_decompress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
+    g_zf_error = "ok";
+    if (!src || !dst) { g_zf_error = "null"; return 0; }
+    if (n < 8) { g_zf_error = "bad magic"; return 0; }
+    int hdr3;
+    if (memcmp(src, "ZF2\0", 4) == 0) {
+        if (n < 24) { g_zf_error = "bad magic"; return 0; }
+        hdr3 = 0;
+    } else if (memcmp(src, "ZF3\0", 4) == 0) {
+        hdr3 = 1;
+    } else { g_zf_error = "bad magic"; return 0; }
+    const uint8_t *p = src + 4;
+    uint64_t rawLen64, seqCount64, litLen64, extraLen64, llLen64, mlLen64, ofLen64 = 0, totlit64 = 0;
+    size_t used;
+    size_t havail = n - 4;
+    if (get_varint(p, havail, &rawLen64, &used)) { g_zf_error = "bad header"; return 0; }
+    p += used; havail -= used;
+    if (get_varint(p, havail, &seqCount64, &used)) { g_zf_error = "bad header"; return 0; }
+    p += used; havail -= used;
+    if (get_varint(p, havail, &litLen64, &used)) { g_zf_error = "bad header"; return 0; }
+    p += used; havail -= used;
+    if (get_varint(p, havail, &extraLen64, &used)) { g_zf_error = "bad header"; return 0; }
+    p += used; havail -= used;
+    if (get_varint(p, havail, &llLen64, &used)) { g_zf_error = "bad header"; return 0; }
+    p += used; havail -= used;
+    if (get_varint(p, havail, &mlLen64, &used)) { g_zf_error = "bad header"; return 0; }
+    p += used; havail -= used;
+    if (!hdr3) {
+        if (get_varint(p, havail, &ofLen64, &used)) { g_zf_error = "bad header"; return 0; }
+        p += used; havail -= used;
+    }
+#if ZF_TWOPASS
+    if (get_varint(p, havail, &totlit64, &used)) { g_zf_error = "bad header"; return 0; }
+    p += used; havail -= used;
+#else
+    (void)totlit64;
+#endif
+    uint32_t rawLen = (uint32_t)rawLen64, seqCount = (uint32_t)seqCount64;
+    uint32_t litLen = (uint32_t)litLen64, extraLen = (uint32_t)extraLen64;
+    uint32_t llLen = (uint32_t)llLen64, mlLen = (uint32_t)mlLen64, ofLen = (uint32_t)ofLen64;
+#if ZF_TWOPASS
+    uint32_t totlit = (uint32_t)totlit64;
+#else
+    uint32_t totlit = 0; (void)totlit;
+#endif
+    if ((size_t)rawLen > cap) { g_zf_error = "dst too small"; return 0; }
+    uint32_t llState = RANS_L, mlState = RANS_L, ofState = RANS_L;
+    if (!hdr3) {
+        if (havail < 12) { g_zf_error = "bad header"; return 0; }
+        llState = rd32(p); mlState = rd32(p + 4); ofState = rd32(p + 8);
+        p += 12; havail -= 12;
+    }
+    RansTab llTab, mlTab, ofTab;
+    RansTab *tabs[3] = {&llTab, &mlTab, &ofTab};
+    int tabCnt[3] = {0, 0, 0};
+    for (int t = 0; t < 3; t++) {
+        memset(tabs[t], 0, sizeof(RansTab));
+        if (!hdr3) {
+            if ((size_t)(src + n - p) < 2) { g_zf_error = "truncated freq"; return 0; }
+            int cnt = p[0] | (p[1] << 8); p += 2;
+            tabCnt[t] = cnt;
+            uint32_t c = 0;
+            for (int i = 0; i < cnt; i++) {
+                if ((size_t)(src + n - p) < (cnt == 1 ? 1u : 3u)) { g_zf_error = "truncated freq"; return 0; }
+                int s = *p++;
+                uint32_t f;
+                if (cnt == 1) f = 1u << RANS_SCALE;
+                else { f = p[0] | (p[1] << 8); p += 2; }
+                if (s >= ZF_MAXSYM || !f) { g_zf_error = "bad freq"; return 0; }
+                tabs[t]->freq[s] = (uint16_t)f;
+                tabs[t]->cum[s] = (uint16_t)c;
+                if (c + f > (1u << RANS_SCALE)) { g_zf_error = "freq overflow"; return 0; }
+                for (uint32_t k = 0; k < f; k++) tabs[t]->symof[c + k] = (uint8_t)s;
+                c += f;
+            }
+            if (cnt == 0) { tabs[t]->freq[0] = 1; tabs[t]->symof[0] = 0; }
+        } else {
+            if (!havail) { g_zf_error = "truncated freq"; return 0; }
+            int cnt = *p++; havail--;
+            tabCnt[t] = cnt;
+            if (cnt == 0) {
+                tabs[t]->freq[0] = 1; tabs[t]->symof[0] = 0;
+            } else if (cnt == 1) {
+                if (!havail) { g_zf_error = "truncated freq"; return 0; }
+                int s = *p++; havail--;
+                if (s >= ZF_MAXSYM) { g_zf_error = "bad freq"; return 0; }
+                tabs[t]->freq[s] = 1u << RANS_SCALE;
+                for (uint32_t k = 0; k < (1u << RANS_SCALE); k++) tabs[t]->symof[k] = (uint8_t)s;
+            } else {
+                int syms[ZF_MAXSYM];
+                int np = 0;
+                if (cnt <= 8) {
+                    int prev = -1;
+                    for (int i = 0; i < cnt; i++) {
+                        if (!havail) { g_zf_error = "truncated freq"; return 0; }
+                        int s = prev + 1 + *p++; havail--;
+                        if (s >= ZF_MAXSYM) { g_zf_error = "bad freq"; return 0; }
+                        syms[np++] = s; prev = s;
+                    }
+                } else {
+                    if (havail < 8) { g_zf_error = "truncated freq"; return 0; }
+                    uint64_t bm = 0;
+                    for (int k = 0; k < 8; k++) bm |= (uint64_t)p[k] << (8 * k);
+                    p += 8; havail -= 8;
+                    for (int i = 0; i < ZF_MAXSYM; i++) if ((bm >> i) & 1) syms[np++] = i;
+                }
+                if (np != cnt) { g_zf_error = "bad freq"; return 0; }
+                uint32_t c = 0;
+                for (int i = 0; i < np; i++) {
+                    int s = syms[i];
+                    uint32_t f;
+                    if (i == np - 1) {
+                        f = (1u << RANS_SCALE) - c;      /* last freq implied */
+                    } else {
+                        uint64_t fv;
+                        if (get_varint(p, havail, &fv, &used)) { g_zf_error = "truncated freq"; return 0; }
+                        p += used; havail -= used;
+                        f = (uint32_t)fv;
+                    }
+                    if (!f || c + f > (1u << RANS_SCALE)) { g_zf_error = "freq overflow"; return 0; }
+                    tabs[t]->freq[s] = (uint16_t)f;
+                    tabs[t]->cum[s] = (uint16_t)c;
+                    for (uint32_t k = 0; k < f; k++) tabs[t]->symof[c + k] = (uint8_t)s;
+                    c += f;
+                }
+            }
+        }
+#if ZF_PACKDEC
+        for (uint32_t slot = 0; slot < (1u << RANS_SCALE); slot++) {
+            uint32_t sy = tabs[t]->symof[slot];
+            tabs[t]->freqslot[slot] = tabs[t]->freq[sy];
+            tabs[t]->cumslot[slot] = tabs[t]->cum[sy];
+            tabs[t]->packtab[slot] = sy | ((uint32_t)tabs[t]->freq[sy] << 6) |
+                                     ((uint32_t)tabs[t]->cum[sy] << 19);
+        }
+#endif
+    }
+    uint8_t litLens[256];
+    memset(litLens, 0, sizeof(litLens));
+    if (!hdr3) {
+        if ((size_t)(src + n - p) < 2) { g_zf_error = "truncated lit table"; return 0; }
+        int cnt = p[0] | (p[1] << 8); p += 2;
+        for (int i = 0; i < cnt; i++) {
+            if ((size_t)(src + n - p) < 2) { g_zf_error = "truncated lit table"; return 0; }
+            int s = *p++, l = *p++;
+            if (s >= 256 || l == 0 || l > LIT_MAXBITS) { g_zf_error = "bad lit len"; return 0; }
+            litLens[s] = (uint8_t)l;
+        }
+    } else {
+        /* 0=dense nibbles, 1=bitmap+nibbles, 2=sparse (delta, len) */
+        if (!havail) { g_zf_error = "truncated lit table"; return 0; }
+        int mode = *p++; havail--;
+        if (mode == 0) {
+            for (int i = 0; i < 256; i += 2) {
+                if (!havail) { g_zf_error = "truncated lit table"; return 0; }
+                uint8_t v = *p++; havail--;
+                int l0 = v & 15, l1 = v >> 4;
+                if (!l0 || l0 > LIT_MAXBITS || !l1 || l1 > LIT_MAXBITS) { g_zf_error = "bad lit len"; return 0; }
+                litLens[i] = (uint8_t)l0; litLens[i + 1] = (uint8_t)l1;
+            }
+        } else if (mode == 1) {
+            uint8_t bm[32];
+            if (havail < 32) { g_zf_error = "truncated lit table"; return 0; }
+            memcpy(bm, p, 32); p += 32; havail -= 32;
+            int hi = 0; uint8_t cur = 0;
+            for (int i = 0; i < 256; i++) if ((bm[i >> 3] >> (i & 7)) & 1) {
+                int l;
+                if (!hi) {
+                    if (!havail) { g_zf_error = "truncated lit table"; return 0; }
+                    cur = *p++; havail--; l = cur & 15; hi = 1;
+                } else { l = cur >> 4; hi = 0; }
+                if (!l || l > LIT_MAXBITS) { g_zf_error = "bad lit len"; return 0; }
+                litLens[i] = (uint8_t)l;
+            }
+        } else if (mode == 2) {
+            if (!havail) { g_zf_error = "truncated lit table"; return 0; }
+            int cnt = *p++; havail--;
+            int prev = -1;
+            for (int i = 0; i < cnt; i++) {
+                if (havail < 2) { g_zf_error = "truncated lit table"; return 0; }
+                int s = prev + 1 + p[0], l = p[1];
+                p += 2; havail -= 2;
+                if (s >= 256 || l == 0 || l > LIT_MAXBITS) { g_zf_error = "bad lit len"; return 0; }
+                litLens[s] = (uint8_t)l; prev = s;
+            }
+        } else { g_zf_error = "bad lit table"; return 0; }
+    }
+    uint8_t litLens0[256];
+    memset(litLens0, 0, sizeof(litLens0));
+    HuffDec huff0;
+    if (ZF_LITCTX) {
+        if (!hdr3) {
+            if ((size_t)(src + n - p) < 2) { g_zf_error = "truncated lit0"; return 0; }
+            int cnt = p[0] | (p[1] << 8); p += 2;
+            for (int i = 0; i < cnt; i++) {
+                if ((size_t)(src + n - p) < 2) { g_zf_error = "truncated lit0"; return 0; }
+                int s = *p++, l = *p++;
+                if (s >= 256 || l == 0 || l > LIT_MAXBITS) { g_zf_error = "bad lit0 len"; return 0; }
+                litLens0[s] = (uint8_t)l;
+            }
+        } else {
+            if (!havail) { g_zf_error = "truncated lit0"; return 0; }
+            int mode = *p++; havail--;
+            if (mode == 0) {
+                for (int i = 0; i < 256; i += 2) {
+                    if (!havail) { g_zf_error = "truncated lit0"; return 0; }
+                    uint8_t v = *p++; havail--;
+                    int l0 = v & 15, l1 = v >> 4;
+                    if (!l0 || l0 > LIT_MAXBITS || !l1 || l1 > LIT_MAXBITS) { g_zf_error = "bad lit0 len"; return 0; }
+                    litLens0[i] = (uint8_t)l0; litLens0[i + 1] = (uint8_t)l1;
+                }
+            } else if (mode == 1) {
+                uint8_t bm[32];
+                if (havail < 32) { g_zf_error = "truncated lit0"; return 0; }
+                memcpy(bm, p, 32); p += 32; havail -= 32;
+                int hi = 0; uint8_t cur = 0;
+                for (int i = 0; i < 256; i++) if ((bm[i >> 3] >> (i & 7)) & 1) {
+                    int l;
+                    if (!hi) {
+                        if (!havail) { g_zf_error = "truncated lit0"; return 0; }
+                        cur = *p++; havail--; l = cur & 15; hi = 1;
+                    } else { l = cur >> 4; hi = 0; }
+                    if (!l || l > LIT_MAXBITS) { g_zf_error = "bad lit0 len"; return 0; }
+                    litLens0[i] = (uint8_t)l;
+                }
+            } else if (mode == 2) {
+                if (!havail) { g_zf_error = "truncated lit0"; return 0; }
+                int cnt = *p++; havail--;
+                int prev = -1;
+                for (int i = 0; i < cnt; i++) {
+                    if (havail < 2) { g_zf_error = "truncated lit0"; return 0; }
+                    int s = prev + 1 + p[0], l = p[1];
+                    p += 2; havail -= 2;
+                    if (s >= 256 || l == 0 || l > LIT_MAXBITS) { g_zf_error = "bad lit0 len"; return 0; }
+                    litLens0[s] = (uint8_t)l; prev = s;
+                }
+            } else { g_zf_error = "bad lit0 table"; return 0; }
+        }
+        huff_dec_init(&huff0, litLens0, 256, LT_BITS);
+    }
+    if (hdr3) {
+        uint32_t st[3] = {RANS_L, RANS_L, RANS_L};
+        for (int t = 0; t < 3; t++) {
+            if (tabCnt[t] >= 2) {
+                if (havail < 4) { g_zf_error = "bad header"; return 0; }
+                st[t] = rd32(p); p += 4; havail -= 4;
+            }
+        }
+        llState = st[0]; mlState = st[1]; ofState = st[2];
+        {
+            uint64_t sum = (uint64_t)litLen + extraLen + llLen + mlLen;
+            uint64_t hl = (uint64_t)(p - src);
+            if ((uint64_t)n < hl + sum) { g_zf_error = "truncated streams"; return 0; }
+            ofLen = (uint32_t)((uint64_t)n - hl - sum);
+        }
+    }
+    size_t hdrLen = (size_t)(p - src);
+    if (hdrLen + litLen + extraLen + llLen + mlLen + ofLen > n) {
+        g_zf_error = "truncated streams"; return 0;
+    }
+    const uint8_t *litP = p;
+    const uint8_t *extraP = litP + litLen;
+    const uint8_t *llP = extraP + extraLen;
+    const uint8_t *mlP = llP + llLen;
+    const uint8_t *ofP = mlP + mlLen;
+
+    HuffDec huff;
+    huff_dec_init(&huff, litLens, 256, LT_BITS);
+    zf_init_tables();
+    uint8_t *out = dst;
+    uint8_t *outEnd = dst + rawLen;
+    uint32_t dreps[4] = {1, 2, 4, 8};
+    /* Register-resident bit readers + rANS states for the hot loop. */
+    const uint8_t *lp = litP, *llim = litP + litLen;
+    const uint8_t *ep = extraP, *elim = extraP + extraLen;
+    const uint8_t *lrp = llP, *lrlim = llP + llLen;
+    const uint8_t *mrp = mlP, *mrlim = mlP + mlLen;
+    const uint8_t *orp = ofP, *orlim = ofP + ofLen;
+#if ZF_SRCEND
+    /* Single end-of-input bound for every stream reader: on valid
+     * streams consumption never crosses a segment boundary (the
+     * hdrLen+segments check above bounds the segments), so output is
+     * identical; on corrupt streams reads stay within the input
+     * allocation (error paths may differ, memory safety does not). */
+    {
+        const uint8_t *srcEnd = src + n;
+        llim = srcEnd; elim = srcEnd; lrlim = srcEnd; mrlim = srcEnd; orlim = srcEnd;
+    }
+#endif
+    uint64_t lbuf = 0, ebuf = 0;
+    int ln = 0, en = 0;
+    uint32_t llx = llState, mlx = mlState, ofx = ofState;
+#ifndef ZF_BLOCKDEC
+#define ZF_BLOCKDEC 0
+#endif
+#ifndef ZF_DECPF
+#define ZF_DECPF 0
+#endif
+#ifndef ZF_TAILTRICK
+#define ZF_TAILTRICK 0
+#endif
+#ifndef ZF_TAIL8
+#define ZF_TAIL8 0
+#endif
+#ifndef ZF_MLENFAST
+#define ZF_MLENFAST 1
+#endif
+#ifndef ZF_LAZYEXIT
+#define ZF_LAZYEXIT 0
+#endif
+#define ZF_REFILL_LIT do { while (ln < 32) { \
+        if (lp + 4 <= llim) { lbuf |= (uint64_t)ld32(lp) << ln; lp += 4; ln += 32; } \
+        else if (lp < llim) { lbuf |= (uint64_t)*lp++ << ln; ln += 8; } \
+        else break; } } while (0)
+#define ZF_REFILL_EXTRA do { while (en < 32) { \
+        if (ep + 4 <= elim) { ebuf |= (uint64_t)ld32(ep) << en; ep += 4; en += 32; } \
+        else if (ep < elim) { ebuf |= (uint64_t)*ep++ << en; en += 8; } \
+        else break; } } while (0)
+#define ZF_GETBITS(nb_, val_) do { \
+        if (en < (nb_)) { ZF_REFILL_EXTRA; } \
+        val_ = (uint32_t)(ebuf & (((nb_) >= 32) ? 0xFFFFFFFFu : ((1u << (nb_)) - 1u))); \
+        ebuf >>= (nb_); en -= (nb_); } while (0)
+#ifndef ZF_PACKDEC
+#define ZF_PACKDEC 0
+#endif
+#if ZF_PACKDEC
+#define ZF_RANSDEC(X_, P_, LIM_, TAB_, SYM_) do { \
+        uint32_t slot_ = (X_) & ((1u << RANS_SCALE) - 1u); \
+        uint32_t e_ = (TAB_).packtab[slot_]; \
+        uint32_t s_ = e_ & 63u; \
+        (X_) = (uint32_t)((e_ >> 6) & 8191u) * ((X_) >> RANS_SCALE) + (slot_ - (e_ >> 19)); \
+        while ((X_) < RANS_L) (X_) = ((X_) << 8) | (P_ < (LIM_) ? *(P_)++ : 0); \
+        SYM_ = (int)s_; } while (0)
+#else
+#define ZF_RANSDEC(X_, P_, LIM_, TAB_, SYM_) do { \
+        uint32_t slot_ = (X_) & ((1u << RANS_SCALE) - 1u); \
+        uint32_t s_ = (TAB_).symof[slot_]; \
+        (X_) = (uint32_t)(TAB_).freq[s_] * ((X_) >> RANS_SCALE) + (slot_ - (TAB_).cum[s_]); \
+        while ((X_) < RANS_L) (X_) = ((X_) << 8) | (P_ < (LIM_) ? *(P_)++ : 0); \
+        SYM_ = (int)s_; } while (0)
+#endif
+#ifndef ZF_TWOPASS
+#define ZF_TWOPASS 0
+#endif
+#if ZF_TWOPASS && !ZF_LITCTX
+    {
+        uint8_t *litbuf = NULL;
+        int fail = 0;
+        if (totlit > rawLen) fail = 1;
+        if (!fail) {
+            litbuf = (uint8_t *)malloc(totlit ? (size_t)totlit : 1);
+            if (!litbuf) fail = 1;
+        }
+        if (!fail) {
+            uint8_t *lw = litbuf;
+            const uint16_t *ltab = huff.table;
+            for (uint32_t k = 0; k < totlit; k++) {
+                if (ln < 11) { ZF_REFILL_LIT; }
+                uint16_t e = ltab[lbuf & ((1u << LT_BITS) - 1u)];
+                int len = e & 31;
+                *lw++ = (uint8_t)(e >> 5);
+                lbuf >>= len; ln -= len;
+            }
+        }
+        if (!fail) {
+            const uint8_t *lr = litbuf;
+            uint64_t litpos = 0;
+            for (uint32_t i = 0; i < seqCount && !fail; i++) {
+                int s, s2, s3, nb;
+                uint32_t ll, ml, off, xv;
+                ZF_RANSDEC(llx, lrp, lrlim, llTab, s);
+                ll = ZLL_BASE[s];
+                nb = ZLL_BITS[s];
+                if (nb) { ZF_GETBITS(nb, xv); ll += xv; }
+                ZF_RANSDEC(mlx, mrp, mrlim, mlTab, s2);
+                ml = ZML_BASE[s2];
+                nb = ZML_BITS[s2];
+                if (nb) { ZF_GETBITS(nb, xv); ml += xv; }
+                ZF_RANSDEC(ofx, orp, orlim, ofTab, s3);
+                if (s3 == 0) {
+                    ZF_GETBITS(2, xv);
+                    if (xv > 2) { fail = 1; break; }
+                    off = dreps[xv];
+                    uint32_t v = dreps[xv];
+                    for (uint32_t k2 = xv; k2 > 0; k2--) dreps[k2] = dreps[k2-1];
+                    dreps[0] = v;
+                } else {
+                    off = sym_base(s3);
+                    nb = sym_bits(s3);
+                    if (nb) { ZF_GETBITS(nb, xv); off += xv; }
+                    dreps[3]=dreps[2]; dreps[2]=dreps[1]; dreps[1]=dreps[0]; dreps[0]=off;
+                }
+                if (ll > (uint32_t)(outEnd - out)) { fail = 1; break; }
+                if (litpos + ll > totlit) { fail = 1; break; }
+                if (ll) memcpy(out, lr, ll);
+                lr += ll; litpos += ll; out += ll;
+                if (off == 0 || off > (uint32_t)(out - dst) || ml > (uint32_t)(outEnd - out)) { fail = 1; break; }
+                zf_copy_match(out, out - off, ml, off);
+                out += ml;
+            }
+            if (!fail) {
+                size_t rem = (size_t)(outEnd - out);
+                if (rem) {
+                    if (litpos + rem > totlit) fail = 1;
+                    else { memcpy(out, lr, rem); out = outEnd; }
+                }
+            }
+        }
+        free(litbuf);
+        if (fail) { g_zf_error = "twopass decode fail"; return 0; }
+    }
+#elif ZF_BLOCKDEC
+    {
+        struct ZBlk { uint32_t ll, ml, off; } blk[64];
+        uint32_t bi = 0;
+        while (bi < seqCount) {
+            uint32_t bn = seqCount - bi < 64 ? seqCount - bi : 64;
+            for (uint32_t j = 0; j < bn; j++) {
+                int s, s2, s3, nb;
+                uint32_t xv;
+                ZF_RANSDEC(llx, lrp, lrlim, llTab, s);
+                blk[j].ll = ZLL_BASE[s];
+                nb = ZLL_BITS[s];
+                if (nb) { ZF_GETBITS(nb, xv); blk[j].ll += xv; }
+                ZF_RANSDEC(mlx, mrp, mrlim, mlTab, s2);
+                blk[j].ml = ZML_BASE[s2];
+                nb = ZML_BITS[s2];
+                if (nb) { ZF_GETBITS(nb, xv); blk[j].ml += xv; }
+                ZF_RANSDEC(ofx, orp, orlim, ofTab, s3);
+                if (s3 == 0) {
+                    ZF_GETBITS(2, xv);
+                    if (xv > 2) { g_zf_error = "bad rep"; return 0; }
+                    blk[j].off = dreps[xv];
+                    uint32_t v = dreps[xv];
+                    for (uint32_t k2 = xv; k2 > 0; k2--) dreps[k2] = dreps[k2-1];
+                    dreps[0] = v;
+                } else {
+                    uint32_t off = sym_base(s3);
+                    nb = sym_bits(s3);
+                    if (nb) { ZF_GETBITS(nb, xv); off += xv; }
+                    blk[j].off = off;
+                    dreps[3]=dreps[2]; dreps[2]=dreps[1]; dreps[1]=dreps[0]; dreps[0]=off;
+                }
+            }
+            for (uint32_t j = 0; j < bn; j++) {
+                uint32_t ll = blk[j].ll, ml = blk[j].ml, off = blk[j].off;
+        #if ZF_DECPF
+        __builtin_prefetch(out - off, 0, 0);
+        if (ml > 64) __builtin_prefetch(out - off + 64, 0, 0);
+#endif
+        if (ll > (uint32_t)(outEnd - out)) { g_zf_error = "lit overflow"; return 0; }
+                {
+                    const HuffDec *ht = (ZF_LITCTX && (bi + j) == 0) ? &huff0 : &huff;
+                    const uint16_t *ltab = ht->table;
+                    for (uint32_t k = 0; k < ll; k++) {
+                        if (ln < 11) { ZF_REFILL_LIT; }
+                        uint16_t e = ltab[lbuf & ((1u << LT_BITS) - 1u)];
+                        int len = e & 31;
+                        *out++ = (uint8_t)(e >> 5);
+                        lbuf >>= len; ln -= len;
+                    }
+                }
+                if (off == 0 || off > (uint32_t)(out - dst) || ml > (uint32_t)(outEnd - out)) {
+                    g_zf_error = "bad match"; return 0;
+                }
+                zf_copy_match(out, out - off, ml, off);
+                out += ml;
+            }
+            bi += bn;
+        }
+    }
+#else
+    for (uint32_t i = 0; i < seqCount; i++) {
+        int s, s2, s3, nb;
+        uint32_t ll, ml, off, xv;
+        ZF_RANSDEC(llx, lrp, lrlim, llTab, s);
+        ll = ZLL_BASE[s];
+        nb = ZLL_BITS[s];
+        if (nb) { ZF_GETBITS(nb, xv); ll += xv; }
+        ZF_RANSDEC(mlx, mrp, mrlim, mlTab, s2);
+        ml = ZML_BASE[s2];
+        nb = ZML_BITS[s2];
+        if (nb) { ZF_GETBITS(nb, xv); ml += xv; }
+        ZF_RANSDEC(ofx, orp, orlim, ofTab, s3);
+        if (s3 == 0) {
+            ZF_GETBITS(2, xv);
+            if (xv > 2) { g_zf_error = "bad rep"; return 0; }
+            off = dreps[xv];
+            uint32_t v = dreps[xv];
+            for (uint32_t k2 = xv; k2 > 0; k2--) dreps[k2] = dreps[k2-1];
+            dreps[0] = v;
+        } else {
+            off = sym_base(s3);
+            nb = sym_bits(s3);
+            if (nb) { ZF_GETBITS(nb, xv); off += xv; }
+            dreps[2]=dreps[1]; dreps[1]=dreps[0]; dreps[0]=off;
+        }
+#if ZF_DECPF
+        __builtin_prefetch(out - off, 0, 0);
+        if (ml > 64) __builtin_prefetch(out - off + 64, 0, 0);
+#endif
+        if (ll > (uint32_t)(outEnd - out)) { g_zf_error = "lit overflow"; return 0; }
+        {
+            const HuffDec *ht = (ZF_LITCTX && i == 0) ? &huff0 : &huff;
+            const uint16_t *ltab = ht->table;
+            for (uint32_t k = 0; k < ll; k++) {
+                if (ln < 11) { ZF_REFILL_LIT; }
+                uint16_t e = ltab[lbuf & ((1u << LT_BITS) - 1u)];
+                int len = e & 31;
+                *out++ = (uint8_t)(e >> 5);
+                lbuf >>= len; ln -= len;
+            }
+        }
+        /* off >= 1 always (rep table entries are match offsets; for
+         * s3 >= 1 sym_base is a power of two >= 1 and xv < sym_base),
+         * so off == 0 || off > avail is exactly off - 1 >= avail
+         * (avail < 2^32), one unsigned compare instead of two. */
+        if ((uint32_t)(off - 1) >= (uint32_t)(out - dst) || ml > (uint32_t)(outEnd - out)) {
+            g_zf_error = "bad match"; return 0;
+        }
+        zf_copy_match(out, out - off, ml, off);
+        out += ml;
+    }
+#endif
+#if ZF_LITCTX == 2
+    {
+        size_t tailn = 0;
+        while (out < outEnd) {
+            const HuffDec *ht = (tailn >= 8192) ? &huff0 : &huff;
+            if (ln < 11) { ZF_REFILL_LIT; }
+            uint16_t e = ht->table[lbuf & ((1u << LT_BITS) - 1u)];
+            int len = e & 31;
+            *out++ = (uint8_t)(e >> 5);
+            lbuf >>= len; ln -= len;
+            tailn++;
+        }
+    }
+#else
+    while (out < outEnd) {
+        if (ln < 11) { ZF_REFILL_LIT; }
+        uint16_t e = huff.table[lbuf & ((1u << LT_BITS) - 1u)];
+        int len = e & 31;
+        *out++ = (uint8_t)(e >> 5);
+        lbuf >>= len; ln -= len;
+    }
+#endif
+    if (out != outEnd) { g_zf_error = "size mismatch"; return 0; }
+    return (size_t)(out - dst);
+}

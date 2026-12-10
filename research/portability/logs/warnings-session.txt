@@ -1,0 +1,4 @@
+session.c: In function ‘echo_session_recv’:
+session.c:302:22: warning: unsigned conversion from ‘int’ to ‘unsigned int’ changes value from ‘-2’ to ‘4294967294’ [-Wsign-conversion]
+  302 |             dh.flags &= ~ECHO_SFLAG_SYNC;   /* already reset above */
+      |                      ^~
