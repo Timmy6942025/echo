@@ -5488,3 +5488,8 @@ drop-one attribution shows its edge is distributed over 17 models,
 so a 3-context bridge cannot replace the mixer.  Shipped PPM is
 byte-identical with PPM_AUX=0 (verified on 6 corpora).  Patch kept
 in /tmp/lab_bym/bym_ppm_aux.patch, not integrated.
+bench_pareto.py --resume FIXED (2026-12-11): resumed rows were read
+from the CSV as strings, so the frontier printer's :.3f formats
+crashed ("Unknown format code 'f'").  Numeric fields are coerced on
+load now; a 57-min Silesia sweep that was SIGTERM'd mid-run resumes
+cleanly.

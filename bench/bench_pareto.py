@@ -93,6 +93,11 @@ def main():
     keys = ['file', 'raw', 'tool', 'size', 'enc', 'dec', 'enc_rss', 'dec_rss', 'ok']
     if args.resume and os.path.exists(args.csv):
         for r in csv.DictReader(open(args.csv)):
+            for k in ('raw', 'size', 'enc_rss', 'dec_rss'):
+                r[k] = int(float(r[k]))
+            for k in ('enc', 'dec'):
+                r[k] = float(r[k])
+            r['ok'] = r['ok'] == 'True'
             rows.append(r)
             done.add((r['file'], r['tool']))
     csv_fh = open(args.csv, 'a' if args.resume else 'w', newline='')
