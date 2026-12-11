@@ -305,6 +305,109 @@ static uint8_t *local_encode_best(const uint8_t *in, size_t inlen, size_t *outle
 }
 
 /* ------------------------------------------------------------------ */
+/* Stride-transpose codec (profile 26, `stride`).                      */
+/*                                                                     */
+/* Structured data (bitmap images, fixed-record streams) often has a   */
+/* strong period: the byte s positions back predicts the current one.  */
+/* Transposing to column-major order groups each record field together */
+/* so the byte-context models see the same field of neighbouring       */
+/* records as adjacent bytes.  The stride travels in the payload (the  */
+/* decoder never sees the original), and auto keeps the result only    */
+/* when it is strictly smaller, so every other file stays byte-identical. */
+#define STRIDE_MAX 2048u
+#define STRIDE_MIN_IN 65536u
+
+static unsigned stride_detect(const uint8_t *in, size_t n) {
+    /* Sample a window from the middle of the input: the leading bytes of
+     * sparse records are often all zero, which makes every lag look equal
+     * and hides the period. */
+    size_t samp = n < 65536 ? n : 65536;
+    const uint8_t *w = in + (n > samp ? (n / 4 < n - samp ? n / 4 : n - samp) : 0);
+    unsigned maxs = (unsigned)(samp / 4);
+    if (maxs > STRIDE_MAX) maxs = STRIDE_MAX;
+    if (maxs < 4 || samp < 1024) return 0;
+    static double e[STRIDE_MAX + 2];
+    for (unsigned s = 1; s <= maxs + 1; s++) {
+        size_t eq = 0;
+        for (size_t i = s; i < samp; i++) eq += (w[i] == w[i - s]);
+        e[s] = (double)eq / (double)(samp - s);
+    }
+    double best = 0.0;
+    unsigned best_s = 0;
+    for (unsigned s = 2; s <= maxs; s++) {
+        double nb = e[s - 1] > e[s + 1] ? e[s - 1] : e[s + 1];
+        if (e[s] >= 0.5 && e[s] - nb >= 0.05 && e[s] > best) { best = e[s]; best_s = s; }
+    }
+    return best_s;
+}
+
+static void stride_transpose(const uint8_t *in, size_t n, unsigned s, uint8_t *out) {
+    size_t o = 0;
+    for (unsigned k = 0; k < s; k++)
+        for (size_t i = k; i < n; i += s) out[o++] = in[i];
+}
+
+static void stride_untranspose(const uint8_t *in, size_t n, unsigned s, uint8_t *out) {
+    size_t o = 0;
+    for (unsigned k = 0; k < s; k++)
+        for (size_t i = k; i < n; i += s) out[i] = in[o++];
+}
+
+/* Encode `in` transposed at stride s with the MAX predictor, bounded by
+ * `bound` coded bytes.  Returns varint(stride) + CM payload, or NULL. */
+static uint8_t *stride_encode_at(const uint8_t *in, size_t inlen, unsigned s,
+                                size_t *plen, size_t bound) {
+    uint8_t *t = malloc(inlen ? inlen : 1);
+    if (!t) return NULL;
+    stride_transpose(in, inlen, s, t);
+    EchoPredictor sp;
+    echo_predictor_init(&sp);
+    size_t cl = 0;
+    uint8_t *c = echo_encode_limit(t, inlen, &cl, &sp, bound);
+    echo_predictor_free(&sp);
+    free(t);
+    if (!c) return NULL;
+    uint8_t vh[10];
+    size_t vn = put_varint(vh, s);
+    uint8_t *pay = malloc(vn + cl);
+    if (!pay) { free(c); return NULL; }
+    memcpy(pay, vh, vn);
+    memcpy(pay + vn, c, cl);
+    free(c);
+    *plen = vn + cl;
+    return pay;
+}
+
+/* Auto trial: a 64 KiB prefix test rejects most files for the cost of two
+ * short predictor runs; the full trial is bounded by the current best, so
+ * it can only replace it with something smaller. */
+static uint8_t *stride_auto_try(const uint8_t *in, size_t inlen,
+                               size_t cur_len, size_t *plen) {
+    if (inlen < STRIDE_MIN_IN) return NULL;
+    unsigned s = stride_detect(in, inlen);
+    if (!s) return NULL;
+    size_t pn = inlen < 65536 ? inlen : 65536;
+    size_t al = 0, bl = 0;
+    EchoPredictor ap, bp;
+    echo_predictor_init(&ap);
+    uint8_t *a = echo_encode(in, pn, &al, &ap);
+    echo_predictor_free(&ap);
+    if (!a) return NULL;
+    uint8_t *pt = malloc(pn);
+    if (!pt) { free(a); return NULL; }
+    stride_transpose(in, pn, s, pt);
+    echo_predictor_init(&bp);
+    uint8_t *b = echo_encode_limit(pt, pn, &bl, &bp, al);
+    echo_predictor_free(&bp);
+    free(pt);
+    free(a);
+    if (!b) return NULL;
+    free(b);
+    if (bl * 50 >= al * 49) return NULL;   /* need >= 2% on the prefix */
+    return stride_encode_at(in, inlen, s, plen, cur_len);
+}
+
+/* ------------------------------------------------------------------ */
 /* Block container: per-block codec switching (opt-in profile 22).     */
 /*                                                                     */
 /* Payload after the CLI header:                                       */
@@ -1580,6 +1683,17 @@ int main(int argc, char **argv) {
                 free(fastc);
             }
         have_encoding: ;
+            /* Stride-transpose trial: only replaces the current best when
+             * strictly smaller, so other files stay byte-identical. */
+            if (!autofast && enc && inlen >= STRIDE_MIN_IN &&
+                profile != ECHO_PROFILE_RAW) {
+                size_t sl = 0;
+                uint8_t *sp = stride_auto_try(in, inlen, enc_len, &sl);
+                if (sp && sl < enc_len) {
+                    free(enc); enc = sp; enc_len = sl;
+                    profile = ECHO_PROFILE_STRIDE; lanes = 1;
+                } else free(sp);
+            }
         } else if (profile == ECHO_PROFILE_NUMERIC) {
             enc = echo_encode_numeric_auto(in, inlen, &enc_len, &lanes);
         } else if (profile == ECHO_PROFILE_TEXT) {
@@ -1847,13 +1961,14 @@ int main(int argc, char **argv) {
         if (!msgsize) msgsize = 512;
         unsigned profile = ECHO_PROFILE_MAX;
         uint32_t sync = 0, digest = 0, fec = 0, fec_compact = 0, fec_q = 0;
-        uint32_t fecma_pm = 0; int fecma = 0, chdr = 0;
+        uint32_t fecma_pm = 0; int fecma = 0, chdr = 0, smart = 0;
         int nstreams = 4;
         for (int i = 3; i < argc; i++) {
             if (strcmp(argv[i], "fast") == 0) profile = ECHO_PROFILE_FAST;
             else if (strcmp(argv[i], "lite") == 0) profile = ECHO_PROFILE_LITE;
             else if (strcmp(argv[i], "numeric") == 0) profile = ECHO_PROFILE_NUMERIC;
             else if (strcmp(argv[i], "byte") == 0) profile = ECHO_PROFILE_BYTE;
+            else if (strcmp(argv[i], "smart") == 0) smart = 1;
             else if (strcmp(argv[i], "sync") == 0 && i + 1 < argc)
                 sync = (uint32_t)strtoul(argv[++i], NULL, 10);
             else if (strcmp(argv[i], "digest") == 0 && i + 1 < argc)
@@ -1924,6 +2039,7 @@ int main(int argc, char **argv) {
         echo_session_enc_set_fec_compact(&s, (int)fec_compact);
         echo_session_enc_set_fec_q(&s, (int)fec_q);
         echo_session_enc_set_compact_hdr(&s, chdr);
+        echo_session_enc_set_perframe(&s, smart);
         EchoBuf out; echo_buf_init(&out);
         clock_t t0 = clock();
         if (in.len == 0) {
@@ -1945,6 +2061,10 @@ int main(int argc, char **argv) {
                 "(%.3f) profile=%u fec=%u time=%.3fs\n",
                 in.len, s.frames, nstreams, out.len,
                 in.len ? (double)out.len / in.len : 0.0, profile, fec, secs);
+        if (smart)
+            fprintf(stderr, "perframe: cm=%u zfast=%u raw=%u cm-regret=%llu\n",
+                    s.pf_cm, s.pf_zf, s.pf_raw,
+                    (unsigned long long)s.pf_regret);
         echo_buf_free(&in); echo_buf_free(&out); echo_session_enc_free(&s);
         return 0;
     }
@@ -2091,7 +2211,8 @@ int main(int argc, char **argv) {
             profile == ECHO_PROFILE_BLOCK || profile == ECHO_PROFILE_ZFBLK);
         EchoPredictor p;
         if (need_predictor) echo_predictor_init(&p);
-        if (profile != ECHO_PROFILE_NUMERIC && profile != ECHO_PROFILE_RAW &&
+        if (profile != ECHO_PROFILE_STRIDE &&
+            profile != ECHO_PROFILE_NUMERIC && profile != ECHO_PROFILE_RAW &&
             profile != ECHO_PROFILE_AUTO && profile != ECHO_PROFILE_BYTE &&
             profile != ECHO_PROFILE_LZ && profile != ECHO_PROFILE_LZS && profile != ECHO_PROFILE_AUTOFAST &&
             profile != ECHO_PROFILE_LZS && profile != ECHO_PROFILE_O5 &&
@@ -2177,6 +2298,26 @@ int main(int argc, char **argv) {
             outlen = (size_t)orig;
             out = sm_decode_buf(in + hdr_len, inlen - hdr_len, &outlen, outlen);
             if (!out) { fprintf(stderr, "small decode failed\n"); return 1; }
+        } else if (profile == ECHO_PROFILE_STRIDE) {
+            uint64_t sv = 0;
+            size_t sn = 0;
+            if (get_varint(in + hdr_len, inlen - hdr_len, &sv, &sn) != 0 ||
+                sv < 2 || sv > STRIDE_MAX || sv > orig) {
+                fprintf(stderr, "bad stride frame\n");
+                return 1;
+            }
+            size_t tl = (size_t)orig;
+            uint8_t *t = echo_decode(in + hdr_len + sn, inlen - hdr_len - sn,
+                                     &tl, &p, (size_t)orig);
+            if (!t || tl != (size_t)orig) {
+                free(t);
+                fprintf(stderr, "stride decode failed\n");
+                return 1;
+            }
+            outlen = (size_t)orig;
+            out = malloc(outlen ? outlen : 1);
+            stride_untranspose(t, outlen, (unsigned)sv, out);
+            free(t);
         } else if (profile == ECHO_PROFILE_RAW) {
             outlen = (size_t)orig;
             if (outlen + hdr_len != inlen) {

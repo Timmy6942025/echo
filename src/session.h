@@ -72,6 +72,14 @@ typedef struct {
 
 typedef struct {
     EchoPredictor pred;
+    /* Per-frame selection estimator: a second CM model that sees every
+     * message (trial only) so the persistent `pred` is never mutated by
+     * a losing trial.  Allocated lazily by ..._set_perframe(). */
+    EchoPredictor trial;
+    int trial_init;
+    int perframe;               /* 1 = per-message codec selection       */
+    uint32_t pf_cm, pf_zf, pf_raw;
+    uint64_t pf_regret;         /* bytes where chosen CM > best non-CM   */
     EchoProfile wire;
     unsigned profile;
     unsigned lanes;
@@ -140,6 +148,14 @@ EchoStatus echo_session_enc_flush_parity(EchoSessionEncoder *s, EchoBuf *out);
  * instead of per-frame seq/len pairs; profile ECHO_SPROFILE_PARITY3).
  * Opt-in: receivers need a decoder that understands the format. */
 void echo_session_enc_set_fec_compact(EchoSessionEncoder *s, int on);
+
+/* Opt-in per-message codec selection.  For every message the encoder
+ * trials the session's CM profile, ZFAST and RAW and emits the smallest
+ * (ties prefer the faster decoder: RAW > ZFAST > CM).  The persistent CM
+ * predictor is only advanced by frames actually emitted as CM, so the
+ * decoder mirrors it exactly; trials run on a separate estimator model.
+ * Only meaningful with a CM base profile (MAX/FAST/LITE). */
+void echo_session_enc_set_perframe(EchoSessionEncoder *s, int on);
 
 /* Emit version-3 compact data-frame headers (varint seq/stream +
  * packed profile/lanes byte) instead of the fixed 10-byte header.

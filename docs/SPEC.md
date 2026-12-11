@@ -5241,3 +5241,34 @@ Canterbury 1.226, Silesia 1.197, repo files 1.129; best cases
 still lose (+3.9% paper4).  Tiny slices lose at every size.
 zfmax's value is only relative to zfast (-19.6%), so a
 zfmax-vs-zstd selection rule would never choose zfmax.
+Stride-transpose profile (2026-12-11, INTEGRATED, md5
+7b2bfe62): profile 26 `stride` detects a dominant period by
+equality counting on a 64 KB mid-file window, transposes to
+column-major, encodes with the MAX predictor and prefixes the
+stride as a varint (decoder un-transposes).  Auto runs a 64 KB
+prefix trial (needs 2% to continue) then a full trial bounded
+by the current best, so it can only replace with a smaller
+encoding.  Results: ptt5/pic 44,559 -> 32,562 B (-26.9%, now
+11,082 B below zstd -19), csv 199,525 -> 161,662 (-19.0%),
+telemetry -150; 60-file gate 0 regressions (56 byte-identical,
+4 smaller), 60/60 roundtrips, full nci unchanged at 1,882,203.
+make test green.  Encode cost on ptt5 1.98 -> 3.16 s (prefix +
+full trial).  Cause analysis: the residual structure in every
+classic loser lives beyond the 10-byte context horizon (spatial
+rows, 16-bit records, distant repeats); ptt5 is 216 x 2,376
+with an autocorrelation peak at lag 216 and no byte context
+spans a column, while the match layer is echo's only
+long-range view.  200-case mutation fuzz of the new decode
+path: 0 signals, 0 hangs, bad stride rejected.
+Per-frame session codec selection (2026-12-11,
+INTEGRATED, md5 21bfc1e2): `senc2 ... smart` picks RAW /
+ZFAST / CM per message, with trials on a second estimator
+model so the persistent CM model is only advanced by emitted
+CM frames (decoder mirrors exactly and dispatches per frame).
+Real LTO build: decode Ir -32.9% (mixed 512), -30.7%
+(mixed 4096), -49.3% (text+segments+random), wire size never
+grows (-0.17..-1.56%); encode ~1.7x (CM-winning messages coded
+twice); 18/18 existing streams byte-identical; 30/30 smart
+configs roundtrip; codertest/prototest/sessiontest/test.py
+pass.  Repo: mixed 400 KB input 465,856 -> 464,178 B,
+roundtrip exact, make test green.

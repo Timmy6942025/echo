@@ -2,9 +2,14 @@
 #include "numeric.h"
 #include "fb.h"
 #include "fastlz.h"
+#include "zfast.h"
 
 #include <stdlib.h>
 #include <string.h>
+
+/* CM predictor profiles (MAX/FAST/LITE); everything else on the wire is a
+ * non-CM codec whose frames must not touch the shared CM model. */
+static int cm_profile(unsigned p) { return p <= ECHO_PROFILE_LITE; }
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -114,7 +119,9 @@ static EchoStatus parse_header(const uint8_t *buf, size_t len,
         h->seq = get_u32be(buf + 2);
         h->stream = get_u16be(buf + 6);
         h->profile = buf[ECHO_SPROFILE_OFF];
-        if (h->profile > ECHO_PROFILE_LZ && h->profile != ECHO_SPROFILE_PARITY &&
+        if (h->profile > ECHO_PROFILE_LZ &&
+            h->profile != ECHO_PROFILE_ZFAST &&
+            h->profile != ECHO_SPROFILE_PARITY &&
             h->profile != ECHO_SPROFILE_PARITY3 &&
             h->profile != ECHO_SPROFILE_PARITY4)
             return ECHO_ERR_PROFILE;
@@ -136,7 +143,8 @@ static EchoStatus parse_header(const uint8_t *buf, size_t len,
         h->stream = (uint16_t)tv;
         uint8_t pb2 = buf[pos++];
         h->profile = pb2 & 31u;
-        if (h->profile > ECHO_PROFILE_LZ) return ECHO_ERR_PROFILE;
+        if (h->profile > ECHO_PROFILE_LZ && h->profile != ECHO_PROFILE_ZFAST)
+            return ECHO_ERR_PROFILE;
         h->lanes = (unsigned)((pb2 >> 5) & 3u) + 1;
     }
     if (get_varint(buf + pos, len - pos, &h->plain_len, &used)) return ECHO_ERR_TRUNCATED;
@@ -173,6 +181,10 @@ void echo_session_enc_init(EchoSessionEncoder *s, EchoProfile wire,
         echo_predictor_set_profile(&s->pred, ECHO_PROFILE_MAX);
         profile = ECHO_PROFILE_MAX;
     }
+    s->trial_init = 0;
+    s->perframe = 0;
+    s->pf_cm = s->pf_zf = s->pf_raw = 0;
+    s->pf_regret = 0;
     s->wire = wire;
     s->profile = profile;
     s->lanes = 1;
@@ -198,6 +210,10 @@ void echo_session_enc_init(EchoSessionEncoder *s, EchoProfile wire,
 
 void echo_session_enc_free(EchoSessionEncoder *s) {
     echo_predictor_free(&s->pred);
+    if (s->trial_init) {
+        echo_predictor_free(&s->trial);
+        s->trial_init = 0;
+    }
     free(s->fec_xor);
     s->fec_xor = NULL;
     free(s->fec_qxor);
@@ -304,6 +320,23 @@ void echo_session_enc_set_fec_q(EchoSessionEncoder *s, int on) {
     s->fec_q = on ? 1 : 0;
 }
 
+void echo_session_enc_set_perframe(EchoSessionEncoder *s, int on) {
+    if (on && cm_profile(s->profile)) {
+        if (!s->trial_init) {
+            echo_predictor_init(&s->trial);
+            echo_predictor_set_profile(&s->trial, s->profile);
+            s->trial_init = 1;
+        }
+        s->perframe = 1;
+    } else {
+        if (s->trial_init) {
+            echo_predictor_free(&s->trial);
+            s->trial_init = 0;
+        }
+        s->perframe = 0;
+    }
+}
+
 /* Emit the Q parity frame for the accumulated group, if any: same
  * compact-metadata layout as P but with GF(256) weighted bytes
  * (coefficient i+1 for group member i).  Does not reset fec_count;
@@ -368,13 +401,70 @@ EchoStatus echo_session_send(EchoSessionEncoder *s, uint16_t stream,
         echo_predictor_reset(&s->pred);
         if (echo_predictor_set_profile(&s->pred, s->profile) != 0)
             echo_predictor_set_profile(&s->pred, ECHO_PROFILE_MAX);
+        if (s->trial_init) {
+            echo_predictor_reset(&s->trial);
+            echo_predictor_set_profile(&s->trial, s->profile);
+        }
         s->since_sync = 0;
     }
 
     size_t clen = 0;
     unsigned lanes = 1;
+    unsigned frame_profile = s->profile;
     uint8_t *comp;
-    if (s->profile == ECHO_PROFILE_LZ) {
+    if (s->perframe && cm_profile(s->profile)) {
+        /* Smallest of CM / ZFAST / RAW; ties prefer the faster decoder
+         * (RAW, then ZFAST, then CM).  The CM trial runs on `trial` so the
+         * persistent model is only advanced by CM frames we actually
+         * emit, exactly mirroring the decoder. */
+        size_t best = len;
+        int kind = 0;              /* 0 = RAW, 1 = ZFAST, 2 = CM */
+        uint8_t *zbuf = NULL;
+        size_t zlen = 0;
+        if (len) {
+            size_t cap = ZF_compressBound(len);
+            zbuf = malloc(cap);
+            if (zbuf) {
+                zlen = ZF_compress(msg, len, zbuf, cap);
+                if (!zlen) { free(zbuf); zbuf = NULL; }
+            }
+            if (zbuf && zlen < best) { best = zlen; kind = 1; }
+        }
+        if (best > 0) {
+            size_t tlen = 0;
+            uint8_t *tbuf = echo_encode_limit(msg, len, &tlen,
+                                              &s->trial, best - 1);
+            if (tbuf) {
+                size_t cl = 0;
+                uint8_t *cbuf;
+                free(tbuf);
+                cbuf = echo_encode(msg, len, &cl, &s->pred);
+                if (!cbuf) { free(zbuf); return ECHO_ERR_RANGE; }
+                if (cl > best) s->pf_regret += cl - best;
+                comp = cbuf;
+                clen = cl;
+                kind = 2;
+            }
+        }
+        if (kind == 2) {
+            frame_profile = s->profile;
+            s->pf_cm++;
+        } else if (kind == 1) {
+            comp = zbuf;
+            clen = zlen;
+            zbuf = NULL;
+            frame_profile = ECHO_PROFILE_ZFAST;
+            s->pf_zf++;
+        } else {
+            comp = malloc(len ? len : 1);
+            if (!comp) { free(zbuf); return ECHO_ERR_RANGE; }
+            if (len) memcpy(comp, msg, len);
+            clen = len;
+            frame_profile = ECHO_PROFILE_RAW;
+            s->pf_raw++;
+        }
+        free(zbuf);
+    } else if (s->profile == ECHO_PROFILE_LZ) {
         FLZParams fp; FLZ_defaults(&fp);
         fp.hashBits = 11; fp.candidates = 4; fp.minMatch = 5;
         fp.lazy = 2; fp.reps = 8; fp.insLimit = 4; fp.hashBytes = 8;
@@ -400,14 +490,14 @@ EchoStatus echo_session_send(EchoSessionEncoder *s, uint16_t stream,
     int digest = s->digest_interval && (s->frames % s->digest_interval == 0);
     if (digest) flags |= ECHO_SFLAG_DIGEST;
 
-    if (s->chdr && s->profile <= 31) {
+    if (s->chdr && frame_profile <= 31) {
         uint8_t hdr2[2];
         hdr2[0] = ECHO_SESSION_MAGIC;
         hdr2[1] = (uint8_t)((3 << 4) | flags);
         echo_buf_append(out, hdr2, 2);
         put_varint(out, s->seq);
         put_varint(out, stream);
-        uint8_t pb2 = (uint8_t)(((lanes - 1) << 5) | (s->profile & 31u));
+        uint8_t pb2 = (uint8_t)(((lanes - 1) << 5) | (frame_profile & 31u));
         echo_buf_append(out, &pb2, 1);
     } else {
         uint8_t hdr[ECHO_SLanes_OFF + 1];
@@ -415,7 +505,7 @@ EchoStatus echo_session_send(EchoSessionEncoder *s, uint16_t stream,
         hdr[1] = (uint8_t)((ECHO_SESSION_VERSION << 4) | flags);
         put_u32be(hdr + 2, s->seq);
         put_u16be(hdr + 6, stream);
-        hdr[ECHO_SPROFILE_OFF] = (uint8_t)s->profile;
+        hdr[ECHO_SPROFILE_OFF] = (uint8_t)frame_profile;
         hdr[ECHO_SLanes_OFF] = (uint8_t)(lanes - 1);
         echo_buf_append(out, hdr, sizeof(hdr));
     }
@@ -550,8 +640,7 @@ static void clear_pending(EchoSessionDecoder *s) {
 
 static void reset_model(EchoSessionDecoder *s, unsigned profile) {
     echo_predictor_reset(&s->pred);
-    if (profile != ECHO_PROFILE_NUMERIC && profile != ECHO_PROFILE_BYTE &&
-        profile != ECHO_PROFILE_LZ)
+    if (cm_profile(profile))
         echo_predictor_set_profile(&s->pred, profile);
     s->profile = profile;
     s->lost = 0;
@@ -565,11 +654,32 @@ static EchoStatus decode_one(EchoSessionDecoder *s, const uint8_t *buf,
         reset_model(s, h->profile);
         if (was_lost) clear_pending(s);
     }
-    if (h->profile != s->profile) { s->lost = 1; return ECHO_ERR_PROFILE; }
+    /* Per-frame dispatch: the header profile selects the codec for this
+     * frame.  A CM frame may switch the predictor profile only while the
+     * model is fresh (nothing coded since the last reset), exactly like
+     * echo_encode's own pos==0 gate; otherwise the state was built under
+     * another mask and cannot be reinterpreted. */
+    if (cm_profile(h->profile) && h->profile != s->profile) {
+        if (s->pred.pos != 0) { s->lost = 1; return ECHO_ERR_PROFILE; }
+        echo_predictor_set_profile(&s->pred, h->profile);
+        s->profile = h->profile;
+    }
     size_t pos = h->payload_off;
     size_t olen = 0;
     uint8_t *plain;
-    if (h->profile == ECHO_PROFILE_LZ) {
+    if (h->profile == ECHO_PROFILE_RAW) {
+        olen = (size_t)h->plain_len;
+        if ((size_t)h->clen != olen) { s->lost = 1; return ECHO_ERR_RANGE; }
+        plain = malloc(olen ? olen : 1);
+        if (!plain) { s->lost = 1; return ECHO_ERR_RANGE; }
+        if (olen) memcpy(plain, buf + pos, olen);
+    } else if (h->profile == ECHO_PROFILE_ZFAST) {
+        olen = (size_t)h->plain_len;
+        plain = malloc(olen ? olen : 1);
+        if (!plain || ZF_decompress(buf + pos, (size_t)h->clen, plain, olen) != olen) {
+            free(plain); s->lost = 1; return ECHO_ERR_RANGE;
+        }
+    } else if (h->profile == ECHO_PROFILE_LZ) {
         olen = (size_t)h->plain_len;
         plain = malloc(olen ? olen : 1);
         if (!plain || FLZ_decompress(buf + pos, (size_t)h->clen, plain, olen) != olen) {
