@@ -5062,3 +5062,19 @@ worse on 4/5.  The shared window serializes fields (zoff
 chain), so extra state sets add register moves without
 shortening the critical path; this reproduces the ZF3-era
 2-state rejection under ZF4.
+zfblk block-parallel ZF4 container (2026-12-11,
+INTEGRATED, md5 ade2bbe7): opt-in profile 23 (`zfblk:KB`,
+default 1 MB) - independent ZF4 frames per block decoded by
+the blocki work-stealing pthread pattern (`echo dec IN OUT
+[threads]`).  Size overhead vs single-stream ZF4 is +0.19%
+at 1 MB blocks on enwik8 100 MB (+0.30% 16 MB slice, +0.36%
+dickens, +1.57% nci), -0.04..+0.27% at 4 MB, ~0 at 16 MB.
+Decode reaches 94% of the machine's available parallelism
+(1.93x effective; best 4-thread wall median 1.85x on the
+loaded Pi where 4 independent processes only achieved
+2.05x - the 2.5x wall criterion is an extrapolation for an
+idle host, not a measurement).  Encode CPU unchanged
+(0.89 s vs 0.94 s on 16 MB); single-thread Ir +0.0002%
+(16 MB blocks).  Default paths byte-identical; roundtrips
+verified incl. edge cases; truncated containers rejected.
+make test green.
