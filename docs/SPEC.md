@@ -5108,3 +5108,18 @@ shipped 3).  Also found and FIXED latent UB: on fmt-3
 streams TansEnc llE/mlE/ofE were freed uninitialized (the
 pristine source segfaults under LTO on text.txt by stack
 luck); they are now zero-initialized (no stream change).
+ZF5 literal 4-stream interleave (2026-12-11, HELD): four
+interleaved literal bitstreams (zstd HUF 4X layout) with
+branchless fixed-schedule refills and a copy-only sequence
+loop.  Pre-test: the literal loop is 5.4% of csv, 13.0% of
+text.txt, 2.8% of telemetry decode Ir, but 41.3% on natural
+English (english.txt) and owns 64% of csv / 56% of English
+mispredicts.  Result on PMU hardware cycles (taskset, 4
+interleaved A/B runs): text 0.918, english 0.928, dickens
+0.923, xml 0.955 (4-9% faster), csv/telemetry neutral; branch
+misses -15..-30%.  Ir is +2.3..3.5% (Ir mispredicts an ILP
+change) and size +26..30 B (+0.05%) from 4 stream flushes +
+header varints + padding.  Roundtrip on all Calgary/
+Canterbury/Silesia/enwik8 + edges; 1,000 UBSan + 120
+memcheck fuzz clean after fixing an OOB read on corrupt ll.
+Not integrated (small size regression; decode win is modest).
