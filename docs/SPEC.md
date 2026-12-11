@@ -5477,3 +5477,14 @@ containers roundtrip md5-exact.  Conclusion: at 1-4 MB blocks the
 CM dominates mixed data; per-block routing adds complexity without
 a Pareto win.  (Patch kept in /tmp/lab_route/block-routing.patch,
 not integrated.)
+Byte-level mixed model: PPM + match/word/sparse (2026-12-11, HELD -
+not zero-regression): match model alone takes text 54,928 -> 42,798
+(CM 42,355), enwik8_8m -0.45%, dickens -0.7%, but regresses
+telemetry +0.2%, json +1.1%, webster +0.4% and costs +21% decode Ir;
+the combined M+W+S (goal config) is worse than M alone on prose and
++46% Ir at ~0.6 MB/s.  Goal check: within 10% of CM only on
+text/telemetry/binary, not csv (+16.4%) or json (+22.0%).  CM
+drop-one attribution shows its edge is distributed over 17 models,
+so a 3-context bridge cannot replace the mixer.  Shipped PPM is
+byte-identical with PPM_AUX=0 (verified on 6 corpora).  Patch kept
+in /tmp/lab_bym/bym_ppm_aux.patch, not integrated.
