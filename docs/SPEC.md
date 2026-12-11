@@ -5503,3 +5503,7 @@ roundtrip) and no duplicate keys, so the re-measured aggregates
 (-20.8%, -12.8%, -8.7%) rest on verified decodes.  Also confirmed the
 Makefile stale-profile fix end-to-end: the cli.c compile that failed
 earlier now succeeds with -Wno-error=coverage-mismatch.
+bench_scorecard.py FIXED (2026-12-11): it spawned "./bench_inproc.sh"
+from the cwd, which broke when the repo was restructured into
+bench/ (FileNotFoundError from the repo root).  The path is now
+resolved relative to the script's own directory.

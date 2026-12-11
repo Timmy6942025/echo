@@ -22,6 +22,8 @@ SPEED = ["text.txt", "telemetry.txt", "csv.txt", "source.txt", "binary.bin"]
 
 results = []
 
+BENCH = os.path.dirname(os.path.abspath(__file__))
+
 
 def run(cmd, **kw):
     return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **kw)
@@ -224,7 +226,7 @@ def main():
     for f in SPEED:
         if not os.path.exists(f):
             continue
-        out = run(["./bench_inproc.sh", f, "31"]).stdout.decode()
+        out = run([os.path.join(BENCH, "bench_inproc.sh"), f, "31"]).stdout.decode()
         vals = {}
         for key in ["turbo-enc", "zstd1-enc", "turbo-dec", "zstd1-dec"]:
             m = re.search(key + r"\s+median=\s*([0-9.]+)", out)
