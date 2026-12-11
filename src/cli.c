@@ -6,6 +6,7 @@
 #include "fastlz.h"
 #include "turbo.h"
 #include "zfast.h"
+#include "zfca.h"
 #include "pturbo.h"
 #include "plz.h"
 #include "pecho.h"
@@ -1018,6 +1019,7 @@ int main(int argc, char **argv) {
             else if (strcmp(argv[4], "inl") == 0) profile = 15u;
             else if (strcmp(argv[4], "turbo") == 0) profile = 16u;
             else if (strcmp(argv[4], "zfast") == 0) profile = ECHO_PROFILE_ZFAST;
+            else if (strcmp(argv[4], "zfca") == 0) profile = ECHO_PROFILE_ZFCA;
             else if (strcmp(argv[4], "bcj") == 0) { profile = ECHO_PROFILE_AUTO; bcj_mode = 1; }
             else if (strcmp(argv[4], "maxbcj") == 0) { profile = ECHO_PROFILE_MAX; bcj_mode = 2; }
             else if (strcmp(argv[4], "zfastbcj") == 0) { profile = ECHO_PROFILE_ZFAST; bcj_mode = 2; }
@@ -1081,6 +1083,7 @@ int main(int argc, char **argv) {
             profile == ECHO_PROFILE_LZS || profile == ECHO_PROFILE_LZSF ||
             profile == ECHO_PROFILE_ADLZ || profile == 14u || profile == 15u ||
             profile == 16u || profile == ECHO_PROFILE_ZFAST || profile == ECHO_PROFILE_ZF4 ||
+            profile == ECHO_PROFILE_ZFCA ||
             profile == ECHO_PROFILE_O5 || profile == ECHO_PROFILE_AUTO ||
             profile == ECHO_PROFILE_SMALL ||
             profile == ECHO_PROFILE_AUTOFAST || profile == ECHO_PROFILE_LOCAL ||
@@ -1102,6 +1105,7 @@ int main(int argc, char **argv) {
             profile != 15u &&
             profile != 16u &&
             profile != ECHO_PROFILE_ZFAST && profile != ECHO_PROFILE_ZF4 &&
+            profile != ECHO_PROFILE_ZFCA &&
             profile != ECHO_PROFILE_BLOCK && profile != ECHO_PROFILE_ZFBLK &&
             echo_predictor_set_profile(&p, profile) != 0) {
             fprintf(stderr, "unknown profile %u\n", profile);
@@ -1162,6 +1166,12 @@ int main(int argc, char **argv) {
         } else if (profile == ECHO_PROFILE_ZF4) {
             uint8_t *dst = malloc(ZF_compressBound(inlen));
             size_t dl = ZF_compress_fmt(in, inlen, dst, ZF_compressBound(inlen), 4);
+            LZ_OR_RAW(dl, dst);
+        } else if (profile == ECHO_PROFILE_ZFCA) {
+            /* ca256: cache-aware MAXDEC match finder + ZF4 entropy layer. */
+            uint8_t *dst = malloc(ZFCA_compressBound(inlen));
+            size_t dl = ZFCA_compress_fmt(in, inlen, dst,
+                                         ZFCA_compressBound(inlen), 4);
             LZ_OR_RAW(dl, dst);
         } else if (profile == ECHO_PROFILE_ADLZ) {
             FLZParams prm;
@@ -2271,6 +2281,7 @@ int main(int argc, char **argv) {
             profile == ECHO_PROFILE_LOCAL ||
             profile == 14u || profile == 15u || profile == 16u ||
             profile == ECHO_PROFILE_ZFAST || profile == ECHO_PROFILE_ZF4 ||
+            profile == ECHO_PROFILE_ZFCA ||
             profile == ECHO_PROFILE_BLOCK || profile == ECHO_PROFILE_ZFBLK);
         EchoPredictor p;
         if (need_predictor) echo_predictor_init(&p);
@@ -2290,6 +2301,7 @@ int main(int argc, char **argv) {
             profile != 15u &&
             profile != 16u &&
             profile != ECHO_PROFILE_ZFAST && profile != ECHO_PROFILE_ZF4 &&
+            profile != ECHO_PROFILE_ZFCA &&
             profile != ECHO_PROFILE_BLOCK && profile != ECHO_PROFILE_ZFBLK &&
             echo_predictor_set_profile(&p, profile) != 0) {
             fprintf(stderr, "unknown profile %u\n", profile);
@@ -2322,6 +2334,13 @@ int main(int argc, char **argv) {
             out = malloc(outlen ? outlen : 1);
             if (ZF_decompress(in + hdr_len, inlen - hdr_len, out, outlen) != outlen) {
                 fprintf(stderr, "zfast decode failed: %s\n", ZF_error());
+                return 1;
+            }
+        } else if (profile == ECHO_PROFILE_ZFCA) {
+            outlen = (size_t)orig;
+            out = malloc(outlen ? outlen : 1);
+            if (ZFCA_decompress(in + hdr_len, inlen - hdr_len, out, outlen) != outlen) {
+                fprintf(stderr, "zfca decode failed: %s\n", ZFCA_error());
                 return 1;
             }
         } else if (profile == 14u || profile == 15u || profile == ECHO_PROFILE_LZ || profile == ECHO_PROFILE_LZS ||

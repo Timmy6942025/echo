@@ -6,12 +6,12 @@ LDFLAGS ?= -s
 
 all: echo echo_text
 
-echo: echo.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o bcj.o
+echo: echo.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS) -lpthread
 	-strip --strip-section-headers $@ 2>/dev/null
 
 # Text-tuned build: smaller mixer, slower counter decay, shorter match scan.
-echo_text: echo_text.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o bcj.o
+echo_text: echo_text.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS) -lpthread
 	-strip --strip-section-headers $@ 2>/dev/null
 
@@ -54,6 +54,17 @@ turbo.o: $(SRC)/turbo.c $(SRC)/turbo.h
 
 zfast.o: $(SRC)/zfast.c $(SRC)/zfast.h
 	$(CC) $(CFLAGS) -c -o $@ $(SRC)/zfast.c
+
+# Cache-aware MAXDEC ("ca256"): same source as zfast.o, compiled under a
+# private namespace with the held MAXDEC search gates plus a 256 KiB
+# LLC-bounded row walk, associativity guard and next-row prefetch.
+ZFCA_CONF := -DZF_ROW=1 -DZF_ROWSTEPS=256 -DZF_LAZY_FULL=1 -DZF_LAZY_DEPTH=3 \
+             -DZF_HB4=18 -DZF_HB8=16 -DZF_INSLIMIT=6 -DZF_PROBEGATE=1000000 \
+             -DZF_ROWBREAK=4096 -DZF_TAB8SKIP=1000000 -DZF_NOTAIL8=0 \
+             -DZF_ROWWIN=262144 -DZF_ROWASSOC=16 -DZF_ROWPF_SRC=3
+
+zfca.o: $(SRC)/zfast.c $(SRC)/zfast.h $(SRC)/zfca.h $(SRC)/zfca_rename.h
+	$(CC) $(CFLAGS) -include zfca_rename.h $(ZFCA_CONF) -c -o $@ $(SRC)/zfast.c
 
 pturbo.o: $(SRC)/pturbo.c $(SRC)/pturbo.h $(SRC)/turbo.h
 	$(CC) $(CFLAGS) -c -o $@ $(SRC)/pturbo.c

@@ -5315,3 +5315,15 @@ byte-identical; 30 Calgary+Canterbury files roundtrip.
 STATUS: the patch is in src/zfast.c but no CLI profile selects
 the ca256 config yet - wiring (a zfca profile/object with the
 MAXDEC+ROWWIN flags) is the remaining step before it ships.
+zfca profile 28 (2026-12-11, INTEGRATED, md5 1ad53a6e): wires
+the cache-aware zfmax-lite "ca256" config (MAXDEC + ZF_ROWWIN=
+262144, ZF_ROWASSOC=16, ZF_ROWPF_SRC=3) as a selectable profile
+via a separate zfca.o object (zfca_rename.h).  Size reproduces
+exactly: -13.84% vs zf4 (enwik8m 2,828,773 B; 41-file landscape
+218,000,857 -> 64,915,073 B, 41/41 roundtrips), all 26 existing
+profiles byte-identical, make test green.  Real-build decode CPU
+is ~1.28-1.38x zf4 (the earlier 1.04x estimate did not
+reproduce: zfca is instruction-cheaper, 165.0M vs 189.4M Ir on
+dickens, but 57% more D1 misses - stall-bound), and ~0.95x the
+default ZF3 zfast.  A legitimate opt-in middle tier: much smaller
+than zf4, decodes far faster than the CM.
