@@ -5514,3 +5514,16 @@ throughput dimensions still win (bulk encode/decode 5/5 corpora);
 absolute throughput is load-depressed (4 threads 555/155 MB/s vs
 1,093/388 idle).  This RSS loss is exactly the target of the
 running small-input memory experiment.
+Semi-static CM with shipped tables for LARGE files (2026-12-11,
+REJECTED): lookup-only decode with zstd-packed 8-bit tables on 16 MB
+blocks.  Best points per slice are +37.3% (dickens) to +62.7%
+(enwik8 8 MB) above CM max in size, at 0.40-0.49 MB/s decode - both
+the <=CM+2% and >=20 MB/s gates fail by wide margins.  The MDL
+parameter term DOES flip sign at large N (packed table ~4.5-5.5
+bits/informative entry vs 1-9 bits adaptation regret; table 9-14%
+of the stream at best points), but the total code length never does:
+the rate gap is per-byte and grows with N.  Oracle-parameter KT
+bounds show the gap is model-class (adaptive mixer, match model,
+count confidence), not table cost.  Decode is memory-bound even
+with one order-2 table: 576 Ir/B (16 LL misses/byte) - 20 MB/s
+would need <=60 Ir/B.  No integration.
