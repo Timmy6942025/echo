@@ -1,0 +1,11 @@
+*.o
+*.gcda
+*.gcno
+echo
+echo_text
+codertest
+prototest
+sessiontest
+bcjtest
+socks_cli
+*.enc
