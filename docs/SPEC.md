@@ -5527,3 +5527,15 @@ bounds show the gap is model-class (adaptive mixer, match model,
 count confidence), not table cost.  Decode is memory-bound even
 with one order-2 table: 576 Ir/B (16 LL misses/byte) - 20 MB/s
 would need <=60 Ir/B.  No integration.
+ZF6 middle-family probe: LZMA-class range-coded LZ with context
+literals + repeat offsets (2026-12-11, REJECTED on the pre-registered
+size gate): decode median 23.0 MB/s (gate >=20 PASS - it does fill
+the empty 5-50 MB/s band) and -7.2% vs zfca in aggregate, but only
+1/20 files beat zstd -19 (needed 15/20; +5.4% overall), and 23 MB/s
+is far from the 50 MB/s alternative arm.  Not falsified (decode
+>=10, smaller than zfca on 20/20).  Ablations: rep offsets worth
+0.83%, order-2 literals strictly worse (+1.81%).  84.2 Ir/B vs
+zfca's 20.0 - instruction-bound in the serial range decoder.
+Patch kept in /tmp/lab_zf6/zf6.patch, not integrated.  With this
+FAIL the 5-50 MB/s middle-family band is closed (per the synthesis
+plan): no further codec families.
