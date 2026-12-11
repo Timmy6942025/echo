@@ -5218,3 +5218,17 @@ nci full -62,847; webster -18,027; 14/14 roundtrips).  Price:
 the exact guarantee needs a second full parse per block
 (+88.6% encode Ir) and decode Ir is +3.17% on flagged blocks
 (0 when off).  A size-for-speed trade, not domination.
+Per-frame codec selection in ESP/2 sessions (2026-12-11,
+OPT-IN CANDIDATE, /tmp/lab_sframe/perframe.patch): `senc2 ...
+smart` picks RAW/ZFAST/CM per message (trials run on a second
+estimator model so the persistent CM model is only advanced by
+emitted CM frames; the decoder mirrors it exactly and now
+dispatches per frame).  Decode Ir -20.5% on mixed traffic,
+-71.4% on segments.bin (541,965,758 vs 1,895,729,338), and size
+never grows (-0.31%, -0.11%, -1.62%, -2.38% on the measured
+sets; tele2 unchanged).  CM regret <= 484 B.  Costs: encode
+1.5-2.2x (CM-winning messages encoded twice) and the estimator
+roughly doubles predictor memory.  165 option combinations
+unchanged vs pristine; sessiontest/codertest/prototest/test.py
+pass.  Not integrated yet (opt-in token; needs a real-build
+verification).
