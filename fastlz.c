@@ -531,6 +531,26 @@ static inline void mc_insert(MatchCtx *m, size_t pos) {
     }
 }
 
+/* Insert variants for the hot match-emit loop, where the "second table
+ * exists" test is loop-invariant and is unswitched by the caller. */
+static inline void mc_insert4(MatchCtx *m, size_t pos) {
+    if (pos + 4 > m->n) return;
+    uint32_t p4 = ld32(m->src + pos);
+    m->tab[hash4(p4, m->HB)] = (uint32_t)pos + 1;
+}
+static inline void mc_insert8(MatchCtx *m, size_t pos) {
+    if (pos + 4 > m->n) return;
+    if (pos + 8 <= m->n) {
+        /* one 8-byte load feeds both hashes (the 4-byte hash is its low word) */
+        uint64_t p8 = ld64(m->src + pos);
+        m->tab[hash4((uint32_t)p8, m->HB)] = (uint32_t)pos + 1;
+        m->tab8[(uint32_t)hash8(p8, m->HB)] = (uint32_t)pos + 1;
+    } else {
+        uint32_t p4 = ld32(m->src + pos);
+        m->tab[hash4(p4, m->HB)] = (uint32_t)pos + 1;
+    }
+}
+
 /* Repetition-offset-only probe (cheap lazy check). */
 static inline int mc_find_reps(MatchCtx *m, size_t pos, uint32_t *off, int *repIdx) {
     const uint8_t *s = m->src;
@@ -575,37 +595,47 @@ static inline int mc_find(MatchCtx *m, size_t pos, uint32_t *off, int *repIdx) {
         int l = match_len(s + pos, s + pos - d, lim);
         if (l > best) { best = l; bestOff = d; bestRep = r; }
     }
-    /* hash candidates; a long repeat match is usually good enough */
+    /* hash candidates; a long repeat match is usually good enough.
+     * The candidate list has exactly two slots (tab and tab8), so the
+     * loop's true maximum trip count is 2 and it is peeled by hand:
+     * tab first, then tab8 only when a second table exists and the
+     * position is long enough to index it.  The body is identical for
+     * both slots; v == 0 needs no special case because q = v-1 then
+     * fails the q < pos test. */
+    int capOff = !m->overlap;
     if (best < 24 && pos + 4 <= m->n) {
         uint32_t h = (m->hb == 8) ? hash8(ld64(s + pos), m->HB)
                                   : hash4(ld32(s + pos), m->HB);
-        uint32_t cands[2];
-        cands[0] = m->tab[h];
-        cands[1] = (m->C > 1 && pos + 8 <= m->n) ? m->tab8[(uint32_t)hash8(ld64(s + pos), m->HB)] : 0;
-        int nc = (m->C > 1) ? 2 : 1;
-        for (int c = 0; c < nc; c++) {
+#define FLZ_TRY_CAND(vv) do { \
+            uint32_t v_ = (vv); \
+            if (v_) { \
+                size_t q = v_ - 1; \
+                if (q < pos) { \
+                    uint32_t d = (uint32_t)(pos - q); \
+                    /* Plain offset 1 is unencodable in offset mode 0:
+                     * buckets b=0 covers offsets 1..2 with 0 extra bits,
+                     * and the decoder maps that code to offset 2.  The
+                     * legacy len<=offset cap made offset-1 matches
+                     * impossible to form, hiding this; with overlap on
+                     * they must be skipped as plain candidates
+                     * (repeat-encoded offset 1 remains valid). */ \
+                    if (ld32(s + q) == probe && !(m->overlap && !m->ofmode && d == 1)) { \
+                        int lim = max; if (capOff && (uint32_t)lim > d) lim = (int)d; \
+                        int l = match_len(s + pos, s + q, lim); \
+                        if (l > best || (l == best && l > 0 && bestRep >= 0 && d < bestOff)) { \
+                            best = l; bestOff = d; bestRep = -1; \
+                        } \
+                    } \
+                } \
+            } \
+        } while (0)
 #ifdef FLZ_STATS
-            st_cands++;
+        st_cands += (m->C > 1 && pos + 8 <= m->n) ? 2 : 1;
 #endif
-            uint32_t v = cands[c];
-            if (!v) continue;
-            size_t q = v - 1;
-            if (q >= pos) continue;
-            uint32_t d = (uint32_t)(pos - q);
-            /* Plain offset 1 is unencodable in offset mode 0: buckets
-             * b=0 covers offsets 1..2 with 0 extra bits, and the decoder
-             * maps that code to offset 2.  The legacy len<=offset cap
-             * made offset-1 matches impossible to form, hiding this;
-             * with overlap on they must be skipped as plain candidates
-             * (repeat-encoded offset 1 remains valid). */
-            if (m->overlap && !m->ofmode && d == 1) continue;
-            if (ld32(s + q) != probe) continue;
-            int lim = max; if (!m->overlap && (uint32_t)lim > d) lim = (int)d;
-            int l = match_len(s + pos, s + q, lim);
-            if (l > best || (l == best && l > 0 && bestRep >= 0 && d < bestOff)) {
-                best = l; bestOff = d; bestRep = -1;
-            }
-        }
+        FLZ_TRY_CAND(m->tab[h]);
+        if (m->C > 1 && pos + 8 <= m->n)
+            FLZ_TRY_CAND(m->tab8[(uint32_t)hash8(ld64(s + pos), m->HB)]);
+#undef FLZ_TRY_CAND
     }
     if (best >= m->minMatch) { *off = bestOff; *repIdx = bestRep; }
     return best;
@@ -757,7 +787,11 @@ static Seq *parse(const uint8_t *src, size_t n, const FLZParams *p,
             /* insert positions covered by the match */
             int ins = m.insLimit;
             if (ins > len) ins = len;
-            for (int k = 0; k < ins; k++) mc_insert(&m, ip + (size_t)k);
+            if (m.C > 1) {
+                for (int k = 0; k < ins; k++) mc_insert8(&m, ip + (size_t)k);
+            } else {
+                for (int k = 0; k < ins; k++) mc_insert4(&m, ip + (size_t)k);
+            }
             ip += (size_t)len;
             if (m.accel && len < 16) {
                 size_t skip = (size_t)(len >> 2);

@@ -25,9 +25,10 @@ int main(int argc,char**argv){
                     bits[k] += -log2(pc);
                 }
                 nb++;
-                echo_predictor_update(&p,x);
+                echo_predictor_update(&p,j,x);
                 cur=(cur<<1)|x;
             }
+            echo_predictor_end_byte(&p,cur);
             echo_predictor_push_byte(&p,buf[i]);
         }
     }

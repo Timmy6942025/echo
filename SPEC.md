@@ -4778,6 +4778,135 @@ RSS is better at small sizes and at the top level but worse
 on multi-MB mixed files.  The "beats zstd in all aspects"
 claim does not hold on standardized data; the project's own
 23/23 landscape result was corpus-specific.
+Byte-batched entry updates (2026-12-10, INTEGRATED, md5
+0a7f2139): the 8 per-bit entry-model counter updates are
+deferred to the byte end (bs->xbits) and applied once per
+model per byte - one 16 B p load, one 8 B n load and their
+stores instead of 8+8.  Bit-exact by construction (each bit
+owns its lane, eptr is fixed for the byte, and flat/mixer/
+APM updates never read entry counters).  Lab: 64 KiB text
+decode Ir 405,335,888 -> 355,785,946 (-12.2%), D refs
+-22.3%, wall median -6.5%, RSS identical; 7 build configs x
+5 corpora streams identical (incl. APMCSE=0, ST32=0,
+non-NEON, ECOUNT_LIMIT=64 fallback), codertest (400K
+cases)/prototest/sessiontest/test.py/numeric_test pass.
+NEON arithmetic exact (byte-plane tbl gathers, exact signed
+high-multiply + correction).  Predict batching rejected:
+the stretch-LUT gather dominates and runtime lane extraction
+costs as much as the L1 load it would replace.  Repo
+rebuild: make test green, auto sizes unchanged, decode CPU
+-8.6% vs the Dec-9 frozen binary.
+64 B table alignment (2026-12-10, INTEGRATED, md5
+0ddfedc9): every large table (entry/flat/APM/match/ind) is
+allocated through tbl_alloc - over-allocate with calloc,
+round the base up to 64 B, keep the raw pointer in the word
+before the block for free().  Bit-exact (streams and decoded
+output identical on 7 inputs incl. sparse and match-growth
+paths); Ir unchanged (+-0.0002%) but memory behaviour
+improves: decode D1 misses -20%, LL misses -29%; paired CPU
+time encode -5.3% (18/21 pairs), decode -6.1% (20/21); PGO
+cross-check enc -3.2% / dec -3.6%.  4096 B alignment
+REJECTED (every table at the same page offset maximizes
+set conflicts: D1 +13-15%, CPU +1.5-2%).  Huge pages are
+unavailable on this kernel (madvise EINVAL, AnonHugePages
+stays 0); the flag is wired but unmeasurable here.  RSS
++128 KiB (one page).  make test green.
+Two-phase freeze (2026-12-10, REJECTED on gate): opt-in
+`frz[:N[:flags]]` (profile 23) stops adapting selected state
+after N bytes - entry counters (e), flat counters (f),
+APM (a), mixer (m) - with N/flags in the payload and both
+sides deriving the switch from position (roundtrips exact,
+default behaviour byte-identical).  Per frozen byte the Ir
+saving is constant: e 16.5%, ea 21.3%, ef 25.9%, all 38.6%.
+At 256K: text +0.6..+2.2%, logs +3.4..+15.2%, dickens
++5.5..+25.1% size.  Pre-registered gate (>=1.5x decode at
+<=914,759 B on the 10-corpus aggregate): FAIL - best under
+the ceiling 1.117x at 911,162 B; reaching 1.5x requires
+N<=48K and overshoots the ceiling by 153,465 B (16.8%), so
+the two clauses are mutually exclusive on this aggregate.
+Not integrated.
+Entry-table scaling, fixed and INTEGRATED (2026-12-10,
+md5 f21f301b): the earlier +360 B "sub-gate" eventlog
+regression was a misdiagnosis - eventlog is 2,000,000 bytes
+(79,177 is its compressed size), so the 1 MB gate fired
+correctly and the cost was real.  Two genuine defects were
+fixed: etable_resize free()d a tbl_alloc interior pointer
+(abort on every encode), and the gate is now ECHO_MATCH_GATE
+(4 MiB) so entry and match tables grow together only for
+genuinely large inputs.  Size: eventlog auto back to 79,177
+(identical), enwik 8 MB max 2,480,457 -> 2,428,477
+(-2.10%), auto 2,432,335 -> 2,382,219 (-2.06%), 4 MB auto
+-2.09% (1/2 MB gains given up); 70 sub-1 MB pairs
+byte-identical.  make test green.
+Predictor decode Ir trims (2026-12-10, INTEGRATED, md5
+6879ab2d): predict tail folded into the int64 accumulator
+with vaddvq_s64 horizontal add, NEON entry reset in
+begin_byte, dead APM idx store removed, dead mstate/p_int
+stores removed, no-op &4095 on the stretch-clut index
+removed, int16 transposed mixer layout.  64 KiB text decode
+Ir 328,203,720 -> 316,237,393 (-3.65%); text-tuned config
+-3.72%; streams byte-identical (5 corpora x main+text
+configs, sparse path, ST32=0, APMCSE=0).  REJECTED:
+stretch-domain entry storage (squash(stretch(p)) != p for
+2,594/4,096 values, and precomputing costs more than it
+saves), int16 mixer weights (cannot hold the +-2^20 clamp or
+avoid accumulate overflow), single APM (stage 2 measurably
+contributes: text 45,403 -> 45,515 B without it).  Decode
+CPU now -11.4% vs the Dec-9 reference binary.
+Predictor encode hoists (2026-12-10, INTEGRATED, md5
+f2ba99a7): byte-constant mixer/APM inputs (mstate, match
+length, prev-byte class) cached at begin_byte, and the APM
+interpolation row pointer passed from predict to update with
+the exact one-multiply interpolation a + ((b-a)*w >> 7),
+removing per-bit dead stores and row-address recomputation.
+Lab: text max encode Ir 1,894,594,510 -> 1,870,196,736
+(-1.29%), csv auto -0.95%; 10/10 streams md5-identical;
+make test green.  An explicit mixer-row hoist was neutral
+(-0.02%) and the flat &4095 removal was +29 Ir (already
+folded).  Encode core is otherwise at its measured frontier
+(remaining ideas all shipped or neutral).
+FLZ candidate-loop peel + insert unswitch (2026-12-10,
+INTEGRATED, md5 f8cda00b): mc_find's candidate loop has
+exactly two slots (tab, tab8) and nc in {1,2}, so it is
+peeled to its true max trip count with the probe check
+before the rare overlap/offset-1 check; the insert loop is
+unswitched with a merged 8-byte load.  FLZ compress Ir
+20,551,459 -> 19,277,085 (-6.20%) text and 41,868,800 ->
+39,266,739 (-6.21%) tele2; tele2 branch mispredicts
+409,001 -> 365,653; encoded streams identical on 8 corpora
+with --verify roundtrips.  Rejected in the same harness:
+peel + match_len 4-byte-prefix skip (-2.10% only),
+cands[]+if (nc>1) (-2.98%), hoisted flags (-1.01%).
+make test green.
+Bit-loop items 1+2+5+6a (2026-12-10, INTEGRATED, md5
+f32050e9): flat-update target hoisted out of the five
+inlined ftable_update_ptr copies (-0.56%), agreement guards
+drop `&& j` (at j=0 the skipped branch leaves the same
+agA = 0; -1.77%), begin_byte gains the dm == ECHO_DROP fast
+path (-0.57%), and pos&3 is cached in the bit state
+(-0.11%).  Combined -2.33% 64 KiB text decode Ir
+(309,827,838 -> 302,616,974), bit-exact on five corpora
+(streams and decoded output identical).  Caching dm as well
+as pos3 was REJECTED (+0.091%, register pressure).  Decode
+CPU now -15.0% vs the Dec-9 reference binary.
+zfast decode loop restructure (2026-12-10, INTEGRATED,
+md5 b1378530): zf_copy_match inlined into the sequence loop,
+the byte-tail copy replaced by overlapping 8/4/2/1 end
+stores (this now also covers ml<16, the common case, which
+the earlier TAIL8 rejections did not), unconditional
+extra-bit fetch for the offset symbol, and branchless renorm
+(cset/csel byte fold) for the ml/of rANS states.  Lab:
+decode Ir -7.0% text / -7.1% csv, branch mispredicts
+-36.7% / -55.6%, decode CPU +34.0% / +39.6% (non-PGO,
+15/15 rounds) and +16.5% / +26.9% (LTO+PGO); streams
+identical (encoder untouched), 600 mutated streams: 0
+crashes, 0 hangs, 0 acceptance differences.  Paired sequence
+decode (ZF_PAIR) REJECTED (Ir -0.1..-0.8%, wall flat).
+Remaining gap to zstd -1 is 1.8x text / 3.3x csv; closing it
+needs a different entropy layer (shared bit container /
+sequence-level refill), i.e. a new wire format.  Repo: make
+test green, csv decode CPU -18.9% vs the Dec-9 frozen
+binary.
 Match-table growth gate (2026-12-09, INTEGRATED, md5
 85d94d64): the four match tables grow 2^16 -> 2^18 entries
 once history reaches 4 MiB, rebuilt by replaying history so
@@ -4804,3 +4933,123 @@ both token designs converge to CM-alone on text (CM already
 codes repeats via its match models; offsets cost ~2
 bits/matched byte with 10-12 byte average matches), winning
 only on Silesia xml (442,923 vs CM 444,408).
+ZF4 opt-in entropy layer (2026-12-10, INTEGRATED, md5
+a14c77c1): `zf4` (profile 24) uses one shared 64-bit bit
+window and three tANS tables instead of three rANS states
+plus the extra-bit stream (one u32 lookup per symbol:
+sym | nb<<6 | base<<11).  ZF4 has its own magic; the decoder
+auto-detects; old decoders reject it cleanly (unknown
+profile 24); `zfast` stays byte-identical on ZF3 (51,352 B
+on text).  Lab: decode CPU +28..41% (1.28-1.41x) vs ZF3,
+decode Ir -11.9..-19.0%, mispredicts -29..-49%, and
+telemetry decode is 1.03x zstd -1 - the first decode win
+over zstd on any corpus.  Size +0.01..0.11% (tANS
+finite-state redundancy at L=2^10; L=2^12 is size parity but
+20-25% slower, D1 thrash); encode recovered to within 2-6%
+of ZF3 (RBIT hardware reversal, 32-bit flushes, FSE
+deltaFindState).  Correctness: 1,200+ mutated streams
+UBSan/valgrind clean, legacy ZF2/ZF3 decode.  Repo: csv
+decode CPU -22.6% vs zfast, make test green.
+Numeric prefix-context variants (2026-12-10, no winner):
+reconstructing the held escape-prefix model plus 11 cheaper
+variants (2-bit and hashed prefixes, direct-probability EMA,
+gates 0.3/0.4, prefix only for bit positions <=3/5/7) on the
+19-corpus numeric landscape: the best size variant (-24.2%)
+still costs +26..38% Ir; the cheapest useful point (<=5
+bits) is -863,306 B at +10.5..17.3% Ir; the bookkeeping
+alone costs +20% Ir.  No variant within +3% Ir; not
+integrated (held numeric entry stands).
+Bit-loop items #3+#4 (2026-12-10, INTEGRATED, md5 553da835):
+update takes j from the bit loop (bitpos/xbits deleted;
+entry_update_byte runs once per byte from encode_byte/
+decode_byte via echo_predictor_end_byte, renamed per object
+in sm/txt_rename.h) and the two APM row updates merge into
+one 4-lane NEON op with a single 64-bit weight load (vshlq
+keeps the differing-rate text build exact).  Combined 64 KiB
+text decode Ir 302,616,889 -> 295,693,383 (-2.29%): #3
+-1.65%, #4 -0.65%.  Byte-identical on binary/dickens/
+english/numeric/paper1 and the text + APM3 builds.  A first
+literal 4-lane prototype was REJECTED (+0.21%, register
+pressure).  make test green.
+plz warm-up cheaper variants (2026-12-10, HELD): vbm11
+(single warm-up parse + dictionary margin 11, 256 KiB) is
+-31,022 B on the 10-corpus landscape at +15.6% encode Ir
+with zero regressions there, but 2 of 29 Canterbury/Calgary
+files grow +55 B (0.09%), so it fails the strict
+zero-regression gate; va90 (best-of + first-block gate) is
+zero-regression at +78% Ir for the same -33 KB; the 64 KiB
+best-of is dominated (+79% Ir, -19,967 B).  Warm-in is ~13%
+of baseline Ir and the duplicate parse ~75%; decode is not a
+cost (112.2M vs 114.2M Ir - prefix pointer into the
+contiguous output).
+enwik8 auto re-measured (2026-12-10) after the large-file
+gates (match-table growth, entry scaling): 29,673,685 ->
+27,980,427 B (-5.7%), so the gap to zstd -22 narrows from
++17.4% to +10.7%; encode 665 s.  Decode remains the far
+larger relative gap.
+Column context without a new model (2026-12-10, no
+candidate): folding line-column context into existing
+structures (O1 flat partition/XOR, APM2 context swap, mixer
+context, O3/O2 selector) over the 32-corpus auto gate: best
+P4 (O1 partitioned into 16 column groups) is -9,080 B but 5
+files regress (+25 B max) at +1.14% Ir; no variant met zero
+regressions and <= +1% Ir.  The held +3% Ir design's
+zero-regression property likely comes from the extra model
+the mixer can ignore.
+Parallel CM decode container (2026-12-10, INTEGRATED, md5
+9a7067dc): opt-in `blocki:KB:GAIN` (container v2, fresh MAX
+predictor per CM block) plus `echo dec IN OUT [threads]`
+(pthread work-stealing over blocks, direct writes at block
+offsets); legacy `block` v1 stays the default and is
+byte-identical.  enwik8 100 MB, 5-round medians: 16 MB
+blocks/4 threads 2.21x decode at +1.20% size, 4 MB 2.02x at
++4.88%, 1 MB 2.35x at +9.39%, 64 MB 1.59x at +0.17%.
+Parallel efficiency ~55% on 4 cores (CPU 1.37x at 4 threads,
+memory-bandwidth contention; per-block init is 0.003% of
+decode).  Silesia: dickens 2.60x at +6.83% (1 MB), samba
+1.97x at +9.24%.  Practical rule: block ~ file_size/
+(4*threads), clamped to [1 MB, 16 MB].  Repo rebuild: make
+test green, auto text 41,978 unchanged, 8 MB blocki:4096
+4-thread roundtrip OK (2,485,839 B vs max 2,428,477).
+Empty-input fix for fb profiles (2026-12-10, INTEGRATED,
+md5 6a82808a): a Tear property suite (bun +
+@anomaly/tear/pbt, /tmp/tear_echo, driving the CLI as a
+black box) shrank a failure to arg[0]=[] arg[1]="byte":
+fb_encode returns -1 for zero-length input (fb.c:423), so
+the `byte` and `o5` profiles errored on empty files while
+all 14 other profiles roundtripped.  The CLI now emits an
+empty raw frame for inlen == 0 in both branches.  Verified:
+empty roundtrips for byte/o5/auto, make test green, and the
+3-property suite (random byte strings x 14 profiles, session
+configs x msg/sync/FEC, boundary sizes 0..4097 x profiles)
+passes with 301 assertions.
+Corrupt-header abort fix (2026-12-10, INTEGRATED, md5
+3f688c54): the Tear mutation property (flip 1-4 bits of a
+valid stream, decode) shrank a crash to one byte [0] with
+profile byte: the corrupted first byte parsed as an 8-byte
+header with profile 20 (SMALL) and a bogus 57-bit original
+length (~2.9e14), so the decoder paid a failed multi-TB
+allocation and aborted (SIGABRT, 127 MB touched).  The dec
+path now rejects orig > (inlen << 20) + 2^20 ("bad frame
+length") - no real frame expands more than ~2^20x (the most
+repetitive corpus is ~2.2e4x).  Verified: the mutated stream
+exits 1 cleanly, make test green, the 5-property Tear suite
+passes with 602 assertions (mutation property now also
+asserts no signal and a clean exit code).
+Truncated-payload and AUTOFAST decode fixes (2026-12-11,
+INTEGRATED, md5 8c1bbb33): the Tear mutation property at
+1,000 cases found two more crash classes.  (a) A truncated CM
+payload segfaulted the range-coder init: the standalone dec
+input is now padded with 64 zero bytes (realloc + memset) so
+no decoder can read past the allocation.  (b) AUTOFAST was
+excluded from need_predictor while the final echo_decode
+branch still used the uninitialized EchoPredictor - a valid
+autofast file only worked by luck of benign stack garbage -
+so AUTOFAST now initializes the predictor, and a NULL decode
+result is rejected instead of being written.  Verified: the
+segfaulting stream exits 0 with harmless output, autofast
+roundtrip exact, make test green, and the 7-property Tear
+suite (nightly, 1,000 cases each: roundtrips x14 profiles,
+session configs, boundary sizes, mutated streams, mutated
+session streams, determinism, parallel containers) passes
+10,002 assertions.

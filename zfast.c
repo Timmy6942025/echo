@@ -537,6 +537,285 @@ static inline int rans_decode(RansDec *d, const RansTab *t) {
     return (int)s;
 }
 
+/* ---- tANS (FSE-style) tables for ZF4 ----
+ * Same normalized frequency tables as rANS (renormalized to L = 2^ZT_LBITS),
+ * but decode is a single data-independent table lookup:
+ * entry = sym | nb<<6 | base<<11.
+ * The state transition is  u' = base(u) + read(nb(u))  and the inverse
+ * encode table maps (sym, u') -> u so the encoder (which runs over the
+ * sequence store in reverse) can emit nb(u) bits per symbol. */
+#ifndef ZT_LBITS
+#define ZT_LBITS 10      /* 4 KiB decode table per stream keeps 3 tables in L1 */
+#endif
+#define ZT_L (1u << ZT_LBITS)
+typedef struct {
+    uint32_t dec[ZT_L];
+} TansTab;
+/* encoder-only state: FSE compression transform + inverse table (A/B) */
+typedef struct {
+    uint64_t tt[ZF_MAXSYM];      /* deltaNbBits<<32 | deltaFindState */
+    uint16_t stab[ZT_L];         /* state table sorted by symbol */
+    uint16_t *enc;              /* [ZF_MAXSYM][ZT_L], heap (ZF4_DELTA=0 path) */
+} TansEnc;
+
+#ifndef ZF4_SPREAD
+#define ZF4_SPREAD 1
+#endif
+static void tans_dec_fill(TansTab *t, const RansTab *rt) {
+    /* renormalize the 12-bit header frequencies to ZT_L (identity when
+     * ZT_L == 1<<RANS_SCALE) */
+    uint32_t cnt[ZF_MAXSYM];
+    uint32_t sum = 0;
+    int big = 0;
+    for (int s = 0; s < ZF_MAXSYM; s++) {
+        cnt[s] = (uint32_t)(((uint64_t)rt->freq[s] * ZT_L) >> RANS_SCALE);
+        if (rt->freq[s] && !cnt[s]) cnt[s] = 1;
+        sum += cnt[s];
+        if (rt->freq[s] > rt->freq[big]) big = s;
+    }
+    if (sum < ZT_L) cnt[big] += ZT_L - sum;
+    else if (sum > ZT_L) cnt[big] -= sum - ZT_L;
+#if ZF4_SPREAD
+    /* FSE-style interleaved spread: low-probability symbols at the end of
+     * the table, the rest placed with an odd stride.  Reduces the tANS
+     * finite-state redundancy vs the contiguous rANS-derived assignment. */
+    uint32_t next[ZF_MAXSYM];
+    uint8_t symtab[ZT_L];
+    int high = ZT_L - 1;
+    for (int s = 0; s < ZF_MAXSYM; s++) {
+        next[s] = cnt[s];
+        if (cnt[s] == 1) symtab[high--] = (uint8_t)s;
+    }
+    uint32_t step = (ZT_L >> 1) + (ZT_L >> 3) + 3;
+    uint32_t pos = 0;
+    for (int s = 0; s < ZF_MAXSYM; s++) {
+        if (cnt[s] == 1) continue;      /* placed at the end above */
+        for (uint32_t i = 0; i < cnt[s]; i++) {
+            symtab[pos] = (uint8_t)s;
+            pos = (pos + step) & (ZT_L - 1);
+            while ((int)pos > high) pos = (pos + step) & (ZT_L - 1);
+        }
+    }
+    for (uint32_t u = 0; u < ZT_L; u++) {
+        uint32_t s = symtab[u];
+        uint32_t X = next[s]++;
+        uint32_t nb = 0;
+        while ((X << nb) < ZT_L) nb++;
+        uint32_t base = (X << nb) - ZT_L;
+        t->dec[u] = s | (nb << 6) | (base << 11);
+    }
+#else
+    uint32_t csum[ZF_MAXSYM];
+    { uint32_t cc = 0; for (int s = 0; s < ZF_MAXSYM; s++) { csum[s] = cc; cc += cnt[s]; } }
+    for (uint32_t u = 0; u < ZT_L; u++) {
+        uint32_t s = 0;
+        while (u >= csum[s] + cnt[s]) s++;
+        uint32_t f = cnt[s], c = csum[s];
+        uint32_t X = f + (u - c);
+        uint32_t nb = 0;
+        while ((X << nb) < ZT_L) nb++;
+        uint32_t base = (X << nb) - ZT_L;
+        t->dec[u] = s | (nb << 6) | (base << 11);
+    }
+#endif
+}
+
+#ifndef ZF4_DELTA
+#define ZF4_DELTA 1
+#endif
+static int tans_build(TansEnc *te, TansTab *t, const RansTab *rt) {
+    memset(te, 0, sizeof(*te));
+    tans_dec_fill(t, rt);
+#if !ZF4_DELTA
+    te->enc = (uint16_t *)calloc((size_t)ZF_MAXSYM * ZT_L, sizeof(uint16_t));
+    if (!te->enc) return -1;
+    memset(te->enc, 0xFF, (size_t)ZF_MAXSYM * ZT_L * sizeof(uint16_t));
+    for (uint32_t u = 0; u < ZT_L; u++) {
+        uint32_t e = t->dec[u];
+        uint32_t s = e & 63u, nb = (e >> 6) & 31u, base = e >> 11;
+        for (uint32_t k = 0; k < (1u << nb); k++) {
+            uint16_t *slot = &te->enc[s * ZT_L + base + k];
+            if (*slot != 0xFFFF) return -2;     /* tiling violated */
+            *slot = (uint16_t)u;
+        }
+    }
+#endif
+    /* FSE-style compression transform: nbBitsOut = (w + deltaNbBits) >> 16,
+     * u = stateTable[(w >> nbBitsOut) + deltaFindState].  My states are
+     * [0, L) where FSE uses [L, 2L), hence the +ZT_L in deltaNbBits. */
+    {
+        uint32_t cumul = 0;
+        int32_t total = 0;
+        uint32_t cnt[ZF_MAXSYM];
+        for (int s = 0; s < ZF_MAXSYM; s++) cnt[s] = 0;
+        for (uint32_t u = 0; u < ZT_L; u++) cnt[t->dec[u] & 63u]++;
+        for (int s = 0; s < ZF_MAXSYM; s++) {
+            uint32_t f = cnt[s];
+            if (!f) { te->tt[s] = 0; continue; }
+            if (f == 1) {
+                te->tt[s] = ((uint64_t)((ZT_LBITS << 16) - (1u << ZT_LBITS)) << 32) |
+                            (uint32_t)(total - 1);
+                total += 1;
+            } else {
+                uint32_t hb = 31 - (uint32_t)__builtin_clz(f - 1);
+                uint32_t maxBitsOut = ZT_LBITS - hb;
+                uint32_t minStatePlus = f << maxBitsOut;
+                te->tt[s] = ((uint64_t)((maxBitsOut << 16) - minStatePlus) << 32) |
+                            (uint32_t)(total - (int32_t)f);
+                total += (int32_t)f;
+            }
+            cumul += f;
+        }
+        /* stateTable: u values sorted by symbol, in u order */
+        {
+            uint32_t pos[ZF_MAXSYM];
+            uint32_t c2 = 0;
+            for (int s = 0; s < ZF_MAXSYM; s++) { pos[s] = c2; c2 += cnt[s]; }
+            for (uint32_t u = 0; u < ZT_L; u++) te->stab[pos[t->dec[u] & 63u]++] = (uint16_t)u;
+        }
+    }
+    return 0;
+}
+
+/* Forward bit writer used by the ZF4 encoder (it walks the sequence store
+ * in reverse), then the whole bit string is reversed so the decoder reads
+ * fields in forward order.  Each field is emitted bit-reversed so that
+ * after the global bit reversal its bits read LSB-first, as the decoder
+ * extracts them. */
+typedef struct { uint8_t *p, *end; uint64_t buf; int n; } RevW;
+static const uint8_t zf_rev8[256] = {
+    0x00, 0x80, 0x40, 0xc0, 0x20, 0xa0, 0x60, 0xe0, 0x10, 0x90, 0x50, 0xd0, 0x30, 0xb0, 0x70, 0xf0,
+    0x08, 0x88, 0x48, 0xc8, 0x28, 0xa8, 0x68, 0xe8, 0x18, 0x98, 0x58, 0xd8, 0x38, 0xb8, 0x78, 0xf8,
+    0x04, 0x84, 0x44, 0xc4, 0x24, 0xa4, 0x64, 0xe4, 0x14, 0x94, 0x54, 0xd4, 0x34, 0xb4, 0x74, 0xf4,
+    0x0c, 0x8c, 0x4c, 0xcc, 0x2c, 0xac, 0x6c, 0xec, 0x1c, 0x9c, 0x5c, 0xdc, 0x3c, 0xbc, 0x7c, 0xfc,
+    0x02, 0x82, 0x42, 0xc2, 0x22, 0xa2, 0x62, 0xe2, 0x12, 0x92, 0x52, 0xd2, 0x32, 0xb2, 0x72, 0xf2,
+    0x0a, 0x8a, 0x4a, 0xca, 0x2a, 0xaa, 0x6a, 0xea, 0x1a, 0x9a, 0x5a, 0xda, 0x3a, 0xba, 0x7a, 0xfa,
+    0x06, 0x86, 0x46, 0xc6, 0x26, 0xa6, 0x66, 0xe6, 0x16, 0x96, 0x56, 0xd6, 0x36, 0xb6, 0x76, 0xf6,
+    0x0e, 0x8e, 0x4e, 0xce, 0x2e, 0xae, 0x6e, 0xee, 0x1e, 0x9e, 0x5e, 0xde, 0x3e, 0xbe, 0x7e, 0xfe,
+    0x01, 0x81, 0x41, 0xc1, 0x21, 0xa1, 0x61, 0xe1, 0x11, 0x91, 0x51, 0xd1, 0x31, 0xb1, 0x71, 0xf1,
+    0x09, 0x89, 0x49, 0xc9, 0x29, 0xa9, 0x69, 0xe9, 0x19, 0x99, 0x59, 0xd9, 0x39, 0xb9, 0x79, 0xf9,
+    0x05, 0x85, 0x45, 0xc5, 0x25, 0xa5, 0x65, 0xe5, 0x15, 0x95, 0x55, 0xd5, 0x35, 0xb5, 0x75, 0xf5,
+    0x0d, 0x8d, 0x4d, 0xcd, 0x2d, 0xad, 0x6d, 0xed, 0x1d, 0x9d, 0x5d, 0xdd, 0x3d, 0xbd, 0x7d, 0xfd,
+    0x03, 0x83, 0x43, 0xc3, 0x23, 0xa3, 0x63, 0xe3, 0x13, 0x93, 0x53, 0xd3, 0x33, 0xb3, 0x73, 0xf3,
+    0x0b, 0x8b, 0x4b, 0xcb, 0x2b, 0xab, 0x6b, 0xeb, 0x1b, 0x9b, 0x5b, 0xdb, 0x3b, 0xbb, 0x7b, 0xfb,
+    0x07, 0x87, 0x47, 0xc7, 0x27, 0xa7, 0x67, 0xe7, 0x17, 0x97, 0x57, 0xd7, 0x37, 0xb7, 0x77, 0xf7,
+    0x0f, 0x8f, 0x4f, 0xcf, 0x2f, 0xaf, 0x6f, 0xef, 0x1f, 0x9f, 0x5f, 0xdf, 0x3f, 0xbf, 0x7f, 0xff,
+};
+static inline uint32_t zf_rbit32(uint32_t v) {
+#if defined(__aarch64__)
+    uint32_t r;
+    __asm__("rbit %w0, %w1" : "=r"(r) : "r"(v));
+    return r;
+#else
+    return ((uint32_t)zf_rev8[v & 0xff] << 24) |
+           ((uint32_t)zf_rev8[(v >> 8) & 0xff] << 16) |
+           ((uint32_t)zf_rev8[(v >> 16) & 0xff] << 8) |
+           ((uint32_t)zf_rev8[(v >> 24) & 0xff]);
+#endif
+}
+static inline uint32_t zf_revbits(uint32_t v, int nb) {
+    if (!nb) return 0;
+    return zf_rbit32(v) >> (32 - nb);
+}
+static inline void revw_raw(RevW *w, uint32_t v, int nb) {
+    if (!nb) return;
+    w->buf |= (uint64_t)(v & ((1u << nb) - 1u)) << w->n;
+    w->n += nb;
+    while (w->n >= 32 && w->p + 4 <= w->end) {
+        st32(w->p, (uint32_t)w->buf);
+        w->p += 4;
+        w->buf >>= 32;
+        w->n -= 32;
+    }
+    while (w->n >= 8) {
+        if (w->p < w->end) *w->p++ = (uint8_t)w->buf;
+        w->buf >>= 8;
+        w->n -= 8;
+    }
+}
+static inline void revw_put(RevW *w, uint32_t v, int nb) {
+    revw_raw(w, zf_revbits(v, nb), nb);
+}
+static void revw_flush(RevW *w) {
+    while (w->n > 0) {
+        if (w->p < w->end) *w->p++ = (uint8_t)w->buf;
+        w->buf >>= 8;
+        w->n -= 8;
+    }
+}
+/* Reverse exactly nbits of src (LSB-first) into dst: output bit j is
+ * input bit (nbits-1-j).  dst must not alias src.  Returns byte length. */
+static size_t revstream(const uint8_t *src, size_t nbits, uint8_t *dst) {
+    RevW w = { dst, dst + (nbits + 7) / 8, 0, 0 };
+    size_t m = nbits >> 3;
+    int r = (int)(nbits & 7);
+    if (r) revw_raw(&w, zf_rev8[src[m]] >> (8 - r), r);
+    for (size_t i = m; i-- > 0;)
+        revw_raw(&w, zf_rev8[src[i]], 8);
+    revw_flush(&w);
+    return (size_t)(w.p - dst);
+}
+
+/* tANS encode step: given the next (decode) state, find the current state
+ * and emit the state-transition bits. */
+static inline void tans_put(RevW *w, const TansEnc *te, const TansTab *t,
+                            uint32_t *state, int s) {
+    uint32_t wstate = *state;
+#if ZF4_DELTA
+    uint64_t t_ = te->tt[s];
+    uint32_t vs = wstate + ZT_L;
+    uint32_t nb = (vs + (uint32_t)(t_ >> 32)) >> 16;
+    revw_put(w, wstate, (int)nb);
+    *state = te->stab[(vs >> nb) + (uint32_t)t_];
+#else
+    uint32_t u = te->enc[(size_t)s * ZT_L + wstate];
+    uint32_t e = t->dec[u];
+    uint32_t nb = (e >> 6) & 31u, base = e >> 11;
+    revw_put(w, wstate - base, (int)nb);
+    *state = u;
+#endif
+}
+
+/* ZF4 shared container: interleave every LL/ML/OF symbol and its extra
+ * bits, all three tANS states, and one bit buffer.  Encoded in reverse
+ * decode order then bit-reversed. */
+static void zf4_encode_shared(const ZSeq *seqs, size_t ns,
+                              const uint8_t *llSyms, const uint8_t *mlSyms,
+                              const uint8_t *ofSyms, const uint8_t *ofRk,
+                              TansEnc *llE, TansEnc *mlE, TansEnc *ofE,
+                              TansTab *llT, TansTab *mlT, TansTab *ofT,
+                              uint8_t *buf, size_t bufCap, size_t *outLen,
+                              uint16_t states[3]) {
+    RevW w = { buf, buf + bufCap, 0, 0 };
+    uint32_t lls = 0, mls = 0, ofs = 0;
+    for (size_t i = ns; i-- > 0;) {
+        int s;
+        s = ofSyms[i];
+        if (s == 0) revw_put(&w, ofRk[i], 2);
+        else revw_put(&w, seqs[i].off - sym_base(s), sym_bits(s));
+        tans_put(&w, ofE, ofT, &ofs, s);
+        s = mlSyms[i];
+        revw_put(&w, seqs[i].ml - ZML_BASE[s], ZML_BITS[s]);
+        tans_put(&w, mlE, mlT, &mls, s);
+        s = llSyms[i];
+        revw_put(&w, seqs[i].ll - ZLL_BASE[s], ZLL_BITS[s]);
+        tans_put(&w, llE, llT, &lls, s);
+    }
+    size_t nbits = (size_t)(w.p - buf) * 8 + (size_t)w.n;
+    revw_flush(&w);
+    {
+        size_t bytes = (nbits + 7) / 8;
+        uint8_t *tmp = (uint8_t *)malloc(bytes + 1);
+        if (!tmp) { *outLen = 0; return; }
+        size_t len = revstream(buf, nbits, tmp);
+        memcpy(buf, tmp, len);
+        free(tmp);
+        *outLen = len;
+    }
+    states[0] = (uint16_t)lls; states[1] = (uint16_t)mls; states[2] = (uint16_t)ofs;
+}
+
+
 /* ---- parse ---- */
 #ifndef ZF_LAZY_MODE
 #define ZF_LAZY_MODE 3
@@ -663,7 +942,7 @@ static int get_varint(const uint8_t *p, size_t avail, uint64_t *v, size_t *used)
 
 size_t ZF_compressBound(size_t n) { return n + n / 2 + n / 8 + 65536; }
 
-size_t ZF_compress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
+static size_t zf_compress_impl(const uint8_t *src, size_t n, uint8_t *dst, size_t cap, int fmt) {
     g_zf_error = "ok";
     if (!src || !dst) { g_zf_error = "null"; return 0; }
     if (n >= 0x80000000u) { g_zf_error = "too large (lab cap 2^31)"; return 0; }
@@ -1209,18 +1488,37 @@ size_t ZF_compress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
 
     /* streams */
     uint8_t *litBuf = (uint8_t *)malloc(n + n / 8 + 4096);
-    uint8_t *extraBuf = (uint8_t *)malloc(ns * 12 + 4096);
-    size_t ransCap = ns * 2 + 4096;
-    uint8_t *llBuf = (uint8_t *)malloc(ransCap);
-    uint8_t *mlBuf = (uint8_t *)malloc(ransCap);
-    uint8_t *ofBuf = (uint8_t *)malloc(ransCap);
-    if (!litBuf || !extraBuf || !llBuf || !mlBuf || !ofBuf) {
-        free(seqs); free(tab4); free(tab8); free(zprev); free(llSyms); free(mlSyms); free(ofSyms); free(ofRk);
-        free(litBuf); free(extraBuf); free(llBuf); free(mlBuf); free(ofBuf);
-        g_zf_error = "oom streams"; return 0;
+    uint8_t *extraBuf = NULL, *llBuf = NULL, *mlBuf = NULL, *ofBuf = NULL;
+    uint8_t *sharedBuf = NULL;
+    size_t sharedCap = 0;
+    TansTab llT, mlT, ofT;
+    TansEnc llE, mlE, ofE;
+    if (fmt == 4) {
+        /* worst case per sequence: 3 symbols (<=12 bits each) + extras
+         * (<=31 bits each, +2 for a rep) = 131 bits; pad 16 B for the
+         * branchless refill's 8-byte loads. */
+        sharedCap = ns * 18 + 64;
+        sharedBuf = (uint8_t *)malloc(sharedCap + 16);
+        if (!litBuf || !sharedBuf) {
+            free(seqs); free(tab4); free(tab8); free(zprev); free(llSyms); free(mlSyms); free(ofSyms); free(ofRk);
+            free(litBuf); free(sharedBuf);
+            g_zf_error = "oom streams"; return 0;
+        }
+    } else {
+        extraBuf = (uint8_t *)malloc(ns * 12 + 4096);
+        size_t ransCap = ns * 2 + 4096;
+        llBuf = (uint8_t *)malloc(ransCap);
+        mlBuf = (uint8_t *)malloc(ransCap);
+        ofBuf = (uint8_t *)malloc(ransCap);
+        if (!litBuf || !extraBuf || !llBuf || !mlBuf || !ofBuf) {
+            free(seqs); free(tab4); free(tab8); free(zprev); free(llSyms); free(mlSyms); free(ofSyms); free(ofRk);
+            free(litBuf); free(extraBuf); free(llBuf); free(mlBuf); free(ofBuf);
+            g_zf_error = "oom streams"; return 0;
+        }
     }
-    size_t litLen = 0, extraLen = 0, llLen = 0, mlLen = 0, ofLen = 0;
-    uint32_t llState, mlState, ofState;
+    size_t litLen = 0, extraLen = 0, llLen = 0, mlLen = 0, ofLen = 0, sharedLen = 0;
+    uint32_t llState = 0, mlState = 0, ofState = 0;
+    uint16_t tansStates[3] = {0, 0, 0};
     {
         BitW bw; bw.p = litBuf; bw.end = litBuf + (n + n / 8 + 4096); bw.buf = 0; bw.n = 0;
         size_t pos = 0;
@@ -1241,6 +1539,18 @@ size_t ZF_compress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
         bw_flush(&bw);
         litLen = (size_t)(bw.p - litBuf);
     }
+    if (fmt == 4) {
+        if (tans_build(&llE, &llT, &llTab) || tans_build(&mlE, &mlT, &mlTab) || tans_build(&ofE, &ofT, &ofTab)) {
+            g_zf_error = "tans build"; return 0;
+        }
+        zf4_encode_shared(seqs, ns, llSyms, mlSyms, ofSyms, ofRk,
+                          &llE, &mlE, &ofE, &llT, &mlT, &ofT, sharedBuf, sharedCap,
+                          &sharedLen, tansStates);
+        /* 8 B of trailing zeros: the decoder's branchless 8-byte refill
+         * loads may reach past the last consumed byte. */
+        memset(sharedBuf + sharedLen, 0, 8);
+        sharedLen += 8;
+    } else {
     {
         BitW bw; bw.p = extraBuf; bw.end = extraBuf + (ns * 12 + 4096); bw.buf = 0; bw.n = 0;
         for (size_t i = 0; i < ns; i++) {
@@ -1261,6 +1571,7 @@ size_t ZF_compress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
     llState = rans_encode(&llTab, llSyms, ns, llBuf, &llLen);
     mlState = rans_encode(&mlTab, mlSyms, ns, mlBuf, &mlLen);
     ofState = rans_encode(&ofTab, ofSyms, ns, ofBuf, &ofLen);
+    }
 
     /* header v2/v3: magic + varint lengths/count + tables + rANS states */
     uint8_t *op = dst;
@@ -1269,13 +1580,15 @@ size_t ZF_compress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
      * entries use delta/bitmap symbol lists with the last frequency
      * implied, literal lengths are nibble-packed, and degenerate
      * rANS tables imply their (unchanged) RANS_L state. */
-    memcpy(op, "ZF3\0", 4); op += 4;
+    memcpy(op, fmt == 4 ? "ZF4\0" : "ZF3\0", 4); op += 4;
     put_varint(&op, n);
     put_varint(&op, ns);
     put_varint(&op, litLen);
+    if (fmt != 4) {
     put_varint(&op, extraLen);
     put_varint(&op, llLen);
     put_varint(&op, mlLen);
+    }
 #if ZF_TWOPASS
     put_varint(&op, (uint64_t)n - sum_ml);
 #endif
@@ -1347,7 +1660,10 @@ size_t ZF_compress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
             }
         }
         for (int t = 0; t < 3; t++) {
-            if (tabCnt3[t] >= 2) { st32(op, states3[t]); op += 4; }
+            if (tabCnt3[t] >= 2) {
+                if (fmt == 4) { op[0] = (uint8_t)tansStates[t]; op[1] = (uint8_t)(tansStates[t] >> 8); op += 2; }
+                else { st32(op, states3[t]); op += 4; }
+            }
         }
     }
 #else
@@ -1397,20 +1713,25 @@ size_t ZF_compress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
     }
 #endif
     memcpy(op, litBuf, litLen); op += litLen;
+    if (fmt == 4) {
+        memcpy(op, sharedBuf, sharedLen); op += sharedLen;
+    } else {
     memcpy(op, extraBuf, extraLen); op += extraLen;
     memcpy(op, llBuf, llLen); op += llLen;
     memcpy(op, mlBuf, mlLen); op += mlLen;
     memcpy(op, ofBuf, ofLen); op += ofLen;
+    }
 
     free(seqs); free(tab4); free(tab8); free(zprev);
     free(llSyms); free(mlSyms); free(ofSyms); free(ofRk);
-    free(litBuf); free(extraBuf); free(llBuf); free(mlBuf); free(ofBuf);
+    free(litBuf); free(extraBuf); free(llBuf); free(mlBuf); free(ofBuf); free(sharedBuf);
+    free(llE.enc); free(mlE.enc); free(ofE.enc);
     return (size_t)(op - dst);
 }
 
 static uint32_t rd32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
 
-__attribute__((noinline)) static void zf_copy_match(uint8_t *out, const uint8_t *mp,
+static __attribute__((always_inline)) inline void zf_copy_match(uint8_t *out, const uint8_t *mp,
                                                     uint32_t ml, uint32_t off) {
     if (off >= 16) {
         const uint8_t *sp = mp;
@@ -1453,7 +1774,19 @@ __attribute__((noinline)) static void zf_copy_match(uint8_t *out, const uint8_t 
             memcpy(d2, &a, 8); memcpy(d2 + 8, &b, 8);
         } else
 #endif
-        while (rem) { *dp++ = *sp++; rem--; }
+        if (rem >= 8) {
+            uint64_t a, b;
+            memcpy(&a, sp, 8); memcpy(&b, sp + rem - 8, 8);
+            memcpy(dp, &a, 8); memcpy(dp + rem - 8, &b, 8);
+        } else if (rem >= 4) {
+            uint32_t a, b;
+            memcpy(&a, sp, 4); memcpy(&b, sp + rem - 4, 4);
+            memcpy(dp, &a, 4); memcpy(dp + rem - 4, &b, 4);
+        } else if (rem >= 2) {
+            uint16_t a, b;
+            memcpy(&a, sp, 2); memcpy(&b, sp + rem - 2, 2);
+            memcpy(dp, &a, 2); memcpy(dp + rem - 2, &b, 2);
+        } else if (rem) { *dp = *sp; }
     } else if (off >= 8) {
         uint32_t k = 0;
         while (k + 8 <= ml) { uint64_t v; memcpy(&v, mp + k, 8); memcpy(out + k, &v, 8); k += 8; }
@@ -1469,15 +1802,17 @@ size_t ZF_decompress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
     g_zf_error = "ok";
     if (!src || !dst) { g_zf_error = "null"; return 0; }
     if (n < 8) { g_zf_error = "bad magic"; return 0; }
-    int hdr3;
+    int hdr3, fmt4 = 0;
     if (memcmp(src, "ZF2\0", 4) == 0) {
         if (n < 24) { g_zf_error = "bad magic"; return 0; }
         hdr3 = 0;
     } else if (memcmp(src, "ZF3\0", 4) == 0) {
         hdr3 = 1;
+    } else if (memcmp(src, "ZF4\0", 4) == 0) {
+        hdr3 = 1; fmt4 = 1;
     } else { g_zf_error = "bad magic"; return 0; }
     const uint8_t *p = src + 4;
-    uint64_t rawLen64, seqCount64, litLen64, extraLen64, llLen64, mlLen64, ofLen64 = 0, totlit64 = 0;
+    uint64_t rawLen64 = 0, seqCount64 = 0, litLen64 = 0, extraLen64 = 0, llLen64 = 0, mlLen64 = 0, ofLen64 = 0, totlit64 = 0;
     size_t used;
     size_t havail = n - 4;
     if (get_varint(p, havail, &rawLen64, &used)) { g_zf_error = "bad header"; return 0; }
@@ -1486,12 +1821,14 @@ size_t ZF_decompress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
     p += used; havail -= used;
     if (get_varint(p, havail, &litLen64, &used)) { g_zf_error = "bad header"; return 0; }
     p += used; havail -= used;
+    if (!fmt4) {
     if (get_varint(p, havail, &extraLen64, &used)) { g_zf_error = "bad header"; return 0; }
     p += used; havail -= used;
     if (get_varint(p, havail, &llLen64, &used)) { g_zf_error = "bad header"; return 0; }
     p += used; havail -= used;
     if (get_varint(p, havail, &mlLen64, &used)) { g_zf_error = "bad header"; return 0; }
     p += used; havail -= used;
+    }
     if (!hdr3) {
         if (get_varint(p, havail, &ofLen64, &used)) { g_zf_error = "bad header"; return 0; }
         p += used; havail -= used;
@@ -1707,15 +2044,22 @@ size_t ZF_decompress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
     }
     if (hdr3) {
         uint32_t st[3] = {RANS_L, RANS_L, RANS_L};
+        if (fmt4) st[0] = st[1] = st[2] = 0;
         for (int t = 0; t < 3; t++) {
             if (tabCnt[t] >= 2) {
-                if (havail < 4) { g_zf_error = "bad header"; return 0; }
-                st[t] = rd32(p); p += 4; havail -= 4;
+                if (fmt4) {
+                    if (havail < 2) { g_zf_error = "bad header"; return 0; }
+                    st[t] = (uint32_t)p[0] | ((uint32_t)p[1] << 8); p += 2; havail -= 2;
+                    if (st[t] >= ZT_L) { g_zf_error = "bad state"; return 0; }
+                } else {
+                    if (havail < 4) { g_zf_error = "bad header"; return 0; }
+                    st[t] = rd32(p); p += 4; havail -= 4;
+                }
             }
         }
         llState = st[0]; mlState = st[1]; ofState = st[2];
         {
-            uint64_t sum = (uint64_t)litLen + extraLen + llLen + mlLen;
+            uint64_t sum = (uint64_t)litLen + (fmt4 ? 0 : (extraLen + llLen + mlLen));
             uint64_t hl = (uint64_t)(p - src);
             if ((uint64_t)n < hl + sum) { g_zf_error = "truncated streams"; return 0; }
             ofLen = (uint32_t)((uint64_t)n - hl - sum);
@@ -1805,10 +2149,175 @@ size_t ZF_decompress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
         (X_) = (uint32_t)(TAB_).freq[s_] * ((X_) >> RANS_SCALE) + (slot_ - (TAB_).cum[s_]); \
         while ((X_) < RANS_L) (X_) = ((X_) << 8) | (P_ < (LIM_) ? *(P_)++ : 0); \
         SYM_ = (int)s_; } while (0)
+/* Branchless renorm: one conditional byte is folded into the state with
+ * cset/csel instead of an unpredictable branch.  When P_ is at the end of
+ * the input the byte is clamped to LIM_-1 (always inside the buffer); the
+ * remainder loop still pads zeros exactly like the branchy form.  On valid
+ * streams P_ < LIM_ whenever a renorm is needed, so bytes consumed and the
+ * resulting state are identical to ZF_RANSDEC. */
+#define ZF_RENORM_BL(X_, P_, LIM_) do { \
+        uint32_t need_ = (uint32_t)((X_) < RANS_L); \
+        const uint8_t *q_ = ((P_) < (LIM_)) ? (P_) : ((LIM_) - 1); \
+        uint32_t byte_ = *q_; \
+        (X_) = ((X_) << (need_ << 3)) | (byte_ & (0u - need_)); \
+        (P_) += need_; \
+        while ((X_) < RANS_L) (X_) = ((X_) << 8) | ((P_) < (LIM_) ? *(P_)++ : 0); \
+    } while (0)
+#define ZF_RANSDEC_BL(X_, P_, LIM_, TAB_, SYM_) do { \
+        uint32_t slot_ = (X_) & ((1u << RANS_SCALE) - 1u); \
+        uint32_t s_ = (TAB_).symof[slot_]; \
+        (X_) = (uint32_t)(TAB_).freq[s_] * ((X_) >> RANS_SCALE) + (slot_ - (TAB_).cum[s_]); \
+        ZF_RENORM_BL(X_, P_, LIM_); \
+        SYM_ = (int)s_; } while (0)
 #endif
 #ifndef ZF_TWOPASS
 #define ZF_TWOPASS 0
 #endif
+    if (fmt4) {
+        /* ---- ZF4: one shared bit container for all LL/ML/OF symbols,
+         * extra bits and rep indices; three tANS states. ---- */
+        uint32_t llx = llState, mlx = mlState, ofx = ofState;
+        uint32_t dreps4[4] = {1, 2, 4, 8};
+        uint8_t *out = dst, *outEnd = dst + rawLen;
+        uint64_t lbuf = 0;
+        int ln = 0;
+        const uint8_t *lp = litP;
+        const uint8_t *llim = src + n;
+        const uint16_t *ltab = huff.table;
+        TansTab tll, tml, tof;
+        tans_dec_fill(&tll, &llTab);
+        tans_dec_fill(&tml, &mlTab);
+        tans_dec_fill(&tof, &ofTab);
+#ifndef ZF4_WIN
+#define ZF4_WIN 1
+#endif
+        static const uint64_t z4_mask[64] = {
+            0,1,3,7,15,31,63,127,255,511,1023,2047,4095,8191,16383,32767,
+            65535,131071,262143,524287,1048575,2097151,4194303,8388607,
+            16777215,33554431,67108863,134217727,268435455,536870911,
+            1073741823,2147483647,4294967295ull,8589934591ull,17179869183ull,
+            34359738367ull,68719476735ull,137438953471ull,274877906943ull,
+            549755813887ull,1099511627775ull,2199023255551ull,4398046511103ull,
+            8796093022207ull,17592186044415ull,35184372088831ull,
+            70368744177663ull,140737488355327ull,281474976710655ull,
+            562949953421311ull,1125899906842623ull,2251799813685247ull,
+            4503599627370495ull,9007199254740991ull,18014398509481983ull,
+            36028797018963967ull,72057594037927935ull,144115188075855871ull,
+            288230376151711743ull,576460752303423487ull,1152921504606846975ull,
+            2305843009213693951ull,4611686018427387903ull,9223372036854775807ull,
+            18446744073709551615ull
+        };
+#if ZF4_WIN
+        /* Window container: one 64-bit register loaded per field group;
+         * fields are extracted by shift, the pointer advances once per
+         * group by the exact consumed byte count.  A group spans at most
+         * 42 bits and the window starts with at most 7 bits consumed, so
+         * every read stays inside the 64-bit register (correct for all
+         * inputs, not just typical ones). */
+        const uint8_t *zp = litP + litLen;
+        const uint8_t *zlim = src + n - 8;   /* 8 B trailing pad in the stream */
+        uint64_t zw = 0;
+        uint32_t zoff = 0;
+#define Z4_LOAD() do { \
+        zp += zoff >> 3; zoff &= 7; \
+        const uint8_t *q_ = zp < zlim ? zp : zlim; \
+        zw = ld64(q_); } while (0)
+#define Z4_BITS(NB, V) do { \
+        (V) = (uint32_t)(zw >> zoff) & (uint32_t)z4_mask[(NB)]; \
+        zoff += (NB); } while (0)
+#define Z4_SYM(TAB, ST, S, V) do { \
+        uint32_t e_ = (TAB).dec[ST]; \
+        uint32_t nb_ = (e_ >> 6) & 31u; \
+        (S) = (int)(e_ & 63u); \
+        (V) = (uint32_t)(zw >> zoff) & (uint32_t)z4_mask[nb_]; \
+        zoff += nb_; \
+        (ST) = (e_ >> 11) + (V); } while (0)
+#ifndef ZF4_CHK
+#define ZF4_CHK 0
+#endif
+#if ZF4_CHK
+#undef Z4_LOAD
+#define Z4_LOAD() do { if (zoff > 22) { \
+        zp += zoff >> 3; zoff &= 7; \
+        const uint8_t *q_ = zp < zlim ? zp : zlim; \
+        zw = ld64(q_); } } while (0)
+#define Z4_INIT() do { \
+        const uint8_t *q_ = zp < zlim ? zp : zlim; \
+        zw = ld64(q_); } while (0)
+#else
+#define Z4_INIT() Z4_LOAD()
+#endif
+#else
+        const uint8_t *zp = litP + litLen;
+        const uint8_t *zlim = src + n - 8;   /* 8 B trailing pad in the stream */
+        uint64_t zbuf = 0;
+        int zbn = 0;
+#define Z4_LOAD() do { \
+        const uint8_t *q_ = zp < zlim ? zp : zlim; \
+        zbuf |= ld64(q_) << zbn; \
+        zp += (63 - zbn) >> 3; \
+        zbn |= 56; } while (0)
+#define Z4_BITS(NB, V) do { \
+        (V) = (uint32_t)(zbuf & (((uint64_t)1 << (NB)) - 1)); \
+        zbuf >>= (NB); zbn -= (NB); } while (0)
+#define Z4_SYM(TAB, ST, S, V) do { \
+        uint32_t e_ = (TAB).dec[ST]; \
+        uint32_t nb_ = (e_ >> 6) & 31u; \
+        (S) = (int)(e_ & 63u); \
+        (V) = (uint32_t)(zbuf & ((1u << nb_) - 1u)); \
+        zbuf >>= nb_; zbn -= nb_; \
+        (ST) = (e_ >> 11) + (V); } while (0)
+#endif
+        Z4_INIT();
+        for (uint32_t i = 0; i < seqCount; i++) {
+            int s, s2, s3;
+            uint32_t ll, ml, off, xv;
+            Z4_SYM(tll, llx, s, xv);
+            Z4_BITS(ZLL_BITS[s], xv); ll = ZLL_BASE[s] + xv;
+            Z4_LOAD();
+            Z4_SYM(tml, mlx, s2, xv);
+            Z4_BITS(ZML_BITS[s2], xv); ml = ZML_BASE[s2] + xv;
+            Z4_LOAD();
+            Z4_SYM(tof, ofx, s3, xv);
+            if (s3 == 0) {
+                Z4_BITS(2, xv);
+                if (xv > 2) { g_zf_error = "bad rep"; return 0; }
+                off = dreps4[xv];
+                uint32_t v = dreps4[xv];
+                for (uint32_t k2 = xv; k2 > 0; k2--) dreps4[k2] = dreps4[k2 - 1];
+                dreps4[0] = v;
+            } else {
+                Z4_BITS(sym_bits(s3), xv); off = sym_base(s3) + xv;
+                dreps4[2] = dreps4[1]; dreps4[1] = dreps4[0]; dreps4[0] = off;
+            }
+            Z4_LOAD();
+            if (ll > (uint32_t)(outEnd - out)) { g_zf_error = "lit overflow"; return 0; }
+            for (uint32_t k = 0; k < ll; k++) {
+                if (ln < 11) { ZF_REFILL_LIT; }
+                uint16_t e = ltab[lbuf & ((1u << LT_BITS) - 1u)];
+                int len = e & 31;
+                *out++ = (uint8_t)(e >> 5);
+                lbuf >>= len; ln -= len;
+            }
+            if ((uint32_t)(off - 1) >= (uint32_t)(out - dst) || ml > (uint32_t)(outEnd - out)) {
+                g_zf_error = "bad match"; return 0;
+            }
+            zf_copy_match(out, out - off, ml, off);
+            out += ml;
+        }
+#undef Z4_SYM
+#undef Z4_BITS
+#undef Z4_LOAD
+        while (out < outEnd) {
+            if (ln < 11) { ZF_REFILL_LIT; }
+            uint16_t e = ltab[lbuf & ((1u << LT_BITS) - 1u)];
+            int len = e & 31;
+            *out++ = (uint8_t)(e >> 5);
+            lbuf >>= len; ln -= len;
+        }
+        if (out != outEnd) { g_zf_error = "size mismatch"; return 0; }
+        return (size_t)(out - dst);
+    }
 #if ZF_TWOPASS && !ZF_LITCTX
     {
         uint8_t *litbuf = NULL;
@@ -1854,7 +2363,7 @@ size_t ZF_decompress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
                 } else {
                     off = sym_base(s3);
                     nb = sym_bits(s3);
-                    if (nb) { ZF_GETBITS(nb, xv); off += xv; }
+                    ZF_GETBITS(nb, xv); off += xv;
                     dreps[3]=dreps[2]; dreps[2]=dreps[1]; dreps[1]=dreps[0]; dreps[0]=off;
                 }
                 if (ll > (uint32_t)(outEnd - out)) { fail = 1; break; }
@@ -1904,7 +2413,7 @@ size_t ZF_decompress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
                 } else {
                     uint32_t off = sym_base(s3);
                     nb = sym_bits(s3);
-                    if (nb) { ZF_GETBITS(nb, xv); off += xv; }
+                    ZF_GETBITS(nb, xv); off += xv;
                     blk[j].off = off;
                     dreps[3]=dreps[2]; dreps[2]=dreps[1]; dreps[1]=dreps[0]; dreps[0]=off;
                 }
@@ -1944,11 +2453,11 @@ size_t ZF_decompress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
         ll = ZLL_BASE[s];
         nb = ZLL_BITS[s];
         if (nb) { ZF_GETBITS(nb, xv); ll += xv; }
-        ZF_RANSDEC(mlx, mrp, mrlim, mlTab, s2);
+        ZF_RANSDEC_BL(mlx, mrp, mrlim, mlTab, s2);
         ml = ZML_BASE[s2];
         nb = ZML_BITS[s2];
         if (nb) { ZF_GETBITS(nb, xv); ml += xv; }
-        ZF_RANSDEC(ofx, orp, orlim, ofTab, s3);
+        ZF_RANSDEC_BL(ofx, orp, orlim, ofTab, s3);
         if (s3 == 0) {
             ZF_GETBITS(2, xv);
             if (xv > 2) { g_zf_error = "bad rep"; return 0; }
@@ -1959,7 +2468,7 @@ size_t ZF_decompress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
         } else {
             off = sym_base(s3);
             nb = sym_bits(s3);
-            if (nb) { ZF_GETBITS(nb, xv); off += xv; }
+            ZF_GETBITS(nb, xv); off += xv;
             dreps[2]=dreps[1]; dreps[1]=dreps[0]; dreps[0]=off;
         }
 #if ZF_DECPF
@@ -2013,4 +2522,13 @@ size_t ZF_decompress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
 #endif
     if (out != outEnd) { g_zf_error = "size mismatch"; return 0; }
     return (size_t)(out - dst);
+}
+
+/* ---- lab format selector ---- */
+
+size_t ZF_compress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
+    return zf_compress_impl(src, n, dst, cap, 3);
+}
+size_t ZF_compress_fmt(const uint8_t *src, size_t n, uint8_t *dst, size_t cap, int fmt) {
+    return zf_compress_impl(src, n, dst, cap, fmt);
 }

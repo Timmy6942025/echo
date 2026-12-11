@@ -15,7 +15,7 @@
 extern uint8_t *txt_encode_buf(const uint8_t *, size_t, size_t *);
 extern uint8_t *txt_encode_buf_limit(const uint8_t *, size_t, size_t *, size_t);
 extern uint8_t *txt_decode_buf(const uint8_t *, size_t, size_t *, size_t);
-extern EchoEncCont *txt_cont_begin(const uint8_t *, size_t, size_t *);
+extern EchoEncCont *txt_cont_begin(const uint8_t *, size_t, size_t, size_t *);
 extern uint8_t *txt_cont_finish(EchoEncCont *, const uint8_t *, size_t, size_t *, size_t);
 extern void txt_cont_abandon(EchoEncCont *);
 /* Small-input tuned predictor (separate compiled model, auto trial <=4 KiB). */
@@ -34,6 +34,7 @@ extern void AD_defaults(FLZParams *);
 #include <time.h>
 #include <fcntl.h>
 #include <unistd.h>
+#include <pthread.h>
 #include <sys/stat.h>
 
 static uint8_t *read_file(const char *path, size_t *len) {
@@ -335,8 +336,22 @@ static uint32_t blk_get32(const uint8_t *p) {
 
 typedef struct { uint8_t codec; uint32_t enc_len; } BlkEnt;
 
+/* Encode one block with the CM predictor.  In independent mode (v2) every
+ * block gets a fresh predictor so blocks decode in any order / in parallel;
+ * legacy mode (v1) carries the predictor across a run of CM blocks. */
+static uint8_t *blk_cm_encode(const uint8_t *in, size_t n, size_t *outlen,
+                             EchoPredictor *shared, int indep) {
+    if (!indep) return echo_encode(in, n, outlen, shared);
+    EchoPredictor p;
+    echo_predictor_init(&p);
+    echo_predictor_set_profile(&p, ECHO_PROFILE_MAX);
+    uint8_t *r = echo_encode(in, n, outlen, &p);
+    echo_predictor_free(&p);
+    return r;
+}
+
 static uint8_t *block_encode(const uint8_t *in, size_t inlen, size_t *outlen,
-                             unsigned bsize, unsigned gain) {
+                             unsigned bsize, unsigned gain, int indep) {
     if (bsize < 4096) bsize = 4096;
     if (gain > 100) gain = 100;
     size_t nblk = inlen ? (inlen + bsize - 1) / bsize : 0;
@@ -365,12 +380,20 @@ static uint8_t *block_encode(const uint8_t *in, size_t inlen, size_t *outlen,
             size_t zl = ZF_compress(in + off, n, zc, zcap);
             free(zc);
             size_t cl = 0;
-            uint8_t *cc = echo_encode(in + off, n, &cl, &a);
-            free(cc);
+            uint8_t *cc = blk_cm_encode(in + off, n, &cl, &a, indep);
             size_t base = n;
             if (zl && zl < base) base = zl;
-            if (cl * 100 < base * (size_t)(100 - gain))
+            if (cl * 100 < base * (size_t)(100 - gain)) {
                 ent[b].codec = BLK_CODEC_CM;
+                /* Independent blocks: the analysis encode used exactly the
+                 * predictor the emit pass would, so keep it instead of
+                 * coding the block twice.  Output bytes are unchanged. */
+                if (indep && cc) {
+                    pay[b] = cc;
+                    ent[b].enc_len = (uint32_t)cl;
+                    cc = NULL;
+                }
+            }
             else if (zl && zl <= n)
                 ent[b].codec = BLK_CODEC_ZFAST;
             else
@@ -378,6 +401,7 @@ static uint8_t *block_encode(const uint8_t *in, size_t inlen, size_t *outlen,
             if (stats)
                 fprintf(stderr, "blk %zu raw=%zu zf=%zu cm=%zu pick=%u\n",
                         b, n, zl, cl, ent[b].codec);
+            free(cc);
             off += n;
         }
         echo_predictor_free(&a);
@@ -398,7 +422,12 @@ static uint8_t *block_encode(const uint8_t *in, size_t inlen, size_t *outlen,
             uint8_t *chosen = NULL;
             size_t chosen_len = 0;
             if (ent[b].codec == BLK_CODEC_CM) {
-                chosen = echo_encode(in + off, n, &chosen_len, &p);
+                if (indep && pay[b]) {
+                    chosen = pay[b];
+                    chosen_len = ent[b].enc_len;
+                } else {
+                    chosen = blk_cm_encode(in + off, n, &chosen_len, &p, indep);
+                }
             } else if (ent[b].codec == BLK_CODEC_ZFAST) {
                 size_t zcap = ZF_compressBound(n);
                 chosen = malloc(zcap ? zcap : 1);
@@ -416,7 +445,7 @@ static uint8_t *block_encode(const uint8_t *in, size_t inlen, size_t *outlen,
             ent[b].enc_len = (uint32_t)chosen_len;
             pay[b] = chosen;
             total += chosen_len;
-            if (ent[b].codec != BLK_CODEC_CM)
+            if (!indep && ent[b].codec != BLK_CODEC_CM)
                 echo_predictor_reset(&p);
             off += n;
         }
@@ -425,7 +454,7 @@ static uint8_t *block_encode(const uint8_t *in, size_t inlen, size_t *outlen,
     size_t hdr = 9 + 5 * nblk;
     uint8_t *out = malloc(hdr + total ? hdr + total : 1);
     if (!out) abort();
-    out[0] = BLK_VERSION;
+    out[0] = indep ? 2 : BLK_VERSION;
     blk_put32(out + 1, bsize);
     blk_put32(out + 5, (uint32_t)nblk);
     size_t o = hdr;
@@ -441,9 +470,63 @@ static uint8_t *block_encode(const uint8_t *in, size_t inlen, size_t *outlen,
     return out;
 }
 
+/* Decode one block using v2 semantics: a fresh CM predictor per CM block,
+ * so blocks are independent and may be decoded in any order. */
+static int blk_decode_fresh(const uint8_t *src, size_t cl, uint8_t codec,
+                            uint8_t *dst, size_t n) {
+    if (codec == BLK_CODEC_CM) {
+        EchoPredictor p;
+        echo_predictor_init(&p);
+        echo_predictor_set_profile(&p, ECHO_PROFILE_MAX);
+        size_t ol = 0;
+        uint8_t *d = echo_decode(src, cl, &ol, &p, n);
+        int ok = d && ol == n;
+        if (ok && n) memcpy(dst, d, n);
+        free(d);
+        echo_predictor_free(&p);
+        return ok;
+    }
+    if (codec == BLK_CODEC_ZFAST)
+        return ZF_decompress(src, cl, dst, n) == n;
+    if (cl != n) return 0;
+    if (n) memcpy(dst, src, n);
+    return 1;
+}
+
+typedef struct {
+    const uint8_t *in;
+    uint8_t *out;
+    const uint8_t *ent;
+    const size_t *ioff;
+    size_t orig;
+    uint32_t bsize, nblk;
+    size_t next;
+    int rc;
+} BlkJob;
+
+static void *blk_worker(void *arg) {
+    BlkJob *j = (BlkJob *)arg;
+    for (;;) {
+        size_t b = __atomic_fetch_add(&j->next, 1, __ATOMIC_RELAXED);
+        if (b >= j->nblk) break;
+        size_t ro = b * (size_t)j->bsize;
+        if (ro > j->orig) { __atomic_store_n(&j->rc, 1, __ATOMIC_RELAXED); break; }
+        size_t n = j->orig - ro;
+        if (n > j->bsize) n = j->bsize;
+        uint8_t codec = j->ent[5 * b];
+        size_t cl = blk_get32(j->ent + 5 * b + 1);
+        if (!blk_decode_fresh(j->in + j->ioff[b], cl, codec, j->out + ro, n)) {
+            __atomic_store_n(&j->rc, 1, __ATOMIC_RELAXED);
+            break;
+        }
+    }
+    return NULL;
+}
+
 static uint8_t *block_decode(const uint8_t *in, size_t inlen, size_t *outlen,
-                             size_t orig) {
-    if (inlen < 9 || in[0] != BLK_VERSION) return NULL;
+                             size_t orig, int threads) {
+    if (inlen < 9 || (in[0] != BLK_VERSION && in[0] != 2)) return NULL;
+    int indep = in[0] >= 2;
     uint32_t bsize = blk_get32(in + 1);
     uint32_t nblk = blk_get32(in + 5);
     if (bsize < 1) return NULL;
@@ -458,35 +541,80 @@ static uint8_t *block_decode(const uint8_t *in, size_t inlen, size_t *outlen,
     if (total != inlen - hdr) return NULL;
     uint8_t *out = malloc(orig ? orig : 1);
     if (!out) abort();
-    EchoPredictor p;
-    echo_predictor_init(&p);
-    echo_predictor_set_profile(&p, ECHO_PROFILE_MAX);
-    size_t ro = 0, io = hdr;
+    if (!indep) {
+        /* v1: one predictor shared across a run of CM blocks. */
+        EchoPredictor p;
+        echo_predictor_init(&p);
+        echo_predictor_set_profile(&p, ECHO_PROFILE_MAX);
+        size_t ro = 0, io = hdr;
+        for (size_t b = 0; b < nblk; b++) {
+            uint8_t codec = in[9 + 5 * b];
+            size_t cl = blk_get32(in + 10 + 5 * b);
+            size_t n = orig - ro;
+            if (n > bsize) n = bsize;
+            if (codec == BLK_CODEC_CM) {
+                size_t ol = 0;
+                uint8_t *d = echo_decode(in + io, cl, &ol, &p, n);
+                if (!d || ol != n) { free(d); free(out); echo_predictor_free(&p); return NULL; }
+                memcpy(out + ro, d, n);
+                free(d);
+            } else if (codec == BLK_CODEC_ZFAST) {
+                if (ZF_decompress(in + io, cl, out + ro, n) != n) {
+                    free(out); echo_predictor_free(&p); return NULL;
+                }
+                echo_predictor_reset(&p);
+            } else {
+                if (cl != n) { free(out); echo_predictor_free(&p); return NULL; }
+                memcpy(out + ro, in + io, n);
+                echo_predictor_reset(&p);
+            }
+            ro += n; io += cl;
+        }
+        echo_predictor_free(&p);
+        if (ro != orig) { free(out); return NULL; }
+        *outlen = orig;
+        return out;
+    }
+    /* v2: independent blocks.  Payload offsets for out-of-order decode. */
+    size_t *ioff = malloc((nblk + 1) * sizeof(*ioff));
+    if (!ioff) abort();
+    size_t io = hdr;
     for (size_t b = 0; b < nblk; b++) {
-        uint8_t codec = in[9 + 5 * b];
-        size_t cl = blk_get32(in + 10 + 5 * b);
+        ioff[b] = io;
+        io += blk_get32(in + 10 + 5 * b);
+    }
+    ioff[nblk] = io;
+    int t = threads;
+    if (t > (int)nblk) t = (int)nblk;
+    if (t > 64) t = 64;
+    if (t > 1) {
+        echo_init_tables();   /* globals before any worker runs */
+        BlkJob job;
+        memset(&job, 0, sizeof(job));
+        job.in = in; job.out = out; job.ent = in + 9; job.ioff = ioff;
+        job.orig = orig; job.bsize = bsize; job.nblk = nblk;
+        pthread_t th[64];
+        int nt = 0;
+        for (int i = 0; i < t; i++)
+            if (pthread_create(&th[nt], NULL, blk_worker, &job) == 0) nt++;
+        for (int i = 0; i < nt; i++) pthread_join(th[i], NULL);
+        int rc = job.rc || nt == 0;
+        free(ioff);
+        if (rc) { free(out); return NULL; }
+        *outlen = orig;
+        return out;
+    }
+    for (size_t b = 0; b < nblk; b++) {
+        size_t ro = b * (size_t)bsize;
+        if (ro > orig) { free(ioff); free(out); return NULL; }
         size_t n = orig - ro;
         if (n > bsize) n = bsize;
-        if (codec == BLK_CODEC_CM) {
-            size_t ol = 0;
-            uint8_t *d = echo_decode(in + io, cl, &ol, &p, n);
-            if (!d || ol != n) { free(d); free(out); echo_predictor_free(&p); return NULL; }
-            memcpy(out + ro, d, n);
-            free(d);
-        } else if (codec == BLK_CODEC_ZFAST) {
-            if (ZF_decompress(in + io, cl, out + ro, n) != n) {
-                free(out); echo_predictor_free(&p); return NULL;
-            }
-            echo_predictor_reset(&p);
-        } else {
-            if (cl != n) { free(out); echo_predictor_free(&p); return NULL; }
-            memcpy(out + ro, in + io, n);
-            echo_predictor_reset(&p);
+        if (!blk_decode_fresh(in + ioff[b], blk_get32(in + 10 + 5 * b),
+                              in[9 + 5 * b], out + ro, n)) {
+            free(ioff); free(out); return NULL;
         }
-        ro += n; io += cl;
     }
-    echo_predictor_free(&p);
-    if (ro != orig) { free(out); return NULL; }
+    free(ioff);
     *outlen = orig;
     return out;
 }
@@ -593,6 +721,7 @@ int main(int argc, char **argv) {
     if (argc >= 4 && argc <= 5 && strcmp(argv[1], "enc") == 0) {
         unsigned profile = ECHO_PROFILE_AUTO, lanes = 1;
         unsigned blk_bsize = 1u << 20, blk_gain = 0;
+        int blk_indep = 0;   /* blocki: independent CM blocks (parallel decodable) */
         if (argc == 5) {
             if (strcmp(argv[4], "fast") == 0) profile = ECHO_PROFILE_FAST;
             else if (strcmp(argv[4], "lite") == 0) profile = ECHO_PROFILE_LITE;
@@ -613,13 +742,16 @@ int main(int argc, char **argv) {
             else if (strcmp(argv[4], "inl") == 0) profile = 15u;
             else if (strcmp(argv[4], "turbo") == 0) profile = 16u;
             else if (strcmp(argv[4], "zfast") == 0) profile = ECHO_PROFILE_ZFAST;
+            else if (strcmp(argv[4], "zf4") == 0) profile = ECHO_PROFILE_ZF4;
             else if (strcmp(argv[4], "delta") == 0) profile = ECHO_PROFILE_DELTA;
             else if (strcmp(argv[4], "varint") == 0) profile = ECHO_PROFILE_VARINT;
             else if (strcmp(argv[4], "local") == 0) profile = ECHO_PROFILE_LOCAL;
             else if (strncmp(argv[4], "block", 5) == 0) {
                 profile = ECHO_PROFILE_BLOCK;
                 unsigned kb = 1024, g = 0;
-                if (argv[4][5] == ':' && sscanf(argv[4] + 6, "%u:%u", &kb, &g) >= 1) {
+                const char *opt = argv[4] + 5;
+                if (opt[0] == 'i') { blk_indep = 1; opt++; }
+                if (opt[0] == ':' && sscanf(opt + 1, "%u:%u", &kb, &g) >= 1) {
                     if (kb) blk_bsize = kb * 1024u;
                     blk_gain = g;
                 }
@@ -645,7 +777,7 @@ int main(int argc, char **argv) {
             profile == ECHO_PROFILE_BYTE || profile == ECHO_PROFILE_LZ ||
             profile == ECHO_PROFILE_LZS || profile == ECHO_PROFILE_LZSF ||
             profile == ECHO_PROFILE_ADLZ || profile == 14u || profile == 15u ||
-            profile == 16u || profile == ECHO_PROFILE_ZFAST ||
+            profile == 16u || profile == ECHO_PROFILE_ZFAST || profile == ECHO_PROFILE_ZF4 ||
             profile == ECHO_PROFILE_O5 || profile == ECHO_PROFILE_AUTO ||
             profile == ECHO_PROFILE_SMALL ||
             profile == ECHO_PROFILE_AUTOFAST || profile == ECHO_PROFILE_LOCAL ||
@@ -666,7 +798,7 @@ int main(int argc, char **argv) {
             profile != 14u &&
             profile != 15u &&
             profile != 16u &&
-            profile != ECHO_PROFILE_ZFAST &&
+            profile != ECHO_PROFILE_ZFAST && profile != ECHO_PROFILE_ZF4 &&
             profile != ECHO_PROFILE_BLOCK &&
             echo_predictor_set_profile(&p, profile) != 0) {
             fprintf(stderr, "unknown profile %u\n", profile);
@@ -724,6 +856,10 @@ int main(int argc, char **argv) {
             uint8_t *dst = malloc(ZF_compressBound(inlen));
             size_t dl = ZF_compress(in, inlen, dst, ZF_compressBound(inlen));
             LZ_OR_RAW(dl, dst);
+        } else if (profile == ECHO_PROFILE_ZF4) {
+            uint8_t *dst = malloc(ZF_compressBound(inlen));
+            size_t dl = ZF_compress_fmt(in, inlen, dst, ZF_compressBound(inlen), 4);
+            LZ_OR_RAW(dl, dst);
         } else if (profile == ECHO_PROFILE_ADLZ) {
             FLZParams prm;
             AD_defaults(&prm);
@@ -742,11 +878,17 @@ int main(int argc, char **argv) {
             size_t dl = FLZ_compress(in, inlen, dst, FLZ_compressBound(inlen), &fp);
             LZ_OR_RAW(dl, dst);
         } else if (profile == ECHO_PROFILE_O5) {
+            /* fb_encode_o5 cannot represent a zero-length message; an empty
+             * input falls back to an empty raw frame like every other
+             * profile. */
+            if (inlen == 0) { enc = malloc(1); enc_len = 0; profile = ECHO_PROFILE_RAW; }
+            else {
             uint8_t *dst = malloc(inlen + 16);
             size_t dl = 0;
             int rc = fb_encode_o5(in, inlen, dst, &dl);
             if (rc) { fprintf(stderr, "o5 encode failed\n"); return 1; }
             enc = dst; enc_len = dl;
+            }
         } else if (profile == ECHO_PROFILE_LZS) {
             FLZParams fp; FLZ_defaults(&fp);
             fp.hashBits = 15; fp.candidates = 2; fp.minMatch = 4;
@@ -765,6 +907,9 @@ int main(int argc, char **argv) {
             size_t dl = FLZ_compress(in, inlen, dst, FLZ_compressBound(inlen), &fp);
             LZ_OR_RAW(dl, dst);
         } else if (profile == ECHO_PROFILE_BYTE) {
+            /* fb_encode rejects zero-length input; use an empty raw frame. */
+            if (inlen == 0) { enc = malloc(1); enc_len = 0; profile = ECHO_PROFILE_RAW; }
+            else {
             uint8_t *dst = malloc(inlen + 16);
             size_t dl = 0;
             if (!dst || fb_encode(in, inlen, dst, &dl) != 0) {
@@ -772,6 +917,7 @@ int main(int argc, char **argv) {
                 return 1;
             }
             enc = dst; enc_len = dl;
+            }
         } else if (profile == ECHO_PROFILE_LOCAL) {
             size_t dl = 0;
             uint8_t *dst = local_encode_best(in, inlen, &dl);
@@ -785,7 +931,7 @@ int main(int argc, char **argv) {
                 enc = dst; enc_len = dl;
             }
         } else if (profile == ECHO_PROFILE_BLOCK) {
-            enc = block_encode(in, inlen, &enc_len, blk_bsize, blk_gain);
+            enc = block_encode(in, inlen, &enc_len, blk_bsize, blk_gain, blk_indep);
         } else if (profile == ECHO_PROFILE_RAW) {
             enc_len = inlen;
             enc = malloc(inlen ? inlen : 1);
@@ -1085,10 +1231,10 @@ int main(int argc, char **argv) {
                     EchoPredictor tp;
                     int have_tp = 0;
                     if (use_text) {
-                        mcont = txt_cont_begin(in, P, &mlen);
+                        mcont = txt_cont_begin(in, P, inlen, &mlen);
                     } else {
                         echo_predictor_init(&tp); have_tp = 1;
-                        mcont = echo_encode_cont_begin(in, P, &tp, &mlen);
+                        mcont = echo_encode_cont_begin(in, P, inlen, &tp, &mlen);
                     }
                     if (!skip_gate && mlen > flen + flen / 200 + 1) {
                         if (use_text) txt_cont_abandon(mcont);
@@ -1661,6 +1807,25 @@ int main(int argc, char **argv) {
         size_t inlen;
         uint8_t *in = read_file(argv[2], &inlen);
         if (inlen < 1) { fprintf(stderr, "file too short\n"); return 1; }
+        /* Pad the input with zeroes: a corrupted/truncated payload must not
+         * make a decoder read past the allocation (the format has no
+         * checksum for every profile; a 1-byte CM payload segfaulted the
+         * range-coder init).  Reads beyond inlen now see zeroes. */
+        {
+            uint8_t *pin = realloc(in, inlen + 64);
+            if (!pin) { free(in); fprintf(stderr, "out of memory\n"); return 1; }
+            memset(pin + inlen, 0, 64);
+            in = pin;
+        }
+        /* Optional 5th argument: decode threads for the independent-block
+         * container (v2).  Ignored by every other profile; default 1 keeps
+         * the sequential path. */
+        int dec_threads = 1;
+        if (argc == 5) {
+            dec_threads = (int)strtoul(argv[4], NULL, 10);
+            if (dec_threads < 1) dec_threads = 1;
+            if (dec_threads > 64) dec_threads = 64;
+        }
         /* Compact raw frames are recognised by embedded-length
          * consistency: a genuine compact frame is exactly 1+len bytes,
          * while an 8-byte-header frame with profile >= 20 (top byte
@@ -1729,15 +1894,23 @@ int main(int argc, char **argv) {
             lanes = (unsigned)((hdr >> 57) & 3) + 1;
             hdr_len = 8;
         }
+        /* A corrupted header must not drive a huge allocation: no real
+         * frame expands by more than ~2^20x (the most repetitive corpus is
+         * ~2.2e4x), so reject anything beyond that instead of paying a
+         * failed multi-TB malloc (which aborted before this check). */
+        if (orig > ((uint64_t)inlen << 20) + (1u << 20)) {
+            fprintf(stderr, "bad frame length\n");
+            return 1;
+        }
         int need_predictor = !(profile == ECHO_PROFILE_NUMERIC || profile == ECHO_PROFILE_RAW ||
             profile == ECHO_PROFILE_BYTE || profile == ECHO_PROFILE_LZ ||
             profile == ECHO_PROFILE_LZS || profile == ECHO_PROFILE_LZSF ||
             profile == ECHO_PROFILE_ADLZ || profile == ECHO_PROFILE_TEXT ||
             profile == ECHO_PROFILE_SMALL ||
-            profile == ECHO_PROFILE_O5 || profile == ECHO_PROFILE_AUTOFAST ||
+            profile == ECHO_PROFILE_O5 ||
             profile == ECHO_PROFILE_LOCAL ||
             profile == 14u || profile == 15u || profile == 16u ||
-            profile == ECHO_PROFILE_ZFAST ||
+            profile == ECHO_PROFILE_ZFAST || profile == ECHO_PROFILE_ZF4 ||
             profile == ECHO_PROFILE_BLOCK);
         EchoPredictor p;
         if (need_predictor) echo_predictor_init(&p);
@@ -1755,7 +1928,7 @@ int main(int argc, char **argv) {
             profile != 14u &&
             profile != 15u &&
             profile != 16u &&
-            profile != ECHO_PROFILE_ZFAST &&
+            profile != ECHO_PROFILE_ZFAST && profile != ECHO_PROFILE_ZF4 &&
             profile != ECHO_PROFILE_BLOCK &&
             echo_predictor_set_profile(&p, profile) != 0) {
             fprintf(stderr, "unknown profile %u\n", profile);
@@ -1783,7 +1956,7 @@ int main(int argc, char **argv) {
                 fprintf(stderr, "turbo decode failed: %s\n", TURBO_error());
                 return 1;
             }
-        } else if (profile == ECHO_PROFILE_ZFAST) {
+        } else if (profile == ECHO_PROFILE_ZFAST || profile == ECHO_PROFILE_ZF4) {
             outlen = (size_t)orig;
             out = malloc(outlen ? outlen : 1);
             if (ZF_decompress(in + hdr_len, inlen - hdr_len, out, outlen) != outlen) {
@@ -1867,11 +2040,19 @@ int main(int argc, char **argv) {
             free(t);
         } else if (profile == ECHO_PROFILE_BLOCK) {
             outlen = (size_t)orig;
-            out = block_decode(in + hdr_len, inlen - hdr_len, &outlen, (size_t)orig);
+            out = block_decode(in + hdr_len, inlen - hdr_len, &outlen, (size_t)orig,
+                               dec_threads);
             if (!out) { fprintf(stderr, "block decode failed\n"); return 1; }
         } else {
             out = echo_decode(in + hdr_len, inlen - hdr_len, &outlen, &p, (size_t)orig);
+            /* Corrupted payloads can fail before producing any output; the
+             * old code wrote the NULL through write_file and crashed. */
+            if (!out) { fprintf(stderr, "predictor decode failed\n"); return 1; }
         }
+        /* Every branch above either produced output or reported an error;
+         * guard the remaining ones (numeric etc.) against a NULL result
+         * reaching write_file on corrupted input. */
+        if (!out) { fprintf(stderr, "decode failed\n"); return 1; }
         double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
         write_file(argv[3], out, outlen);
         fprintf(stderr, "out=%zu time=%.3fs (%.2f MB/s)\n",

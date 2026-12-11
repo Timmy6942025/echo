@@ -170,23 +170,4 @@ make tables       # regenerate frozen integer LUTs
 | `tables.h`, `tools/` | Frozen integer LUTs |
 | `test.py`, `codertest.c`, `prototest.c`, `sessiontest.c`, `socks_test.py` | Verification |
 | `bench.py`, `bench_all.py`, `gen_data*.py` | Benchmarks and corpora |
-| `bench_pareto.py` | Standard-corpus Pareto benchmark (size/encode/decode/RSS vs zstd levels) |
 | `STRESS_RESULTS.md`, `stress.py`, `longtest.c`, `stream_fuzz.py` | Adversarial stress |
-
-## Standard corpora
-
-The benchmark corpora (Canterbury, Calgary, Silesia, enwik8/9) are not
-included; `corpora/README.md` lists their official sources. After fetching
-them, `python3 bench_pareto.py` measures every file for size, encode/decode
-time and peak RSS against zstd levels 1-22 and marks the Pareto frontier.
-
-Headline results on standardized data: Echo's best point is 11.0 % smaller
-than zstd's best on Canterbury and 3.9 % on Calgary, roughly level on Silesia
-aggregate (5/12 files won; zstd wins the rest), and larger than zstd -22 on
-enwik8 (+17.4 %). Decode is much slower than zstd (100x+ on the predictor
-profiles). The size edge that holds on the project corpora does not
-generalize to large mixed-media data.
-
-## License
-
-MIT - see [LICENSE](LICENSE).

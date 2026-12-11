@@ -1,0 +1,7 @@
+{
+  "name": "echo-tear-tests",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "bun test", "test:nightly": "PBT_PROFILE=nightly bun test" },
+  "devDependencies": { "@anomaly/tear": "^0.3.0" }
+}

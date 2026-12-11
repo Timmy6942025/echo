@@ -282,11 +282,15 @@ static void test_lifetime(void) {
         echo_predictor_init(&p);
         for (int j = 0; j < 512; j++) {
             echo_predictor_begin_byte(&p);
+            uint8_t xb = 0;
             for (int b = 0; b < 8; b++) {
                 uint8_t cur = (uint8_t)((i + j + b) & 0xFF);
                 echo_predictor_predict(&p, b, cur);
-                echo_predictor_update(&p, (cur >> b) & 1);
+                int x = (cur >> b) & 1;
+                echo_predictor_update(&p, b, x);
+                xb = (uint8_t)((xb << 1) | x);
             }
+            echo_predictor_end_byte(&p, xb);
             echo_predictor_push_byte(&p, (uint8_t)(i + j));
         }
         echo_predictor_free(&p);

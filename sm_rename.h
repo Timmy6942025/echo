@@ -26,7 +26,9 @@
 #define echo_predictor_push_byte sm_predictor_push_byte
 #define echo_predictor_set_mask sm_predictor_set_mask
 #define echo_predictor_set_profile sm_predictor_set_profile
+#define echo_predictor_scale_tables sm_predictor_scale_tables
 #define echo_predictor_update sm_predictor_update
+#define echo_predictor_end_byte sm_predictor_end_byte
 #define echo_rate_lut sm_rate_lut
 #define echo_squash_lut sm_squash_lut
 #define echo_stretch_lut sm_stretch_lut

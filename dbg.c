@@ -22,9 +22,10 @@ int main(int argc,char**argv){
                     if(p.match_len>=16) longm++; }
                 if(p.match_valid_s){ cov_s++;
                     int pb=(p.hist[p.match_pos_s]>>(7-j))&1; if(pb==x) hit_s++; }
-                echo_predictor_update(&p,x);
+                echo_predictor_update(&p,j,x);
                 cur=(cur<<1)|x;
             }
+            echo_predictor_end_byte(&p,cur);
             echo_predictor_push_byte(&p,buf[i]);
         }
     }

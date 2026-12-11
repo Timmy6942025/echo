@@ -15,7 +15,7 @@ Usage examples:
   python3 bench_pareto.py --corpora canterbury enwik8 --zstd-levels 1 19
   python3 bench_pareto.py --files text.txt --echo-profiles zfast auto
 """
-import argparse, csv, glob, os, re, statistics, subprocess, sys, tempfile, time
+import argparse, csv, glob, os, re, shutil, statistics, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 HWM_SHIM = '/tmp/audit_rss/hwm.so'
@@ -140,6 +140,7 @@ def main():
                              f'rss {enc_rss:>6} KiB  {"ok" if ok else "RT_FAIL"}\n')
 
     csv_fh.close()
+    shutil.rmtree(tmpd, ignore_errors=True)
 
     # Per-file Pareto frontier over (size, enc, dec) minimisation.
     print(f'{"file":28} {"frontier tools (size/enc/dec)":60}')

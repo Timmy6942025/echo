@@ -1,0 +1,22 @@
+# Tear property tests
+
+Black-box property tests for the `echo` CLI, written with
+[Tear](https://github.com/anomalyco/tear) (`@anomaly/tear/pbt`).
+
+They found three real bug classes: empty input failing on the
+`byte`/`o5` profiles, an abort on a corrupted container header, and a
+segfault from a truncated payload / uninitialized AUTOFAST predictor.
+See SPEC.md for the fixes.
+
+```sh
+cd tear
+npm install        # or bun install
+bun test           # 100 cases per property
+PBT_PROFILE=nightly bun test   # 1,000 cases per property
+ECHO_BIN=/path/to/echo bun test   # test another build
+```
+
+Properties: encode/decode roundtrips across 14 profiles, ESP/2 session
+roundtrips across message size/sync/FEC modes, boundary sizes 0..4097,
+mutated-stream and mutated-session no-crash, encode determinism, and
+parallel container roundtrip/determinism.

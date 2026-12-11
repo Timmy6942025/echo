@@ -90,6 +90,9 @@ test: echo codertest prototest sessiontest
 socks-test: socks_cli
 	python3 socks_test.py
 
+tear-test:
+	cd tear && bun test
+
 stress: echo
 	python3 stress.py
 	python3 stream_fuzz.py
@@ -103,7 +106,7 @@ numeric: echo
 clean:
 	rm -f echo echo_text codertest prototest sessiontest socks_cli *.o *.enc *.out
 
-.PHONY: all clean test tables socks-test stress messages numeric
+.PHONY: all clean test tables socks-test stress messages numeric tear-test
 
 echosmall.o: echo.c echo.h tables.h sm_rename.h
 	$(CC) $(CFLAGS) -include sm_rename.h -DSMALL_BUILD -DECHO_MIXCTX=512 -DECHO_MIX_LAYOUT=12 -DECHO_MIX_SHIFT=9 -DECHO_COUNT_LIMIT=255 -DECHO_MATCH_MARGIN=3 -DECHO_MATCH_VMAX=16 -DECHO_APM_BLEND1=3 -DECHO_ET_IDX_TOP=1 -DECHO_HIBITS=17 -DECHO_HIBITS_HI=7 -DECHO_APM1_CTX=15 -DECHO_APM1_ROWS=4096 -DECHO_APM2_CTX=28 -DECHO_APM2_ROWS=1024 -DECHO_APM2_RATE=9 -DECHO_ECOUNT_LIMIT=15 -DECHO_DROP=8192 -DECHO_MIX_PRIOR=196608 -DECHO_MIX_BIAS=8192 -DECHO_SMALL_FLAT=1 -c -o $@ echo.c

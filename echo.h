@@ -219,6 +219,13 @@ typedef struct {
 typedef struct {
     EchoEntry *e;
     uint32_t mask;
+    /* Runtime table geometry: bits = log2(entries), shift = 64 - bits
+     * and shift2 = 64 - 2*bits are precomputed for the hash-slice index
+     * forms (ECHO_ET_IDX_TOP).  Defaults come from entry_bits[]; a
+     * size-gated policy may raise bits before the first byte is coded. */
+    uint8_t bits;
+    uint8_t shift;
+    uint8_t shift2;
     /* Sparse mode (cap>0): probing hashmap of touched slots in map
      * (EchoSparseEntry, echo.c); e is NULL.  Semantics identical to
      * the dense array (same idx/fingerprint reset). */
@@ -255,11 +262,12 @@ typedef struct {
 #else
     int16_t st[ECHO_NMODELS];
 #endif
-    int a1_ctx, a1_idx, a1_w;
-    int a2_ctx, a2_idx, a2_w;
-    int a3_ctx, a3_idx, a3_w;
-    int a1_off, a2_off, a3_off;
-    int mix_ctx, mstate, bitpos;
+    int a1_w, a2_w, a3_w;
+    const uint16_t *a1_row, *a2_row, *a3_row;
+    int mix_ctx, mstate;
+    uint32_t pos3;                 /* per-byte p->pos & 3 (begin_byte) */
+    uint32_t ml;                     /* per-byte match length (begin_byte) */
+    uint8_t cls;                     /* per-byte prev-byte class */
     uint8_t mbA, mbB, mvA, mvB;       /* per-byte match cache (begin_byte) */
     uint32_t lbA, lbB;
 } EchoBitState;
@@ -356,6 +364,13 @@ void echo_init_tables(void);
 
 void echo_predictor_init(EchoPredictor *p);
 void echo_predictor_free(EchoPredictor *p);
+/* Size-gated entry-table scaling: enlarge the byte-context entry tables
+ * for an input of inlen bytes.  Must be called before the first byte is
+ * coded (p->pos == 0); a no-op below the configured threshold, so small
+ * inputs keep the default tables and byte-identical output.  Encode and
+ * decode must call it with the same length (inlen == expected_len).
+ * Match tables are untouched: their growth gate is separate. */
+void echo_predictor_scale_tables(EchoPredictor *p, size_t inlen);
 /* Reset a live predictor to fresh-init state, reusing its table
  * allocations (chk-zero dense tables / fresh sparse maps, APM and
  * flat re-init in place).  State is identical to a fresh
@@ -375,8 +390,10 @@ uint64_t echo_predictor_digest(const EchoPredictor *p);
 void echo_predictor_begin_byte(EchoPredictor *p);
 /* Phase 1: probability of bit=1 scaled by 65536. */
 uint16_t echo_predictor_predict(EchoPredictor *p, int j, uint8_t byte_so_far);
-/* Phase 2: feed the actual bit. */
-void echo_predictor_update(EchoPredictor *p, int x);
+/* Phase 2: feed the actual bit (j = bit index 0..7). */
+void echo_predictor_update(EchoPredictor *p, int j, int x);
+/* Phase 2b: after the 8th update, commit the byte to the entry models. */
+void echo_predictor_end_byte(EchoPredictor *p, uint8_t b);
 /* Phase 3: after a full byte, advance byte history and match models. */
 void echo_predictor_push_byte(EchoPredictor *p, uint8_t b);
 
@@ -414,7 +431,7 @@ typedef struct {
     EchoEncoder enc;
     EchoPredictor *pred;
 } EchoEncCont;
-EchoEncCont *echo_encode_cont_begin(const uint8_t *in, size_t n,
+EchoEncCont *echo_encode_cont_begin(const uint8_t *in, size_t n, size_t total,
                                     EchoPredictor *p, size_t *prefix_len);
 uint8_t *echo_encode_cont_finish(EchoEncCont *c, const uint8_t *in, size_t n,
                                  size_t *outlen, size_t limit);

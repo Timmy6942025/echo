@@ -26,7 +26,9 @@
 #define echo_predictor_push_byte txt_predictor_push_byte
 #define echo_predictor_set_mask txt_predictor_set_mask
 #define echo_predictor_set_profile txt_predictor_set_profile
+#define echo_predictor_scale_tables txt_predictor_scale_tables
 #define echo_predictor_update txt_predictor_update
+#define echo_predictor_end_byte txt_predictor_end_byte
 #define echo_rate_lut txt_rate_lut
 #define echo_squash_lut txt_squash_lut
 #define echo_stretch_lut txt_stretch_lut

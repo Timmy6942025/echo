@@ -26,9 +26,10 @@ int main(int argc,char**argv){
                 int b = ml==0?NOMATCH: ml<2?M1: ml<4?M2: ml<8?M4: ml<16?M8: ml<32?M16: M32;
                 cost[b]+=c; cnt[b]++;
                 mc[j][b]+=c; mcnt[j][b]++;
-                echo_predictor_update(&p,x);
+                echo_predictor_update(&p,j,x);
                 cur=(cur<<1)|x;
             }
+            echo_predictor_end_byte(&p,cur);
             echo_predictor_push_byte(&p,buf[i]);
         }
     }
