@@ -5376,3 +5376,40 @@ gold-standard 96 MB corpus (it was +17.4% at the start of the day and
 +10.7% before PPM-lite).  Encode VmHWM 334,444 KiB vs zstd -22's
 849,792; decode 107.1 s (was 342.4 s before PPM-lite, 3.2x faster) vs
 zstd ~1 s.  Roundtrip exact.
+Binary re-verification (2026-12-11 18:25 UTC): tree binary md5
+299346cddde881f57d63bd448ee648f2 (PGO builds are non-deterministic
+in md5; behavior is the arbiter).  Golden checks match the verified
+configuration exactly: text.txt auto 41,978 B, enwik8 8 MB auto
+2,115,606 B, roundtrip exact.  Rejected smart-portfolio patch is
+confirmed absent from the tree (no bcjsession_test.c, no BCJ-session
+references in session.c).  Public repo genuinely synced at
+2026-12-11T18:23:35Z after discovering it had been stale since 13:05.
+Best-of-all-worlds architecture synthesis (2026-12-11, analysis
+only): echo is a portfolio whose auto policy minimizes bytes at
+whole-file granularity with no speed/memory objective.  Recommendation:
+rebuild the SELECTION layer, not the codecs - block front end (1-4 MB)
++ type tagging (reusing shipped detectors) + shipped transforms (BCJ,
+stride/tile, delta/varint) + a measured cost table (CM 0.3-0.7 MB/s ..
+turbo 600-900) + a budgeted selector (--decode-budget/--mem-budget)
+that shortlists and confirms with the existing exact bounded trials,
+with the choice transmitted in the block table.  Experiments in
+priority order: (1) budget-selector replay vs zstd at equal budget
+on the 41-file standard landscape (falsify: loses at 200 MB/s, or
+predicted/measured winners differ >10%), (2) block routing on mixed
+data (needs >=5% size at equal decode time or 1.5x speed at <=2%
+size on >=3/5 files), (3) ZF6 middle-family probe (LZMA-class: range-
+coded LZ + context literals + repeat offsets, gate: >=20 MB/s decode
+and <= zstd -19 size on 15/20 files).  Do 1-2 before any new codec.
+Decoder header bug FIXED (2026-12-11, found by `make test`):
+`"abc"*10000` encoded as an 18-byte frame (PPM, auto) failed with
+"bad raw frame".  Cause: when a compact-container header would
+collide with the raw-marker length (chdr + enc_len == 0xB0 - 0x9E),
+the encoder falls back to the 8-byte header, but the decoder's
+compact-frame heuristic only whitelisted profiles 20/21 and rejected
+every other profile >= 22 (PPM/ZF4/STRIDE/BCJ/ZFCA all reachable).
+Fix: the remaining >=0xA0 first byte is parsed as an 8-byte header
+(the existing length bound + per-profile payload validation reject
+corrupt files).  Wire format unchanged: valid streams decode
+identically; only previously-rejected frames are now accepted.
+Verified: the failing case roundtrips via auto and explicit ppm;
+`make test` 0 failures (incl. 200 corrupt-container cases).

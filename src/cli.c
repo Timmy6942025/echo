@@ -2376,11 +2376,12 @@ int main(int argc, char **argv) {
         else if (in[0] >= 0xA0 &&
                  (uint64_t)(in[0] - 0x9F) == (uint64_t)(inlen - 1))
             compact_raw = 1;
-        else if (in[0] >= 0xA0 && (in[0] & 0xF8) != 0xA0 &&
-                 (in[0] & 0xF8) != 0xA8) {   /* profiles 20 (SMALL), 21 (ZFAST) */
-            fprintf(stderr, "bad raw frame\n");
-            return 1;
-        }
+        /* Any remaining byte >= 0xA0 is an 8-byte header: the compact
+         * container is skipped when its total length would collide with
+         * the raw marker length (18 = 0xB0 - 0x9E), and profiles 20..31
+         * all start the big-endian header with (profile << 3) | top
+         * length bits.  Validating the parsed header below (length
+         * bound, per-profile payload checks) rejects corrupt files. */
         if (compact_raw) {
             /* Compact raw frame (see encoder). */
             uint64_t orig;
