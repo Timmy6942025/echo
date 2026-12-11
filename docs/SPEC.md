@@ -5053,3 +5053,12 @@ suite (nightly, 1,000 cases each: roundtrips x14 profiles,
 session configs, boundary sizes, mutated streams, mutated
 session streams, determinism, parallel containers) passes
 10,002 assertions.
+ZF4_X2 two-lane tANS (2026-12-11, REJECTED): two tANS
+states per symbol type (6 states) alternating per sequence
+in the shared bit window round-trips and stays inside the
+size gate (max +0.0186%) but is Pareto-dominated: decode Ir
++4.8..+8.9% on text/csv/telemetry/dickens/xml and decode CPU
+worse on 4/5.  The shared window serializes fields (zoff
+chain), so extra state sets add register moves without
+shortening the critical path; this reproduces the ZF3-era
+2-state rejection under ZF4.
