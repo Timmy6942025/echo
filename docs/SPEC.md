@@ -5507,3 +5507,10 @@ bench_scorecard.py FIXED (2026-12-11): it spawned "./bench_inproc.sh"
 from the cwd, which broke when the repo was restructured into
 bench/ (FileNotFoundError from the repo root).  The path is now
 resolved relative to the script's own directory.
+Scorecard RE-RUN (2026-12-11 20:40): 15 wins / 1 loss / 1 tie.
+The loss is peak RSS at the size profile (21,096 vs zstd -19's
+12,232 KiB) - the earlier 16-0-1 tally was stale.  All size and
+throughput dimensions still win (bulk encode/decode 5/5 corpora);
+absolute throughput is load-depressed (4 threads 555/155 MB/s vs
+1,093/388 idle).  This RSS loss is exactly the target of the
+running small-input memory experiment.
