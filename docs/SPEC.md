@@ -5139,3 +5139,27 @@ enwik8 max: 64 MB 28,228,335 B; 128 MB 28,194,945 (-0.12%)
 at +32.1 MB true-HWM; 256 MB identical to 128.  50/50 repo
 files < 4 MiB byte-identical and Ir is noise-neutral
 (~145 instructions in 5.87B), but -0.12% does not pay 32 MB.
+Shipping mixer initial weights (2026-12-11, REJECTED): a
+two-pass encoder dumping the post-pass mixer weights drifts
+from the prior by mean |delta| 2.4k (64 KB text) to 42k (8 MB),
+with ~31% of weights moving and max delta at the weight clamp.
+With the payload counted, every measured point loses: text
+64 KB oracle -274 B (-1.97%) but the cheapest faithful
+payload is 1,810 B (int8 per-column) -> +1,536 B net; at
+8 MB text the learned init is +20.98% and csv +18.41% (the
+weights saturate and fit the stream tail).  Even an 85 B
+per-column offset never pays.  The mixer adapts too fast for
+cold start to matter; asymmetric budget belongs in ONLINE
+mixer improvements (adaptation schedule / dual-rate mixer).
+SMALL MATCH_CANDS=1 + RUN_BITS=5 (2026-12-11, INTEGRATED,
+md5 41607758): ~1,500 SMALL-family configs searched over APM
+context/rows/rates, blends, mix shift, fold/shift, fresh p,
+priors, run bits, match margin/vmax/cands/bits, HIBITS
+16-19, MIXCTX 128-2048, APM3, weight clamp and count limits.
+The only clean sub-855 point: MATCH_CANDS=1 + RUN_BITS=5 ->
+round1 855 -> 854 B, landscape 35,336 -> 35,302 B, ZERO
+regressions on 46 files (binary_4096 -17, binary_2048 -10,
+and 5 more), verified on the real LTO+PGO build with all
+files roundtripping.  Further reductions exist (852 with 2
+tele2 regressions; beam extreme 845 with 26) and violate the
+zero-regression rule.  round1 is now 854 vs zstd-19 844.
