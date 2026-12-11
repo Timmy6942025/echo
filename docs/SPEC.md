@@ -5286,3 +5286,32 @@ identical (19 repo files); filter ~2.3-2.9 Ir/byte (CM +0.07%,
 zfast +3.4%); bcjtest adversarial cases pass.  Repo: ooffice
 2,739,431 -> 2,383,286 B, roundtrip exact, text unchanged.
 make test green.
+PPM-family tier prototype (2026-12-11, KILLED by gate):
+order-8 byte PPM with escape + full exclusion, 256-ary symbols,
+echo's carryless range coder extended for symbol intervals, zero
+model bytes on the wire, 2^22-entry (64 MB) context table + 32 MB
+symbol pool.  Size PASSES the pre-registered gate (enwik8 8m
+2,176,272 vs CM auto 2,382,219 = 0.9135 <= 0.92; prose also
+dickens 2,063,935 vs 2,355,126, webster 1,566,441 vs 1,789,964)
+but decode is 0.73 MB/s vs the 2 MB/s bar (7z PPMd reaches 2.30
+here) -> KILL.  Routing is safe (min(CM,PPM) = CM on every
+structured corpus; PPM alone loses 15-69% there: text 59,266 vs
+41,978, csv 272,985 vs 161,662).  Note it still DOMINATES the CM
+on prose in both size and speed (0.73 vs 0.27 MB/s), so it is a
+CM-replacement candidate if its speed can approach PPMd's.
+Match model implemented but net-negative as a gate (disabled).
+Cache-aware zfmax-lite "ca256" (2026-12-11, MEASURED WIN,
+wiring pending, md5 4085019f): the MAXDEC profile with the row
+walk bounded to an LLC-friendly 256 KiB window (+ set-thrash
+guard and next-row prefetch).  ZF4 entropy layer unchanged.
+On enwik 8M / dickens / webster 8M / csv / text it gives
+-13.84% aggregate size vs zfast (zfmax alone -18.80%) at
+decode CPU 1.04x zfast median (0.83-1.04x; zfmax alone
+1.19-1.86x) with ZERO per-file size regressions (weakest text
+-6.23%).  LL misses on dickens decode: zfast 545,425, zfmax
+873,273, ca256 535,296 (0.98x) - the wall regression was
+long-offset copies, not the model.  Existing ZF3/ZF4 streams
+byte-identical; 30 Calgary+Canterbury files roundtrip.
+STATUS: the patch is in src/zfast.c but no CLI profile selects
+the ca256 config yet - wiring (a zfca profile/object with the
+MAXDEC+ROWWIN flags) is the remaining step before it ships.

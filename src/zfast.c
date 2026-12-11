@@ -899,6 +899,57 @@ static void zf4_encode_shared(const ZSeq *seqs, size_t ns,
 #ifndef ZF_LAZYSKIPBEST
 #define ZF_LAZYSKIPBEST 16
 #endif
+/* MAXDEC: size-oriented probe gates.  PROBEGATE is the "best so far" length
+ * above which the main finder stops evaluating tab4/tab8 candidates (was a
+ * hard 24); ROWBREAK stops the row-chain walk once a match this long exists
+ * (was a hard 32).  Both only buy size at encode cost. */
+#ifndef ZF_PROBEGATE
+#define ZF_PROBEGATE 24
+#endif
+#ifndef ZF_ROWBREAK
+#define ZF_ROWBREAK 32
+#endif
+/* MAXDEC cache-aware row walk.
+ * ZF_ROWWIN: stop the chain once the candidate is farther back than this
+ *   many bytes (0 = unlimited).  The row chain runs newest -> oldest, so
+ *   this bounds both the encoder's working set and the decoder's match
+ *   source window.
+ * ZF_ROWASSOC: stop when consecutive row probes keep landing on the same
+ *   LLC set (stride a multiple of the 64 KiB set span, LLC = 1 MiB /
+ *   16-way / 64 B lines on the Cortex-A72): that is the associativity
+ *   thrash pattern, and every further probe is a guaranteed miss.
+ * ZF_ROWPF_SRC / ZF_ROWPF_PREV: prefetch locality for the next row's
+ *   source line (reused by later matches -> keep) and zprev entry
+ *   (streaming -> no reuse). */
+#ifndef ZF_ROWWIN
+#define ZF_ROWWIN 0
+#endif
+#ifndef ZF_ROWWIN2
+#define ZF_ROWWIN2 0
+#endif
+#ifndef ZF_FARMIN
+#define ZF_FARMIN 0
+#endif
+#ifndef ZF_ROWASSOC
+#define ZF_ROWASSOC 0
+#endif
+#ifndef ZF_ROWPF_SRC
+#define ZF_ROWPF_SRC 0
+#endif
+#ifndef ZF_ROWPF_PREV
+#define ZF_ROWPF_PREV 0
+#endif
+/* MAXDEC: full-finder lazy probe.  At a match, run the complete finder
+ * (same candidate set as the main loop, including row chains) one byte
+ * ahead and take the literal if that match is more than one byte longer.
+ * ZF_LAZY_DEPTH repeats the probe up to N bytes ahead.  Encode-only:
+ * the wire format and decoder are unchanged. */
+#ifndef ZF_LAZY_FULL
+#define ZF_LAZY_FULL 0
+#endif
+#ifndef ZF_LAZY_DEPTH
+#define ZF_LAZY_DEPTH 1
+#endif
 #define ZF_INVALID 0xFFFFFFFFu
 static inline int find_reps_only(const uint8_t *src, size_t n, size_t pos,
                                  const uint32_t *reps, int *repIdx, uint32_t *offOut) {
@@ -942,6 +993,7 @@ static int get_varint(const uint8_t *p, size_t avail, uint64_t *v, size_t *used)
 
 size_t ZF_compressBound(size_t n) { return n + n / 2 + n / 8 + 65536; }
 
+
 static size_t zf_compress_impl(const uint8_t *src, size_t n, uint8_t *dst, size_t cap, int fmt) {
     g_zf_error = "ok";
     if (!src || !dst) { g_zf_error = "null"; return 0; }
@@ -958,6 +1010,10 @@ static size_t zf_compress_impl(const uint8_t *src, size_t n, uint8_t *dst, size_
     uint32_t *zprev = (uint32_t *)malloc(ringSize * sizeof(uint32_t));
     size_t ringMask = ringSize - 1;
     if (!zprev) { free(seqs); free(tab4); free(tab8); g_zf_error = "oom prev"; return 0; }
+    /* MAXDEC fix: entries are only written when a bucket head changes, so
+     * an uninitialized ring lets chain walks follow heap garbage.  Fill with
+     * ZF_INVALID (terminates every chain); ROW=0 shipped builds skip it. */
+    memset(zprev, 0xFF, ringSize * sizeof(uint32_t));
 #else
     uint32_t *zprev = NULL;
     size_t ringMask = 0;
@@ -969,7 +1025,16 @@ static size_t zf_compress_impl(const uint8_t *src, size_t n, uint8_t *dst, size_
     uint32_t reps[4] = {1, 2, 4, 8};
     size_t ns = 0, ip = 0, anchor = 0;
     uint32_t misses = 0;
+#if ZF_LAZY_FULL
+    int mdx_probing = 0, mdx_nd = 0;
+    int mdx_sbest[ZF_LAZY_DEPTH], mdx_srep[ZF_LAZY_DEPTH];
+    uint32_t mdx_soff[ZF_LAZY_DEPTH];
+    size_t mdx_sip[ZF_LAZY_DEPTH];
+#endif
     while (ip + ZF_MINMATCH <= n) {
+#if ZF_LAZY_FULL
+    mdx_find: ;
+#endif
         uint32_t p4 = ld32(src + ip);
         int best = 0, bestRep = -1;
         uint32_t bestOff = 0;
@@ -1055,7 +1120,7 @@ static size_t zf_compress_impl(const uint8_t *src, size_t n, uint8_t *dst, size_
 #else
         uint32_t h8 = have8 ? hash8f(ld64(src + ip), ZF_HB8) : 0;
 #endif
-        if (best < 24) {
+        if (best < ZF_PROBEGATE) {
 #if ZF_LAZYH8
             h8 = have8 ? hash8f(ld64(src + ip), ZF_HB8) : 0;
 #endif
@@ -1063,13 +1128,37 @@ static size_t zf_compress_impl(const uint8_t *src, size_t n, uint8_t *dst, size_
             {
                 uint32_t cand = cand4 ? cand4 - 1 : ZF_INVALID;
                 int steps = 0;
+#if ZF_ROWASSOC
+                int conflicts = 0;
+                uint32_t prev = cand;
+#endif
                 while (cand != ZF_INVALID && steps < ZF_ROWSTEPS) {
                     if (cand >= ip || (size_t)cand + ringMask + 1 <= ip) break;
+#if ZF_ROWWIN
+                    if ((size_t)(ip - cand) > (size_t)ZF_ROWWIN) {
+#if ZF_FARMIN
+                        /* keep walking for long far matches, but bound
+                         * the far region too */
+                        if (ZF_ROWWIN2 && (size_t)(ip - cand) > (size_t)ZF_ROWWIN2) break;
+#else
+                        break;
+#endif
+                    }
+#endif
+#if ZF_ROWASSOC
+                    {
+                        uint32_t d = cand > prev ? cand - prev : prev - cand;
+                        /* same LLC set again? (set span = sets * line) */
+                        if ((d & 0xFFFFu) < 64u) conflicts++; else conflicts = 0;
+                        prev = cand;
+                        if (conflicts >= ZF_ROWASSOC) break;
+                    }
+#endif
                     uint32_t nxt = zprev[cand & ringMask];
 #if ZF_ROWPF
                     if (nxt != ZF_INVALID && nxt < ip) {
-                        __builtin_prefetch(src + nxt, 0, 0);
-                        __builtin_prefetch(&zprev[nxt & ringMask], 0, 0);
+                        __builtin_prefetch(src + nxt, 0, ZF_ROWPF_SRC);
+                        __builtin_prefetch(&zprev[nxt & ringMask], 0, ZF_ROWPF_PREV);
                     }
 #endif
                     if (ld32(src + cand) == p4) {
@@ -1078,7 +1167,7 @@ static size_t zf_compress_impl(const uint8_t *src, size_t n, uint8_t *dst, size_
                     }
                     cand = nxt;
                     steps++;
-                    if (best >= 32) break;
+                    if (best >= ZF_ROWBREAK) break;
                 }
             }
 #elif defined(ZF_UNUSED)
@@ -1115,7 +1204,7 @@ static size_t zf_compress_impl(const uint8_t *src, size_t n, uint8_t *dst, size_
             }
 #endif
 #if ZF_SLOT2
-            if (best < 24 && cand4b) {
+            if (best < ZF_PROBEGATE && cand4b) {
                 size_t q = (size_t)cand4b - 1;
                 if (ld32(src + q) == p4) {
                     int l = mlen_cap(src + ip, src + q, max, ZF_MLENCAP);
@@ -1124,7 +1213,7 @@ static size_t zf_compress_impl(const uint8_t *src, size_t n, uint8_t *dst, size_
             }
 #endif
 #if ZF_DEFERC8 && !ZF_TAB8ALWAYS
-            if (best < 24) {
+            if (best < ZF_PROBEGATE) {
             uint32_t cand8 = have8 ? tab8[h8] : 0;
             if (cand8) {
 #else
@@ -1132,7 +1221,7 @@ static size_t zf_compress_impl(const uint8_t *src, size_t n, uint8_t *dst, size_
 #if ZF_TAB8ALWAYS
             if (cand8) {
 #else
-            if (best < 24 && cand8) {
+            if (best < ZF_PROBEGATE && cand8) {
 #endif
 #endif
                 size_t q = (size_t)cand8 - 1;
@@ -1180,14 +1269,54 @@ static size_t zf_compress_impl(const uint8_t *src, size_t n, uint8_t *dst, size_
                 }
                 cand = nxt;
                 steps++;
-                if (best >= 32) break;
+                if (best >= ZF_ROWBREAK) break;
             }
         }
 #endif
         if (have8 && best < ZF_TAB8SKIP) tab8[h8] = (uint32_t)ip + 1;
+#if ZF_FARMIN
+        /* Cache-aware acceptance: past the near window a match must be
+         * long enough to amortize the cold source line it will touch at
+         * decode time; otherwise drop it and emit literals. */
+        if (best >= ZF_MINMATCH && ZF_ROWWIN && (size_t)bestOff > (size_t)ZF_ROWWIN &&
+            best < ZF_FARMIN) {
+            best = 0; bestRep = -1; bestOff = 0;
+        }
+#endif
         if (best >= ZF_MINMATCH) {
+#if ZF_LAZY_FULL
+            if (!mdx_probing && ip + 1 + ZF_MINMATCH <= n) {
+                mdx_probing = 1;
+                mdx_sbest[mdx_nd] = best; mdx_srep[mdx_nd] = bestRep;
+                mdx_soff[mdx_nd] = bestOff; mdx_sip[mdx_nd] = ip;
+                mdx_nd++;
+                ip++;
+                goto mdx_find;
+            }
+            if (mdx_probing) {
+                mdx_nd--;
+                if (best > mdx_sbest[mdx_nd] + 1) {
+                    /* the ip+1 match wins: keep it (tables already hold
+                     * ip+1's insert, which is now a past position) */
+                    if (mdx_nd < ZF_LAZY_DEPTH && ip + 1 + ZF_MINMATCH <= n) {
+                        mdx_sbest[mdx_nd] = best; mdx_srep[mdx_nd] = bestRep;
+                        mdx_soff[mdx_nd] = bestOff; mdx_sip[mdx_nd] = ip;
+                        mdx_nd++;
+                        ip++;
+                        goto mdx_find;
+                    }
+                    mdx_probing = 0; mdx_nd = 0;
+                } else {
+                    ip = mdx_sip[mdx_nd];
+                    best = mdx_sbest[mdx_nd]; bestRep = mdx_srep[mdx_nd]; bestOff = mdx_soff[mdx_nd];
+                    max = (int)(n - ip);
+                    mdx_probing = 0; mdx_nd = 0;
+                }
+            }
+#endif
             if (best >= ZF_MLENCAP)
                 best = mlen_at(src + ip, src + ip - bestOff, max);
+#if !ZF_LAZY_FULL
 #if ZF_LAZYSKIPBEST < 1000000
             if (best < ZF_LAZYSKIPBEST) {
 #endif
@@ -1329,8 +1458,12 @@ static size_t zf_compress_impl(const uint8_t *src, size_t n, uint8_t *dst, size_
 #if ZF_LAZYSKIPBEST < 1000000
             }
 #endif
+#endif /* !ZF_LAZY_FULL */
 #ifndef ZF_INSORIG
 #define ZF_INSORIG 0
+#endif
+#if ZF_LAZY_FULL
+            mdx_emit: ;
 #endif
             size_t ip0 = ip;
             (void)ip0;
@@ -1365,7 +1498,13 @@ static size_t zf_compress_impl(const uint8_t *src, size_t n, uint8_t *dst, size_
 #else
                 size_t pos = ip + (size_t)k;
 #endif
-                if (pos + ZF_MINMATCH <= n) {
+                /* Guard: pos must stay strictly inside the emitted match
+                 * (pos < ip + best).  At INSLIMIT <= 3 this is implied by
+                 * best >= ZF_MINMATCH = 4; at INSLIMIT 4/5 a best == 4
+                 * match would otherwise insert its own end position and
+                 * the next iteration would read it back as a candidate
+                 * with offset 0 (corrupt stream).  No-op for shipped. */
+                if ((size_t)k < (size_t)best && pos + ZF_MINMATCH <= n) {
 #if ZF_SLOT2
                     { uint32_t hh = hash4f(ld32(src + pos), ZF_HB4) * 2;
                       if (tab4[hh] != (uint32_t)pos + 1) { tab4[hh+1] = tab4[hh]; tab4[hh] = (uint32_t)pos + 1; } }
@@ -1413,6 +1552,19 @@ static size_t zf_compress_impl(const uint8_t *src, size_t n, uint8_t *dst, size_
                 }
             }
         } else {
+#if ZF_LAZY_FULL
+            if (mdx_probing) {
+                /* probe at ip found nothing: roll back to the saved
+                 * match and emit it */
+                mdx_probing = 0;
+                mdx_nd--;
+                ip = mdx_sip[mdx_nd];
+                best = mdx_sbest[mdx_nd]; bestRep = mdx_srep[mdx_nd]; bestOff = mdx_soff[mdx_nd];
+                max = (int)(n - ip);
+                mdx_nd = 0;
+                goto mdx_emit;
+            }
+#endif
 #if ZF_NOSTEP
             ip += 1;
 #else
