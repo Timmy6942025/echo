@@ -5338,3 +5338,11 @@ s=32 w=2), synthetic f32/f64 images -2.78%/-9.04%; 60-file gate
 60/60 byte-identical (0 regressions, 0 roundtrip failures), 302
 mutated frames: 0 crashes, 0 hangs.  x-ray's 3,800-byte stride is
 detected but the bounded trial correctly loses to the shipped best.
+zfca D1-miss reduction (2026-12-11, REJECTED): 74% of zfca
+decode D1 read misses are compulsory match-source lines from the
+short far matches that buy its -13.84% size (8 B copy tail 38.5%,
+4 B tail 32.9%, entropy tables 22.0%).  Prefetching the source is
+cachegrind-neutral (+0.3% D1) and +4.3% Ir despite a -2..-3% CPU
+hint; one-ahead decode is +10.8% Ir; block-decode variants and
+ZF4_CHK are worse.  The real D1 lever is encoder match acceptance
+(minimum match length by offset), which changes size.
