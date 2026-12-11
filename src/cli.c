@@ -12,6 +12,7 @@
 #include "pecho.h"
 #include "ranku.h"
 #include "bcj.h"
+#include "ppm_lite.h"
 
 /* Text-tuned predictor (separate compiled model). */
 extern uint8_t *txt_encode_buf(const uint8_t *, size_t, size_t *);
@@ -304,6 +305,24 @@ static uint8_t *local_encode_best(const uint8_t *in, size_t inlen, size_t *outle
     else { free(a); *outlen = 0; return NULL; }
     *outlen = bestlen;
     return best;
+}
+
+/* PPM-lite prose candidate (lab): hashed order-6 PPM, 2^20 context
+ * entries (16 MB) + 8 MB symbol pool, zero model bytes on the wire.
+ * Bounded by `limit`: returns NULL unless the payload is strictly
+ * smaller, so the caller's current best can never regress. */
+static uint8_t *ppm_auto_try(const uint8_t *in, size_t inlen, size_t limit,
+                            size_t *outlen) {
+    if (limit == 0 || inlen == 0) return NULL;
+    Ppm *p = ppm_new(PPM_LITE_ORDER, PPM_LITE_HASHBITS,
+                     (size_t)PPM_LITE_POOL_MB << 20, 0);
+    if (!p) return NULL;
+    size_t l = 0;
+    uint8_t *out = ppm_encode_limit(p, in, inlen, limit, &l);
+    ppm_free(p);
+    if (!out || l >= limit) { free(out); return NULL; }
+    *outlen = l;
+    return out;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1120,6 +1139,7 @@ int main(int argc, char **argv) {
             else if (strcmp(argv[4], "turbo") == 0) profile = 16u;
             else if (strcmp(argv[4], "zfast") == 0) profile = ECHO_PROFILE_ZFAST;
             else if (strcmp(argv[4], "zfca") == 0) profile = ECHO_PROFILE_ZFCA;
+            else if (strcmp(argv[4], "ppm") == 0) profile = ECHO_PROFILE_PPM;
             else if (strcmp(argv[4], "bcj") == 0) { profile = ECHO_PROFILE_AUTO; bcj_mode = 1; }
             else if (strcmp(argv[4], "maxbcj") == 0) { profile = ECHO_PROFILE_MAX; bcj_mode = 2; }
             else if (strcmp(argv[4], "zfastbcj") == 0) { profile = ECHO_PROFILE_ZFAST; bcj_mode = 2; }
@@ -1187,7 +1207,8 @@ int main(int argc, char **argv) {
             profile == ECHO_PROFILE_O5 || profile == ECHO_PROFILE_AUTO ||
             profile == ECHO_PROFILE_SMALL ||
             profile == ECHO_PROFILE_AUTOFAST || profile == ECHO_PROFILE_LOCAL ||
-            profile == ECHO_PROFILE_BLOCK || profile == ECHO_PROFILE_ZFBLK);
+            profile == ECHO_PROFILE_BLOCK || profile == ECHO_PROFILE_ZFBLK ||
+            profile == ECHO_PROFILE_PPM);
         int predictor_ready = 0;
         if (need_predictor) { echo_predictor_init(&p); predictor_ready = 1; }
         if (profile != ECHO_PROFILE_NUMERIC && profile != ECHO_PROFILE_RAW &&
@@ -1207,6 +1228,7 @@ int main(int argc, char **argv) {
             profile != ECHO_PROFILE_ZFAST && profile != ECHO_PROFILE_ZF4 &&
             profile != ECHO_PROFILE_ZFCA &&
             profile != ECHO_PROFILE_BLOCK && profile != ECHO_PROFILE_ZFBLK &&
+            profile != ECHO_PROFILE_PPM &&
             echo_predictor_set_profile(&p, profile) != 0) {
             fprintf(stderr, "unknown profile %u\n", profile);
             return 1;
@@ -1602,6 +1624,22 @@ int main(int argc, char **argv) {
                 int fl_consumed = 0;
                 if (!autofast && !numeric_like)
                     fc0 = flz_autofast_trial(in, inlen, &fl0);
+                /* PPM-lite prose candidate (lab): hashed order-6 PPM,
+                 * 2^20 context entries + 8 MB pool, zero model bytes on
+                 * the wire.  Trialled only on printable text, bounded by
+                 * the best cheap candidate; the predictor encode below is
+                 * bounded by it too, so a PPM win also caps the wasted
+                 * predictor work (a completed bounded encode is
+                 * byte-identical, and on abort PPM is provably smaller).
+                 * Admission is strict-<: no corpus can regress. */
+                uint8_t *ppm_enc = NULL; size_t ppm_len = 0;
+                if (!autofast && use_text && inlen > 0) {
+                    size_t pb = (fc0 && fl0 < inlen) ? fl0 : inlen;
+                    size_t pl = 0;
+                    uint8_t *pc = ppm_auto_try(in, inlen, pb, &pl);
+                    if (pc) { ppm_enc = pc; ppm_len = pl; }
+                }
+                size_t hard_bound = ppm_len ? ppm_len : (size_t)-1;
                 size_t l = 0;
                 uint8_t *c = NULL;
                 int bounded_done = 0;
@@ -1656,6 +1694,7 @@ int main(int argc, char **argv) {
                         else { echo_encode_cont_abandon(mcont); echo_predictor_free(&tp); }
                         if (predictor_ready) { echo_predictor_free(&p); predictor_ready = 0; }
                         size_t fast_bound = fc0 ? fl0 : inlen;
+                        if (fast_bound > hard_bound) fast_bound = hard_bound;
                         EchoPredictor fp;
                         echo_predictor_init(&fp);
                         echo_predictor_set_profile(&fp, ECHO_PROFILE_FAST);
@@ -1664,6 +1703,7 @@ int main(int argc, char **argv) {
                         if (fastc) fast_done = 1;
                         size_t main_bound = fast_bound;
                         if (fast_done && fastl < main_bound) main_bound = fastl;
+                        if (main_bound > hard_bound) main_bound = hard_bound;
                         if (!use_text) { echo_predictor_init(&p); predictor_ready = 1; }
                         if (use_text) c = txt_encode_buf_limit(in, inlen, &l, main_bound);
                         else c = echo_encode_limit(in, inlen, &l, &p, main_bound);
@@ -1695,6 +1735,7 @@ int main(int argc, char **argv) {
                         }
                     } else {
                         size_t clim = (fc0 && fl0 < inlen / 20) ? fl0 : (size_t)-1;
+                        if (clim > hard_bound) clim = hard_bound;
                         if (use_text) c = txt_cont_finish(mcont, in + P, inlen - P, &l, clim);
                         else { c = echo_encode_cont_finish(mcont, in + P, inlen - P, &l, clim); echo_predictor_free(&tp); }
                         if (fc0 && fl0 < inlen / 20) {
@@ -1708,6 +1749,13 @@ int main(int argc, char **argv) {
                                 fc0 = NULL; fl_consumed = 1;
                             }
                             bounded_done = 1;
+                        } else if (!c && ppm_enc) {
+                            /* The predictor could not beat the PPM trial:
+                             * keep PPM (provably strictly smaller). */
+                            enc = ppm_enc; enc_len = ppm_len;
+                            profile = ECHO_PROFILE_PPM; lanes = 1;
+                            ppm_enc = NULL;
+                            bounded_done = 1;
                         } else {
                             enc = c; enc_len = l;
                             profile = use_text ? ECHO_PROFILE_TEXT : ECHO_PROFILE_MAX;
@@ -1716,13 +1764,14 @@ int main(int argc, char **argv) {
                     }
                 }
                 if (!bounded_done && fc0 && fl0 < inlen / 20) {
-                    if (use_text) c = txt_encode_buf_limit(in, inlen, &l, fl0);
-                    else c = echo_encode_limit(in, inlen, &l, &p, fl0);
-                    if (c && l <= fl0) {
+                    size_t lim = fl0 < hard_bound ? fl0 : hard_bound;
+                    if (use_text) c = txt_encode_buf_limit(in, inlen, &l, lim);
+                    else c = echo_encode_limit(in, inlen, &l, &p, lim);
+                    if (c && l <= lim) {
                         enc = c; enc_len = l;
                         profile = use_text ? ECHO_PROFILE_TEXT : ECHO_PROFILE_MAX;
                     } else {
-                        free(c);
+                        free(c); c = NULL;
                         enc = fc0; enc_len = fl0;
                         profile = ECHO_PROFILE_LZ; lanes = 1;
                         fc0 = NULL; fl_consumed = 1;
@@ -1730,10 +1779,31 @@ int main(int argc, char **argv) {
                     bounded_done = 1;
                 }
                 if (!bounded_done) {
-                    if (use_text) { c = txt_encode_buf(in, inlen, &l); profile = ECHO_PROFILE_TEXT; }
-                    else { c = echo_encode(in, inlen, &l, &p); profile = ECHO_PROFILE_MAX; }
-                    enc = c; enc_len = l;
+                    if (hard_bound != (size_t)-1) {
+                        if (use_text) c = txt_encode_buf_limit(in, inlen, &l, hard_bound);
+                        else c = echo_encode_limit(in, inlen, &l, &p, hard_bound);
+                        if (c) {
+                            enc = c; enc_len = l;
+                            profile = use_text ? ECHO_PROFILE_TEXT : ECHO_PROFILE_MAX;
+                        } else if (ppm_enc) {
+                            enc = ppm_enc; enc_len = ppm_len;
+                            profile = ECHO_PROFILE_PPM; lanes = 1;
+                            ppm_enc = NULL;
+                        }
+                    } else {
+                        if (use_text) { c = txt_encode_buf(in, inlen, &l); profile = ECHO_PROFILE_TEXT; }
+                        else { c = echo_encode(in, inlen, &l, &p); profile = ECHO_PROFILE_MAX; }
+                        enc = c; enc_len = l;
+                    }
                 }
+                /* Unified PPM admission: strict-< only, so the chosen
+                 * encoding can only shrink and ties keep the old one. */
+                if (ppm_enc && ppm_len < enc_len) {
+                    free(enc); enc = ppm_enc; enc_len = ppm_len;
+                    profile = ECHO_PROFILE_PPM; lanes = 1;
+                    ppm_enc = NULL;
+                }
+                free(ppm_enc);
                 size_t nl = 0; unsigned nlanes = 1;
                 /* Lane trials that exceed the predictor length abort early;
                  * the chosen encoding is unchanged. */
@@ -1836,6 +1906,15 @@ int main(int argc, char **argv) {
             enc = txt_encode_buf(in, inlen, &enc_len);
         } else if (profile == ECHO_PROFILE_SMALL) {
             enc = sm_encode_buf(in, inlen, &enc_len);
+        } else if (profile == ECHO_PROFILE_PPM) {
+            if (inlen == 0) { enc = malloc(1); enc_len = 0; profile = ECHO_PROFILE_RAW; }
+            else {
+                Ppm *pp = ppm_new(PPM_LITE_ORDER, PPM_LITE_HASHBITS,
+                                  (size_t)PPM_LITE_POOL_MB << 20, 0);
+                if (!pp) { fprintf(stderr, "ppm init failed\n"); return 1; }
+                enc = ppm_encode(pp, in, inlen, &enc_len);
+                ppm_free(pp);
+            }
         } else {
             enc = echo_encode(in, inlen, &enc_len, &p);
         }
@@ -2382,7 +2461,8 @@ int main(int argc, char **argv) {
             profile == 14u || profile == 15u || profile == 16u ||
             profile == ECHO_PROFILE_ZFAST || profile == ECHO_PROFILE_ZF4 ||
             profile == ECHO_PROFILE_ZFCA ||
-            profile == ECHO_PROFILE_BLOCK || profile == ECHO_PROFILE_ZFBLK);
+            profile == ECHO_PROFILE_BLOCK || profile == ECHO_PROFILE_ZFBLK ||
+            profile == ECHO_PROFILE_PPM);
         EchoPredictor p;
         if (need_predictor) echo_predictor_init(&p);
         if (profile != ECHO_PROFILE_STRIDE &&
@@ -2403,6 +2483,7 @@ int main(int argc, char **argv) {
             profile != ECHO_PROFILE_ZFAST && profile != ECHO_PROFILE_ZF4 &&
             profile != ECHO_PROFILE_ZFCA &&
             profile != ECHO_PROFILE_BLOCK && profile != ECHO_PROFILE_ZFBLK &&
+            profile != ECHO_PROFILE_PPM &&
             echo_predictor_set_profile(&p, profile) != 0) {
             fprintf(stderr, "unknown profile %u\n", profile);
             return 1;
@@ -2480,6 +2561,13 @@ int main(int argc, char **argv) {
             outlen = (size_t)orig;
             out = sm_decode_buf(in + hdr_len, inlen - hdr_len, &outlen, outlen);
             if (!out) { fprintf(stderr, "small decode failed\n"); return 1; }
+        } else if (profile == ECHO_PROFILE_PPM) {
+            Ppm *pp = ppm_new(PPM_LITE_ORDER, PPM_LITE_HASHBITS,
+                              (size_t)PPM_LITE_POOL_MB << 20, 0);
+            if (!pp) { fprintf(stderr, "ppm init failed\n"); return 1; }
+            out = ppm_decode(pp, in + hdr_len, inlen - hdr_len, (size_t)orig,
+                             &outlen);
+            ppm_free(pp);
         } else if (profile == ECHO_PROFILE_STRIDE) {
             uint64_t sv = 0;
             size_t sn = 0;

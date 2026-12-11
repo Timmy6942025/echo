@@ -1,0 +1,1000 @@
+/* ppm.c - byte-level PPM codec for echo (new codec family).
+ *
+ * Order-N PPM over 256-ary symbols with escape/update exclusion, coded
+ * through echo's carryless range coder (echo.h / echo.c) extended with
+ * symbol intervals.  The model is fully deterministic from the decoded
+ * byte stream: zero model bytes on the wire.
+ *
+ * Context storage: direct tables for orders 0 and 1, a bounded 2-way
+ * hash table for orders >= 2, and a symbol pool with size-class free
+ * lists.  Memory use is capped regardless of input size.
+ */
+#include "ppm_lite.h"
+#include "echo.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* ------------------------------------------------------------------ */
+/* Range coder: symbol-interval extension of echo's binary coder.       */
+/* ------------------------------------------------------------------ */
+
+/* Inline bit reader: identical semantics to echo_br_bit (hot on decode). */
+static inline int br_bit(EchoBitReader *br) {
+    if (br->nbits == 0) {
+        uint8_t b = (br->pos < br->len) ? br->data[br->pos++] : 0;
+        br->bitbuf = b;
+        br->nbits = 8;
+    }
+    br->nbits--;
+    return (br->bitbuf >> br->nbits) & 1;
+}
+
+#define RC_HALF      0x80000000u
+#define RC_QUARTER   0x40000000u
+#define RC_3QUARTER  0xC0000000u
+
+static inline void bw_bit(EchoBitWriter *bw, int bit) {
+    bw->bitbuf = (bw->bitbuf << 1) | (bit & 1);
+    if (++bw->nbits == 8) {
+        if (bw->len == bw->cap) {
+            size_t nc = bw->cap ? bw->cap * 2 : 4096;
+            uint8_t *nd = realloc(bw->data, nc);
+            if (!nd) abort();
+            bw->data = nd;
+            bw->cap = nc;
+        }
+        bw->data[bw->len++] = (uint8_t)bw->bitbuf;
+        bw->bitbuf = 0;
+        bw->nbits = 0;
+    }
+}
+
+static void enc_emit(EchoEncoder *e, int bit) {
+    bw_bit(&e->bw, bit);
+    while (e->pending > 0) {
+        bw_bit(&e->bw, !bit);
+        e->pending--;
+    }
+}
+
+static void ppm_enc_range(EchoEncoder *e, uint32_t cum, uint32_t freq,
+                          uint32_t tot) {
+    uint64_t range = (uint64_t)(e->high - e->low) + 1;
+    uint32_t lo = (uint32_t)(e->low + (range * cum) / tot);
+    uint32_t hi = (uint32_t)(e->low + (range * (cum + freq)) / tot);
+    e->low = lo;
+    e->high = hi - 1;
+    for (;;) {
+        if (e->high < RC_HALF) {
+            enc_emit(e, 0);
+        } else if (e->low >= RC_HALF) {
+            enc_emit(e, 1);
+            e->low -= RC_HALF;
+            e->high -= RC_HALF;
+        } else if (e->low >= RC_QUARTER && e->high < RC_3QUARTER) {
+            e->pending++;
+            e->low -= RC_QUARTER;
+            e->high -= RC_QUARTER;
+        } else {
+            break;
+        }
+        e->low <<= 1;
+        e->high = (e->high << 1) | 1;
+    }
+}
+
+static uint32_t ppm_dec_target(EchoDecoder *d, uint32_t tot) {
+    uint64_t range = (uint64_t)(d->high - d->low) + 1;
+    return (uint32_t)((((uint64_t)(d->code - d->low) + 1) * tot - 1) / range);
+}
+
+static inline void ppm_dec_renorm(EchoDecoder *d) {
+    for (;;) {
+        if (d->high < RC_HALF) {
+            /* no-op */
+        } else if (d->low >= RC_HALF) {
+            d->code -= RC_HALF;
+            d->low -= RC_HALF;
+            d->high -= RC_HALF;
+        } else if (d->low >= RC_QUARTER && d->high < RC_3QUARTER) {
+            d->code -= RC_QUARTER;
+            d->low -= RC_QUARTER;
+            d->high -= RC_QUARTER;
+        } else {
+            break;
+        }
+        d->low <<= 1;
+        d->high = (d->high << 1) | 1;
+        d->code = (d->code << 1) | br_bit(&d->br);
+    }
+}
+
+static inline __attribute__((always_inline)) void ppm_dec_range(
+        EchoDecoder *d, uint32_t cum, uint32_t freq, uint32_t tot) {
+    uint64_t range = (uint64_t)(d->high - d->low) + 1;
+    uint32_t lo = (uint32_t)(d->low + (range * cum) / tot);
+    uint32_t hi = (uint32_t)(d->low + (range * (cum + freq)) / tot);
+    d->low = lo;
+    d->high = hi - 1;
+    ppm_dec_renorm(d);
+}
+
+/* Escape interval [cum, tot): the upper bound is the current high, so only
+ * the lower bound has to be computed. */
+static inline __attribute__((always_inline)) void ppm_dec_escape(
+        EchoDecoder *d, uint32_t cum, uint32_t tot) {
+    uint64_t range = (uint64_t)(d->high - d->low) + 1;
+    d->low = (uint32_t)(d->low + (range * cum) / tot);
+    ppm_dec_renorm(d);
+}
+
+/* ------------------------------------------------------------------ */
+/* Model                                                                */
+/* ------------------------------------------------------------------ */
+
+#define PPM_MAXORDER   6
+#define PPM_MAXTOT     8192
+#define PPM_MAXCLS     6          /* pool block sizes 4 << cls, max 256 */
+#define PPM_NONE       0xFFFFFFFFu
+
+/* Order >= 2 context, 16 bytes: two symbol/count pairs inline; when
+ * nsym > 2 the pairs live in the pool and p0 holds the block offset.
+ * meta = total:16 | nsym:8 | cls:8. */
+typedef struct {
+    uint32_t tag;      /* context fingerprint, 0 = empty */
+    uint32_t meta;
+    uint32_t p0;
+    uint32_t p1;
+} PpmCtx;
+
+#define META(total, nsym, cls) \
+    ((uint32_t)(total) | ((uint32_t)(nsym) << 16) | ((uint32_t)(cls) << 24))
+#define CTX_TOTAL(c)  ((c)->meta & 0xFFFFu)
+#define CTX_NSYM(c)   (((c)->meta >> 16) & 0xFFu)
+#define CTX_CLS(c)    ((c)->meta >> 24)
+#define CTX_SET(c, t, n, cl) ((c)->meta = META(t, n, cl))
+
+struct Ppm {
+    PpmCtx  *tab;
+    uint32_t nbuckets;      /* 2 ways per bucket */
+
+    uint32_t *pool;
+    uint32_t pool_cap, pool_used;
+    uint32_t free_head[PPM_MAXCLS + 1];
+
+    uint16_t o0_cnt[256];
+    uint8_t  o0_list[256];
+    uint16_t o0_nsym;
+    uint32_t o0_total;
+
+    uint16_t o1_cnt[256][256];
+    uint8_t  o1_list[256][256];
+    uint16_t o1_nsym[256];
+    uint32_t o1_total[256];
+
+    uint64_t H[PPM_MAXORDER + 1];
+    uint64_t nslot[PPM_MAXORDER + 1];   /* bucket index | tag << 32 */
+    uint8_t  prev1;
+    uint32_t pos;
+    int order;
+    int esc_mode;           /* 0 = PPM-C (distinct), 1 = PPM-D (singletons) */
+
+    /* match model */
+    int use_match;
+    uint8_t *hist;
+    size_t hist_cap;
+    uint32_t *mt;
+    uint32_t mt_mask;
+    uint32_t match_len, match_pos;
+    int match_valid;
+    uint16_t match_p[32];
+};
+
+/* Exclusion set: 256 bits. */
+static inline void excl_set(uint64_t *e, uint32_t s) {
+    e[s >> 6] |= 1ull << (s & 63);
+}
+static inline int excl_test(const uint64_t *e, uint32_t s) {
+    return (int)((e[s >> 6] >> (s & 63)) & 1);
+}
+static inline int excl_count(const uint64_t *e) {
+    return __builtin_popcountll(e[0]) + __builtin_popcountll(e[1]) +
+           __builtin_popcountll(e[2]) + __builtin_popcountll(e[3]);
+}
+
+static uint32_t pool_alloc(Ppm *p, int cls) {
+    if (p->free_head[cls] != PPM_NONE) {
+        uint32_t b = p->free_head[cls];
+        p->free_head[cls] = p->pool[b];
+        return b;
+    }
+    uint32_t need = 4u << cls;
+    if (p->pool_used + need > p->pool_cap) return PPM_NONE;
+    uint32_t b = p->pool_used;
+    p->pool_used += need;
+    return b;
+}
+
+static void pool_free(Ppm *p, int cls, uint32_t b) {
+    p->pool[b] = p->free_head[cls];
+    p->free_head[cls] = b;
+}
+
+static inline uint32_t ctx_pair(const Ppm *p, const PpmCtx *c, uint32_t i) {
+    if (CTX_NSYM(c) <= 2) return i ? c->p1 : c->p0;
+    return p->pool[c->p0 + i];
+}
+
+static inline void ctx_slot(const Ppm *p, int k, uint32_t *i0, uint32_t *tag) {
+    uint64_t h = p->H[k] * 0x9E3779B97F4A7C15ull;
+    *i0 = ((uint32_t)(h >> 32) & (p->nbuckets - 1)) << 1;
+    uint32_t t = (uint32_t)(h >> 32) ^ ((uint32_t)k * 0x85EBCA6Bu);
+    *tag = t ? t : 1;
+}
+
+static inline PpmCtx *ctx_at(Ppm *p, uint32_t i0, uint32_t tag, int create) {
+    PpmCtx *a = &p->tab[i0];
+    PpmCtx *b = &p->tab[i0 + 1];
+    if (a->tag == tag) return a;
+    if (b->tag == tag) return b;
+    if (!create) return NULL;
+    PpmCtx *v = (CTX_TOTAL(a) <= CTX_TOTAL(b)) ? a : b;
+    uint32_t vn = CTX_NSYM(v);
+    if (v->tag != 0 && vn > 2) pool_free(p, (int)CTX_CLS(v), v->p0);
+    v->tag = tag;
+    v->p0 = 0;
+    v->p1 = 0;
+    CTX_SET(v, 0, 0, 0);
+    return v;
+}
+
+/* ------------------------------------------------------------------ */
+/* Statistics under an exclusion set.                                    */
+/* ------------------------------------------------------------------ */
+
+typedef struct {
+    uint32_t tot, esc, cum, cnt, single;
+    int found;
+} PpmStats;
+
+/* Escape frequency counts the whole context, excluded symbols included
+ * (measured 1.2% smaller than effective-only on text). */
+static void ctx_stats(Ppm *p, PpmCtx *c, const uint64_t *excl, int sym,
+                      PpmStats *st) {
+    uint32_t n = CTX_NSYM(c);
+    st->tot = 0;
+    st->esc = 0;
+    st->cum = 0;
+    st->cnt = 0;
+    st->single = 0;
+    st->found = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t v = ctx_pair(p, c, i);
+        uint32_t s = v & 0xFF;
+        uint32_t cc = v >> 8;
+        if (excl_test(excl, s)) { st->esc++; continue; }
+        if (sym >= 0 && (int)s == sym) {
+            st->cum = st->tot;
+            st->cnt = cc;
+            st->found = 1;
+        }
+        if (cc == 1) st->single++;
+        st->tot += cc;
+        st->esc++;
+    }
+    if (p->esc_mode == 1)
+        st->esc = st->single ? st->single : (st->esc ? 1 : 0);
+}
+
+static void dir_stats(const uint16_t *cnt, const uint8_t *list, uint32_t n,
+                      const uint64_t *excl, int sym, int esc_mode,
+                      PpmStats *st) {
+    st->tot = 0;
+    st->esc = 0;
+    st->cum = 0;
+    st->cnt = 0;
+    st->single = 0;
+    st->found = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t s = list[i];
+        uint32_t cc = cnt[s];
+        if (excl_test(excl, s)) { st->esc++; continue; }
+        if (sym >= 0 && (int)s == sym) {
+            st->cum = st->tot;
+            st->cnt = cc;
+            st->found = 1;
+        }
+        if (cc == 1) st->single++;
+        st->tot += cc;
+        st->esc++;
+    }
+    if (esc_mode == 1)
+        st->esc = st->single ? st->single : (st->esc ? 1 : 0);
+}
+
+/* Decode-only stats: no symbol comparison, no singleton count; with
+ * esc_mode 0 the escape count is exactly the context's symbol count. */
+static void ctx_stats_dec(Ppm *p, PpmCtx *c, const uint64_t *excl, PpmStats *st) {
+    uint32_t n = CTX_NSYM(c);
+    uint32_t tot = 0;
+    if (n <= 2) {
+        uint32_t v0 = c->p0;
+        if (!excl_test(excl, v0 & 0xFF)) tot += v0 >> 8;
+        if (n == 2) {
+            uint32_t v1 = c->p1;
+            if (!excl_test(excl, v1 & 0xFF)) tot += v1 >> 8;
+        }
+    } else {
+        const uint32_t *pl = p->pool + c->p0;
+        for (uint32_t i = 0; i < n; i++) {
+            uint32_t v = pl[i];
+            if (excl_test(excl, v & 0xFF)) continue;
+            tot += v >> 8;
+        }
+    }
+    st->tot = tot;
+    st->esc = n;
+}
+
+static void dir_stats_dec(const uint16_t *cnt, const uint8_t *list, uint32_t n,
+                          const uint64_t *excl, PpmStats *st) {
+    uint32_t tot = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t s = list[i];
+        if (excl_test(excl, s)) continue;
+        tot += cnt[s];
+    }
+    st->tot = tot;
+    st->esc = n;
+}
+
+static inline __attribute__((always_inline)) void ctx_exclude_all(Ppm *p, PpmCtx *c, uint64_t *excl) {
+    uint32_t n = CTX_NSYM(c);
+    if (n <= 2) {
+        excl_set(excl, c->p0 & 0xFF);
+        if (n == 2) excl_set(excl, c->p1 & 0xFF);
+        return;
+    }
+    const uint32_t *pl = p->pool + c->p0;
+    for (uint32_t i = 0; i < n; i++)
+        excl_set(excl, pl[i] & 0xFF);
+}
+
+static void dir_exclude_all(const uint8_t *list, uint32_t n, uint64_t *excl) {
+    for (uint32_t i = 0; i < n; i++) excl_set(excl, list[i]);
+}
+
+static int ctx_find_sym(Ppm *p, PpmCtx *c, const uint64_t *excl,
+                        uint32_t target, uint32_t *cum, uint32_t *cnt) {
+    uint32_t acc = 0;
+    uint32_t n = CTX_NSYM(c);
+    if (n <= 2) {
+        uint32_t v = c->p0;
+        uint32_t s = v & 0xFF, cc = v >> 8;
+        if (!excl_test(excl, s)) {
+            if (target < acc + cc) { *cum = acc; *cnt = cc; return (int)s; }
+            acc += cc;
+        }
+        if (n == 2) {
+            v = c->p1; s = v & 0xFF; cc = v >> 8;
+            if (!excl_test(excl, s)) {
+                if (target < acc + cc) { *cum = acc; *cnt = cc; return (int)s; }
+            }
+        }
+        return -1;
+    }
+    const uint32_t *pl = p->pool + c->p0;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t v = pl[i];
+        uint32_t s = v & 0xFF, cc = v >> 8;
+        if (excl_test(excl, s)) continue;
+        if (target < acc + cc) {
+            *cum = acc;
+            *cnt = cc;
+            return (int)s;
+        }
+        acc += cc;
+    }
+    return -1;
+}
+
+static int dir_find_sym(const uint16_t *cnt, const uint8_t *list, uint32_t n,
+                        const uint64_t *excl, uint32_t target,
+                        uint32_t *cum, uint32_t *cnt_out) {
+    uint32_t acc = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t s = list[i];
+        uint32_t cc = cnt[s];
+        if (excl_test(excl, s)) continue;
+        if (target < acc + cc) {
+            *cum = acc;
+            *cnt_out = cc;
+            return (int)s;
+        }
+        acc += cc;
+    }
+    return -1;
+}
+
+/* ------------------------------------------------------------------ */
+/* Match model: a high-order context predicting the continuation of the */
+/* longest recent match.  Coded as a binary hit flag before the PPM     */
+/* chain; on a miss the predicted byte is excluded from PPM.            */
+/* ------------------------------------------------------------------ */
+
+#define PPM_MATCH_MIN 5
+#define PPM_MATCH_VERIFY 64
+#define PPM_MATCH_RATE 5
+
+static inline uint32_t hash4(const uint8_t *b) {
+    uint32_t h = 2166136261u;
+    for (int i = 0; i < 4; i++) h = (h ^ b[i]) * 16777619u;
+    return h;
+}
+
+static void match_push(Ppm *p, uint8_t b) {
+    p->hist[p->pos] = b;
+    if (p->pos >= 4) {
+        uint32_t h = hash4(p->hist + p->pos - 3) & p->mt_mask;
+        uint32_t cand = p->mt[h];
+        p->mt[h] = p->pos + 1;
+        if (cand >= 4 && cand <= p->pos) {
+            uint32_t lim = p->pos + 1 < PPM_MATCH_VERIFY ? p->pos + 1 : PPM_MATCH_VERIFY;
+            if (cand < lim) lim = cand;
+            uint32_t m = 0;
+            while (m < lim && p->hist[cand - 1 - m] == p->hist[p->pos - m])
+                m++;
+            if (m >= PPM_MATCH_MIN) {
+                p->match_valid = 1;
+                p->match_len = m;
+                p->match_pos = cand;
+            } else {
+                p->match_valid = 0;
+            }
+        } else {
+            p->match_valid = 0;
+        }
+    }
+}
+
+static void prefetch_next(Ppm *p);
+
+static void push_hash(Ppm *p, uint8_t b) {
+    p->H[0] = 0x9E3779B97F4A7C15ull;
+    if (p->order == PPM_MAXORDER) {
+        /* Downward update: H[k] = (H[k-1]_old ^ b) * P, H[0] reset to G. */
+        uint64_t o1 = p->H[1], o2 = p->H[2], o3 = p->H[3], o4 = p->H[4];
+        uint64_t o5 = p->H[5];
+        const uint64_t P = 0x100000001B3ull, G = 0x9E3779B97F4A7C15ull;
+        p->H[1] = (G ^ b) * P;
+        p->H[2] = (o1 ^ b) * P;
+        p->H[3] = (o2 ^ b) * P;
+        p->H[4] = (o3 ^ b) * P;
+        p->H[5] = (o4 ^ b) * P;
+        p->H[6] = (o5 ^ b) * P;
+    } else {
+        for (int k = p->order; k >= 1; k--)
+            p->H[k] = (p->H[k - 1] ^ b) * 0x100000001B3ull;
+    }
+}
+
+static void push_byte(Ppm *p, uint8_t b) {
+    if (p->use_match) match_push(p, b);
+    p->prev1 = b;
+    p->pos++;
+}
+
+/* Resolve the next byte's context slots and prefetch the table lines now,
+ * so the hashes are ready a whole byte before they are used. */
+#define PPM_SLOT(p, k) do { \
+    uint64_t h_ = (p)->H[k] * 0x9E3779B97F4A7C15ull; \
+    uint32_t hh_ = (uint32_t)(h_ >> 32); \
+    uint32_t i0_ = (hh_ & ((p)->nbuckets - 1)) << 1; \
+    uint32_t t_ = hh_ ^ ((uint32_t)(k) * 0x85EBCA6Bu); \
+    (p)->nslot[k] = (uint64_t)i0_ | ((uint64_t)(t_ ? t_ : 1) << 32); \
+    __builtin_prefetch(&(p)->tab[i0_], 1, 3); \
+} while (0)
+
+static void prefetch_next(Ppm *p) {
+    if (p->order == PPM_MAXORDER) {
+        PPM_SLOT(p, 6); PPM_SLOT(p, 5); PPM_SLOT(p, 4);
+        PPM_SLOT(p, 3); PPM_SLOT(p, 2);
+        return;
+    }
+    for (int k = 2; k <= p->order; k++) {
+        uint64_t h = p->H[k] * 0x9E3779B97F4A7C15ull;
+        uint32_t hh = (uint32_t)(h >> 32);
+        uint32_t i0 = (hh & (p->nbuckets - 1)) << 1;
+        uint32_t t = hh ^ ((uint32_t)k * 0x85EBCA6Bu);
+        p->nslot[k] = (uint64_t)i0 | ((uint64_t)(t ? t : 1) << 32);
+        __builtin_prefetch(&p->tab[i0], 1, 3);
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Updates                                                              */
+/* ------------------------------------------------------------------ */
+
+static void o0_rescale(Ppm *p) {
+    uint32_t tot = 0;
+    for (int i = 0; i < p->o0_nsym; i++) {
+        uint32_t s = p->o0_list[i];
+        uint32_t cc = ((p->o0_cnt[s] + 1) >> 1);
+        p->o0_cnt[s] = (uint16_t)cc;
+        tot += cc;
+    }
+    p->o0_total = tot;
+}
+
+static void o1_rescale(Ppm *p, int c) {
+    uint32_t tot = 0;
+    for (int i = 0; i < p->o1_nsym[c]; i++) {
+        uint32_t s = p->o1_list[c][i];
+        uint32_t cc = ((p->o1_cnt[c][s] + 1) >> 1);
+        p->o1_cnt[c][s] = (uint16_t)cc;
+        tot += cc;
+    }
+    p->o1_total[c] = tot;
+}
+
+static void ctx_rescale(Ppm *p, PpmCtx *c) {
+    uint32_t n = CTX_NSYM(c);
+    uint32_t tot = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t v = ctx_pair(p, c, i);
+        uint32_t cc = ((v >> 8) + 1) >> 1;
+        uint32_t nv = (v & 0xFF) | (cc << 8);
+        if (n <= 2) { if (i) c->p1 = nv; else c->p0 = nv; }
+        else p->pool[c->p0 + i] = nv;
+        tot += cc;
+    }
+    CTX_SET(c, tot, n, CTX_CLS(c));
+}
+
+static int ctx_grow(Ppm *p, PpmCtx *c) {
+    uint32_t n = CTX_NSYM(c);
+    if (n != 2) return -1;          /* only the inline -> pool step */
+    uint32_t nb = pool_alloc(p, 0);  /* class 0: 4 pairs */
+    if (nb == PPM_NONE) return -1;
+    p->pool[nb] = c->p0;
+    p->pool[nb + 1] = c->p1;
+    c->p0 = nb;
+    CTX_SET(c, CTX_TOTAL(c), n, 0);
+    return 0;
+}
+
+static inline __attribute__((always_inline)) void ctx_add(Ppm *p, PpmCtx *c, uint8_t b) {
+    uint32_t n = CTX_NSYM(c);
+    uint32_t tot = CTX_TOTAL(c);
+    if (n <= 2) {
+        uint32_t v = b | (1u << 8);
+        if (n == 0) c->p0 = v;
+        else if (n == 1) c->p1 = v;
+        else {
+            if (ctx_grow(p, c) != 0) return;
+            p->pool[c->p0 + 2] = v;
+        }
+        CTX_SET(c, tot + 1, n + 1, CTX_CLS(c));
+        return;
+    }
+    if (n == (4u << CTX_CLS(c))) {
+        if (CTX_CLS(c) >= PPM_MAXCLS) return;
+        uint32_t nb = pool_alloc(p, (int)CTX_CLS(c) + 1);
+        if (nb == PPM_NONE) return;
+        memcpy(p->pool + nb, p->pool + c->p0, n * sizeof(uint32_t));
+        pool_free(p, (int)CTX_CLS(c), c->p0);
+        c->p0 = nb;
+        CTX_SET(c, tot, n, CTX_CLS(c) + 1);
+    }
+    p->pool[c->p0 + n] = b | (1u << 8);
+    CTX_SET(c, tot + 1, n + 1, CTX_CLS(c));
+}
+
+static inline void update_one(Ppm *p, PpmCtx *c, uint8_t b) {
+    uint32_t n = CTX_NSYM(c);
+    if (n == 1) {
+        if ((c->p0 & 0xFF) == b) {
+            uint32_t cc = (c->p0 >> 8) + 1;
+            c->p0 = b | (cc << 8);
+            CTX_SET(c, CTX_TOTAL(c) + 1, 1, 0);
+            if (CTX_TOTAL(c) > PPM_MAXTOT) ctx_rescale(p, c);
+        } else {
+            ctx_add(p, c, b);
+        }
+        return;
+    }
+    if (n == 2) {
+        if ((c->p0 & 0xFF) == b) {
+            uint32_t cc = (c->p0 >> 8) + 1;
+            c->p0 = b | (cc << 8);
+        } else if ((c->p1 & 0xFF) == b) {
+            uint32_t cc = (c->p1 >> 8) + 1;
+            c->p1 = b | (cc << 8);
+        } else {
+            ctx_add(p, c, b);
+            return;
+        }
+        CTX_SET(c, CTX_TOTAL(c) + 1, 2, CTX_CLS(c));
+        if (CTX_TOTAL(c) > PPM_MAXTOT) ctx_rescale(p, c);
+        return;
+    }
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t v = p->pool[c->p0 + i];
+        if ((v & 0xFF) == b) {
+            uint32_t cc = (v >> 8) + 1;
+            p->pool[c->p0 + i] = b | (cc << 8);
+            CTX_SET(c, CTX_TOTAL(c) + 1, n, CTX_CLS(c));
+            if (CTX_TOTAL(c) > PPM_MAXTOT) ctx_rescale(p, c);
+            return;
+        }
+    }
+    ctx_add(p, c, b);
+}
+
+/* Full update: every suffix context learns the byte. */
+static void update_byte(Ppm *p, uint8_t b, PpmCtx **chain) {
+    if (p->o0_cnt[b] == 0) {
+        p->o0_list[p->o0_nsym++] = b;
+        p->o0_cnt[b] = 1;
+    } else {
+        p->o0_cnt[b]++;
+    }
+    p->o0_total++;
+    if (p->o0_total > PPM_MAXTOT) o0_rescale(p);
+
+    int c1 = p->prev1;
+    if (p->o1_cnt[c1][b] == 0) {
+        p->o1_list[c1][p->o1_nsym[c1]++] = b;
+        p->o1_cnt[c1][b] = 1;
+    } else {
+        p->o1_cnt[c1][b]++;
+    }
+    p->o1_total[c1]++;
+    if (p->o1_total[c1] > PPM_MAXTOT) o1_rescale(p, c1);
+
+    int maxk = (int)p->pos < p->order ? (int)p->pos : p->order;
+    for (int k = 2; k <= maxk; k++) {
+        PpmCtx *c = chain[k];
+        if (!c) continue;
+        update_one(p, c, b);
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Byte coding                                                          */
+/* ------------------------------------------------------------------ */
+
+static void ppm_encode_byte(Ppm *p, EchoEncoder *e, uint8_t b) {
+    uint64_t excl[4] = {0, 0, 0, 0};
+    PpmStats st;
+    int maxk = (int)p->pos < p->order ? (int)p->pos : p->order;
+    uint32_t idx[PPM_MAXORDER + 1], tg[PPM_MAXORDER + 1];
+    PpmCtx *chain[PPM_MAXORDER + 1];
+    for (int k = 0; k <= PPM_MAXORDER; k++) chain[k] = NULL;
+
+    /* One pre-walk resolves every context for both coding and update. */
+    for (int k = 2; k <= maxk; k++) {
+        ctx_slot(p, k, &idx[k], &tg[k]);
+        __builtin_prefetch(&p->tab[idx[k]], 1, 3);
+    }
+
+    int coded = 0;
+    if (p->use_match && p->match_valid) {
+        uint32_t mc = p->match_len > 31 ? 31 : p->match_len;
+        uint16_t pr = p->match_p[mc];
+        int hit = (b == p->hist[p->match_pos]);
+        echo_enc_bit(e, pr, hit);
+        if (hit) {
+            p->match_p[mc] = (uint16_t)(pr + ((65536 - pr) >> PPM_MATCH_RATE));
+            coded = 1;
+        } else {
+            p->match_p[mc] = (uint16_t)(pr - (pr >> PPM_MATCH_RATE));
+            excl_set(excl, p->hist[p->match_pos]);
+        }
+    }
+
+    if (!coded) {
+        for (int k = maxk; k >= 2; k--) {
+            PpmCtx *c = ctx_at(p, idx[k], tg[k], 0);
+            chain[k] = c;
+            if (!c || CTX_NSYM(c) == 0) continue;
+            ctx_stats(p, c, excl, b, &st);
+            if (st.tot + st.esc == 0) continue;
+            if (st.found) {
+                ppm_enc_range(e, st.cum, st.cnt, st.tot + st.esc);
+                coded = 1;
+                break;
+            }
+            ppm_enc_range(e, st.tot, st.esc, st.tot + st.esc);
+            ctx_exclude_all(p, c, excl);
+        }
+    } else {
+        for (int k = maxk; k >= 2; k--) chain[k] = ctx_at(p, idx[k], tg[k], 0);
+    }
+    if (!coded && p->pos >= 1) {
+        int c1 = p->prev1;
+        dir_stats(p->o1_cnt[c1], p->o1_list[c1], p->o1_nsym[c1], excl, b,
+                  p->esc_mode, &st);
+        if (st.tot + st.esc) {
+            if (st.found) {
+                ppm_enc_range(e, st.cum, st.cnt, st.tot + st.esc);
+                coded = 1;
+            } else {
+                ppm_enc_range(e, st.tot, st.esc, st.tot + st.esc);
+                dir_exclude_all(p->o1_list[c1], p->o1_nsym[c1], excl);
+            }
+        }
+    }
+    if (!coded) {
+        dir_stats(p->o0_cnt, p->o0_list, p->o0_nsym, excl, b, p->esc_mode, &st);
+        if (st.tot + st.esc) {
+            if (st.found) {
+                ppm_enc_range(e, st.cum, st.cnt, st.tot + st.esc);
+                coded = 1;
+            } else {
+                ppm_enc_range(e, st.tot, st.esc, st.tot + st.esc);
+                dir_exclude_all(p->o0_list, p->o0_nsym, excl);
+            }
+        }
+    }
+    if (!coded) {
+        uint32_t t = 256u - (uint32_t)excl_count(excl);
+        uint32_t rank = 0;
+        for (int s = 0; s < 256; s++) {
+            if (excl_test(excl, (uint32_t)s)) continue;
+            if (s == b) break;
+            rank++;
+        }
+        ppm_enc_range(e, rank, 1, t);
+    }
+
+    /* Complete the chain for contexts skipped during coding, then update. */
+    for (int k = 2; k <= maxk; k++)
+        if (!chain[k]) chain[k] = ctx_at(p, idx[k], tg[k], 1);
+    push_hash(p, b);
+    update_byte(p, b, chain);
+    push_byte(p, b);
+}
+
+static uint8_t ppm_decode_byte(Ppm *p, EchoDecoder *d) {
+    uint64_t excl[4] = {0, 0, 0, 0};
+    PpmStats st;
+    int maxk = (int)p->pos < p->order ? (int)p->pos : p->order;
+    PpmCtx *chain[PPM_MAXORDER + 1];
+    for (int k = 0; k <= PPM_MAXORDER; k++) chain[k] = NULL;
+
+    /* Resolve the whole chain once (read-only), then prefetch the symbol
+     * blocks so the scans below start with the data in flight. */
+    for (int k = maxk; k >= 2; k--) {
+        uint64_t sl = p->nslot[k];
+        PpmCtx *c = ctx_at(p, (uint32_t)sl, (uint32_t)(sl >> 32), 0);
+        chain[k] = c;
+        if (c && CTX_NSYM(c) > 2)
+            __builtin_prefetch(&p->pool[c->p0], 0, 3);
+    }
+
+    int out = -1;
+    if (p->use_match && p->match_valid) {
+        uint32_t mc = p->match_len > 31 ? 31 : p->match_len;
+        uint16_t pr = p->match_p[mc];
+        int hit = echo_dec_bit(d, pr);
+        if (hit) {
+            p->match_p[mc] = (uint16_t)(pr + ((65536 - pr) >> PPM_MATCH_RATE));
+            out = p->hist[p->match_pos];
+        } else {
+            p->match_p[mc] = (uint16_t)(pr - (pr >> PPM_MATCH_RATE));
+            excl_set(excl, p->hist[p->match_pos]);
+        }
+    }
+    if (out < 0) {
+        for (int k = maxk; k >= 2; k--) {
+            PpmCtx *c = chain[k];
+            if (!c || CTX_NSYM(c) == 0) continue;
+            ctx_stats_dec(p, c, excl, &st);
+            if (st.tot + st.esc == 0) continue;
+            uint32_t target = ppm_dec_target(d, st.tot + st.esc);
+            if (target < st.tot) {
+                uint32_t cum = 0, cnt = 0;
+                int s = ctx_find_sym(p, c, excl, target, &cum, &cnt);
+                ppm_dec_range(d, cum, cnt, st.tot + st.esc);
+                out = s;
+                break;
+            }
+            ppm_dec_escape(d, st.tot, st.tot + st.esc);
+            ctx_exclude_all(p, c, excl);
+        }
+    }
+    if (out < 0 && p->pos >= 1) {
+        int c1 = p->prev1;
+        if (p->esc_mode == 0)
+            dir_stats_dec(p->o1_cnt[c1], p->o1_list[c1], p->o1_nsym[c1], excl,
+                          &st);
+        else
+            dir_stats(p->o1_cnt[c1], p->o1_list[c1], p->o1_nsym[c1], excl, -1,
+                      p->esc_mode, &st);
+        if (st.tot + st.esc) {
+            uint32_t target = ppm_dec_target(d, st.tot + st.esc);
+            if (target < st.tot) {
+                uint32_t cum = 0, cnt = 0;
+                int s = dir_find_sym(p->o1_cnt[c1], p->o1_list[c1],
+                                     p->o1_nsym[c1], excl, target, &cum, &cnt);
+                ppm_dec_range(d, cum, cnt, st.tot + st.esc);
+                out = s;
+            } else {
+                ppm_dec_escape(d, st.tot, st.tot + st.esc);
+                dir_exclude_all(p->o1_list[c1], p->o1_nsym[c1], excl);
+            }
+        }
+    }
+    if (out < 0) {
+        if (p->esc_mode == 0)
+            dir_stats_dec(p->o0_cnt, p->o0_list, p->o0_nsym, excl, &st);
+        else
+            dir_stats(p->o0_cnt, p->o0_list, p->o0_nsym, excl, -1,
+                      p->esc_mode, &st);
+        if (st.tot + st.esc) {
+            uint32_t target = ppm_dec_target(d, st.tot + st.esc);
+            if (target < st.tot) {
+                uint32_t cum = 0, cnt = 0;
+                int s = dir_find_sym(p->o0_cnt, p->o0_list, p->o0_nsym, excl,
+                                     target, &cum, &cnt);
+                ppm_dec_range(d, cum, cnt, st.tot + st.esc);
+                out = s;
+            } else {
+                ppm_dec_escape(d, st.tot, st.tot + st.esc);
+                dir_exclude_all(p->o0_list, p->o0_nsym, excl);
+            }
+        }
+    }
+    if (out < 0) {
+        uint32_t t = 256u - (uint32_t)excl_count(excl);
+        uint32_t target = ppm_dec_target(d, t);
+        uint32_t rank = 0;
+        for (int s = 0; s < 256; s++) {
+            if (excl_test(excl, (uint32_t)s)) continue;
+            if (rank == target) { out = s; break; }
+            rank++;
+        }
+        ppm_dec_range(d, target, 1, t);
+    }
+
+    uint8_t b = (uint8_t)out;
+    /* Create missing contexts straight from the resolved bucket: the tags
+     * cannot have changed since the lookup above, so skip the recheck. */
+    for (int k = 2; k <= maxk; k++) {
+        if (chain[k]) continue;
+        uint64_t sl = p->nslot[k];
+        PpmCtx *a = &p->tab[(uint32_t)sl];
+        PpmCtx *b2 = a + 1;
+        PpmCtx *v = (CTX_TOTAL(a) <= CTX_TOTAL(b2)) ? a : b2;
+        uint32_t vn = CTX_NSYM(v);
+        if (v->tag != 0 && vn > 2) pool_free(p, (int)CTX_CLS(v), v->p0);
+        v->tag = (uint32_t)(sl >> 32);
+        v->p0 = 0;
+        v->p1 = 0;
+        CTX_SET(v, 0, 0, 0);
+        chain[k] = v;
+    }
+    push_hash(p, b);
+    prefetch_next(p);
+    update_byte(p, b, chain);
+    push_byte(p, b);
+    return b;
+}
+
+/* ------------------------------------------------------------------ */
+/* Public API                                                           */
+/* ------------------------------------------------------------------ */
+
+Ppm *ppm_new(int order, int hashbits, size_t pool_bytes, int use_match) {
+    if (order < 1) order = 1;
+    if (order > PPM_MAXORDER) order = PPM_MAXORDER;
+    if (hashbits < 12) hashbits = 12;
+    if (hashbits > 26) hashbits = 26;
+
+    Ppm *p = calloc(1, sizeof(*p));
+    if (!p) return NULL;
+    p->order = order;
+    p->esc_mode = 0;
+    p->use_match = use_match;
+
+    p->nbuckets = 1u << (hashbits - 1);
+    p->tab = calloc((size_t)p->nbuckets * 2, sizeof(PpmCtx));
+    if (!p->tab) { free(p); return NULL; }
+
+    p->pool_cap = (uint32_t)(pool_bytes / sizeof(uint32_t));
+    p->pool = malloc((size_t)p->pool_cap * sizeof(uint32_t));
+    if (!p->pool) { free(p->tab); free(p); return NULL; }
+    for (int i = 0; i <= PPM_MAXCLS; i++) p->free_head[i] = PPM_NONE;
+
+    if (use_match) {
+        p->mt_mask = (1u << 18) - 1;
+        p->mt = calloc(p->mt_mask + 1, sizeof(uint32_t));
+        if (!p->mt) { free(p->pool); free(p->tab); free(p); return NULL; }
+    }
+
+    return p;
+}
+
+void ppm_free(Ppm *p) {
+    if (!p) return;
+    free(p->tab);
+    free(p->pool);
+    free(p->mt);
+    free(p->hist);
+    free(p);
+}
+
+static void ppm_reset(Ppm *p, size_t n) {
+    memset(p->tab, 0, (size_t)p->nbuckets * 2 * sizeof(PpmCtx));
+    p->pool_used = 0;
+    for (int i = 0; i <= PPM_MAXCLS; i++) p->free_head[i] = PPM_NONE;
+    memset(p->o0_cnt, 0, sizeof(p->o0_cnt));
+    memset(p->o1_cnt, 0, sizeof(p->o1_cnt));
+    memset(p->o1_nsym, 0, sizeof(p->o1_nsym));
+    memset(p->o1_total, 0, sizeof(p->o1_total));
+    p->o0_nsym = 0;
+    p->o0_total = 0;
+    p->pos = 0;
+    p->prev1 = 0;
+    p->H[0] = 0x9E3779B97F4A7C15ull;
+    for (int k = 1; k <= PPM_MAXORDER; k++) p->H[k] = 0;
+    p->match_valid = 0;
+    p->match_len = p->match_pos = 0;
+    for (int i = 0; i < 32; i++) p->match_p[i] = 32768;
+    if (p->use_match) {
+        if (p->hist_cap < n) {
+            uint8_t *h = realloc(p->hist, n ? n : 1);
+            if (!h) abort();
+            p->hist = h;
+            p->hist_cap = n;
+        }
+        memset(p->mt, 0, (size_t)(p->mt_mask + 1) * sizeof(uint32_t));
+    }
+}
+
+static uint8_t *ppm_encode_core(Ppm *p, const uint8_t *in, size_t n,
+                                size_t limit, size_t *outlen) {
+    ppm_reset(p, n);
+    EchoEncoder e;
+    echo_enc_init(&e);
+    for (size_t i = 0; i < n; i++) {
+        /* The final payload is never shorter than the bytes already
+         * emitted, so once they reach the limit the encode provably
+         * cannot come in strictly under it: abandon it. */
+        if (limit && e.bw.len >= limit) { echo_enc_free(&e); return NULL; }
+        ppm_encode_byte(p, &e, in[i]);
+    }
+    echo_enc_flush(&e);
+    if (limit && e.bw.len >= limit) { echo_enc_free(&e); return NULL; }
+    *outlen = e.bw.len;
+    uint8_t *out = e.bw.data;
+    e.bw.data = NULL;
+    echo_enc_free(&e);
+    return out;
+}
+
+uint8_t *ppm_encode(Ppm *p, const uint8_t *in, size_t n, size_t *outlen) {
+    return ppm_encode_core(p, in, n, 0, outlen);
+}
+
+uint8_t *ppm_encode_limit(Ppm *p, const uint8_t *in, size_t n, size_t limit,
+                          size_t *outlen) {
+    return ppm_encode_core(p, in, n, limit, outlen);
+}
+
+uint8_t *ppm_decode(Ppm *p, const uint8_t *in, size_t inlen, size_t expected,
+                    size_t *outlen) {
+    ppm_reset(p, expected);
+    prefetch_next(p);
+    EchoDecoder d;
+    echo_dec_init(&d, in, inlen);
+    uint8_t *out = malloc(expected ? expected : 1);
+    if (!out) abort();
+    for (size_t i = 0; i < expected; i++) out[i] = ppm_decode_byte(p, &d);
+    echo_dec_free(&d);
+    *outlen = expected;
+    return out;
+}

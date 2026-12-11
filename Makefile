@@ -6,12 +6,12 @@ LDFLAGS ?= -s
 
 all: echo echo_text
 
-echo: echo.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o
+echo: echo.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS) -lpthread
 	-strip --strip-section-headers $@ 2>/dev/null
 
 # Text-tuned build: smaller mixer, slower counter decay, shorter match scan.
-echo_text: echo_text.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o
+echo_text: echo_text.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS) -lpthread
 	-strip --strip-section-headers $@ 2>/dev/null
 
@@ -36,6 +36,9 @@ fb.o: $(SRC)/fb.c $(SRC)/fb.h
 
 ranku.o: $(SRC)/ranku.c $(SRC)/ranku.h
 	$(CC) $(CFLAGS) -c -o $@ $(SRC)/ranku.c
+
+ppm_lite.o: $(SRC)/ppm_lite.c $(SRC)/ppm_lite.h
+	$(CC) $(CFLAGS) -c -o $@ $(SRC)/ppm_lite.c
 
 fblocal.o: $(SRC)/fb.c $(SRC)/fb.h
 	$(CC) $(CFLAGS) -DORDER=0 -DBLOCK=96 -DMAXTOT=640 -DINITCOUNT=1 -DCFG_ID=91 -Dfb_encode=fb_encode_local -Dfb_decode=fb_decode_local -Dfb_config_name=fb_config_name_local -c -o $@ $(SRC)/fb.c

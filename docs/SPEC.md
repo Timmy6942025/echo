@@ -5346,3 +5346,27 @@ cachegrind-neutral (+0.3% D1) and +4.3% Ir despite a -2..-3% CPU
 hint; one-ahead decode is +10.8% Ir; block-decode variants and
 ZF4_CHK are worse.  The real D1 lever is encoder match acceptance
 (minimum match length by offset), which changes size.
+zfca row-window sweep (2026-12-11, REJECTED - keep 256K):
+41-file landscape, 7 windows.  Shrinking the window cuts D1 misses
+(0.79x at 32K on dickens) but costs ~12% more instructions (extra
+literals): size regresses +0.81..+4.07% with 19-28/41 files worse,
+decode CPU flat.  Growing it buys size (-0.52% at 384K, -1.37% at
+512K) but 3-4 files regress by up to 239 B and dickens decode is
+1.05-1.12x.  No point meets the pre-registered gate (<=256K size on
+every file AND <=0.95x CPU on dickens/xml/csv/text); even the
+median-CPU reading tops out at 0.993.  Shipped 256K reproduces the
+shipped streams byte-identically; 287/287 roundtrips, 22 existing
+profiles byte-identical.
+PPM-lite auto candidate (2026-12-11, INTEGRATED, md5
+9066dca6): hashed order-6 PPM (escape + exclusion, 2^20 context
+entries = 16 MB + 8 MB pool, zero model bytes on the wire) runs as
+a printable-gated `auto` candidate with strict-< admission
+(profile 29), so no corpus can regress by construction.  All four
+pre-registered gates PASS: prose -9.33% enwik8 8m (2,382,219 ->
+2,159,873), -14.71% dickens, -13.66% webster; decode 1.43-1.69
+MB/s = 4.4-4.6x the CM (893 vs 4,565 Ir/B); true-HWM delta <= +9.0
+MB (often negative on decode); zero structured regressions (5/5
+byte-identical: text 41,978, csv 161,662, telemetry 13,663, json
+27,971, binary 122,246) and auto encode Ir +10.0% enwik8 / +4.1%
+dickens.  Bonus: order-6/2^20 beats the order-8/2^22 prototype on
+7/8 corpora at a quarter of the footprint.  make test green.
