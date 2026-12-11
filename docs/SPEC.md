@@ -5327,3 +5327,14 @@ reproduce: zfca is instruction-cheaper, 165.0M vs 189.4M Ir on
 dickens, but 57% more D1 misses - stall-bound), and ~0.95x the
 default ZF3 zfast.  A legitimate opt-in middle tier: much smaller
 than zf4, decodes far faster than the CM.
+2-D tile transpose extension (2026-12-11, INTEGRATED, md5
+c12e2ec7): the shipped 1-D stride detector is preserved, then a
+wider profile adds per-width (2/4/8) row-stride peaks, tile
+candidates and 1-D-at-element-width candidates, all behind the
+same 2% prefix gate and bounded full trials.  Results: bitpack.bin
+662,844 -> 422,586 (-36.25%, from the relaxed element-width
+detector), smooth16 405,027 -> 400,707 (-1.07%, real 2-D tile
+s=32 w=2), synthetic f32/f64 images -2.78%/-9.04%; 60-file gate
+60/60 byte-identical (0 regressions, 0 roundtrip failures), 302
+mutated frames: 0 crashes, 0 hangs.  x-ray's 3,800-byte stride is
+detected but the bounded trial correctly loses to the shipped best.

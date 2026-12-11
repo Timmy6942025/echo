@@ -316,24 +316,31 @@ static uint8_t *local_encode_best(const uint8_t *in, size_t inlen, size_t *outle
 /* records as adjacent bytes.  The stride travels in the payload (the  */
 /* decoder never sees the original), and auto keeps the result only    */
 /* when it is strictly smaller, so every other file stays byte-identical. */
-#define STRIDE_MAX 2048u
+#define STRIDE_MAX 2048u    /* shipped 1-D detector bound */
+#define STRIDE_MAX2 4096u   /* 2-D tile detector bound */
 #define STRIDE_MIN_IN 65536u
 
-static unsigned stride_detect(const uint8_t *in, size_t n) {
-    /* Sample a window from the middle of the input: the leading bytes of
-     * sparse records are often all zero, which makes every lag look equal
-     * and hides the period. */
+/* Equality profile of a mid-file window: e[s] = P(byte i == byte i-s).
+ * The window starts away from the file head because the leading bytes of
+ * sparse records are often all zero, which makes every lag look equal. */
+static unsigned stride_profile(const uint8_t *in, size_t n, double *e) {
     size_t samp = n < 65536 ? n : 65536;
     const uint8_t *w = in + (n > samp ? (n / 4 < n - samp ? n / 4 : n - samp) : 0);
     unsigned maxs = (unsigned)(samp / 4);
-    if (maxs > STRIDE_MAX) maxs = STRIDE_MAX;
+    if (maxs > STRIDE_MAX2) maxs = STRIDE_MAX2;
     if (maxs < 4 || samp < 1024) return 0;
-    static double e[STRIDE_MAX + 2];
     for (unsigned s = 1; s <= maxs + 1; s++) {
         size_t eq = 0;
         for (size_t i = s; i < samp; i++) eq += (w[i] == w[i - s]);
         e[s] = (double)eq / (double)(samp - s);
     }
+    return maxs;
+}
+
+/* Shipped detector: strongest local peak with >= 50% equality and a 5
+ * percentage-point margin over its neighbours.  Unchanged behaviour. */
+static unsigned stride_detect_e(const double *e, unsigned maxs) {
+    if (maxs > STRIDE_MAX) maxs = STRIDE_MAX;
     double best = 0.0;
     unsigned best_s = 0;
     for (unsigned s = 2; s <= maxs; s++) {
@@ -343,25 +350,59 @@ static unsigned stride_detect(const uint8_t *in, size_t n) {
     return best_s;
 }
 
-static void stride_transpose(const uint8_t *in, size_t n, unsigned s, uint8_t *out) {
-    size_t o = 0;
-    for (unsigned k = 0; k < s; k++)
-        for (size_t i = k; i < n; i += s) out[o++] = in[i];
+/* 2-D detector: for an element width w, the strongest row-stride peak
+ * (multiple of w, at least four elements per row) with >= 30% equality
+ * and a 1 point margin.  Deliberately looser than the 1-D detector: the
+ * prefix trial downstream rejects false positives, and the point is to
+ * find row strides (e.g. 3800-byte image rows) the 1-D bound misses. */
+static unsigned stride_detect_tile(const double *e, unsigned maxs, unsigned w) {
+    double best = 0.0;
+    unsigned best_s = 0;
+    for (unsigned s = 4 * w; s <= maxs; s += w) {
+        double nb = e[s - 1] > e[s + 1] ? e[s - 1] : e[s + 1];
+        if (e[s] >= 0.30 && e[s] - nb >= 0.01 && e[s] > best) { best = e[s]; best_s = s; }
+    }
+    return best_s;
 }
 
-static void stride_untranspose(const uint8_t *in, size_t n, unsigned s, uint8_t *out) {
+/* 2-D tile transpose: s is the row stride in bytes and w the element
+ * (pixel/sample) width.  Order: element e, row r, byte lane b -- the w
+ * bytes of one element stay adjacent while rows run on, so the context
+ * sees the same field of neighbouring rows.  w == 1 is exactly the
+ * shipped column-major transpose; (s == w) is the 1-D transpose at the
+ * element width. */
+static void stride_tile_transpose(const uint8_t *in, size_t n, unsigned s,
+                                  unsigned w, uint8_t *out) {
+    unsigned cols = s / w;
     size_t o = 0;
-    for (unsigned k = 0; k < s; k++)
-        for (size_t i = k; i < n; i += s) out[i] = in[o++];
+    for (unsigned e = 0; e < cols; e++)
+        for (size_t r = 0; r * s < n; r++)
+            for (unsigned b = 0; b < w; b++) {
+                size_t i = r * s + e * w + b;
+                if (i < n) out[o++] = in[i];
+            }
 }
 
-/* Encode `in` transposed at stride s with the MAX predictor, bounded by
- * `bound` coded bytes.  Returns varint(stride) + CM payload, or NULL. */
+static void stride_tile_untranspose(const uint8_t *in, size_t n, unsigned s,
+                                    unsigned w, uint8_t *out) {
+    unsigned cols = s / w;
+    size_t o = 0;
+    for (unsigned e = 0; e < cols; e++)
+        for (size_t r = 0; r * s < n; r++)
+            for (unsigned b = 0; b < w; b++) {
+                size_t i = r * s + e * w + b;
+                if (i < n) out[i] = in[o++];
+            }
+}
+
+/* Encode `in` tile-transposed at stride s / element width w with the MAX
+ * predictor, bounded by `bound` coded bytes.  Returns varint((log2(w) <<
+ * 13) | s) + CM payload, or NULL. */
 static uint8_t *stride_encode_at(const uint8_t *in, size_t inlen, unsigned s,
-                                size_t *plen, size_t bound) {
+                                unsigned w, size_t *plen, size_t bound) {
     uint8_t *t = malloc(inlen ? inlen : 1);
     if (!t) return NULL;
-    stride_transpose(in, inlen, s, t);
+    stride_tile_transpose(in, inlen, s, w, t);
     EchoPredictor sp;
     echo_predictor_init(&sp);
     size_t cl = 0;
@@ -369,8 +410,12 @@ static uint8_t *stride_encode_at(const uint8_t *in, size_t inlen, unsigned s,
     echo_predictor_free(&sp);
     free(t);
     if (!c) return NULL;
+    unsigned wc = 0;
+    while ((1u << wc) != w) wc++;
     uint8_t vh[10];
-    size_t vn = put_varint(vh, s);
+    /* w == 1 keeps the shipped varint(stride) payload byte-for-byte; the
+     * element width rides in the high bits only when it is > 1. */
+    size_t vn = put_varint(vh, ((size_t)wc << 13) | s);
     uint8_t *pay = malloc(vn + cl);
     if (!pay) { free(c); return NULL; }
     memcpy(pay, vh, vn);
@@ -380,33 +425,88 @@ static uint8_t *stride_encode_at(const uint8_t *in, size_t inlen, unsigned s,
     return pay;
 }
 
-/* Auto trial: a 64 KiB prefix test rejects most files for the cost of two
- * short predictor runs; the full trial is bounded by the current best, so
- * it can only replace it with something smaller. */
+/* Auto trial.  The shipped 1-D trial is kept exactly: 64 KiB prefix test,
+ * then a full trial bounded by the current best.  The 2-D extension adds
+ * tile candidates (row stride s, element width w in {2,4,8}, plus the
+ * 1-D transpose at the element width); every candidate must clear the
+ * same 2% prefix gate and is full-tested only bounded by the best
+ * encoding so far, so the trial can only replace with something smaller. */
+#define STRIDE_TILE_FULL_MAX 2
+
+typedef struct { unsigned s, w; size_t plen; } StrideCand;
+
 static uint8_t *stride_auto_try(const uint8_t *in, size_t inlen,
                                size_t cur_len, size_t *plen) {
     if (inlen < STRIDE_MIN_IN) return NULL;
-    unsigned s = stride_detect(in, inlen);
-    if (!s) return NULL;
+    static double e[STRIDE_MAX2 + 2];
+    unsigned maxs = stride_profile(in, inlen, e);
+    if (!maxs) return NULL;
+    unsigned s1 = stride_detect_e(e, maxs);
     size_t pn = inlen < 65536 ? inlen : 65536;
-    size_t al = 0, bl = 0;
-    EchoPredictor ap, bp;
+    size_t al = 0;
+    EchoPredictor ap;
     echo_predictor_init(&ap);
     uint8_t *a = echo_encode(in, pn, &al, &ap);
     echo_predictor_free(&ap);
     if (!a) return NULL;
-    uint8_t *pt = malloc(pn);
-    if (!pt) { free(a); return NULL; }
-    stride_transpose(in, pn, s, pt);
-    echo_predictor_init(&bp);
-    uint8_t *b = echo_encode_limit(pt, pn, &bl, &bp, al);
-    echo_predictor_free(&bp);
-    free(pt);
     free(a);
-    if (!b) return NULL;
-    free(b);
-    if (bl * 50 >= al * 49) return NULL;   /* need >= 2% on the prefix */
-    return stride_encode_at(in, inlen, s, plen, cur_len);
+    uint8_t *pt = malloc(pn);
+    if (!pt) return NULL;
+    StrideCand cand[7];
+    unsigned nc = 0;
+    if (s1) { cand[nc].s = s1; cand[nc].w = 1; cand[nc].plen = 0; nc++; }
+    for (unsigned w = 2; w <= 8; w <<= 1) {
+        unsigned s = stride_detect_tile(e, maxs, w);
+        if (!s) continue;
+        if (s != w) { cand[nc].s = s; cand[nc].w = w; cand[nc].plen = 0; nc++; }
+        /* 1-D transpose at the element width (a tile row of one element
+         * is the identity, so this is the order-D variant). */
+        cand[nc].s = w; cand[nc].w = 1; cand[nc].plen = 0; nc++;
+    }
+    unsigned nt = 0;
+    for (unsigned i = 0; i < nc; i++) {
+        stride_tile_transpose(in, pn, cand[i].s, cand[i].w, pt);
+        EchoPredictor bp;
+        echo_predictor_init(&bp);
+        size_t bl = 0;
+        uint8_t *b = echo_encode_limit(pt, pn, &bl, &bp, al);
+        echo_predictor_free(&bp);
+        if (!b) continue;
+        free(b);
+        if (bl * 50 >= al * 49) continue;   /* need >= 2% on the prefix */
+        cand[i].plen = bl;
+        nt++;
+    }
+    free(pt);
+    uint8_t *best = NULL;
+    size_t best_len = cur_len;
+    /* The shipped trial runs first, unbounded by tile results, so the
+     * tiles can only ever improve on what the shipped profile gets. */
+    if (nc && cand[0].plen) {
+        size_t l = 0;
+        uint8_t *p = stride_encode_at(in, inlen, cand[0].s, cand[0].w, &l, cur_len);
+        if (p && l < best_len) { best = p; best_len = l; }
+        else free(p);
+        cand[0].plen = 0;
+    }
+    /* Tile candidates in prefix order, at most STRIDE_TILE_FULL_MAX full
+     * trials, each bounded by the best encoding so far. */
+    for (unsigned pass = 0; pass < STRIDE_TILE_FULL_MAX && nt; pass++) {
+        unsigned bi = nc;
+        for (unsigned i = 1; i < nc; i++) {
+            if (!cand[i].plen) continue;
+            if (bi == nc || cand[i].plen < cand[bi].plen) bi = i;
+        }
+        if (bi == nc) break;
+        size_t l = 0;
+        uint8_t *p = stride_encode_at(in, inlen, cand[bi].s, cand[bi].w, &l, best_len);
+        if (p && l < best_len) { free(best); best = p; best_len = l; }
+        else free(p);
+        cand[bi].plen = 0;   /* done */
+    }
+    if (!best) return NULL;
+    *plen = best_len;
+    return best;
 }
 
 /* ------------------------------------------------------------------ */
@@ -2383,8 +2483,18 @@ int main(int argc, char **argv) {
         } else if (profile == ECHO_PROFILE_STRIDE) {
             uint64_t sv = 0;
             size_t sn = 0;
-            if (get_varint(in + hdr_len, inlen - hdr_len, &sv, &sn) != 0 ||
-                sv < 2 || sv > STRIDE_MAX || sv > orig) {
+            if (get_varint(in + hdr_len, inlen - hdr_len, &sv, &sn) != 0) {
+                fprintf(stderr, "bad stride frame\n");
+                return 1;
+            }
+            unsigned wc = (unsigned)(sv >> 13);
+            if (wc > 3) {
+                fprintf(stderr, "bad stride frame\n");
+                return 1;
+            }
+            unsigned sw = 1u << wc;
+            uint64_t ss = sv & 0x1FFFu;
+            if (ss < 2 || ss > STRIDE_MAX2 || ss > orig || ss % sw) {
                 fprintf(stderr, "bad stride frame\n");
                 return 1;
             }
@@ -2398,7 +2508,7 @@ int main(int argc, char **argv) {
             }
             outlen = (size_t)orig;
             out = malloc(outlen ? outlen : 1);
-            stride_untranspose(t, outlen, (unsigned)sv, out);
+            stride_tile_untranspose(t, outlen, (unsigned)ss, sw, out);
             free(t);
         } else if (profile == ECHO_PROFILE_RAW) {
             outlen = (size_t)orig;
