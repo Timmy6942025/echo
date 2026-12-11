@@ -1,6 +1,8 @@
 SRC := src
 CC ?= gcc
-PGOFLAGS ?= $(shell ls *.gcda >/dev/null 2>&1 && echo "-fprofile-use -fprofile-correction")
+# Stale profile data after a source edit must not break a plain `make`:
+# coverage-mismatch is demoted to a warning (gcc's recommended flags).
+PGOFLAGS ?= $(shell ls *.gcda >/dev/null 2>&1 && echo "-fprofile-use -fprofile-correction -Wno-error=coverage-mismatch -Wno-missing-profile")
 CFLAGS := -O3 -mcpu=native -funroll-loops -flto -std=c11 $(PGOFLAGS) -Wall -Wextra -I$(SRC)
 LDFLAGS ?= -s
 

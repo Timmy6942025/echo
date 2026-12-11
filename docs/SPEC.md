@@ -5413,3 +5413,13 @@ corrupt files).  Wire format unchanged: valid streams decode
 identically; only previously-rejected frames are now accepted.
 Verified: the failing case roundtrips via auto and explicit ppm;
 `make test` 0 failures (incl. 200 corrupt-container cases).
+Header fuzz after the fix (2026-12-11, tests/hdr_fuzz.py): 1333
+mutated frames (first byte swept 0xA0..0xFF, truncation at every
+length < 40, extensions, random bit flips) x 8 valid frames (auto/
+max/ppm/zf4/zfca/turbo/zfast, period-3 auto): ZERO crashes/signals
+and zero bad exit codes.  Wrong-output on corrupt input remains
+possible in the checksum-less single-frame format (payload or
+length-field flips decode to different bytes, and a multi-bit
+first-byte rewrite can land on a structurally valid other profile -
+both pre-existing by design; integrity is the session digest).
+Single-bit flips of the header byte never produce wrong output.
