@@ -619,6 +619,172 @@ static uint8_t *block_decode(const uint8_t *in, size_t inlen, size_t *outlen,
     return out;
 }
 
+/* ------------------------------------------------------------------ */
+/* zfast block container (opt-in profile 23, `zfblk:KB`).              */
+/*                                                                     */
+/* Every block is an independent ZF4 frame (own tANS tables, rANS      */
+/* states and literals), so blocks decode in any order and in         */
+/* parallel.  Payload after the CLI header:                            */
+/*   u8  version (1)                                                   */
+/*   u32 block_size                                                    */
+/*   u32 nblocks                                                       */
+/*   nblocks x { u8 codec, u32 enc_len }                                */
+/*   block payloads in order                                           */
+/* codec: 0 = raw, 1 = ZF4.                                             */
+#define ZFB_VERSION   1
+#define ZFB_CODEC_RAW 0
+#define ZFB_CODEC_ZF4 1
+
+static uint8_t *zfblk_encode(const uint8_t *in, size_t inlen, size_t *outlen,
+                             unsigned bsize) {
+    if (bsize < 4096) bsize = 4096;
+    size_t nblk = inlen ? (inlen + bsize - 1) / bsize : 0;
+    BlkEnt *ent = calloc(nblk ? nblk : 1, sizeof(*ent));
+    uint8_t **pay = calloc(nblk ? nblk : 1, sizeof(*pay));
+    if (!ent || !pay) abort();
+    size_t total = 0, off = 0;
+    for (size_t b = 0; b < nblk; b++) {
+        size_t n = inlen - off;
+        if (n > bsize) n = bsize;
+        size_t cap = ZF_compressBound(n);
+        uint8_t *zc = malloc(cap ? cap : 1);
+        if (!zc) abort();
+        size_t zl = ZF_compress_fmt(in + off, n, zc, cap, 4);
+        if (zl && zl <= n) {
+            ent[b].codec = ZFB_CODEC_ZF4;
+            ent[b].enc_len = (uint32_t)zl;
+            pay[b] = zc;
+        } else {
+            free(zc);
+            ent[b].codec = ZFB_CODEC_RAW;
+            ent[b].enc_len = (uint32_t)n;
+            pay[b] = malloc(n ? n : 1);
+            if (!pay[b]) abort();
+            if (n) memcpy(pay[b], in + off, n);
+        }
+        total += ent[b].enc_len;
+        off += n;
+    }
+    size_t hdr = 9 + 5 * nblk;
+    uint8_t *out = malloc(hdr + total ? hdr + total : 1);
+    if (!out) abort();
+    out[0] = ZFB_VERSION;
+    blk_put32(out + 1, bsize);
+    blk_put32(out + 5, (uint32_t)nblk);
+    size_t o = hdr;
+    for (size_t b = 0; b < nblk; b++) {
+        out[9 + 5 * b] = ent[b].codec;
+        blk_put32(out + 10 + 5 * b, ent[b].enc_len);
+        memcpy(out + o, pay[b], ent[b].enc_len);
+        o += ent[b].enc_len;
+        free(pay[b]);
+    }
+    free(pay); free(ent);
+    *outlen = o;
+    return out;
+}
+
+typedef struct {
+    const uint8_t *in;
+    uint8_t *out;
+    const uint8_t *ent;
+    const size_t *ioff;
+    size_t orig;
+    uint32_t bsize, nblk;
+    size_t next;
+    int rc;
+} ZfbJob;
+
+static void *zfb_worker(void *arg) {
+    ZfbJob *j = (ZfbJob *)arg;
+    for (;;) {
+        size_t b = __atomic_fetch_add(&j->next, 1, __ATOMIC_RELAXED);
+        if (b >= j->nblk) break;
+        size_t ro = b * (size_t)j->bsize;
+        if (ro > j->orig) { __atomic_store_n(&j->rc, 1, __ATOMIC_RELAXED); break; }
+        size_t n = j->orig - ro;
+        if (n > j->bsize) n = j->bsize;
+        uint8_t codec = j->ent[5 * b];
+        size_t cl = blk_get32(j->ent + 5 * b + 1);
+        const uint8_t *src = j->in + j->ioff[b];
+        int ok = 0;
+        if (codec == ZFB_CODEC_ZF4) ok = ZF_decompress(src, cl, j->out + ro, n) == n;
+        else if (codec == ZFB_CODEC_RAW && cl == n) {
+            if (n) memcpy(j->out + ro, src, n);
+            ok = 1;
+        }
+        if (!ok) { __atomic_store_n(&j->rc, 1, __ATOMIC_RELAXED); break; }
+    }
+    return NULL;
+}
+
+static uint8_t *zfblk_decode(const uint8_t *in, size_t inlen, size_t *outlen,
+                             size_t orig, int threads) {
+    if (inlen < 9 || in[0] != ZFB_VERSION) return NULL;
+    uint32_t bsize = blk_get32(in + 1);
+    uint32_t nblk = blk_get32(in + 5);
+    if (bsize < 1) return NULL;
+    size_t hdr = 9 + 5 * (size_t)nblk;
+    if (hdr > inlen) return NULL;
+    /* The CLI header carries the original size; the block grid must match it
+     * so a damaged container cannot leave uninitialised output bytes. */
+    if ((size_t)nblk != (orig ? (orig + bsize - 1) / bsize : 0)) return NULL;
+    size_t total = 0;
+    for (size_t b = 0; b < nblk; b++) {
+        uint8_t codec = in[9 + 5 * b];
+        if (codec > ZFB_CODEC_ZF4) return NULL;
+        total += blk_get32(in + 10 + 5 * b);
+    }
+    if (total != inlen - hdr) return NULL;
+    uint8_t *out = malloc(orig ? orig : 1);
+    if (!out) abort();
+    size_t *ioff = malloc((nblk + 1) * sizeof(*ioff));
+    if (!ioff) abort();
+    size_t io = hdr;
+    for (size_t b = 0; b < nblk; b++) {
+        ioff[b] = io;
+        io += blk_get32(in + 10 + 5 * b);
+    }
+    ioff[nblk] = io;
+    int t = threads;
+    if (t > (int)nblk) t = (int)nblk;
+    if (t > 64) t = 64;
+    if (t > 1) {
+        ZfbJob job;
+        memset(&job, 0, sizeof(job));
+        job.in = in; job.out = out; job.ent = in + 9; job.ioff = ioff;
+        job.orig = orig; job.bsize = bsize; job.nblk = nblk;
+        pthread_t th[64];
+        int nt = 0;
+        for (int i = 0; i < t; i++)
+            if (pthread_create(&th[nt], NULL, zfb_worker, &job) == 0) nt++;
+        for (int i = 0; i < nt; i++) pthread_join(th[i], NULL);
+        int rc = job.rc || nt == 0;
+        free(ioff);
+        if (rc) { free(out); return NULL; }
+        *outlen = orig;
+        return out;
+    }
+    for (size_t b = 0; b < nblk; b++) {
+        size_t ro = b * (size_t)bsize;
+        if (ro > orig) { free(ioff); free(out); return NULL; }
+        size_t n = orig - ro;
+        if (n > bsize) n = bsize;
+        uint8_t codec = in[9 + 5 * b];
+        size_t cl = blk_get32(in + 10 + 5 * b);
+        int ok = 0;
+        if (codec == ZFB_CODEC_ZF4) ok = ZF_decompress(in + ioff[b], cl, out + ro, n) == n;
+        else if (codec == ZFB_CODEC_RAW && cl == n) {
+            if (n) memcpy(out + ro, in + ioff[b], n);
+            ok = 1;
+        }
+        if (!ok) { free(ioff); free(out); return NULL; }
+    }
+    free(ioff);
+    *outlen = orig;
+    return out;
+}
+
 /* Candidate trials for `auto`: each returns a malloc'd payload strictly
  * smaller than the raw input, or NULL.  FLZ uses the autofast parameters
  * (hash15, 2 candidates, lazy, 32 insertion steps) and is emitted under
@@ -722,6 +888,7 @@ int main(int argc, char **argv) {
         unsigned profile = ECHO_PROFILE_AUTO, lanes = 1;
         unsigned blk_bsize = 1u << 20, blk_gain = 0;
         int blk_indep = 0;   /* blocki: independent CM blocks (parallel decodable) */
+        unsigned zfb_bsize = 1u << 20;   /* zfblk: ZF4 block size */
         if (argc == 5) {
             if (strcmp(argv[4], "fast") == 0) profile = ECHO_PROFILE_FAST;
             else if (strcmp(argv[4], "lite") == 0) profile = ECHO_PROFILE_LITE;
@@ -746,6 +913,13 @@ int main(int argc, char **argv) {
             else if (strcmp(argv[4], "delta") == 0) profile = ECHO_PROFILE_DELTA;
             else if (strcmp(argv[4], "varint") == 0) profile = ECHO_PROFILE_VARINT;
             else if (strcmp(argv[4], "local") == 0) profile = ECHO_PROFILE_LOCAL;
+            else if (strncmp(argv[4], "zfblk", 5) == 0) {
+                profile = ECHO_PROFILE_ZFBLK;
+                const char *opt = argv[4] + 5;
+                unsigned kb = 0;
+                if (opt[0] == ':' && sscanf(opt + 1, "%u", &kb) == 1 && kb)
+                    zfb_bsize = kb * 1024u;
+            }
             else if (strncmp(argv[4], "block", 5) == 0) {
                 profile = ECHO_PROFILE_BLOCK;
                 unsigned kb = 1024, g = 0;
@@ -781,7 +955,7 @@ int main(int argc, char **argv) {
             profile == ECHO_PROFILE_O5 || profile == ECHO_PROFILE_AUTO ||
             profile == ECHO_PROFILE_SMALL ||
             profile == ECHO_PROFILE_AUTOFAST || profile == ECHO_PROFILE_LOCAL ||
-            profile == ECHO_PROFILE_BLOCK);
+            profile == ECHO_PROFILE_BLOCK || profile == ECHO_PROFILE_ZFBLK);
         int predictor_ready = 0;
         if (need_predictor) { echo_predictor_init(&p); predictor_ready = 1; }
         if (profile != ECHO_PROFILE_NUMERIC && profile != ECHO_PROFILE_RAW &&
@@ -799,7 +973,7 @@ int main(int argc, char **argv) {
             profile != 15u &&
             profile != 16u &&
             profile != ECHO_PROFILE_ZFAST && profile != ECHO_PROFILE_ZF4 &&
-            profile != ECHO_PROFILE_BLOCK &&
+            profile != ECHO_PROFILE_BLOCK && profile != ECHO_PROFILE_ZFBLK &&
             echo_predictor_set_profile(&p, profile) != 0) {
             fprintf(stderr, "unknown profile %u\n", profile);
             return 1;
@@ -932,6 +1106,8 @@ int main(int argc, char **argv) {
             }
         } else if (profile == ECHO_PROFILE_BLOCK) {
             enc = block_encode(in, inlen, &enc_len, blk_bsize, blk_gain, blk_indep);
+        } else if (profile == ECHO_PROFILE_ZFBLK) {
+            enc = zfblk_encode(in, inlen, &enc_len, zfb_bsize);
         } else if (profile == ECHO_PROFILE_RAW) {
             enc_len = inlen;
             enc = malloc(inlen ? inlen : 1);
@@ -1478,7 +1654,8 @@ int main(int argc, char **argv) {
             /* The block profile must always use the compact container: an
              * 8-byte header with profile 22 starts with 0xB0..0xB7, which
              * the decoder recognises as a compact-container marker. */
-            if ((chdr < 8 || profile == ECHO_PROFILE_BLOCK) &&
+            if ((chdr < 8 || profile == ECHO_PROFILE_BLOCK ||
+                 profile == ECHO_PROFILE_ZFBLK) &&
                 chdr + enc_len != (size_t)(marker - 0x9Eu)) {
                 out_len = enc_len + chdr;
                 out = malloc(out_len);
@@ -1911,7 +2088,7 @@ int main(int argc, char **argv) {
             profile == ECHO_PROFILE_LOCAL ||
             profile == 14u || profile == 15u || profile == 16u ||
             profile == ECHO_PROFILE_ZFAST || profile == ECHO_PROFILE_ZF4 ||
-            profile == ECHO_PROFILE_BLOCK);
+            profile == ECHO_PROFILE_BLOCK || profile == ECHO_PROFILE_ZFBLK);
         EchoPredictor p;
         if (need_predictor) echo_predictor_init(&p);
         if (profile != ECHO_PROFILE_NUMERIC && profile != ECHO_PROFILE_RAW &&
@@ -1929,7 +2106,7 @@ int main(int argc, char **argv) {
             profile != 15u &&
             profile != 16u &&
             profile != ECHO_PROFILE_ZFAST && profile != ECHO_PROFILE_ZF4 &&
-            profile != ECHO_PROFILE_BLOCK &&
+            profile != ECHO_PROFILE_BLOCK && profile != ECHO_PROFILE_ZFBLK &&
             echo_predictor_set_profile(&p, profile) != 0) {
             fprintf(stderr, "unknown profile %u\n", profile);
             return 1;
@@ -2043,6 +2220,11 @@ int main(int argc, char **argv) {
             out = block_decode(in + hdr_len, inlen - hdr_len, &outlen, (size_t)orig,
                                dec_threads);
             if (!out) { fprintf(stderr, "block decode failed\n"); return 1; }
+        } else if (profile == ECHO_PROFILE_ZFBLK) {
+            outlen = (size_t)orig;
+            out = zfblk_decode(in + hdr_len, inlen - hdr_len, &outlen, (size_t)orig,
+                               dec_threads);
+            if (!out) { fprintf(stderr, "zfblk decode failed\n"); return 1; }
         } else {
             out = echo_decode(in + hdr_len, inlen - hdr_len, &outlen, &p, (size_t)orig);
             /* Corrupted payloads can fail before producing any output; the

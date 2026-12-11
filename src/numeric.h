@@ -23,6 +23,7 @@
 #define ECHO_PROFILE_SMALL   20u   /* small-input tuned predictor (separate object; auto trial <=4 KiB) */
 #define ECHO_PROFILE_ZFAST   21u   /* ZF1 sequence+rANS codec (standalone; dominates fastx) */
 #define ECHO_PROFILE_BLOCK   22u   /* per-block codec switching container (opt-in) */
+#define ECHO_PROFILE_ZFBLK   23u   /* block-parallel ZF4 container (opt-in) */
 #define ECHO_PROFILE_ZF4     24u   /* ZF4 shared-bit-container tANS codec (opt-in) */
 #define ECHO_PROFILE_ADLZ    13u   /* LZ + adaptive L1 literal coder */   /* text-tuned predictor (separate object) */
 
