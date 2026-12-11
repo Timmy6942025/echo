@@ -13,9 +13,12 @@ size profile (21,096 vs 12,232 KiB).
 
 Running experiments (results not in yet):
 - budget-selector replay (/tmp/lab_budget)
-- semi-static CM for large files (/tmp/lab_semi; preliminary numbers fail both gates)
-- ZF6 middle-family codec (/tmp/lab_zf6)
 - small-input peak memory (/tmp/lab_mem)
+- auto encode time on small inputs (/tmp/lab_atime)
+
+Closed since the last update (rejected on pre-registered gates, in SPEC.md):
+- semi-static CM with shipped tables for large files (/tmp/lab_semi)
+- ZF6 middle-family codec (/tmp/lab_zf6; 23 MB/s decode, size gate failed)
 
 Known open items:
 - Final PGO rebuild is deferred while the budget experiment uses `./echo`.
