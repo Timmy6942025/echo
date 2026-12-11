@@ -9,7 +9,7 @@ see `corpora/README.md`) and `bench_scorecard.py` (project dimensions).
 | corpus | echo wins | aggregate vs zstd best point |
 |---|---|---|
 | Canterbury (11 files) | 11/11 | **-20.8%** (408,839 vs 516,281 B at zstd best point) |
-| Calgary (18 files) | 15/18 | **-3.9%** (loses obj1 +260, obj2 +1,520, pic +1,018 B) |
+| Calgary (18 files) | 16/18 | **-12.8%** (loses obj1 +265, obj2 +1,520 B) |
 | Silesia (12 files) | 5/12 | -1.3% aggregate, but zstd wins 7 files (webster +756 KB, nci +338 KB, mozilla +248 KB) |
 | enwik8 (100 MB) | 1/1 | **-3.9% smaller** than zstd -22 (24,283,695 vs 25,272,471 B; PPM-lite auto) |
 

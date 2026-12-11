@@ -5463,3 +5463,7 @@ Canterbury RE-MEASURED (2026-12-11 19:09, bench_pareto.py, reps 1):
 516,281 B) - the recorded 10/11 / -11.0% was pre-improvement.
 Calgary/Silesia aggregates in PERFORMANCE.md are of the same era
 and still need re-measuring.
+Calgary RE-MEASURED (2026-12-11 19:11): 16/18 wins, aggregate -12.8%
+vs zstd's best point (802,774 vs 920,934 B); recorded 15/18 /
+-3.9% was pre-improvement.  Only obj1 (+265 B) and obj2 (+1,520 B)
+lose.  Silesia still needs re-measuring.
