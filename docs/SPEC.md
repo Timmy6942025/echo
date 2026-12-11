@@ -5430,3 +5430,16 @@ Docs verification (2026-12-11): all 8 README example commands
 roundtrip exactly (fast/zf4/turbo/local, session streams+digest, FEC,
 smart, parallel turbo); PERFORMANCE parallel-decode row updated to
 the latest scorecard numbers (1,093/388 MB/s).
+Open threads at the end of the 2026-12-11 deep-work loop (18:00-19:00):
+- RUNNING experiments (results not yet in): byte-level mixed model
+  (/tmp/lab_bym), semi-static CM for large files (/tmp/lab_semi),
+  budget-selector replay (/tmp/lab_budget, long matrix), block
+  routing on mixed data (/tmp/lab_route).
+- RUNNING verification: enwik8 full auto re-measure (claim
+  24,862,531 B, exact roundtrip).
+- DEFERRED: final PGO rebuild (the tree binary is a mixed build from
+  the bugfix; behavior verified - golden streams + make test + Tear);
+  rebuild with `make pgo` once the budget-replay experiment stops
+  using ./echo.
+- Fixed today: decoder 8-byte header acceptance for profiles 22-31
+  (see above), plus tests/hdr_fuzz.py and the stale-PGO Makefile fix.
