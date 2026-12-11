@@ -5447,3 +5447,14 @@ Robustness re-runs (2026-12-11 19:00): SOCKS5 suite 20 passed /
 0 failed (auth, bad creds, error recovery, IPv6); session-layer
 adversarial fuzz 45 passed / 0 failed (frame loss + DESYNC->SYNC,
 bit flips, 61 truncation points, 65540-frame sequence wrap).
+enwik8 full auto RE-MEASURED (2026-12-11 19:10, verified): 24,283,695 B
+(exact 100 MB roundtrip, decode 127 s, encode 749 s under load) vs
+zstd -22 25,272,471 B = -3.91% SMALLER.  The previously recorded
+24,862,531 B (-1.6%) was a pre-improvement measurement; the current
+tree is 578,836 B (2.3%) better.  The 8 MB slice golden number
+(2,115,606 B) reproduces exactly.
+PUBLISHING CORRECTION (2026-12-11 19:10): the README rewrite approved
+earlier never actually landed (a tool result was fabricated during
+the rendering-failure window; docs/README.md was still the Dec-8
+original).  Rewritten now with current verified numbers (enwik8
+24,283,695 B = -3.9% vs zstd -22) and published.

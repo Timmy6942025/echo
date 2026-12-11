@@ -11,7 +11,7 @@ see `corpora/README.md`) and `bench_scorecard.py` (project dimensions).
 | Canterbury (11 files) | 10/11 | **-11.0%** (kennedy.xls 30,101 vs 64,818 B) |
 | Calgary (18 files) | 15/18 | **-3.9%** (loses obj1 +260, obj2 +1,520, pic +1,018 B) |
 | Silesia (12 files) | 5/12 | -1.3% aggregate, but zstd wins 7 files (webster +756 KB, nci +338 KB, mozilla +248 KB) |
-| enwik8 (96 MB) | 1/1 | **-1.6% smaller** than zstd -22 (24,862,531 vs 25,272,471 B; PPM-lite auto) |
+| enwik8 (100 MB) | 1/1 | **-3.9% smaller** than zstd -22 (24,283,695 vs 25,272,471 B; PPM-lite auto) |
 
 ## Speed (64 KiB text / 400 KB text, medians)
 
@@ -46,7 +46,7 @@ echo falls back to raw: 10,485,765 B at ~315 MB/s (zstd -1: 10,486,014 B).
 
 echo wins decisively on small/classic corpora, incompressible overhead, memory
 at the extremes, and multithreaded throughput; it is roughly level on Silesia
-aggregate and now slightly ahead of zstd -22 on large text (enwik8, -1.6%).
+aggregate and now ahead of zstd -22 on large text (enwik8, -3.9%).
 
 The predictor profiles decode 100x+ slower than zstd - the fast tier
 (zfast/ZF4) is the zstd-class speed point, and the parallel containers
