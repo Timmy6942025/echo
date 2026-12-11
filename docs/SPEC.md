@@ -5209,3 +5209,12 @@ entries.  The remaining gap to zstd is decode speed of the CM,
 which the research consensus says requires abandoning bit-level
 CM entirely; the fast tier already beats zstd -1 in size on
 every standard corpus.
+Per-block decision for the 4th match candidate (2026-12-11,
+HELD): shipping the 16-byte-context candidate with a 1-bit
+per-block encoder decision removes the held patch's two
+regressions (osdb back to baseline 2,263,570, sao equal) while
+keeping the wins (Silesia slices -20,031 B, zero regressions;
+nci full -62,847; webster -18,027; 14/14 roundtrips).  Price:
+the exact guarantee needs a second full parse per block
+(+88.6% encode Ir) and decode Ir is +3.17% on flagged blocks
+(0 when off).  A size-for-speed trade, not domination.
