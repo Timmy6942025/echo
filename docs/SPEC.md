@@ -5123,3 +5123,19 @@ header varints + padding.  Roundtrip on all Calgary/
 Canterbury/Silesia/enwik8 + edges; 1,000 UBSan + 120
 memcheck fuzz clean after fixing an OOB read on corrupt ll.
 Not integrated (small size regression; decode win is modest).
+zfmax opt-in profile 25 (2026-12-11, HELD): the MAXDEC
+config wired as profile 25 (`zfmax`, separate zfm.o object):
+size -19.61% aggregate (text -6.74%, csv -9.16%, telemetry
+-10.42%, dickens -20.42%, xml -21.26%), decode Ir -6.9..-31.9%,
+but decode WALL regresses on match-heavy large inputs
+(dickens 86 -> 45 MB/s, csv 83 -> 51) from 3.8x last-level
+misses (longer offsets), while small files are neutral.
+Existing profiles 21/24 and auto byte-identical; make test
+green; zfmax roundtrips the 41-file standard landscape
+(218,000,857 -> 61,860,566 B).  Not promoted: the wall
+regression is real, not load noise.
+History cap (2026-12-11, REJECTED): runtime history cap on
+enwik8 max: 64 MB 28,228,335 B; 128 MB 28,194,945 (-0.12%)
+at +32.1 MB true-HWM; 256 MB identical to 128.  50/50 repo
+files < 4 MiB byte-identical and Ir is noise-neutral
+(~145 instructions in 5.87B), but -0.12% does not pay 32 MB.
