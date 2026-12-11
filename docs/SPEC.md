@@ -5423,3 +5423,10 @@ length-field flips decode to different bytes, and a multi-bit
 first-byte rewrite can land on a structurally valid other profile -
 both pre-existing by design; integrity is the session digest).
 Single-bit flips of the header byte never produce wrong output.
+Valgrind memcheck of the fixed header path (2026-12-11): first byte
+of a valid frame rewritten to 0xA8/0xB0/0xC0/0xD0/0xD8/0xE0/0xE8/0xFF,
+decoded under valgrind -q --error-exitcode: zero errors.
+Docs verification (2026-12-11): all 8 README example commands
+roundtrip exactly (fast/zf4/turbo/local, session streams+digest, FEC,
+smart, parallel turbo); PERFORMANCE parallel-decode row updated to
+the latest scorecard numbers (1,093/388 MB/s).

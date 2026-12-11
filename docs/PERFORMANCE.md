@@ -24,7 +24,7 @@ see `corpora/README.md`) and `bench_scorecard.py` (project dimensions).
 | fast decode (zfast/ZF4) | ~230-350 MB/s | ~600 MB/s (zstd -1); echo wins on telemetry |
 | CM encode (auto/max) | 0.2-0.4 MB/s | 1.3 MB/s (zstd -19) |
 | CM decode (auto/max) | 0.3-0.7 MB/s | 34-104 MB/s |
-| parallel decode (4 threads, pturbo) | **1,235 MB/s** | 376 MB/s |
+| parallel decode (4 threads, pturbo) | **1,093 MB/s** | 388 MB/s |
 | parallel CM decode (blocki, 4 threads) | 2.21x at +1.2% size | - |
 
 ## Peak RSS (encode, true VmHWM)
