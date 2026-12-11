@@ -4,7 +4,7 @@
 set -u
 ROOT=/home/timmy/echo
 D=$ROOT/research/portability
-SRC="echo.c cli.c proto.c session.c numeric.c"
+SRC="src/echo.c src/cli.c src/proto.c src/session.c src/numeric.c"
 mkdir -p "$D/bin" "$D/logs"
 cd "$ROOT" || exit 1
 

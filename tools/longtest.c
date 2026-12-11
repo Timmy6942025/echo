@@ -1,6 +1,6 @@
 /* Long-run / rollover / lifetime stress test for Echo.
  *
- * Build: cc -O3 -march=native -std=c11 -o longtest longtest.c echo.c tables.h ... -lm
+ * Build: cc -O3 -march=native -std=c11 -Isrc -o longtest longtest.c ../src/echo.c ../src/tables.h ... -lm
  * (or use the one-liner printed by build_longtest.sh notes in STRESS_RESULTS.md)
  *
  * Tests:

@@ -13,7 +13,7 @@ import sys
 import tempfile
 import time
 
-ECHO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "echo")
+ECHO = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "echo")
 TMP = tempfile.mkdtemp(prefix="echo_sfuzz_", dir="/tmp/opencode")
 PASS = 0
 FAIL = 0

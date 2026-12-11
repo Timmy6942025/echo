@@ -17,7 +17,7 @@ Usage examples:
 """
 import argparse, csv, glob, os, re, shutil, statistics, subprocess, sys, tempfile, time
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HWM_SHIM = '/tmp/audit_rss/hwm.so'
 DEFAULT_ZSTD = [1, 3, 5, 10, 15, 19, 22]
 DEFAULT_ECHO = ['zfast', 'fast', 'lite', 'auto', 'max']

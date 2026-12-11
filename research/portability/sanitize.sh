@@ -10,7 +10,7 @@ for c in english.txt source.txt num_walk_pm1.bin random.bin; do
     head -c 16384 "$c" > "$D/corpora_small/$c"
 done
 
-SRC="echo.c cli.c proto.c session.c numeric.c"
+SRC="src/echo.c src/cli.c src/proto.c src/session.c src/numeric.c"
 gcc -O1 -g -fsanitize=undefined -fno-omit-frame-pointer -std=c11 $SRC -lm -o "$D/bin/echo-ubsan" 2>"$D/logs/ubsan-build.log"
 echo "ubsan build rc=$?"
 gcc -O1 -g -fsanitize=address -fno-omit-frame-pointer -std=c11 $SRC -lm -o "$D/bin/echo-asan" 2>"$D/logs/asan-build.log"

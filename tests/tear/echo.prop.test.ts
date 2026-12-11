@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const ECHO = process.env.ECHO_BIN ?? "/home/timmy/echo/echo";
+const ECHO = process.env.ECHO_BIN ?? join(import.meta.dir, "../../echo");
 const PROFILES = [
   "auto", "max", "fast", "lite", "byte", "lz", "turbo", "zfast",
   "local", "raw", "small", "numeric", "delta", "varint",

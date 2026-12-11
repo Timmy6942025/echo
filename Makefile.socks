@@ -1,0 +1,19 @@
+CC ?= cc
+CFLAGS ?= -O2 -std=c11 -Wall -Wextra
+LDFLAGS ?= -lm
+
+SOURCES := src/socks_cli.c src/socks.c src/echo.c src/proto.c
+HEADERS := src/socks.h src/echo.h src/proto.h src/tables.h
+
+all: socks_cli
+
+socks_cli: $(SOURCES) $(HEADERS)
+	$(CC) $(CFLAGS) -Isrc -o $@ $(SOURCES) $(LDFLAGS)
+
+test: socks_cli
+	python3 tests/socks_test.py
+
+clean:
+	rm -f socks_cli
+
+.PHONY: all test clean

@@ -2,7 +2,7 @@
 # Low-variance in-process benchmark: Echo profiles vs libzstd -1.
 # Usage: ./bench_inproc.sh [file] [iterations]
 set -e
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 cat > /tmp/echo_inbench.c <<'EOF'
 #define _POSIX_C_SOURCE 200809L
 #include <stdio.h>
@@ -59,5 +59,5 @@ int main(int argc,char**argv){
   return 0;
 }
 EOF
-gcc -O3 -mcpu=native -funroll-loops -std=c11 -I. -o /tmp/echo_inbench /tmp/echo_inbench.c fastlz.c turbo.c -lm -l:libzstd.so.1
+gcc -O3 -mcpu=native -funroll-loops -std=c11 -Isrc -o /tmp/echo_inbench /tmp/echo_inbench.c src/fastlz.c src/turbo.c -lm -l:libzstd.so.1
 /tmp/echo_inbench "${1:-text.txt}" "${2:-101}"

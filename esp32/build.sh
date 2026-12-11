@@ -13,7 +13,7 @@
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
-SRC=$(cd "$HERE/.." && pwd)
+SRC=$(cd "$HERE/../src" && pwd)
 BUILD="$HERE/build"
 mkdir -p "$BUILD"
 

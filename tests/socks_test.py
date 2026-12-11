@@ -18,7 +18,7 @@ import time
 import traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BIN = os.path.join(HERE, "socks_cli")
+BIN = os.path.join(os.path.dirname(HERE), "socks_cli")
 HOST = "127.0.0.1"
 
 

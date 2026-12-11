@@ -3,7 +3,7 @@
  *
  * Build:
  *   gcc -O3 -mcpu=native -std=c11 -o /tmp/echo_parallel bench_parallel.c \
- *       pturbo.c turbo.c -lm -lpthread -l:libzstd.so.1
+ *       src/pturbo.c src/turbo.c -lm -lpthread -l:libzstd.so.1
  * Usage: echo_parallel <file> [iterations] [threads]
  */
 #define _POSIX_C_SOURCE 200809L

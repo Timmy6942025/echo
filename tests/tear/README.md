@@ -6,10 +6,10 @@ Black-box property tests for the `echo` CLI, written with
 They found three real bug classes: empty input failing on the
 `byte`/`o5` profiles, an abort on a corrupted container header, and a
 segfault from a truncated payload / uninitialized AUTOFAST predictor.
-See SPEC.md for the fixes.
+See ../docs/SPEC.md for the fixes.
 
 ```sh
-cd tear
+cd tests/tear
 npm install        # or bun install
 bun test           # 100 cases per property
 PBT_PROFILE=nightly bun test   # 1,000 cases per property

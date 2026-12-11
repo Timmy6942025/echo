@@ -18,7 +18,7 @@ import sys
 import tempfile
 
 MAGIC = b"ECH1"
-ECHO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "echo")
+ECHO = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "echo")
 
 
 def remap(data, block):

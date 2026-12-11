@@ -134,7 +134,7 @@ def main():
     sec("DIMENSION 6: peak RSS, matched profiles (max of encode and decode, best of 3)")
     hwm_so = "/tmp/echo_hwm.so"
     if not os.path.exists(hwm_so):
-        run(["gcc", "-shared", "-fPIC", "-O2", "-o", hwm_so, "bench_hwm.c"])
+        run(["gcc", "-shared", "-fPIC", "-O2", "-o", hwm_so, "bench/bench_hwm.c"])
 
     def hwm(cmd):
         best = None
@@ -278,8 +278,8 @@ def main():
             o.truncate(16000000)
     par_bin = "/tmp/echo_parallel"
     if not os.path.exists(par_bin):
-        run(["gcc", "-O3", "-mcpu=native", "-std=c11", "-o", par_bin,
-             "bench_parallel.c", "pturbo.c", "turbo.c", "-lm", "-lpthread",
+        run(["gcc", "-O3", "-mcpu=native", "-std=c11", "-Isrc", "-o", par_bin,
+             "bench/bench_parallel.c", "src/pturbo.c", "src/turbo.c", "-lm", "-lpthread",
              "-l:libzstd.so.1"])
     out = run([par_bin, par, "31", "4"]).stdout.decode()
     vals = {}

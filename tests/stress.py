@@ -16,7 +16,7 @@ import sys
 import tempfile
 import time
 
-ECHO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "echo")
+ECHO = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "echo")
 TMP = tempfile.mkdtemp(prefix="echo_stress_", dir="/tmp/opencode")
 
 stats = {"pass": 0, "fail": 0, "bytes": 0, "categories": {}, "seconds": 0.0}
