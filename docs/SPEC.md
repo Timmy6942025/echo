@@ -5467,3 +5467,13 @@ Calgary RE-MEASURED (2026-12-11 19:11): 16/18 wins, aggregate -12.8%
 vs zstd's best point (802,774 vs 920,934 B); recorded 15/18 /
 -3.9% was pre-improvement.  Only obj1 (+265 B) and obj2 (+1,520 B)
 lose.  Silesia still needs re-measuring.
+Block routing on mixed data (2026-12-11, REJECTED): per-block
+selection among {CM MAX, zfca, ZF4, turbo} over 5 x 8 MiB mixes.
+CM wins 46/50 blocks; ZF4 and turbo never win one; at 4 MiB every
+file is just {cm 2}.  Matched-decode-time gate: 0/5 files (needs
+>=5% smaller); speed arm: 1/5 (mix_d 1M: 1.55x faster at +1.84%
+size).  Block-table overhead is negligible (0.001-0.003%), and all
+containers roundtrip md5-exact.  Conclusion: at 1-4 MB blocks the
+CM dominates mixed data; per-block routing adds complexity without
+a Pareto win.  (Patch kept in /tmp/lab_route/block-routing.patch,
+not integrated.)
