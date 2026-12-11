@@ -5443,3 +5443,7 @@ Open threads at the end of the 2026-12-11 deep-work loop (18:00-19:00):
   using ./echo.
 - Fixed today: decoder 8-byte header acceptance for profiles 22-31
   (see above), plus tests/hdr_fuzz.py and the stale-PGO Makefile fix.
+Robustness re-runs (2026-12-11 19:00): SOCKS5 suite 20 passed /
+0 failed (auth, bad creds, error recovery, IPv6); session-layer
+adversarial fuzz 45 passed / 0 failed (frame loss + DESYNC->SYNC,
+bit flips, 61 truncation points, 65540-frame sequence wrap).
