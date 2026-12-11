@@ -5458,3 +5458,8 @@ earlier never actually landed (a tool result was fabricated during
 the rendering-failure window; docs/README.md was still the Dec-8
 original).  Rewritten now with current verified numbers (enwik8
 24,283,695 B = -3.9% vs zstd -22) and published.
+Canterbury RE-MEASURED (2026-12-11 19:09, bench_pareto.py, reps 1):
+11/11 wins, aggregate -20.8% vs zstd's best point (408,839 vs
+516,281 B) - the recorded 10/11 / -11.0% was pre-improvement.
+Calgary/Silesia aggregates in PERFORMANCE.md are of the same era
+and still need re-measuring.
