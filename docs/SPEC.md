@@ -5497,3 +5497,9 @@ Silesia RE-MEASURED (2026-12-11 20:2x, bench_pareto.py, reps 1):
 9/12 wins, aggregate -8.7% vs zstd's best point (47,835,444 vs
 52,369,117 B) - the recorded 5/12 / -1.3% was pre-improvement.
 Losses: nci +19.2%, ooffice +5.6%, samba +0.8%.
+Verification of the 20:00 docs numbers (2026-12-11): all 328 rows of
+the Canterbury/Calgary/Silesia Pareto CSVs have ok=True (exact
+roundtrip) and no duplicate keys, so the re-measured aggregates
+(-20.8%, -12.8%, -8.7%) rest on verified decodes.  Also confirmed the
+Makefile stale-profile fix end-to-end: the cli.c compile that failed
+earlier now succeeds with -Wno-error=coverage-mismatch.
