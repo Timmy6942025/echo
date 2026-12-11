@@ -5078,3 +5078,33 @@ idle host, not a measurement).  Encode CPU unchanged
 (16 MB blocks).  Default paths byte-identical; roundtrips
 verified incl. edge cases; truncated containers rejected.
 make test green.
+Context-conditioned literal tables (2026-12-11, REJECTED on
+speed): pre-test on 1.31M ZF4 literals gave H(lit)=7.2736 and
+gains of 0.511 bits for prev-byte hi-nibble (16 ctx), 0.389
+for hi-3 bits, 0.256 for hi-2, 0.205 for column mod 8, 0.061
+for match state (reference prev-byte 1.204).  Implemented
+per-context Huffman tables with shipped lengths in an opt-in
+ZF4 variant: N=8 gives -2.12% size (bitstream -12.7%, binary
+-3.7%, text -1.9%) but +9.07% total decode Ir (6.0 Ir per
+literal; +26% on a literal-dominated file), N=4/16 -1.39/-2.70%
+at +6.67/+10.95%.  Zero-regression fails on decode speed; a
+1-byte "N used" field would recover the small table-overhead
+regressions (zeros +14 B etc.).  Not integrated.
+Decode-first max-effort zfast profile (2026-12-11, HELD):
+a new-profile config built purely from knobs previously rejected
+for ENCODE speed (row chains 256, full lazy depth 3, HB4=18,
+HB8=16, INSLIMIT=6, always-probe, tab8 always) gives -19.6%
+aggregate size (text -6.7%, csv -9.2%, telemetry -10.4%,
+dickens -20.4%, xml -21.3%) while decode stays >= 55 MB/s
+(worst csv 68.6 median) and decode Ir DROPS 6.6-26.3% -
+longer matches mean less work.  Encode is 16x slower by
+design.  Not integrated yet (needs a profile id); the
+portfolio ties it with no regression risk.  Findings:
+LAZY_MODE=5 and TAB8SKIP=0 HURT size (they are candidate-
+reduction knobs); row chains are the dominant lever; the
+INSLIMIT 4/5 "breaks verify" cause was an insert of the
+match's own end position (guard k < best fixes it, no-op at
+shipped 3).  Also found and FIXED latent UB: on fmt-3
+streams TansEnc llE/mlE/ofE were freed uninitialized (the
+pristine source segfaults under LTO on text.txt by stack
+luck); they are now zero-initialized (no stream change).

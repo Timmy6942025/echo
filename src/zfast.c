@@ -1492,7 +1492,11 @@ static size_t zf_compress_impl(const uint8_t *src, size_t n, uint8_t *dst, size_
     uint8_t *sharedBuf = NULL;
     size_t sharedCap = 0;
     TansTab llT, mlT, ofT;
-    TansEnc llE, mlE, ofE;
+    /* Only the fmt-4 path builds these, but they are freed
+     * unconditionally: without zero-init, fmt-3 streams free stack
+     * garbage (latent UB that LTO happened to hide).  free(NULL) is a
+     * no-op, so this changes no stream. */
+    TansEnc llE = {0}, mlE = {0}, ofE = {0};
     if (fmt == 4) {
         /* worst case per sequence: 3 symbols (<=12 bits each) + extras
          * (<=31 bits each, +2 for a rep) = 131 bits; pad 16 B for the
