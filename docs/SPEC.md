@@ -5539,3 +5539,8 @@ zfca's 20.0 - instruction-bound in the serial range decoder.
 Patch kept in /tmp/lab_zf6/zf6.patch, not integrated.  With this
 FAIL the 5-50 MB/s middle-family band is closed (per the synthesis
 plan): no further codec families.
+Publishing gap FIXED (2026-12-11 20:51): the README promised MIT but
+no LICENSE file existed in either tree; the MIT text is now added
+and every file the README links now exists in the public repo
+(SPEC, PERFORMANCE, STRESS_RESULTS, corpora/README, tests/tear/README,
+LICENSE - full audit passed).
