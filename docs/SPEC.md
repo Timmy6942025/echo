@@ -5370,3 +5370,9 @@ byte-identical: text 41,978, csv 161,662, telemetry 13,663, json
 27,971, binary 122,246) and auto encode Ir +10.0% enwik8 / +4.1%
 dickens.  Bonus: order-6/2^20 beats the order-8/2^22 prototype on
 7/8 corpora at a quarter of the footprint.  make test green.
+enwik8 full re-measure with PPM-lite auto (2026-12-11): 24,862,531 B
+vs zstd -22 25,272,471 B - echo is now 1.62% SMALLER on the
+gold-standard 96 MB corpus (it was +17.4% at the start of the day and
++10.7% before PPM-lite).  Encode VmHWM 334,444 KiB vs zstd -22's
+849,792; decode 107.1 s (was 342.4 s before PPM-lite, 3.2x faster) vs
+zstd ~1 s.  Roundtrip exact.
