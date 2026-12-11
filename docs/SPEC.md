@@ -5544,3 +5544,18 @@ no LICENSE file existed in either tree; the MIT text is now added
 and every file the README links now exists in the public repo
 (SPEC, PERFORMANCE, STRESS_RESULTS, corpora/README, tests/tear/README,
 LICENSE - full audit passed).
+Small-input peak memory (2026-12-11, RSS gate FAIL / patch is a
+zero-regression WIN): true VmHWM cannot go below zstd -19 at 16/64 KiB
+byte-identically - the 6.5 MiB of 2^15-slot x 32 B entry tables IS the
+model state (any smaller table changes collisions and the stream).
+Corrected premise: auto at 16/64 KiB is ~20.6 MB because auto runs a
+26 MB-heap PPM trial concurrently with MAX (MAX alone is the 9.3 MB
+floor); the PPM table is made resident by ppm_reset's unconditional
+memset.  Patch /tmp/lab_mem/echo-smallmem.patch (99 lines): skip the
+first reset memset when the table is still calloc-zero, and release
+entry/flat tables of models a profile disables (recreated on demand).
+81/81 streams byte-identical, encode Ir -0.11% (max/auto) to -0.50%
+(ppm), decode +0.00008% (sub-ppm layout noise), RSS: auto 512 B
+20,192 -> 8,660 KiB (-57%), ppm 512 B 19,544 -> 8,036, ppm 4 KiB
+-0.9 MB, fast -128..-256 KiB.  Integration candidate once the tree is
+free (needs a PGO rebuild + full suite).
