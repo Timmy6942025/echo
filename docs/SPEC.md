@@ -5163,3 +5163,49 @@ and 5 more), verified on the real LTO+PGO build with all
 files roundtripping.  Further reductions exist (852 with 2
 tele2 regressions; beam extreme 845 with 26) and violate the
 zero-regression rule.  round1 is now 854 vs zstd-19 844.
+Long-range 16-byte match candidate (2026-12-11, HELD):
+adding a fifth 16-byte-context slot (match_tab4) as a 4th match
+candidate once history passes the shipped 4 MiB gate attacks the
+measured Silesia weakness - 2^16-slot 8-byte tables are churned
+by common short contexts, evicting distant repeats zstd's 128 MB
+window keeps.  Silesia 8 MB slices: 9 wins/1 tie/2 tiny
+regressions (osdb +540, sao +8), total -19,483 B; full files nci
+-3.34% (1,882,203 -> 1,819,356), webster -0.21%, dickens -1,233.
+Repo landscape 13/13 byte-identical (gate), Ir +0.239%.
+Held on the two Silesia regressions, not on speed.  Related
+rejections in the same harness: match tables 2^20 (-1% but +12 MB),
+high-order entry tables at the gate (-0.025%), ECOUNT 29->255
+(+0.66% worse), VMAX 64/128 (~0), word-bigram context (+0.76%),
+16-byte slot replacing recency-3 (nci -2.68% but webster +0.30%).
+Dual-rate mixer (2026-12-11, REJECTED): a second weight set at
+2x/0.5x learning rates blended per context.  No config is
+zero-regression: best aggregate (fixed 10/12 blend) is -3,230 B
+but regresses 7/13 files; adaptive variants are net worse; all
+cost +70..96% encode/decode Ir on 64 KiB text (both weight sets
+must update, leaving the NEON mixer path).  Confirms the earlier
+finding that the mixer adapts too fast for a second set to pay.
+Per-block CM model-subset mask (2026-12-11, REJECTED): opt-in
+blockm container with a 1-byte ECHO_M_* mask per block and
+full/FAST/LITE/entropy trials.  FAST-like masks are size-neutral
+but +7.7..7.9% decode Ir (the unrolled dm==ECHO_DROP fast paths
+and the NEON mixer do not actually skip dropped models); LITE
+saves 2.9% Ir (D1 misses -43.5%) at +7..22% size.  No mask is
+both smaller and faster; mask-change resets also cost bytes
+(telemetry 15,320 vs 14,672).
+Innovation-wave closure (2026-12-11): every item on the ranked
+breakthrough list has now been launched and measured.  Shipped
+from it: ZF4 (decode +28..41%, beats zstd -1 on telemetry),
+parallel CM decode (2.21x at +1.2%), block-parallel ZF4 (zfblk),
+SMALL MATCH_CANDS/RUN_BITS (round1 854).  Held with numbers:
+ZF5 literal 4-stream (8-11% cycles on text, +0.05% size), zfmax
+(-19.6% size, wall regressions on match-heavy files),
+long-range 16-byte match (nci -3.34%, 2 Silesia regressions; a
+per-block decision variant is in final verification).
+Falsified: 2-lane tANS, context literal tables, dual-rate
+mixer, per-block model masks, history cap, static table
+decoding, bit-history states, fixed-length escapes, priced
+parse, column embeddings, LZ+CM tokens, SoA entries, 28 B
+entries.  The remaining gap to zstd is decode speed of the CM,
+which the research consensus says requires abandoning bit-level
+CM entirely; the fast tier already beats zstd -1 in size on
+every standard corpus.
