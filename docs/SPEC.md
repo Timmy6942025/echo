@@ -5232,3 +5232,12 @@ roughly doubles predictor memory.  165 option combinations
 unchanged vs pristine; sessiontest/codertest/prototest/test.py
 pass.  Not integrated yet (opt-in token; needs a real-build
 verification).
+zfmax vs zstd -19 switch point (2026-12-11, NO SWITCH
+POINT): across 38 files (73.6 MB) zfmax is never smaller than
+zstd -19 (0/38; aggregate +16.0%) and decodes slower on 37/38
+(median ~0.53x; only kennedy.xls is 5% faster but 2.15x
+larger).  Class size ratios zfmax/zstd-19: Calgary 1.086,
+Canterbury 1.226, Silesia 1.197, repo files 1.129; best cases
+still lose (+3.9% paper4).  Tiny slices lose at every size.
+zfmax's value is only relative to zfast (-19.6%), so a
+zfmax-vs-zstd selection rule would never choose zfmax.
