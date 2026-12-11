@@ -5493,3 +5493,7 @@ from the CSV as strings, so the frontier printer's :.3f formats
 crashed ("Unknown format code 'f'").  Numeric fields are coerced on
 load now; a 57-min Silesia sweep that was SIGTERM'd mid-run resumes
 cleanly.
+Silesia RE-MEASURED (2026-12-11 20:2x, bench_pareto.py, reps 1):
+9/12 wins, aggregate -8.7% vs zstd's best point (47,835,444 vs
+52,369,117 B) - the recorded 5/12 / -1.3% was pre-improvement.
+Losses: nci +19.2%, ooffice +5.6%, samba +0.8%.
