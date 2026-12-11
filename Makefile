@@ -6,12 +6,12 @@ LDFLAGS ?= -s
 
 all: echo echo_text
 
-echo: echo.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o
+echo: echo.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o bcj.o
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS) -lpthread
 	-strip --strip-section-headers $@ 2>/dev/null
 
 # Text-tuned build: smaller mixer, slower counter decay, shorter match scan.
-echo_text: echo_text.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o
+echo_text: echo_text.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o bcj.o
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS) -lpthread
 	-strip --strip-section-headers $@ 2>/dev/null
 
@@ -61,8 +61,11 @@ pturbo.o: $(SRC)/pturbo.c $(SRC)/pturbo.h $(SRC)/turbo.h
 pecho.o: $(SRC)/pecho.c $(SRC)/pecho.h $(SRC)/echo.h
 	$(CC) $(CFLAGS) -c -o $@ $(SRC)/pecho.c
 
-cli.o: $(SRC)/cli.c $(SRC)/echo.h $(SRC)/proto.h $(SRC)/session.h $(SRC)/turbo.h $(SRC)/pturbo.h
+cli.o: $(SRC)/cli.c $(SRC)/echo.h $(SRC)/proto.h $(SRC)/session.h $(SRC)/turbo.h $(SRC)/pturbo.h $(SRC)/bcj.h
 	$(CC) $(CFLAGS) -c -o $@ $(SRC)/cli.c
+
+bcj.o: $(SRC)/bcj.c $(SRC)/bcj.h
+	$(CC) $(CFLAGS) -c -o $@ $(SRC)/bcj.c
 
 tables:
 	$(CC) -O2 -std=c11 -o /tmp/echo_dumptables tools/dumptables.c -lm
@@ -74,16 +77,20 @@ codertest: tests/codertest.c $(SRC)/echo.c $(SRC)/echo.h $(SRC)/tables.h
 prototest: tests/prototest.c $(SRC)/proto.c $(SRC)/proto.h $(SRC)/echo.c $(SRC)/echo.h $(SRC)/tables.h
 	$(CC) $(CFLAGS) -o $@ tests/prototest.c $(SRC)/proto.c $(SRC)/echo.c $(LDFLAGS)
 
-sessiontest: tests/sessiontest.c $(SRC)/session.c $(SRC)/session.h $(SRC)/proto.c $(SRC)/proto.h $(SRC)/echo.c $(SRC)/echo.h $(SRC)/numeric.c $(SRC)/numeric.h $(SRC)/fb.c $(SRC)/fb.h $(SRC)/fastlz.c $(SRC)/fastlz.h $(SRC)/tables.h
-	$(CC) $(CFLAGS) -o $@ tests/sessiontest.c $(SRC)/session.c $(SRC)/proto.c $(SRC)/echo.c $(SRC)/numeric.c $(SRC)/fb.c $(SRC)/fastlz.c $(LDFLAGS)
+sessiontest: tests/sessiontest.c $(SRC)/session.c $(SRC)/session.h $(SRC)/proto.c $(SRC)/proto.h $(SRC)/echo.c $(SRC)/echo.h $(SRC)/numeric.c $(SRC)/numeric.h $(SRC)/fb.c $(SRC)/fb.h $(SRC)/fastlz.c $(SRC)/fastlz.h $(SRC)/zfast.c $(SRC)/zfast.h $(SRC)/tables.h
+	$(CC) $(CFLAGS) -o $@ tests/sessiontest.c $(SRC)/session.c $(SRC)/proto.c $(SRC)/echo.c $(SRC)/numeric.c $(SRC)/fb.c $(SRC)/fastlz.c $(SRC)/zfast.c $(LDFLAGS)
 
 socks_cli: $(SRC)/socks_cli.c $(SRC)/socks.c $(SRC)/socks.h $(SRC)/echo.c $(SRC)/proto.c $(SRC)/echo.h $(SRC)/proto.h $(SRC)/tables.h
 	$(CC) $(CFLAGS) -o $@ $(SRC)/socks_cli.c $(SRC)/socks.c $(SRC)/echo.c $(SRC)/proto.c $(LDFLAGS)
 
-test: echo codertest prototest sessiontest
+bcjtest: tests/bcj_test.c $(SRC)/bcj.c $(SRC)/bcj.h
+	$(CC) $(CFLAGS) -o $@ tests/bcj_test.c $(SRC)/bcj.c $(LDFLAGS)
+
+test: echo codertest prototest sessiontest bcjtest
 	./codertest
 	./prototest
 	./sessiontest
+	./bcjtest
 	python3 tests/test.py
 	python3 tests/numeric_test.py
 	python3 tests/pturbo_test.py
@@ -105,12 +112,12 @@ numeric: echo
 	python3 bench/bench_numeric.py
 
 clean:
-	rm -f echo echo_text codertest prototest sessiontest socks_cli *.o *.enc *.out
+	rm -f echo echo_text codertest prototest sessiontest bcjtest socks_cli *.o *.enc *.out
 
 .PHONY: all clean test tables socks-test stress messages numeric tear-test
 
 echosmall.o: $(SRC)/echo.c $(SRC)/echo.h $(SRC)/tables.h $(SRC)/sm_rename.h
-	$(CC) $(CFLAGS) -include sm_rename.h -DSMALL_BUILD -DECHO_MIXCTX=512 -DECHO_MIX_LAYOUT=12 -DECHO_MIX_SHIFT=9 -DECHO_COUNT_LIMIT=255 -DECHO_MATCH_MARGIN=3 -DECHO_MATCH_VMAX=16 -DECHO_APM_BLEND1=3 -DECHO_ET_IDX_TOP=1 -DECHO_HIBITS=17 -DECHO_HIBITS_HI=7 -DECHO_APM1_CTX=15 -DECHO_APM1_ROWS=4096 -DECHO_APM2_CTX=28 -DECHO_APM2_ROWS=1024 -DECHO_APM2_RATE=9 -DECHO_ECOUNT_LIMIT=15 -DECHO_DROP=8192 -DECHO_MIX_PRIOR=196608 -DECHO_MIX_BIAS=8192 -DECHO_SMALL_FLAT=1 -c -o $@ $(SRC)/echo.c
+	$(CC) $(CFLAGS) -include sm_rename.h -DSMALL_BUILD -DECHO_MIXCTX=512 -DECHO_MIX_LAYOUT=12 -DECHO_MIX_SHIFT=9 -DECHO_COUNT_LIMIT=255 -DECHO_MATCH_MARGIN=3 -DECHO_MATCH_VMAX=16 -DECHO_APM_BLEND1=3 -DECHO_ET_IDX_TOP=1 -DECHO_HIBITS=17 -DECHO_HIBITS_HI=7 -DECHO_APM1_CTX=15 -DECHO_APM1_ROWS=4096 -DECHO_APM2_CTX=28 -DECHO_APM2_ROWS=1024 -DECHO_APM2_RATE=9 -DECHO_ECOUNT_LIMIT=15 -DECHO_DROP=8192 -DECHO_MIX_PRIOR=196608 -DECHO_MIX_BIAS=8192 -DECHO_MATCH_CANDS=1 -DECHO_RUN_BITS=5 -DECHO_SMALL_FLAT=1 -c -o $@ $(SRC)/echo.c
 
 echotxt.o: $(SRC)/echo.c $(SRC)/echo.h $(SRC)/tables.h $(SRC)/txt_rename.h
 	$(CC) $(CFLAGS) -include txt_rename.h -DTXT_BUILD -DECHO_MIXCTX=512 -DECHO_MIX_LAYOUT=9 -DECHO_MIX_SHIFT=11 -DECHO_COUNT_LIMIT=1023 -DECHO_MATCH_MARGIN=3 -DECHO_MATCH_VMAX=32 -DECHO_APM_BLEND1=3 -DECHO_ET_IDX_TOP=1 -DECHO_HIBITS_HI=7 -DECHO_APM1_CTX=15 -DECHO_APM1_ROWS=4096 -DECHO_APM2_CTX=28 -DECHO_APM2_ROWS=1024 -DECHO_APM2_RATE=10 -DECHO_ECOUNT_LIMIT=29 -DECHO_DROP=2048 -c -o $@ $(SRC)/echo.c

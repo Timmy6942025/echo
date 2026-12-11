@@ -1,0 +1,84 @@
+/* BCJ self-test: encode->decode must reproduce the input for every
+ * filter, including adversarial opcode runs, and detection must only
+ * fire on PE/ELF images.  Lab-only test (not part of the repo). */
+#include "../src/bcj.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int fails;
+static unsigned rng = 12345;
+static unsigned rnd(void) { rng = rng * 1103515245u + 12345u; return rng >> 16; }
+
+static void roundtrip(int filter, const uint8_t *in, size_t n, const char *tag)
+{
+    uint8_t *a = malloc(n ? n : 1), *b = malloc(n ? n : 1);
+    memcpy(a, in, n);
+    bcj_encode(filter, a, n);
+    memcpy(b, a, n);
+    bcj_decode(filter, b, n);
+    if (memcmp(in, b, n) != 0) {
+        printf("FAIL filter=%d n=%zu %s\n", filter, n, tag);
+        fails++;
+    }
+    free(a); free(b);
+}
+
+int main(void)
+{
+    /* Adversarial x86 patterns from the xz filter notes plus opcode runs. */
+    static const uint8_t x86pat[] = {
+        0xE8,0x55,0xE8,0x55,0xAA,0x55,0x00,
+        0xE8,0xE8,0x55,0xE8,0x55,0xE8,0x55,0xFF,0x55,0x00,
+        0xE9,0x00,0x00,0x00,0x00, 0xE8,0xFF,0xFF,0xFF,0xFF,
+        0xE8,0xFF,0xFF,0xFF,0x00, 0x90,0x90,0xE9,0x01,0x02,0x03,0x00
+    };
+    uint8_t buf[512];
+    for (int f = BCJ_FILTER_X86; f <= BCJ_FILTER_MAX; f++) {
+        roundtrip(f, x86pat, sizeof(x86pat), "pattern");
+        for (size_t n = 0; n <= 64; n++) roundtrip(f, x86pat, n, "prefix");
+        for (int t = 0; t < 300; t++) {
+            size_t n = rnd() % sizeof(buf);
+            for (size_t i = 0; i < n; i++) {
+                unsigned r = rnd();
+                buf[i] = (r & 3) == 0 ? (uint8_t)(0xE8 + (r & 1)) : (uint8_t)r;
+            }
+            roundtrip(f, buf, n, "random");
+        }
+        /* all-E8 worst case */
+        memset(buf, 0xE8, sizeof(buf));
+        roundtrip(f, buf, sizeof(buf), "all-E8");
+        memset(buf, 0xE9, 37);
+        roundtrip(f, buf, 37, "all-E9");
+    }
+
+    /* Detection: synthetic ELF and PE headers. */
+    uint8_t h[128];
+    memset(h, 0, sizeof(h));
+    h[0] = 0x7F; h[1] = 'E'; h[2] = 'L'; h[3] = 'F'; h[4] = 2; h[5] = 1;
+    h[18] = 62; h[19] = 0;   /* x86-64 */
+    if (bcj_detect(h, sizeof(h)) != BCJ_FILTER_X86) { puts("FAIL elf x86"); fails++; }
+    h[18] = 183;            /* aarch64 */
+    if (bcj_detect(h, sizeof(h)) != BCJ_FILTER_ARM64) { puts("FAIL elf arm64"); fails++; }
+    h[18] = 40; h[24] = 1;   /* ARM, thumb entry bit */
+    if (bcj_detect(h, sizeof(h)) != BCJ_FILTER_ARMT) { puts("FAIL elf armt"); fails++; }
+    h[24] = 0;
+    if (bcj_detect(h, sizeof(h)) != BCJ_FILTER_ARM) { puts("FAIL elf arm"); fails++; }
+
+    memset(h, 0, sizeof(h));
+    h[0] = 'M'; h[1] = 'Z'; h[0x3C] = 64;
+    memcpy(h + 64, "PE\0\0", 4);
+    h[68] = 0x64; h[69] = 0x86;   /* amd64 */
+    if (bcj_detect(h, sizeof(h)) != BCJ_FILTER_X86) { puts("FAIL pe x86"); fails++; }
+    h[68] = 0x64; h[69] = 0xAA;   /* arm64 */
+    if (bcj_detect(h, sizeof(h)) != BCJ_FILTER_ARM64) { puts("FAIL pe arm64"); fails++; }
+
+    const char *text = "this is not an executable, just some text with E8 bytes";
+    if (bcj_detect((const uint8_t *)text, strlen(text)) != BCJ_FILTER_NONE) {
+        puts("FAIL text detected"); fails++;
+    }
+    if (bcj_detect((const uint8_t *)"MZ", 2) != BCJ_FILTER_NONE) { puts("FAIL short MZ"); fails++; }
+
+    printf(fails ? "bcj_test: %d FAILURES\n" : "bcj_test: all pass\n", fails);
+    return fails != 0;
+}

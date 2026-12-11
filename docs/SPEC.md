@@ -5272,3 +5272,17 @@ twice); 18/18 existing streams byte-identical; 30/30 smart
 configs roundtrip; codertest/prototest/sessiontest/test.py
 pass.  Repo: mixed 400 KB input 465,856 -> 464,178 B,
 roundtrip exact, make test green.
+BCJ executable filter (2026-12-11, INTEGRATED, md5
+29dbd6ea): xz's reversible branch filters (x86 E8/E9, ARM,
+ARM-Thumb, ARM64 BL/ADRP; 0BSD) in src/bcj.c, gated strictly
+on PE/ELF magic + machine field, exposed as opt-in tokens
+bcj / maxbcj / zfastbcj (profile 27 carries [filter id][base
+profile][payload]).  10 PE/ELF + Go PE: ooffice 13.00% CM /
+10.64% zfast, go-amd64 5.17 / 4.77, binary.bin 8.01 / 7.85,
+libstdc++ 6.36 / 5.94, bash 5.05 / 5.34, libc 4.07; arm64 ELF
+median ~4% (opt-in only - the <5% kill criterion hits on 5
+aarch64 ELFs).  No file regressed; non-executables byte-
+identical (19 repo files); filter ~2.3-2.9 Ir/byte (CM +0.07%,
+zfast +3.4%); bcjtest adversarial cases pass.  Repo: ooffice
+2,739,431 -> 2,383,286 B, roundtrip exact, text unchanged.
+make test green.

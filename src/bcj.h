@@ -1,0 +1,33 @@
+#ifndef BCJ_H
+#define BCJ_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+/* Reversible branch-converter filters for executable code.  The filter
+ * converts relative branch/call targets to absolute addresses before
+ * coding; the decoder converts them back.  Same length in and out, so the
+ * frame's plain length is unchanged.  Algorithms follow the xz BCJ
+ * filters (0BSD), themselves derived from Igor Pavlov's LZMA SDK. */
+
+#define BCJ_FILTER_NONE  0
+#define BCJ_FILTER_X86   1
+#define BCJ_FILTER_ARM   2
+#define BCJ_FILTER_ARMT  3
+#define BCJ_FILTER_ARM64 4
+#define BCJ_FILTER_MAX   4
+
+/* Detect a PE/ELF executable and pick the matching filter.
+ * BCJ_FILTER_NONE means "not an executable": callers must leave the
+ * input byte-identical in that case. */
+int bcj_detect(const uint8_t *in, size_t n);
+
+/* In-place transform; n is unchanged.  bcj_decode is the exact inverse
+ * of bcj_encode for the same filter.  Return 0 on success, -1 on a bad
+ * filter id. */
+int bcj_encode(int filter, uint8_t *buf, size_t n);
+int bcj_decode(int filter, uint8_t *buf, size_t n);
+
+const char *bcj_name(int filter);
+
+#endif

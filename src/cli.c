@@ -10,6 +10,7 @@
 #include "plz.h"
 #include "pecho.h"
 #include "ranku.h"
+#include "bcj.h"
 
 /* Text-tuned predictor (separate compiled model). */
 extern uint8_t *txt_encode_buf(const uint8_t *, size_t, size_t *);
@@ -992,6 +993,11 @@ int main(int argc, char **argv) {
         unsigned blk_bsize = 1u << 20, blk_gain = 0;
         int blk_indep = 0;   /* blocki: independent CM blocks (parallel decodable) */
         unsigned zfb_bsize = 1u << 20;   /* zfblk: ZF4 block size */
+        /* Executable (BCJ) filter opt-in.  0 = off, 1 = auto token
+         * (`bcj`: non-executables keep the auto profile), 2 = explicit
+         * base profile (`maxbcj` / `zfastbcj`).  The filter itself is
+         * always gated by bcj_detect(), so non-executables are untouched. */
+        int bcj_mode = 0;
         if (argc == 5) {
             if (strcmp(argv[4], "fast") == 0) profile = ECHO_PROFILE_FAST;
             else if (strcmp(argv[4], "lite") == 0) profile = ECHO_PROFILE_LITE;
@@ -1012,6 +1018,9 @@ int main(int argc, char **argv) {
             else if (strcmp(argv[4], "inl") == 0) profile = 15u;
             else if (strcmp(argv[4], "turbo") == 0) profile = 16u;
             else if (strcmp(argv[4], "zfast") == 0) profile = ECHO_PROFILE_ZFAST;
+            else if (strcmp(argv[4], "bcj") == 0) { profile = ECHO_PROFILE_AUTO; bcj_mode = 1; }
+            else if (strcmp(argv[4], "maxbcj") == 0) { profile = ECHO_PROFILE_MAX; bcj_mode = 2; }
+            else if (strcmp(argv[4], "zfastbcj") == 0) { profile = ECHO_PROFILE_ZFAST; bcj_mode = 2; }
             else if (strcmp(argv[4], "zf4") == 0) profile = ECHO_PROFILE_ZF4;
             else if (strcmp(argv[4], "delta") == 0) profile = ECHO_PROFILE_DELTA;
             else if (strcmp(argv[4], "varint") == 0) profile = ECHO_PROFILE_VARINT;
@@ -1047,6 +1056,23 @@ int main(int argc, char **argv) {
          * pinned).  Output is unaffected. */
         if (inlen <= 8192) mallopt(M_MMAP_THRESHOLD, 16 * 1024);
 #endif
+        /* Executable filter: detect on the original bytes, then hand the
+         * codec a filtered copy.  bcj_detect() is the gate, so a
+         * non-executable never takes this path and stays byte-identical.
+         * The filter id and base profile travel in the frame payload. */
+        int bcj_filter = 0;
+        uint8_t *bcj_orig = NULL;
+        if (bcj_mode) {
+            bcj_filter = bcj_detect(in, inlen);
+            if (bcj_filter != BCJ_FILTER_NONE) {
+                if (bcj_mode == 1) profile = ECHO_PROFILE_MAX;
+                bcj_orig = in;
+                in = malloc(inlen ? inlen : 1);
+                if (!in) { fprintf(stderr, "oom\n"); return 1; }
+                if (inlen) memcpy(in, bcj_orig, inlen);
+                bcj_encode(bcj_filter, in, inlen);
+            }
+        }
         echo_dbg:;
         EchoPredictor p;
         memset(&p, 0, sizeof(p));
@@ -1717,6 +1743,28 @@ int main(int argc, char **argv) {
             enc_len = inlen;
             profile = ECHO_PROFILE_RAW;
         }
+        /* Executable-filter container: [filter id][base profile][payload].
+         * Only payloads whose decoder the filter can invert are wrapped;
+         * a raw fallback keeps the original unfiltered bytes. */
+        if (bcj_filter != BCJ_FILTER_NONE) {
+            if (profile == ECHO_PROFILE_MAX || profile == ECHO_PROFILE_FAST ||
+                profile == ECHO_PROFILE_LITE || profile == ECHO_PROFILE_ZFAST) {
+                uint8_t *w = malloc(enc_len + 2);
+                if (!w) { fprintf(stderr, "oom\n"); return 1; }
+                w[0] = (uint8_t)bcj_filter;
+                w[1] = (uint8_t)profile;
+                memcpy(w + 2, enc, enc_len);
+                free(enc);
+                enc = w;
+                enc_len += 2;
+                profile = ECHO_PROFILE_BCJ;
+            } else if (profile == ECHO_PROFILE_RAW && bcj_orig) {
+                free(enc);
+                enc = malloc(inlen ? inlen : 1);
+                if (inlen) memcpy(enc, bcj_orig, inlen);
+                enc_len = inlen;
+            }
+        }
         double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
         uint8_t *out;
         size_t out_len;
@@ -1793,6 +1841,7 @@ int main(int argc, char **argv) {
         if (turbo_inplace) free(enc - 8);
         else { free(out); free(enc); }
         free(in);
+        free(bcj_orig);
         if (predictor_ready) echo_predictor_free(&p);
         return 0;
     }
@@ -2191,6 +2240,20 @@ int main(int argc, char **argv) {
             lanes = (unsigned)((hdr >> 57) & 3) + 1;
             hdr_len = 8;
         }
+        /* Executable-filter container: [filter id][base profile] prefix. */
+        int bcj_filter = 0;
+        if (profile == ECHO_PROFILE_BCJ) {
+            if (inlen < hdr_len + 2) { fprintf(stderr, "bad bcj frame\n"); return 1; }
+            bcj_filter = in[hdr_len];
+            profile = in[hdr_len + 1];
+            hdr_len += 2;
+            if (bcj_filter < BCJ_FILTER_X86 || bcj_filter > BCJ_FILTER_MAX ||
+                !(profile == ECHO_PROFILE_MAX || profile == ECHO_PROFILE_FAST ||
+                  profile == ECHO_PROFILE_LITE || profile == ECHO_PROFILE_ZFAST)) {
+                fprintf(stderr, "bad bcj frame\n");
+                return 1;
+            }
+        }
         /* A corrupted header must not drive a huge allocation: no real
          * frame expands by more than ~2^20x (the most repetitive corpus is
          * ~2.2e4x), so reject anything beyond that instead of paying a
@@ -2376,6 +2439,13 @@ int main(int argc, char **argv) {
          * guard the remaining ones (numeric etc.) against a NULL result
          * reaching write_file on corrupted input. */
         if (!out) { fprintf(stderr, "decode failed\n"); return 1; }
+        if (bcj_filter != 0) {
+            if (outlen != (size_t)orig || bcj_decode(bcj_filter, out, outlen) != 0) {
+                fprintf(stderr, "bcj decode failed\n");
+                free(out); free(in);
+                return 1;
+            }
+        }
         double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
         write_file(argv[3], out, outlen);
         fprintf(stderr, "out=%zu time=%.3fs (%.2f MB/s)\n",

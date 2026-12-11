@@ -26,6 +26,7 @@
 #define ECHO_PROFILE_ZFBLK   23u   /* block-parallel ZF4 container (opt-in) */
 #define ECHO_PROFILE_ZF4     24u   /* ZF4 shared-bit-container tANS codec (opt-in) */
 #define ECHO_PROFILE_STRIDE  26u   /* stride-transposed MAX predictor (auto trial) */
+#define ECHO_PROFILE_BCJ     27u   /* executable filter container: [filter id][base profile][payload] */
 #define ECHO_PROFILE_ADLZ    13u   /* LZ + adaptive L1 literal coder */   /* text-tuned predictor (separate object) */
 
 /* lanes = number of interleaved 16-bit value streams (1, 2 or 4).
