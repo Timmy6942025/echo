@@ -18,7 +18,6 @@ Running experiments (results not in yet):
 - PPM-lite v2 (/tmp/lab_ppm2): higher orders, escape/SSE refinements
 - auto encode time on small inputs (/tmp/lab_atime)
 - DNA-specialized model for nci (/tmp/lab_dna)
-- binary-tuned CM for ooffice (/tmp/lab_bin)
 - parallel auto trials (/tmp/lab_par): 2-4 threads, byte-identical gate
 - small-input RSS round 2 (/tmp/lab_mem2): byte-identical, on top of the
   pending memory patch; targets the 16-64 KiB auto peak (~20.8 MB)
@@ -35,12 +34,21 @@ Closed since the last update (verdicts in SPEC.md):
   counterexample tokens replay clean (1 pass / 0 fail each) - no bug
 - budget-selector replay: FAIL at every speed budget (fast tier loses
   to zstd at matched speed); memory-budget replay is a win at 128 MiB
+- binary/ooffice CM (`bin` profile): PASS on size (-14.0% ooffice,
+  now below zstd -22) and byte-identity, but +12.9% peak RSS and ~2x
+  encode time on executables - mitigation needed before integration
 
 Pending integration (when the tree is free):
-- small-input memory patch: /home/timmy/tmpbuild/lab_mem/echo-smallmem.patch
-  (md5 117e2659e37cd725e5182f52f00e49e0). Checklist: apply -p0 ->
-  make pgo -> make test -> make tear-test -> golden streams (text 41,978;
-  enwik8 8m 2,115,606) -> RSS matrix spot-check -> ledger entry.
+1. small-input memory patch: /home/timmy/tmpbuild/lab_mem/echo-smallmem.patch
+   (md5 117e2659e37cd725e5182f52f00e49e0). Checklist: apply -p0 ->
+   make pgo -> make test -> make tear-test -> golden streams (text 41,978;
+   enwik8 8m 2,115,606) -> RSS matrix spot-check -> ledger entry.
+2. bin profile: /tmp/lab_bin/bin_profile.patch (apply AFTER 1; regenerate
+   on top if it conflicts). Wire id 25 (the held zfmax must move if it is
+   ever revived). Needs the RSS/time mitigation first (free the PPM trial
+   buffer before the bin trial, cap the trial by input size), then the
+   same checklist plus: ooffice 2,356,012 B md5 8e652b40..., text auto
+   unchanged, VmHWM ooffice auto <= baseline.
 
 Known open items:
 - Final PGO rebuild is deferred while the budget experiment uses `./echo`.

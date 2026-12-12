@@ -5656,3 +5656,18 @@ nominal cost table is unusable (per-file speed varies ~40x), so any
 future selector must be trial-based.  Bonus memory-budget replay:
 under a 128 MiB cap echo wins aggregate size (55.1 vs 59.1 MB).
 Report /tmp/lab_budget2/REPORT.md.
+Binary/ooffice CM profile (2026-12-12 02:52, INTEGRATION CANDIDATE):
+new opt-in profile `bin` (wire id 25: MAX model set with binary
+contexts - stride-2 sparse, 16-bit word, general run length, wider run
+table) plus a strict-< auto trial on BCJ-detectable executables.  Lab
+/tmp/lab_bin, patch bin_profile.patch (176 lines, -p1).  Independently
+re-verified here: ooffice bin = 2,356,012 B (md5 8e652b40...),
+roundtrip exact, auto selects it (same size); ooffice 2,739,431 ->
+2,356,012 (-14.0%), now 239,244 B below zstd -22; ARM64 binary.bin
+122,246 -> 110,364.  Auto output md5-identical on text/csv/json (11
+files checked by the lab).  TRADE-OFF measured here: ooffice auto
+peak VmHWM 56,340 -> 63,584 KiB (+12.9%) and encode 30.9 -> 61.4 s
+(~2x) - the trial copies the input and inits a second MAX predictor.
+Integration requires mitigation first (free the PPM trial buffer
+before the bin trial; cap the trial by input size), else it is a
+size-for-RSS/time trade, not zero-regression domination.
