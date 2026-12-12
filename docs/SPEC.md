@@ -5708,3 +5708,12 @@ exploits the full 21.6 MB window), not local modeling - and echo's
 match tables are hashed at 18 bits (growable), so most long-range
 positions are evicted on a file this size.  Lead for a match-table /
 long-range experiment, not a block-routing one.
+bin patch code review (2026-12-12 03:53): hunks are sound - the
+bin_mode contexts (run length keyed by byte, 16-bit word with
+parity, stride-2 sparse) are computed identically by encoder and
+decoder, and the M_RUN table resize is part of profile negotiation
+(both endpoints know the profile from the header).  One hazard:
+echo_predictor_set_profile calls etable_resize unconditionally, so
+it is only safe at pos==0 (all current callers are init-time) -
+guard it with p->pos == 0 during integration, like the memory
+patch does for table release.
