@@ -5580,3 +5580,5 @@ length equals first_byte-0x9E (e.g. a 50-byte STRIDE frame starting
 0xD0), which requires orig >= 256 MB with a ~42-byte payload - not
 constructible from real data, and corrupt-input wrong output is
 already inherent to the checksum-less format.  No new bug.
+tests/hdr_fuzz.py is now part of `make test` (2026-12-12): the header
+fuzzer runs as a permanent regression test after test.py.

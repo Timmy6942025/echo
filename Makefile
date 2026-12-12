@@ -108,6 +108,7 @@ test: echo codertest prototest sessiontest bcjtest
 	./sessiontest
 	./bcjtest
 	python3 tests/test.py
+	python3 tests/hdr_fuzz.py
 	python3 tests/numeric_test.py
 	python3 tests/pturbo_test.py
 
