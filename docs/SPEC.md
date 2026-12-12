@@ -5876,3 +5876,14 @@ timeout before finishing (partial e9.zst 194,752,512 B) and must be
 rerun.  A re-decode with the exact shipped binary (backed up) is
 running to rule out a mid-run relink of ./echo.  Do not cite the
 enwik9 ratio as a result until the roundtrip is resolved.
+Integration blocker found and fixed (2026-12-12 08:20): the memory
+patch alone segfaults sessiontest (bisect: stage 0 passes, stage 1
+crashes; valgrind: null write in echo_predictor_reset at the flat-table
+reinit).  Root cause: the patch assumed disabled models' tables are
+never touched, but reset() reinitializes every entry and flat table
+unconditionally - after a profile switch freed them, it wrote through
+NULL.  Fix: reset()'s entry and flat loops now skip models in
+drop_mask (they are recreated fresh by set_profile when re-enabled, so
+output is unchanged).  The patch's own lab never ran sessiontest;
+the integration caught it - a reminder to run the full suite on
+every candidate patch.
