@@ -5795,3 +5795,8 @@ mechanism would be a large rolling-hash dictionary with verification
 parsing.  Any memory growth must be input-size gated to protect the
 small-input RSS dimension.  Launch only after the sweep's final
 report.
+DNA report addendum (2026-12-12 05:30): integrated echo auto with the
+dna profile = 1,534,112 B (roundtrip verified; standalone 1,527,778).
+Bookkeeping: the patch labels dna as profile 29, which COLLIDES with
+the shipped PPM-lite (29) - it would need a free id (30+) if ever
+revived, on top of the decode-speed gate.
