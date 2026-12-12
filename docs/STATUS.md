@@ -14,10 +14,6 @@ independently re-verified on 2026-12-12 (ledger) except RSS.
 
 Running experiments (results not in yet):
 - enwik9 (1 GB) full-corpus verification vs zstd -22
-- small-input RSS round 2 (/tmp/lab_mem2): byte-identical, on top of the
-  pending memory patch; targets the 16-64 KiB auto peak (~20.8 MB)
-- bin profile mitigation (/tmp/lab_bin2): remove the +12.9% RSS and 2x
-  encode-time cost of the bin trial before integration
 - PPM decode speed (/tmp/lab_ppmspeed): byte-identical, Ir-gated; PPM
   decode is the auto stream's bottleneck at enwik8 (107 s / 100 MB)
 
@@ -49,6 +45,12 @@ Closed since the last update (verdicts in SPEC.md):
 - match-table sweep: REJECTED - more capacity does help samba (flips it
   at 19 bits) but misses the 170 KB gate, costs +5-31 MiB RSS and is a
   wire break (no header field for the table size)
+- CM decode speed: PASS and verified (decode Ir -9.17%, encode -5.8%,
+  identity 250/250) - integration pending, PGO must confirm
+- small-input RSS round 2: PASS and verified (16 KiB 5.3 MB, 64 KiB
+  9.9 MB, identity 204/204) - integration pending
+- bin mitigation: RSS fixed (56,476 KiB = baseline) but FAIL on the time
+  gate (+69.6% Ir is a second full CM encode) - integrate opt-in only
 
 Pending integration (when the tree is free; all verified in labs):
 1. memory patch 1: /home/timmy/tmpbuild/lab_mem/echo-smallmem.patch (-p0;
