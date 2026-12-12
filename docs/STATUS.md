@@ -1,4 +1,4 @@
-# Status (2026-12-11, 20:42 UTC)
+# Status (2026-12-12, 02:15 UTC)
 
 Shipped binary verified: golden streams match the ledger (text auto 41,978 B;
 enwik8 8 MB auto 2,115,606 B), `make test` 0 failures, Tear 7/7,
@@ -9,7 +9,8 @@ Current verified results vs zstd 1.5.7 (best point per corpus):
 Canterbury 11/11 wins, -20.8%; Calgary 16/18, -12.8%;
 Silesia 9/12, -8.7%; enwik8 (100 MB) -3.9% vs zstd -22.
 Scorecard: 15 wins / 1 loss / 1 tie. The loss is peak RSS at the
-size profile (21,096 vs 12,232 KiB).
+size profile (21,096 vs 12,232 KiB). Every scorecard dimension was
+independently re-verified on 2026-12-12 (ledger) except RSS.
 
 Running experiments (results not in yet):
 - enwik9 (1 GB) full-corpus verification vs zstd -22
@@ -19,6 +20,9 @@ Running experiments (results not in yet):
 - auto encode time on small inputs (/tmp/lab_atime)
 - DNA-specialized model for nci (/tmp/lab_dna)
 - binary-tuned CM for ooffice (/tmp/lab_bin)
+- parallel auto trials (/tmp/lab_par): 2-4 threads, byte-identical gate
+- small-input RSS round 2 (/tmp/lab_mem2): byte-identical, on top of the
+  pending memory patch; targets the 16-64 KiB auto peak (~20.8 MB)
 
 Closed since the last update (verdicts in SPEC.md):
 - small-input peak memory: RSS gate unachievable byte-identically; the
@@ -28,6 +32,8 @@ Closed since the last update (verdicts in SPEC.md):
 - ZF6 round 1: rejected on the size gate (23 MB/s decode)
 - block routing on mixed data: rejected (CM wins 46/50 blocks)
 - byte-level mixed model: held (match model helps text, regresses others)
+- nightly Tear triage: 7 FlakyFailures under load; all saved
+  counterexample tokens replay clean (1 pass / 0 fail each) - no bug
 
 Pending integration (when the tree is free):
 - small-input memory patch: /home/timmy/tmpbuild/lab_mem/echo-smallmem.patch
