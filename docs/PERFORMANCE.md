@@ -13,6 +13,10 @@ see `corpora/README.md`) and `bench_scorecard.py` (project dimensions).
 | Silesia (12 files) | 9/12 | **-8.7%** aggregate; losses nci +19.2%, ooffice +5.6%, samba +0.8% |
 | enwik8 (100 MB) | 1/1 | **-3.9% smaller** than zstd -22 (24,283,695 vs 25,272,471 B; PPM-lite auto) |
 
+`bin` profile (opt-in, id 25) on ooffice: 2,356,012 B = **-9.2% vs zstd -22**
+(2,595,256 B) and -14.0% vs echo's own auto. Auto never selects it (the trial
+fails the time gate), so the Silesia row above is unaffected.
+
 ## Speed (64 KiB text / 400 KB text, medians)
 
 | | echo | zstd |
@@ -26,6 +30,10 @@ see `corpora/README.md`) and `bench_scorecard.py` (project dimensions).
 | CM decode (auto/max) | 0.3-0.7 MB/s | 34-104 MB/s |
 | parallel decode (4 threads, pturbo) | **1,093 MB/s** | 388 MB/s |
 | parallel CM decode (blocki, 4 threads) | 2.21x at +1.2% size | - |
+
+PPM-lite decode improved 2026-12-12 (round-2 hot-path rewrite): -9.09% Ir,
+-5.0% user CPU, -4.5% wall on 1 MB enwik8 (cachegrind arbiter); the full 1 GB
+enwik9 decode went from 937.8 s to 840.4 s.
 
 ## Peak RSS (encode, true VmHWM)
 
