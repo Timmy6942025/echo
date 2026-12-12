@@ -5616,3 +5616,15 @@ replaying all saved counterexample tokens natively (PBT_REPLAY=token
 bun test -t "^<testId>$") gives 1 pass / 0 fail for each of the 5
 tokens (plus the earlier first token) - load-induced subprocess
 flakes, not deterministic bugs.  No code change.
+Re-verification sweep (2026-12-12 00:46-01:43, current binary):
+- fast tier: zfast 1,791,673 vs zstd -1 1,851,025 B on Canterbury+
+  Calgary = -3.2%, 24/29 file wins (Canterbury alone +0.3%, Calgary
+  -5.3%) - reproduces the published claim exactly.
+- incompressible: 10 MiB urandom -> raw 10,485,765 B (5 B overhead,
+  roundtrip exact) vs zstd -1 10,486,014 B.
+- tiny messages: raw totals 254 B (n=1..127) vs zstd -1 337 B.
+- determinism: repeated auto and zf4 encodes byte-identical.
+- parallel CM decode: blocki decode with 1 vs 4 threads produces the
+  same md5 (deterministic).
+- golden: text.txt auto 41,978 B roundtrip exact; binary 262,520 B.
+No claims changed; no code change.
