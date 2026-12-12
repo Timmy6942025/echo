@@ -5918,3 +5918,22 @@ match tables cannot.  Combined with the OPEN roundtrip desync, the
 enwik9 run is a loss on both size and correctness at this scale -
 keep enwik8 as the headline and treat the large-scale long-range
 match as an open frontier.
+
+enwik9 desync ROOT CAUSE AND FIX (2026-12-12 10:35): the PPM decoder
+pre-resolved its whole context chain with cached pointers, trusting
+that bucket tags could not change during the byte ("the tags cannot
+have changed since the lookup above").  When two orders hash to the
+same 2-way bucket in one byte, a lower order's creation can evict the
+pair cached for a higher order the encoder had not looked up yet: the
+encoder re-reads the bucket and evicts again, the decoder skipped it.
+Counts end up equal but the TAG left in the bucket differs, so the
+next probe resolves different contexts and the model diverges - the
+arithmetic decoder then emits a wrong byte.  Minimal repro found at
+reduced hashbits (order 6, hashbits 12, 8 MB enwik8, diverges at byte
+307,459; exact state split at 109,520).  FIX: the decoder resolves
+contexts lazily in its coding loop exactly like the encoder
+(ppm_stale_chain_fix_lazy.patch).  VERIFIED in the lab: the full 1 GB
+e9.enc decodes byte-exactly (813.8 s, 1.23 MB/s), goldens unchanged,
+412/412 identity samples, make test green, valgrind clean, decode Ir
+-0.08%.  A real shipped correctness bug - integrated immediately
+(PGO rebuild + make test exit 0).
