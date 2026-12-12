@@ -6119,3 +6119,9 @@ RSS, CM decode Ir, long profile): WINS 16, LOSSES 0, TIES 1 of 17
 dimensions.  The tie is determinism (both tools are deterministic).
 The headline scorecard is re-earned on the shipped binary, not
 inherited.
+
+Session coverage for the opt-in profiles (2026-12-12 21:53):
+sessiontest 8 now round-trips both bin (25) and long (30) through the
+ESP/2 session layer with a 4 KiB message - this also proves the
+header-parser and cm_profile acceptance added at their integration.
+Suite 26.4 s, green.

@@ -798,6 +798,38 @@ int main(void) {
         echo_buf_free(&dec); echo_session_dec_free(&d); echo_buf_free(&out);
     }
 
+    /* 8. opt-in CM profiles (bin 25, long 30) through the session layer:
+     * the header parsers and cm_profile must carry them, and the payload
+     * must round-trip exactly. */
+    {
+        static const unsigned optin[] = { ECHO_PROFILE_BIN, ECHO_PROFILE_LONG };
+        for (int o = 0; o < 2; o++) {
+            EchoSessionEncoder e;
+            echo_session_enc_init(&e, ECHO_PROFILE_COMPACT, optin[o], 0, 0);
+            EchoBuf out; echo_buf_init(&out);
+            uint8_t msg[4096];
+            for (int i = 0; i < 4096; i++) msg[i] = (uint8_t)(i * 7 + 3);
+            CHECK(echo_session_send(&e, 0, msg, sizeof msg, &out) == ECHO_OK,
+                  "opt-in profile send");
+            echo_session_enc_free(&e);
+            EchoSessionDecoder d; echo_session_dec_init(&d, ECHO_PROFILE_COMPACT);
+            EchoBuf dec; echo_buf_init(&dec);
+            size_t off = 0; int ok = 1;
+            while (off < out.len) {
+                size_t fl = 0;
+                if (echo_session_frame_length(out.data + off, out.len - off, &fl) != ECHO_OK || !fl) { ok = 0; break; }
+                if (echo_session_recv(&d, out.data + off, fl, &dec, NULL) != ECHO_OK) { ok = 0; break; }
+                off += fl;
+            }
+            EchoStatus fs;
+            while ((fs = echo_session_flush(&d, &dec, NULL)) == ECHO_OK) { }
+            CHECK(ok && dec.len == sizeof msg && memcmp(dec.data, msg, sizeof msg) == 0,
+                  "opt-in profile session roundtrip");
+            echo_buf_free(&dec); echo_session_dec_free(&d); echo_buf_free(&out);
+        }
+        printf("opt-in profiles (bin, long) in ESP/2 session: exact\n");
+    }
+
     printf(fails ? "%d FAILURE(S)\n" : "session tests passed\n", fails);
     return fails ? 1 : 0;
 }
