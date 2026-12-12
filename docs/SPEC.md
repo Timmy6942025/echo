@@ -5582,3 +5582,12 @@ constructible from real data, and corrupt-input wrong output is
 already inherent to the checksum-less format.  No new bug.
 tests/hdr_fuzz.py is now part of `make test` (2026-12-12): the header
 fuzzer runs as a permanent regression test after test.py.
+Memory patch REGENERATED on real disk (2026-12-12 00:36, after the
+/tmp wipe): /home/timmy/tmpbuild/lab_mem/echo-smallmem.patch
+(md5 117e2659e37cd725e5182f52f00e49e0, 99 lines, 7 hunks, applies
+cleanly -p0).  Re-verified: 81/81 byte-identical, auto 512 B
+20,340 -> 8,660 KiB, ppm 512 B 19,552 -> 8,024, encode Ir
+-0.11..-0.50%, decode +0.00008% (layout noise).  Integration pending a
+free-tree PGO rebuild + full suite.  Also checked: the always_inline
+warnings on echo_predictor_update/push_byte are cosmetic - 0 call
+sites remain (fully inlined).

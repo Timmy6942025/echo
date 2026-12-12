@@ -17,11 +17,13 @@ Running experiments (results not in yet):
 - PPM-lite v2 (/tmp/lab_ppm2): higher orders, escape/SSE refinements
 - budget-selector replay (/tmp/lab_budget2)
 - auto encode time on small inputs (/tmp/lab_atime)
+- DNA-specialized model for nci (/tmp/lab_dna)
+- binary-tuned CM for ooffice (/tmp/lab_bin)
 
 Closed since the last update (verdicts in SPEC.md):
 - small-input peak memory: RSS gate unachievable byte-identically; the
-  patch is a zero-regression win (byte-identical, less Ir, -11.5 MB at
-  512 B) and is an integration candidate
+  patch is a zero-regression win, regenerated on real disk at
+  /home/timmy/tmpbuild/lab_mem/echo-smallmem.patch (integration pending)
 - semi-static CM with shipped tables for large files: rejected
 - ZF6 round 1: rejected on the size gate (23 MB/s decode)
 - block routing on mixed data: rejected (CM wins 46/50 blocks)
