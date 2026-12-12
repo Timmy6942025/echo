@@ -24,6 +24,8 @@ Running experiments (results not in yet):
   >= 2% binary), the last unattacked frontier
 - bin profile mitigation (/tmp/lab_bin2): remove the +12.9% RSS and 2x
   encode-time cost of the bin trial before integration
+- match-table long-range sweep (/tmp/lab_match): samba's whole-file loss
+  is long-range matching (per-block echo wins 3.0%); sweep 18 -> 21 bits
 
 Closed since the last update (verdicts in SPEC.md):
 - small-input peak memory: RSS gate unachievable byte-identically; the
