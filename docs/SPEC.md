@@ -5832,3 +5832,15 @@ fresh build of mem1 + mem2 patches: golden text 41,978 and enwik8
 KiB (lab: 3,936 / 4,324 / 5,216 / 9,652).  The scorecard's RSS loss is
 now much smaller: vs zstd -19 (2.5-3.9 MB) echo is ~1.6-2.5x at
 512 B-64 KiB instead of ~8x.  Integration: apply mem1 then mem2.
+bin mitigation (2026-12-12 05:44, FAIL on the time gate): RSS is
+fully fixed - peak VmHWM ooffice auto 63,584 -> 56,476 KiB (equal to
+unpatched 56,480) by freeing the dead MAX predictor, malloc_trim,
+in-place BCJ and pre-scaling the trial tables; identity 396/396;
+ooffice 2,356,012 md5 8e652b40..., text 41,978 and enwik8 8 MB
+2,115,606 exact.  But the <= +40% time gate is unachievable while
+keeping the exact output: the trial is a second full CM encode
+(+69.6% Ir, 2.06x CPU), and running it before MAX only saves the
+~14% tail.  Recommendation: integrate `bin` as an OPT-IN profile
+only (auto untouched) - zero regression to every existing path and a
+-14% ooffice win for users who choose it - or leave it out.  Harden
+patch /tmp/lab_bin2/bin_profile_hardened.patch.

@@ -54,12 +54,13 @@ Pending integration (when the tree is free):
    (md5 117e2659e37cd725e5182f52f00e49e0). Checklist: apply -p0 ->
    make pgo -> make test -> make tear-test -> golden streams (text 41,978;
    enwik8 8m 2,115,606) -> RSS matrix spot-check -> ledger entry.
-2. bin profile: /tmp/lab_bin/bin_profile.patch (apply AFTER 1; regenerate
-   on top if it conflicts). Wire id 25 (the held zfmax must move if it is
-   ever revived). Needs the RSS/time mitigation first (free the PPM trial
-   buffer before the bin trial, cap the trial by input size), then the
-   same checklist plus: ooffice 2,356,012 B md5 8e652b40..., text auto
-   unchanged, VmHWM ooffice auto <= baseline.
+2. bin profile (OPT-IN ONLY): /tmp/lab_bin2/bin_profile_hardened.patch
+   (RSS fixed: VmHWM 56,476 = baseline; identity 396/396). The auto
+   trial FAILS the time gate (+69.6% Ir is a second full CM encode), so
+   integrate the profile WITHOUT the auto trial unless a structural fix
+   lands. Wire id 25 (the held zfmax must move if it is ever revived).
+   Checklist plus: ooffice bin 2,356,012 B md5 8e652b40..., auto
+   outputs unchanged everywhere.
 3. auto encode-time pruning: /tmp/lab_atime/prune.patch (-p0, cli.c only,
    verified zero-regression: golden sizes, identity, 4 KiB Ir -34.3%).
    Apply after 2 and regenerate if it conflicts.
