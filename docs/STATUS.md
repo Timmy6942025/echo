@@ -14,7 +14,6 @@ independently re-verified on 2026-12-12 (ledger) except RSS.
 
 Running experiments (results not in yet):
 - enwik9 (1 GB) full-corpus verification vs zstd -22
-- auto encode time on small inputs (/tmp/lab_atime)
 - small-input RSS round 2 (/tmp/lab_mem2): byte-identical, on top of the
   pending memory patch; targets the 16-64 KiB auto peak (~20.8 MB)
 - CM decode speed (/tmp/lab_dec): byte-identical, Ir-gated (>= 5% text,
@@ -63,6 +62,9 @@ Pending integration (when the tree is free):
    buffer before the bin trial, cap the trial by input size), then the
    same checklist plus: ooffice 2,356,012 B md5 8e652b40..., text auto
    unchanged, VmHWM ooffice auto <= baseline.
+3. auto encode-time pruning: /tmp/lab_atime/prune.patch (-p0, cli.c only,
+   verified zero-regression: golden sizes, identity, 4 KiB Ir -34.3%).
+   Apply after 2 and regenerate if it conflicts.
 
 Known open items:
 - Final PGO rebuild is deferred while the budget experiment uses `./echo`.

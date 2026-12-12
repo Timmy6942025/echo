@@ -5774,3 +5774,16 @@ does not scale to 8 MB inputs.  Accepted mechanisms: optimal parse
 hash.  Report /tmp/lab_zf6b/report.md.  Note zf6 decodes at 21 MB/s
 vs zstd's hundreds, so it is not Pareto-competitive even at equal
 size; no round 3 without a structural decode-speed change.
+Auto encode-time pruning (2026-12-12 05:22, INTEGRATION CANDIDATE):
+content-class + entropy-gated pruning of auto trials (cli.c only,
+prune.patch 11 hunks): skip provably-zero-win trials (late FLZ when
+the first did not run, early delta/varint numeric, FAST tail and
+unbounded main fallback on <= 4 KiB text, FAST tail on 4-16 KiB text
+with H >= 17000, second stride tile pass), bound each stride tile
+prefix by the best passing prefix, and skip stride's full probe
+when the detector yields no candidate.  Lab: 500/500 byte-identical,
+encode Ir medians -33.1% / -41.2% / -26.9% at 4/16/64 KiB, decode
+unchanged.  Independently re-verified here: patch applies (-p0),
+builds, text 41,978 and enwik8 8m 2,115,606 golden, 512/4096/65536
+B identical, 4 KiB text encode Ir 75,139,697 -> 49,396,103 (-34.3%).
+Zero-regression (output and decode unchanged, encode faster).
