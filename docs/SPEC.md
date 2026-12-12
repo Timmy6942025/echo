@@ -5937,3 +5937,8 @@ e9.enc decodes byte-exactly (813.8 s, 1.23 MB/s), goldens unchanged,
 412/412 identity samples, make test green, valgrind clean, decode Ir
 -0.08%.  A real shipped correctness bug - integrated immediately
 (PGO rebuild + make test exit 0).
+
+enwik9 desync SHIPPED-BUILD VERIFICATION (2026-12-12 11:55): the
+integrated PGO binary decodes the full 1 GB e9.enc to exactly
+enwik9 (out=1000000000, 937.753 s = 1.07 MB/s, cmp PASS).  The
+desync is closed on the shipped build, not only in the lab.
