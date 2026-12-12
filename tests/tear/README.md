@@ -17,6 +17,9 @@ ECHO_BIN=/path/to/echo bun test --timeout 60000   # test another build
 ```
 
 Properties: encode/decode roundtrips across 14 profiles, ESP/2 session
-roundtrips across message size/sync/FEC modes, boundary sizes 0..4097,
-mutated-stream and mutated-session no-crash, encode determinism, and
-parallel container roundtrip/determinism.
+roundtrips across message size/sync/FEC modes, ESP/2 frame-loss recovery
+against an independent SYNC-reset model, FEC single-loss repair,
+predictor reset/reuse (sync 1 vs 0, stream reuse, resync after
+loss/truncation), boundary sizes 0..4097, mutated-stream and
+mutated-session no-crash, encode determinism, and parallel container
+roundtrip/determinism.
