@@ -36,6 +36,7 @@ make socks-test # SOCKS5 end-to-end cases
 ```sh
 ./echo enc INPUT OUT            # auto: smallest of all modes
 ./echo enc INPUT OUT max        # context-mixing predictor, full model
+./echo enc INPUT OUT bin        # binary/executable CM (opt-in; below zstd -22 on ooffice)
 ./echo enc INPUT OUT fast       # reduced model set
 ./echo enc INPUT OUT numeric    # 16-bit sensor streams
 ./echo enc INPUT OUT zfast      # fast sequence+rANS codec
