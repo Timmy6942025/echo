@@ -38,6 +38,8 @@ Pending integration (when the tree is free):
 Known open items:
 - Final PGO rebuild is deferred while the budget experiment uses `./echo`.
 - Silesia losses remain on nci (+19.2%), ooffice (+5.6%), samba (+0.8%).
+- esp32 port source drift: its recorded build predates the current src/
+  (4 of 5 hashes differ); re-validation on hardware needed.
 - CM decode speed gap vs zstd is architectural (~100x); the fast tier is the
   zstd-class point.
 
