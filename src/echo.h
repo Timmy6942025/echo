@@ -194,6 +194,15 @@
 #define ECHO_LONG_MATCH_VMAX 255
 #define ECHO_LONG_HIST_MAX ((size_t)2 * ECHO_HIST_MAX)
 
+/* Wire profile id registry (the frame header carries 5 bits, 0..31):
+ *   0 max      1 fast     2 lite     3 numeric  4 raw      5 auto
+ *   6 byte     7 lz       8 autofast 9 lzs     10 o5      11 lzsf
+ *  12 text    13 adlz    14 fastx   15 inl    16 turbo   17 delta
+ *  18 varint  19 local   20 small   21 zfast  22 block   23 zfblk
+ *  24 zf4     25 bin     26 stride  27 bcj    28 zfca    29 ppm
+ *  30 long    31 free (the last 5-bit id)
+ * Keep this table current when adding a profile. */
+
 /* Model indices for drop masks. */
 #define ECHO_M_RUN     (1u << 12)
 #define ECHO_M_O2      (1u << 0)
