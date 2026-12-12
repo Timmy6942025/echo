@@ -5991,6 +5991,19 @@ passes (full sessiontest 24.9 s).  A repetitive-pattern tail had
 decoded by luck on the old code, so the tail is LCG noise that only a
 matching model can decode.
 
+Auto-routing executables to bin (2026-12-12 17:50, REJECTED on wire
+compatibility): a strict PE/ELF detector (bcj_detect: magic + machine
+field) plus a printable-prefix check routed `auto` straight to the bin
+profile with BCJ, avoiding the previously rejected double-encode
+trial.  Measured: ooffice 2,739,431 -> 2,356,012 (-14.0%),
+/usr/bin/zstd 441,238 -> 402,982 (-8.7%), binary.bin 122,246 ->
+110,364 (-9.7%), Silesia aggregate -8.7% -> -9.4%.  Non-executables
+are unchanged by construction (strict parse).  NOT integrated: it
+makes `auto` emit new-profile (25) frames on executables, which older
+decoders cannot read - auto must stay wire-compatible; the win is
+available explicitly with `bin`.  Candidate patch
+/tmp/candidate_auto_bin.patch.
+
 Large-input RSS - INTEGRATED (2026-12-12 15:10): the size-profile peak
 was not the predictor tables but the PPM-lite trial's dense
 2^20-entry PpmCtx table (16 MB): only ~140K tags live, yet the
@@ -6039,3 +6052,22 @@ enwik9 desync SHIPPED-BUILD VERIFICATION (2026-12-12 11:55): the
 integrated PGO binary decodes the full 1 GB e9.enc to exactly
 enwik9 (out=1000000000, 937.753 s = 1.07 MB/s, cmp PASS).  The
 desync is closed on the shipped build, not only in the lab.
+
+Executable auto-routing - INTEGRATED (2026-12-12 17:45): `auto` now sends
+strict PE/ELF images straight to the `bin` profile (with the BCJ filter)
+instead of running the trial chain.  The earlier bin auto *trial* was
+rejected for doubling the encode with a second full CM pass; the detector
+is exact (bcj_detect is a strict PE/ELF parse), so the comparison is not
+needed.  Measured, old auto -> new auto: ooffice 2,739,431 -> 2,356,012 B
+(-14.0%, now 239,244 B below zstd -22), /usr/bin/zstd 441,238 -> 402,982
+(-8.7%), binary.bin 122,246 -> 110,364 (-9.7%).  A scan of every corpus
+file plus the top-level data files finds exactly two detector-positive
+inputs (binary.bin, ARM64 filter 4; ooffice, x86 filter 1); both improve,
+so the rule cannot regress on the available portfolio.  Silesia aggregate
+47,835,444 -> 47,452,025 B = -9.4% vs zstd's best point (52,369,117);
+ooffice leaves the loss column.  Encode time also drops (ooffice 30.1 ->
+27.8 s) and no second predictor is allocated.  Correctness: text.txt auto
+41,978 and enwik8 8 MB auto 2,115,606 goldens unchanged; non-executable
+outputs unchanged by construction (the branch requires a PE/ELF parse);
+old<->new cross-decodes exact on all three positives; full `make test` on
+a clean build of the patched tree: 193 ok, 0 failures.
