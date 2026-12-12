@@ -5852,3 +5852,16 @@ unchanged (text64k 20.5 MB - the table only grows on large inputs,
 where echo already wins RSS vs zstd).  19 bits is the sweet spot if
 the sweep's max variants confirm no other regression - the change is
 one default (ECHO_MATCH_BITS_BIG 18 -> 19).
+Match-table sweep (2026-12-12 06:18, REJECTED): capacity does help
+samba - whole-file vs zstd -22: b18 +0.80% -> b19 -0.03% -> b20
+-0.49% -> b21 -0.66% (independently verified: b19 samba = 3,865,364 B
+roundtrip exact, golden text/enwik8 sizes, text64k identical; samba max
+-65 KB at b21; enwik8m max -25.7 KB; xml -0.7 KB; no corpus
+regresses).  But: (1) best gain 56.7 KB auto / 65.3 KB max misses the
+pre-registered 170 KB gate; (2) peak RSS +5.2 MiB (b19) to +31 MiB
+(b21) on large inputs (tables are 4 x 2^bits x 4 B; Ir is flat within
++/-100 instructions - pure capacity); (3) WIRE BREAK - the cap is a
+compile-time model parameter with no header field, so the shipped
+decoder silently decodes a b19 stream to WRONG BYTES (verified).  Any
+revival needs a new profile id or a header field, plus the RSS
+decision.  VMAX 128 at 18 bits confirmed a no-op.

@@ -18,8 +18,6 @@ Running experiments (results not in yet):
   pending memory patch; targets the 16-64 KiB auto peak (~20.8 MB)
 - bin profile mitigation (/tmp/lab_bin2): remove the +12.9% RSS and 2x
   encode-time cost of the bin trial before integration
-- match-table long-range sweep (/tmp/lab_match): samba's whole-file loss
-  is long-range matching (per-block echo wins 3.0%); sweep 18 -> 21 bits
 - PPM decode speed (/tmp/lab_ppmspeed): byte-identical, Ir-gated; PPM
   decode is the auto stream's bottleneck at enwik8 (107 s / 100 MB)
 
@@ -48,6 +46,9 @@ Closed since the last update (verdicts in SPEC.md):
   but wall speedup 1.40x misses the 1.7x gate (+5-9% CPU)
 - ZF6 round 2: REJECTED - decode 21.6 MB/s passes, size beats zstd -19
   on 14/20 files (gate 15); aggregate +1.46% and decode far slower
+- match-table sweep: REJECTED - more capacity does help samba (flips it
+  at 19 bits) but misses the 170 KB gate, costs +5-31 MiB RSS and is a
+  wire break (no header field for the table size)
 
 Pending integration (when the tree is free):
 1. small-input memory patch: /home/timmy/tmpbuild/lab_mem/echo-smallmem.patch
