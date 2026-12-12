@@ -5729,3 +5729,17 @@ text auto 41,978 B (golden), ooffice auto 2,356,012 B with an exact
 roundtrip, 512 B text auto VmHWM 9,336 KiB.  Neither candidate loses
 its win when both are applied - integration can proceed in that
 order once the tree is free.
+DNA-specialized model for nci (2026-12-12 04:29, REJECTED): nci is
+not DNA - it is a 62-symbol chemical-record text (94.1%
+ACGTN+whitespace+digits, 1.02% actual ACGT), so the model built was an
+alphabet-specialized CM (14 hashed byte contexts incl. column/line/
+run/match, mixer, 2 APM), not a strand model.  nci size: 1,557,430 B
+(small tables, 0.202 MB/s decode) or 1,527,778 (2^20 tables) vs
+zstd -19 measured 1,664,988 / gate reference 1,579,587 - the SIZE
+gate passes, but decode 0.202 MB/s fails the 0.3 MB/s gate, and the
+Ir-optimized speed-cut variant (5,874 vs 8,162 Ir/B, 0.275 MB/s)
+costs +3.6% size (1,614,294).  Detector is clean: fires on exactly
+nci among 59 standard files; other profiles stay md5-identical
+(zfast 50/50, auto 39/39 Canterbury+Calgary+fixtures).  Future lead:
+1-byte bit-history states (12 B entries) or block-parallel decode.
+Report /tmp/lab_dna/REPORT.md, patch /tmp/lab_dna/patch.diff.
