@@ -6125,3 +6125,11 @@ sessiontest 8 now round-trips both bin (25) and long (30) through the
 ESP/2 session layer with a 4 KiB message - this also proves the
 header-parser and cm_profile acceptance added at their integration.
 Suite 26.4 s, green.
+
+nci baseline matrix (2026-12-12 23:30, full 33 MB file, shipped
+binary): auto 1,882,203 (= text, the auto winner), long 1,854,790,
+ppm 2,388,031, bin 2,453,661, max 2,465,119; zstd -22 1,664,988.
+nci is a text-CM problem: PPM and the binary contexts are far behind,
+and the best echo result is 11.4% above zstd.  Structural sample:
+H0 2.43, H1 1.95, ~40-byte records, 60% repeated 32-byte probes - the
+remaining gap is column/record structure and long exact repeats.
