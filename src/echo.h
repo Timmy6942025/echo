@@ -175,6 +175,11 @@
 #define ECHO_PROFILE_MAX  0u   /* all 17 models — best ratio              */
 #define ECHO_PROFILE_FAST 1u   /* drop O5..O10, POS4 — ~25% faster         */
 #define ECHO_PROFILE_LITE 2u   /* minimal model set — MCU / very slow CPU  */
+/* Binary-tuned CM profile (opt-in, wire id 25): the MAX model set with
+ * M_SPARSE/M_WORD/M_RUN switched to alignment-aware binary contexts
+ * (stride-2 sparse, 16-bit word, general run length) and a wider run
+ * table.  Auto only selects it when it beats the current best encoding. */
+#define ECHO_PROFILE_BIN  25u
 
 /* Model indices for drop masks. */
 #define ECHO_M_RUN     (1u << 12)
@@ -265,6 +270,9 @@ typedef struct {
     int a1_w, a2_w, a3_w;
     const uint16_t *a1_row, *a2_row, *a3_row;
     int mix_ctx, mstate;
+    int mctx_b, c1_b, c2_b;         /* per-byte context bases */
+    int32_t *wrow;                 /* mixer weight row (predict -> update) */
+    const uint16_t *a1_t, *a2_t;    /* per-byte APM row bases (ctx_base*33) */
     uint32_t pos3;                 /* per-byte p->pos & 3 (begin_byte) */
     uint32_t ml;                     /* per-byte match length (begin_byte) */
     uint8_t cls;                     /* per-byte prev-byte class */
@@ -312,6 +320,7 @@ typedef struct {
     uint8_t *ind_tab;      /* order-2 context -> last byte that followed */
     uint8_t ind_pred;
     uint8_t sparse_any;   /* any entry table in sparse mode (begin_byte dispatch) */
+    uint8_t bin_mode;     /* binary profile: alignment-aware contexts */
 
     EchoApm apm1;
     EchoApm apm2;

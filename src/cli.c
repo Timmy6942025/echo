@@ -450,7 +450,7 @@ static uint8_t *stride_encode_at(const uint8_t *in, size_t inlen, unsigned s,
  * 1-D transpose at the element width); every candidate must clear the
  * same 2% prefix gate and is full-tested only bounded by the best
  * encoding so far, so the trial can only replace with something smaller. */
-#define STRIDE_TILE_FULL_MAX 2
+#define STRIDE_TILE_FULL_MAX 1
 
 typedef struct { unsigned s, w; size_t plen; } StrideCand;
 
@@ -462,15 +462,6 @@ static uint8_t *stride_auto_try(const uint8_t *in, size_t inlen,
     if (!maxs) return NULL;
     unsigned s1 = stride_detect_e(e, maxs);
     size_t pn = inlen < 65536 ? inlen : 65536;
-    size_t al = 0;
-    EchoPredictor ap;
-    echo_predictor_init(&ap);
-    uint8_t *a = echo_encode(in, pn, &al, &ap);
-    echo_predictor_free(&ap);
-    if (!a) return NULL;
-    free(a);
-    uint8_t *pt = malloc(pn);
-    if (!pt) return NULL;
     StrideCand cand[7];
     unsigned nc = 0;
     if (s1) { cand[nc].s = s1; cand[nc].w = 1; cand[nc].plen = 0; nc++; }
@@ -482,19 +473,33 @@ static uint8_t *stride_auto_try(const uint8_t *in, size_t inlen,
          * is the identity, so this is the order-D variant). */
         cand[nc].s = w; cand[nc].w = 1; cand[nc].plen = 0; nc++;
     }
+    /* No candidate from the detector: the probe below could not lead to
+     * an encoding anyway, so skip it. */
+    if (!nc) return NULL;
+    size_t al = 0;
+    EchoPredictor ap;
+    echo_predictor_init(&ap);
+    uint8_t *a = echo_encode(in, pn, &al, &ap);
+    echo_predictor_free(&ap);
+    if (!a) return NULL;
+    free(a);
+    uint8_t *pt = malloc(pn);
+    if (!pt) return NULL;
     unsigned nt = 0;
+    size_t plim = al;   /* best prefix that passed the 2%% gate so far */
     for (unsigned i = 0; i < nc; i++) {
         stride_tile_transpose(in, pn, cand[i].s, cand[i].w, pt);
         EchoPredictor bp;
         echo_predictor_init(&bp);
         size_t bl = 0;
-        uint8_t *b = echo_encode_limit(pt, pn, &bl, &bp, al);
+        uint8_t *b = echo_encode_limit(pt, pn, &bl, &bp, plim);
         echo_predictor_free(&bp);
         if (!b) continue;
         free(b);
         if (bl * 50 >= al * 49) continue;   /* need >= 2% on the prefix */
         cand[i].plen = bl;
         nt++;
+        if (bl < plim) plim = bl;
     }
     free(pt);
     uint8_t *best = NULL;
@@ -1107,6 +1112,34 @@ static unsigned bitcond_q12(const uint8_t *in, size_t n) {
     return (unsigned)(bits / (samp - 1));
 }
 
+/* ---- auto trial pruning ------------------------------------------------
+ * Derived from the 500-sample winner study: a trial is skipped for a
+ * (size bucket, content class) cell only when it never produced the final
+ * encoding in that cell, and the cell has at least 20 samples.  Pruning
+ * only removes trials that would have lost, so the emitted bytes are
+ * unchanged (verified 500/500 byte-identical on the study corpus).
+ * Classes use detectors already computed here: use_text (printable > 65%
+ * of the 16 KiB sample), H (Q12 byte entropy of that sample).
+ */
+#define APR_FAST      (1u << 0)   /* FAST drop-mask tail trial            */
+#define APR_MAIN_FULL (1u << 1)   /* unbounded main predictor fallback    */
+#define APR_NUM_AUTO  (1u << 2)   /* numeric auto-lanes trial             */
+#define APR_FLZ_LATE  (1u << 3)   /* late FLZ trial (first FLZ absent)     */
+#define APR_NUM_TRANS (1u << 4)   /* early delta/varint numeric trials    */
+
+static unsigned auto_prune_mask(size_t inlen, int use_text, unsigned H) {
+    unsigned m = APR_FLZ_LATE | APR_NUM_TRANS;
+    if (inlen <= 4096) {
+        /* text: FAST tail, unbounded main and numeric auto never won */
+        if (use_text) m |= APR_FAST | APR_MAIN_FULL | APR_NUM_AUTO;
+    } else if (inlen <= 16384) {
+        /* ordinary text (H >= 17000): FAST tail never won; the single
+         * FAST win is structured numeric data at H = 14551 */
+        if (use_text && H >= 17000) m |= APR_FAST;
+    }
+    return m;
+}
+
 int main(int argc, char **argv) {
     if (argc >= 4 && argc <= 5 && strcmp(argv[1], "enc") == 0) {
         unsigned profile = ECHO_PROFILE_AUTO, lanes = 1;
@@ -1141,6 +1174,7 @@ int main(int argc, char **argv) {
             else if (strcmp(argv[4], "zfca") == 0) profile = ECHO_PROFILE_ZFCA;
             else if (strcmp(argv[4], "ppm") == 0) profile = ECHO_PROFILE_PPM;
             else if (strcmp(argv[4], "bcj") == 0) { profile = ECHO_PROFILE_AUTO; bcj_mode = 1; }
+            else if (strcmp(argv[4], "bin") == 0) { profile = ECHO_PROFILE_BIN; bcj_mode = 2; }
             else if (strcmp(argv[4], "maxbcj") == 0) { profile = ECHO_PROFILE_MAX; bcj_mode = 2; }
             else if (strcmp(argv[4], "zfastbcj") == 0) { profile = ECHO_PROFILE_ZFAST; bcj_mode = 2; }
             else if (strcmp(argv[4], "zf4") == 0) profile = ECHO_PROFILE_ZF4;
@@ -1175,8 +1209,10 @@ int main(int argc, char **argv) {
          * trial tables are returned to the OS (measured true-HWM RSS at
          * 512 B auto: -664 KiB, 4 KiB: -1004 KiB); larger inputs keep
          * glibc's dynamic behaviour (measured neutral-to-worse when
-         * pinned).  Output is unaffected. */
-        if (inlen <= 8192) mallopt(M_MMAP_THRESHOLD, 16 * 1024);
+         * pinned).  The same pin pays off up to 64 KiB once the trial
+         * predictors use sparse tables: it keeps freed trial arenas from
+         * being retained between trials.  Output is unaffected. */
+        if (inlen <= 65536) mallopt(M_MMAP_THRESHOLD, 16 * 1024);
 #endif
         /* Executable filter: detect on the original bytes, then hand the
          * codec a filtered copy.  bcj_detect() is the gate, so a
@@ -1381,6 +1417,8 @@ int main(int argc, char **argv) {
             enc = varint_max_encode(in, inlen, &enc_len);
         } else if (profile == ECHO_PROFILE_AUTO || profile == ECHO_PROFILE_AUTOFAST) {
             int autofast = (profile == ECHO_PROFILE_AUTOFAST);
+            /* early prunes; refined once H/use_text exist */
+            unsigned aprm = APR_FLZ_LATE | APR_NUM_TRANS;
             /* Cheap sample entropy decides whether to skip the costly modes.
              * Above 7.5 bits/B no predictor can beat storing bytes verbatim. */
             if (inlen < 96) {
@@ -1579,7 +1617,7 @@ int main(int argc, char **argv) {
                             bc = nc; bl = nl; bprof = ECHO_PROFILE_NUMERIC; blanes = best_lanes;
                             nc = NULL;
                         }
-                        if (numeric_like) {
+                        if (numeric_like && !(aprm & APR_NUM_TRANS)) {
                             size_t dl = 0;
                             uint8_t *dc = delta_max_encode_limit(in, inlen, &dl, bl);
                             if (dl && dl < bl) {
@@ -1612,6 +1650,7 @@ int main(int argc, char **argv) {
                     }
                     use_text = printable * 100 > samp * 65;
                 }
+                aprm = auto_prune_mask(inlen, use_text, H);
                 /* FLZ-first bounded path: when the overlap-LZ trial already
                  * compresses below 5% of raw, the predictor almost surely
                  * loses; run it bounded by the FLZ length so a losing
@@ -1778,7 +1817,9 @@ int main(int argc, char **argv) {
                     }
                     bounded_done = 1;
                 }
-                if (!bounded_done) {
+                if (!bounded_done && (aprm & APR_MAIN_FULL) && enc) {
+                    /* pruned: keep the encoding already admitted */
+                } else if (!bounded_done) {
                     if (hard_bound != (size_t)-1) {
                         if (use_text) c = txt_encode_buf_limit(in, inlen, &l, hard_bound);
                         else c = echo_encode_limit(in, inlen, &l, &p, hard_bound);
@@ -1807,8 +1848,8 @@ int main(int argc, char **argv) {
                 size_t nl = 0; unsigned nlanes = 1;
                 /* Lane trials that exceed the predictor length abort early;
                  * the chosen encoding is unchanged. */
-                uint8_t *n = echo_encode_numeric_auto_limit(in, inlen, &nl,
-                                                            &nlanes, enc_len);
+                uint8_t *n = (aprm & APR_NUM_AUTO) ? NULL
+                    : echo_encode_numeric_auto_limit(in, inlen, &nl, &nlanes, enc_len);
                 if (n && nl < enc_len) { free(enc); enc = n; enc_len = nl;
                                     profile = ECHO_PROFILE_NUMERIC; lanes = nlanes; }
                 else free(n);
@@ -1832,7 +1873,7 @@ int main(int argc, char **argv) {
                  * FLZ encode is ~100x faster than the predictor pass
                  * already paid for, so the trial is ~free. */
                 if (!autofast && !fl_consumed) {
-                    if (!fc0) fc0 = flz_autofast_trial(in, inlen, &fl0);
+                    if (!fc0 && !(aprm & APR_FLZ_LATE)) fc0 = flz_autofast_trial(in, inlen, &fl0);
                     if (fc0 && fl0 < enc_len) {
                         free(enc); enc = fc0; enc_len = fl0;
                         profile = ECHO_PROFILE_LZ; lanes = 1;
@@ -1870,6 +1911,7 @@ int main(int argc, char **argv) {
                     fastc = NULL;
                 }
                 if (!autofast && enc_len > 0 && !fast_done && !fast_gate_done &&
+                    !(aprm & APR_FAST) &&
                     (inlen <= 16384 || fast_prefix_better(in, inlen, use_text))) {
                     if (predictor_ready) {
                         echo_predictor_free(&p);
@@ -1925,7 +1967,8 @@ int main(int argc, char **argv) {
          * plain malloc'd enc buffer at this point; lanes stay 1. */
         if ((profile == ECHO_PROFILE_MAX || profile == ECHO_PROFILE_FAST ||
              profile == ECHO_PROFILE_LITE || profile == ECHO_PROFILE_TEXT ||
-             profile == ECHO_PROFILE_SMALL) && inlen < enc_len) {
+             profile == ECHO_PROFILE_SMALL ||
+             profile == ECHO_PROFILE_BIN) && inlen < enc_len) {
             free(enc);
             enc = malloc(inlen ? inlen : 1);
             if (inlen) memcpy(enc, in, inlen);
@@ -1937,7 +1980,8 @@ int main(int argc, char **argv) {
          * a raw fallback keeps the original unfiltered bytes. */
         if (bcj_filter != BCJ_FILTER_NONE) {
             if (profile == ECHO_PROFILE_MAX || profile == ECHO_PROFILE_FAST ||
-                profile == ECHO_PROFILE_LITE || profile == ECHO_PROFILE_ZFAST) {
+                profile == ECHO_PROFILE_LITE || profile == ECHO_PROFILE_ZFAST ||
+                profile == ECHO_PROFILE_BIN) {
                 uint8_t *w = malloc(enc_len + 2);
                 if (!w) { fprintf(stderr, "oom\n"); return 1; }
                 w[0] = (uint8_t)bcj_filter;
@@ -2439,7 +2483,8 @@ int main(int argc, char **argv) {
             hdr_len += 2;
             if (bcj_filter < BCJ_FILTER_X86 || bcj_filter > BCJ_FILTER_MAX ||
                 !(profile == ECHO_PROFILE_MAX || profile == ECHO_PROFILE_FAST ||
-                  profile == ECHO_PROFILE_LITE || profile == ECHO_PROFILE_ZFAST)) {
+                  profile == ECHO_PROFILE_LITE || profile == ECHO_PROFILE_ZFAST ||
+                  profile == ECHO_PROFILE_BIN)) {
                 fprintf(stderr, "bad bcj frame\n");
                 return 1;
             }

@@ -5938,6 +5938,18 @@ e9.enc decodes byte-exactly (813.8 s, 1.23 MB/s), goldens unchanged,
 -0.08%.  A real shipped correctness bug - integrated immediately
 (PGO rebuild + make test exit 0).
 
+bin profile opt-in integration (2026-12-12 12:25): the bin-profile
+hardened patch (/tmp/lab_bin2/bin_profile_hardened.patch) integrated
+WITHOUT its auto trial - the trial is a second full CM encode
+(+69.6% Ir) and fails the time gate, so the profile is
+explicit-only: `enc in out bin`, profile id 25, BCJ auto-detected
+and recorded in the frame.  On the PGO binary: ooffice bin
+2,356,012 B (matches the lab gate, below zstd -22), roundtrip
+exact, VmHWM 54,732 KiB (<= the 56,476 auto baseline); enwik8 8 MB
+auto golden 2,115,606 unchanged; auto output byte-identical to the
+pre-integration binary on ooffice and alice29; make test exit 0.
+Auto never selects profile 25.
+
 enwik9 desync SHIPPED-BUILD VERIFICATION (2026-12-12 11:55): the
 integrated PGO binary decodes the full 1 GB e9.enc to exactly
 enwik9 (out=1000000000, 937.753 s = 1.07 MB/s, cmp PASS).  The

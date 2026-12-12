@@ -17,6 +17,8 @@ at 512 B / 4 KiB / 16 KiB / 64 KiB (was 20.0 / 20.1 / 20.5 / 20.5).
 Also integrated: the PPM decoder stale-chain fix (correctness; full
 1 GB roundtrip byte-exact, goldens unchanged, 412/412 identity
 samples, decode Ir -0.08%).
+New explicit profile: `bin` (id 25) for executables - ooffice
+2,356,012 B, below zstd -22; auto never selects it.
 
 Current verified results vs zstd 1.5.7 (best point per corpus):
 Canterbury 11/11 wins, -20.8%; Calgary 16/18, -12.8%;
@@ -26,9 +28,6 @@ size profile (21,096 vs 12,232 KiB). Every scorecard dimension was
 independently re-verified on 2026-12-12 (ledger) except RSS.
 
 Open items being worked:
-- bin profile: opt-in integration pending
-  (/tmp/lab_bin2/bin_profile_hardened.patch; the auto trial fails the
-  time gate at +69.6% Ir, so integrate the profile without the trial)
 - PPM decode speed (/tmp/lab_ppmspeed): PASS reported (decode Ir -5.4%,
   identity 286/286) but with a measured wall-time regression; held for a
   variant that keeps wall neutral
@@ -51,10 +50,10 @@ Closed since the last update (verdicts in SPEC.md):
   counterexample tokens replay clean (1 pass / 0 fail each) - no bug
 - budget-selector replay: FAIL at every speed budget (fast tier loses
   to zstd at matched speed); memory-budget replay is a win at 128 MiB
-- binary/ooffice CM (`bin` profile): PASS on size (-14.0% ooffice,
-  now below zstd -22) and byte-identity, but +12.9% peak RSS and ~2x
-  encode time on executables - RSS hardened to baseline; auto trial
-  fails the time gate, so opt-in only
+- binary/ooffice CM (`bin` profile): INTEGRATED opt-in only - explicit
+  `bin`: ooffice 2,356,012 B (below zstd -22), roundtrip exact,
+  VmHWM 54,732 KiB <= baseline; the auto trial stays rejected on the
+  time gate (+69.6% Ir is a second full CM encode)
 - PPM-lite v2: size win reproduced (-2.10% enwik8) but REJECTED as-is:
   silent wire break on profile 29 (no version marker) and 24 -> 48 MB
   PPM trial memory
