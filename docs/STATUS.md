@@ -14,7 +14,6 @@ independently re-verified on 2026-12-12 (ledger) except RSS.
 
 Running experiments (results not in yet):
 - enwik9 (1 GB) full-corpus verification vs zstd -22
-- ZF6 round 2 (/tmp/lab_zf6b): close the size gap at >=20 MB/s
 - auto encode time on small inputs (/tmp/lab_atime)
 - small-input RSS round 2 (/tmp/lab_mem2): byte-identical, on top of the
   pending memory patch; targets the 16-64 KiB auto peak (~20.8 MB)
@@ -50,6 +49,8 @@ Closed since the last update (verdicts in SPEC.md):
   passes (1,557,430 B) but decode 0.202 MB/s misses the 0.3 gate
 - parallel auto trials: REJECTED - identity 219/219 and RSS under cap,
   but wall speedup 1.40x misses the 1.7x gate (+5-9% CPU)
+- ZF6 round 2: REJECTED - decode 21.6 MB/s passes, size beats zstd -19
+  on 14/20 files (gate 15); aggregate +1.46% and decode far slower
 
 Pending integration (when the tree is free):
 1. small-input memory patch: /home/timmy/tmpbuild/lab_mem/echo-smallmem.patch

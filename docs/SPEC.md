@@ -5760,3 +5760,17 @@ critical-path estimate is 1.48x text / 1.60x binary.  CPU cost is
 +5-9% (speculative losers) and peak RSS rises (up to 1.82x), so it
 is not a zero-regression win; the CM MAIN continuation is inherently
 sequential and caps the gain.  Patch /tmp/lab_par/auto_parallel.patch.
+ZF6 round 2 (2026-12-12 05:12, REJECTED on the pre-registered gate):
+LZMA-class codec rebuilt from its description (the round-1 lab had
+been wiped from tmpfs).  Median decode 21.62 MB/s PASSES the 20 MB/s
+gate, but only 14/20 files beat zstd -19 (the gate needs 15) -
+aggregate 1.46% larger than zstd -19 (round 1: 5.4%) and 4.7% larger
+than xz -9.  Round 2 wins include telemetry +31%, csv +20%, kennedy
++16%, geo +16%, binary +12%; the multi-MB losses (dickens_8m -10.3%,
+enwik8_8m -4.4%) are the scale gap: a fixed 2^20 hash / chain 256
+does not scale to 8 MB inputs.  Accepted mechanisms: optimal parse
+-4.53% aggregate, distance-per-length cache -0.36%, chain 512
+-0.63%.  Rejected: APM/mixer (decode 43 -> 22 MB/s), lc=3, 2-byte
+hash.  Report /tmp/lab_zf6b/report.md.  Note zf6 decodes at 21 MB/s
+vs zstd's hundreds, so it is not Pareto-competitive even at equal
+size; no round 3 without a structural decode-speed change.
