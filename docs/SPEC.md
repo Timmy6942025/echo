@@ -5691,3 +5691,12 @@ bin profile generalization (2026-12-12 03:21): on a real system
 binary (/usr/bin/zstd, 1.3 MB ARM64 ELF) auto with the bin trial is
 441,238 -> 402,982 B (-8.7%), roundtrip exact, encode 6.0 -> 10.7 s.
 The win is not corpus-specific (binary.bin -9.7%, ooffice -14.0%).
+Memory patch independent verification (2026-12-12 03:26, fresh
+non-PGO lab builds of unpatched vs patched src): auto outputs are
+byte-identical at 512 B-64 KiB text; VmHWM unpatched -> patched:
+512 B 20,204 -> 9,296 KiB (-54%), 4 KiB 20,344 -> 19,176,
+16 KiB 20,636 -> 20,556, 64 KiB 20,768 -> 20,596; encode Ir 64 KiB
+text -0.13%, decode Ir -1.59%.  The shipped PGO binary measures
+19,976 KiB at 512 B, so absolute levels differ between PGO and
+non-PGO builds, but the delta direction and byte-identity hold -
+the integration candidate is confirmed.
