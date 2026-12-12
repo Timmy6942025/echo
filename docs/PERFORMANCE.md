@@ -50,8 +50,8 @@ echo falls back to raw: 10,485,765 B at ~315 MB/s (zstd -1: 10,486,014 B).
 
 ## Honest summary
 
-echo wins decisively on small/classic corpora, incompressible overhead, memory
-at the extremes, and multithreaded throughput; it is roughly level on Silesia
+echo wins decisively on small/classic corpora, incompressible overhead,
+memory at large inputs, and multithreaded throughput; it is roughly level on Silesia
 aggregate and now ahead of zstd -22 on large text (enwik8, -3.9%).
 
 The predictor profiles decode 100x+ slower than zstd - the fast tier
