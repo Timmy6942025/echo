@@ -5743,3 +5743,7 @@ nci among 59 standard files; other profiles stay md5-identical
 (zfast 50/50, auto 39/39 Canterbury+Calgary+fixtures).  Future lead:
 1-byte bit-history states (12 B entries) or block-parallel decode.
 Report /tmp/lab_dna/REPORT.md, patch /tmp/lab_dna/patch.diff.
+Combined-tree header fuzz (2026-12-12 04:35): hdr_fuzz pointed at the
+memory+bin combined build with "bin" added to the profile list:
+1,502 cases, 0 fails (mutated/truncated/extended frames never crash;
+first-byte mutations only exit 0 when the output is identical).
