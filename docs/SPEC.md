@@ -5887,3 +5887,15 @@ drop_mask (they are recreated fresh by set_profile when re-enabled, so
 output is unchanged).  The patch's own lab never ran sessiontest;
 the integration caught it - a reminder to run the full suite on
 every candidate patch.
+
+Integration of the four candidates (2026-12-12 08:50): memory patches
+1+2, auto encode-time pruning and CM decode speed are applied to src/
+and the binary is rebuilt with PGO (after fixing the sessiontest
+blocker above).  make test: 0 failures (coder 400,000 cases, protocol,
+session, round-trip/fuzz/parallel/corruption suites, hdr_fuzz 1333/0,
+numeric 7/7, pturbo).  Tear 7/7.  Post-integration harness ALL-PASS:
+golden text 41,978 and enwik8 8 MB 2,115,606 with exact roundtrip,
+every profile roundtrips, deterministic.  Small-input VmHWM 512 B
+3,668 / 4 KiB 4,196 / 16 KiB 5,036 / 64 KiB 9,560 KiB (before:
+20,028 / 20,112 / 20,456 / 20,516); 1 MiB 23,868 (neutral).  The bin
+profile stays opt-in for a later window.

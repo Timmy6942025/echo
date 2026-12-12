@@ -31,18 +31,18 @@ see `corpora/README.md`) and `bench_scorecard.py` (project dimensions).
 
 | input | echo auto | zstd -19 |
 |---|---|---|
-| 512 B | 20,340 KiB | **2,488 KiB** |
-| 4 KiB | 20,348 | **2,564** |
-| 16 KiB | 20,616 | **2,944** |
-| 64 KiB | 20,828 | **3,912** |
-| 1 MiB | 24,160 | **22,204** |
+| 512 B | 3,668 KiB | **2,488 KiB** |
+| 4 KiB | 4,196 | **2,564** |
+| 16 KiB | 5,036 | **2,944** |
+| 64 KiB | 9,560 | **3,912** |
+| 1 MiB | 23,868 | **22,204** |
 | enwik8 | **334 MB** | 850 MB (zstd -22) |
 
-The small-input rows are the auto peak: the concurrent PPM trial's 26 MB
-heap. A pending patch (byte-identical streams) brings 512 B to 8,660 KiB
-and 4 KiB to 19,432; at 16-64 KiB the entry tables are the model state and
-cannot shrink without changing the stream. The fast profiles already use
-~1.9 MB at 16/64 KiB, below zstd.
+The small-input rows improved 5.5x/4.8x/4x/2.1x (512 B-64 KiB) in the
+2026-12-12 integration (sparse on-demand tables, compact PPM bucket map,
+allocator tuning; streams byte-identical). The remaining gap is the
+trial's live model state, which cannot shrink without changing the
+stream. The fast profiles already use ~1.9 MB at 16/64 KiB, below zstd.
 
 At matched memory budgets on the 42-file standard portfolio echo wins the
 size aggregate: with a 128 MiB cap (all 42 files served) 55.1 MB vs zstd's
