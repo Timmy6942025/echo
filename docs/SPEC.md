@@ -5865,3 +5865,14 @@ compile-time model parameter with no header field, so the shipped
 decoder silently decodes a b19 stream to WRONG BYTES (verified).  Any
 revival needs a new profile id or a header field, plus the RSS
 decision.  VMAX 128 at 18 bits confirmed a no-op.
+enwik9 verification (2026-12-12 07:40, OPEN ISSUE): encode
+1,000,000,000 -> 221,026,428 B (ratio 0.221) in 7,048.6 s
+(0.14 MB/s); decode 829.4 s (1.21 MB/s) to exactly
+1,000,000,000 B, but the decoded output DIFFERS from the input
+from byte 437,389,461 onward (fully desynced: 174/4096 bytes agree
+by chance, no shift).  enwik8 (100 MB) roundtrips exactly, so this
+is a large-scale bug.  The zstd -22 baseline was killed by a shell
+timeout before finishing (partial e9.zst 194,752,512 B) and must be
+rerun.  A re-decode with the exact shipped binary (backed up) is
+running to rule out a mid-run relink of ./echo.  Do not cite the
+enwik9 ratio as a result until the roundtrip is resolved.
