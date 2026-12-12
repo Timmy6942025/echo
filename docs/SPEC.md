@@ -5559,3 +5559,6 @@ entry/flat tables of models a profile disables (recreated on demand).
 20,192 -> 8,660 KiB (-57%), ppm 512 B 19,544 -> 8,036, ppm 4 KiB
 -0.9 MB, fast -128..-256 KiB.  Integration candidate once the tree is
 free (needs a PGO rebuild + full suite).
+Published-repo verification (2026-12-12 00:03): a fresh clone of
+github.com/Timmy6942025/echo builds standalone (non-PGO, 524,664 B
+binary) and roundtrips text.txt at the golden 41,978 B.
