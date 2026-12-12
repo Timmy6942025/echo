@@ -44,6 +44,12 @@ and 4 KiB to 19,432; at 16-64 KiB the entry tables are the model state and
 cannot shrink without changing the stream. The fast profiles already use
 ~1.9 MB at 16/64 KiB, below zstd.
 
+At matched memory budgets on the 42-file standard portfolio echo wins the
+size aggregate: with a 128 MiB cap (all 42 files served) 55.1 MB vs zstd's
+59.1 MB; at 64 MiB 31.0 MB vs 64.7 MB (echo serves 40/42 - it buffers whole
+inputs); at 16 MiB 23.4 MB vs 76.8 MB (34/42). Memory is the one budget where
+the ratio-optimal CM profiles survive (zstd -22 peaks at 708 MiB on mozilla).
+
 ## Incompressible data (10 MiB urandom)
 
 echo falls back to raw: 10,485,765 B at ~315 MB/s (zstd -1: 10,486,014 B).
