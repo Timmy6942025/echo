@@ -5820,3 +5820,8 @@ alone).  CAVEAT: the noinline hints were tuned on non-PGO and the
 ledger previously rejected a noinline variant on PGO/wall grounds,
 so make pgo + golden streams must be re-run at integration.
 Patch /tmp/lab_dec/cm_decode_speed.patch (md5 42465e2bf3a1c002...).
+CM decode speed independently verified (2026-12-12 05:38): fresh
+non-PGO builds, patch applies cleanly, golden text 41,978 and enwik8
+8 MB 2,115,606, identity samples (512 B/4 KiB/64 KiB) identical,
+64 KiB text max decode Ir 299,776,911 -> 272,281,675 (-9.17%,
+matching the lab exactly), decoded output identical.
