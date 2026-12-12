@@ -23,14 +23,16 @@ New explicit profile: `bin` (id 25) for executables - ooffice
 Current verified results vs zstd 1.5.7 (best point per corpus):
 Canterbury 11/11 wins, -20.8%; Calgary 16/18, -12.8%;
 Silesia 9/12, -8.7%; enwik8 (100 MB) -3.9% vs zstd -22.
-Scorecard: 15 wins / 1 loss / 1 tie. The loss is peak RSS at the
-size profile (21,096 vs 12,232 KiB). Every scorecard dimension was
-independently re-verified on 2026-12-12 (ledger) except RSS.
+Scorecard: 16 wins / 1 tie - the last loss (peak RSS at the size
+profile) is now a win: 10,412 vs 12,232 KiB median. Every scorecard
+dimension was independently re-verified on 2026-12-12 (ledger).
 
 Open items being worked:
 - esp32 port source drift: re-validation on hardware needed
 
 Closed since the last update (verdicts in SPEC.md):
+- large-input RSS: INTEGRATED - size-profile VmHWM 21,064 -> 10,412 KiB
+  (-50.6%, below zstd), identity 437/437, Ir -0.01% at the gate sample
 - PPM decode speed round 2: INTEGRATED - Ir -9.09%, user CPU -5.0%,
   wall -4.5%, identity 286/286 streams + 286/286 outputs, valgrind clean
 - state-symmetry audit: 7 findings FIXED (reset fresh-init contract,

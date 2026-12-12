@@ -43,14 +43,18 @@ enwik9 decode went from 937.8 s to 840.4 s.
 | 4 KiB | 4,196 | **2,564** |
 | 16 KiB | 5,036 | **2,944** |
 | 64 KiB | 9,560 | **3,912** |
+| 400 KiB text (scorecard) | **10,412** | 12,232 |
 | 1 MiB | 23,868 | **22,204** |
 | enwik8 | **334 MB** | 850 MB (zstd -22) |
 
 The small-input rows improved 5.5x/4.8x/4x/2.1x (512 B-64 KiB) in the
 2026-12-12 integration (sparse on-demand tables, compact PPM bucket map,
-allocator tuning; streams byte-identical). The remaining gap is the
-trial's live model state, which cannot shrink without changing the
-stream. The fast profiles already use ~1.9 MB at 16/64 KiB, below zstd.
+allocator tuning; streams byte-identical). The 400 KiB size-profile row
+followed (-50.6%: compact PPM bucket map up to 512 KiB plus deferring
+the unused main predictor on the text path), flipping the last scorecard
+loss to a win. The remaining gap at 1 MiB is the trial's live model
+state, which cannot shrink without changing the stream. The fast
+profiles already use ~1.9 MB at 16/64 KiB, below zstd.
 
 At matched memory budgets on the 42-file standard portfolio echo wins the
 size aggregate: with a 128 MiB cap (all 42 files served) 55.1 MB vs zstd's

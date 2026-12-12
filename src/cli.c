@@ -1529,7 +1529,20 @@ int main(int argc, char **argv) {
                  * Deferring the ~10 MB predictor setup is a large latency win
                  * for short messages.  AUTOFAST deliberately runs without a
                  * predictor (its decoder mirrors that). */
-                if (!autofast) {
+                /* Printable-text decision (computed before any predictor is
+                 * created): the text path uses its own predictor object, so
+                 * the main one is only allocated when it can be used. */
+                int use_text = 0;
+                if (inlen >= 16) {
+                    size_t printable = 0;
+                    for (size_t i = 0; i < samp; i++) {
+                        uint8_t b = in[i];
+                        if ((b >= 32 && b < 127) || b == 9 || b == 10 || b == 13)
+                            printable++;
+                    }
+                    use_text = printable * 100 > samp * 65;
+                }
+                if (!autofast && !use_text) {
                     echo_predictor_init(&p);
                     predictor_ready = 1;
                 }
@@ -1640,16 +1653,6 @@ int main(int argc, char **argv) {
                  * 16 KB sample: printable text favours the text-tuned model,
                  * binary/structured data favours the default model. Encoding
                  * both variants would halve throughput for a ~1% gain. */
-                int use_text = 0;
-                if (inlen >= 16) {
-                    size_t printable = 0;
-                    for (size_t i = 0; i < samp; i++) {
-                        uint8_t b = in[i];
-                        if ((b >= 32 && b < 127) || b == 9 || b == 10 || b == 13)
-                            printable++;
-                    }
-                    use_text = printable * 100 > samp * 65;
-                }
                 aprm = auto_prune_mask(inlen, use_text, H);
                 /* FLZ-first bounded path: when the overlap-LZ trial already
                  * compresses below 5% of raw, the predictor almost surely

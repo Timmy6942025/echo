@@ -5983,6 +5983,24 @@ differs); the fixed binary reproduces the tail exactly (RESYNC-OK).
 Finding 2 is a real silent session desync, not just a documented-
 contract violation.
 
+Large-input RSS - INTEGRATED (2026-12-12 15:10): the size-profile peak
+was not the predictor tables but the PPM-lite trial's dense
+2^20-entry PpmCtx table (16 MB): only ~140K tags live, yet the
+scattered 32-byte buckets dirty nearly every 4 KiB page, so the whole
+table becomes resident.  Two changes: (1) the compact bucket map
+threshold PPM_COMPACT_MAX 128 KiB -> 512 KiB (semantically identical
+storage; the map footprint follows live pairs, the dense table spreads
+over the full 16 MB); (2) cli.c computes use_text before predictor
+setup and skips allocating the main predictor on the text path (the
+text encoder has its own).  Scorecard size-profile RSS 21,064 ->
+10,412 KiB median (-50.6%) vs zstd -19 12,104-12,232 KiB - the last
+scorecard LOSS is now a win with ~14% margin.  Identity: 437/437 CLI
+(input, profile) pairs byte-identical, 17/17 direct PPM compact vs
+dense payloads, goldens text auto 41,978 / enwik8 8 MB 2,115,606.
+Ir: -0.01% at the 1 MB gate sample; +1.54% on 400 KB text auto (the
+compact probe indirection; text auto speed is not a scored
+dimension).  make test green, valgrind clean.
+
 PPM decode speed round 2 - INTEGRATED (2026-12-12 13:50): a
 wall-neutral rewrite of the ppm_lite decode hot path
 (/tmp/lab_ppmspeed2/ppm_decode_speed2.patch, 487 lines,

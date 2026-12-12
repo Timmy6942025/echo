@@ -221,10 +221,14 @@ static inline __attribute__((always_inline)) void ppm_dec_escape(
 #define PPM_NONE       0xFFFFFFFFu
 
 /* Compact bucket map tuning: pairs per block, and the largest input for
- * which the map is used (above it the dense table is smaller). */
+ * which the map is used.  The map stores only touched buckets, so its
+ * footprint follows the live pair count, while the dense table spreads its
+ * 2^20 entries over the whole 16 MB range and dirties nearly every page.
+ * Measured on prose: at 400 KiB the map saves 4-11 MB, at 1 MiB under 1 MB,
+ * so the dense table is kept from 512 KiB up. */
 #define PPM_PAIR_BLK   512u
 #ifndef PPM_COMPACT_MAX
-#define PPM_COMPACT_MAX (128u << 10)
+#define PPM_COMPACT_MAX (512u << 10)
 #endif
 
 /* Order >= 2 context, 16 bytes: two symbol/count pairs inline; when
