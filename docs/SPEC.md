@@ -6053,9 +6053,11 @@ integrated PGO binary decodes the full 1 GB e9.enc to exactly
 enwik9 (out=1000000000, 937.753 s = 1.07 MB/s, cmp PASS).  The
 desync is closed on the shipped build, not only in the lab.
 
-Executable auto-routing - INTEGRATED (2026-12-12 17:45): `auto` now sends
-strict PE/ELF images straight to the `bin` profile (with the BCJ filter)
-instead of running the trial chain.  The earlier bin auto *trial* was
+Executable auto-routing - MEASURED, NOT SHIPPED (2026-12-12 17:45,
+reverted 17:50 on wire compatibility - see the rejection entry above):
+`auto` sent strict PE/ELF images straight to the `bin` profile (with the
+BCJ filter) instead of running the trial chain.  This was a lab
+measurement only; the source is not in the tree.  The earlier bin auto *trial* was
 rejected for doubling the encode with a second full CM pass; the detector
 is exact (bcj_detect is a strict PE/ELF parse), so the comparison is not
 needed.  Measured, old auto -> new auto: ooffice 2,739,431 -> 2,356,012 B
@@ -6071,3 +6073,24 @@ ooffice leaves the loss column.  Encode time also drops (ooffice 30.1 ->
 outputs unchanged by construction (the branch requires a PE/ELF parse);
 old<->new cross-decodes exact on all three positives; full `make test` on
 a clean build of the patched tree: 193 ok, 0 failures.
+
+CM decode Ir patch - INTEGRATED (2026-12-12 19:45): widen
+echo_stretch_clut to int32_t (matching the int32_t bs->st[] it feeds)
+and unroll the decode_byte bit loop 8x.  1 MB text.txt auto decode
+Ir 1,721,452,959 -> 1,639,646,091 (-4.75%); enwik 400 KiB max
+1,673,975,749 -> 1,590,443,610 (-5.0%); decoded output byte-identical
+on both (cachegrind arbiter, standard non-PGO build A/B).  The CLUT
+alone is only -0.93% - the unroll carries the rest and costs +65 KB of
+binary.  Encoder untouched, so the wire format cannot change.  Wall
+spot check (loaded host, 7 interleaved runs): 3,128 -> 2,595 ms.
+Final PGO build: make test exit 0, Tear 10/10.
+
+Long-range profile - REJECTED (2026-12-12 19:50): a fifth salted
+2^22 match table allocated past the 4 MiB gate.  Gains are tiny:
+enwik8 8 MiB max 2,428,477 -> 2,421,369 (-0.29%), text
+2,382,219 -> 2,374,377 (-0.33%), samba 5 MiB auto 1,186,117 ->
+1,185,855 (-0.02%), text.txt 0.  Cost: +16 MiB RSS above 4 MiB
+inputs (53 -> 69 MiB on enwik8 max); LR matches extend only ~2.8
+bytes after seeding.  An intermediate prototype had claimed samba
+-2.10% / nci -1.46%; the final matrix (/tmp/lr_match/out/final.txt)
+does not reproduce it.

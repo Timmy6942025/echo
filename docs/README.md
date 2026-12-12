@@ -71,4 +71,4 @@ Sessions (ESP/2 framing, per-frame profiles, reorder window, optional FEC):
 
 ## License
 
-MIT - see [LICENSE](LICENSE).
+MIT - see [LICENSE](../LICENSE).

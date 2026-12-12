@@ -365,7 +365,7 @@ typedef struct {
 } EchoDecoder;
 
 extern int16_t echo_stretch_lut[ECHO_LUT_SIZE];
-extern int16_t echo_stretch_clut[ECHO_LUT_SIZE];
+extern int32_t echo_stretch_clut[ECHO_LUT_SIZE];
 extern uint16_t echo_squash_lut[2 * ECHO_LUT_OFFSET];
 extern uint16_t echo_rate_lut[ECHO_COUNT_MAX + 1];
 

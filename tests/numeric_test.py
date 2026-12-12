@@ -59,6 +59,10 @@ def main():
         ok += deterministic
         fail += (not deterministic)
 
+    if ok + fail == 0:
+        # A tree without corpora must not read as a silent pass.
+        print("numeric_test: SKIP (no numeric corpora present)")
+        return 0
     print(f"\n{ok} passed, {fail} failed")
     return 1 if fail else 0
 

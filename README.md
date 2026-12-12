@@ -6,7 +6,7 @@ Both endpoints run the same fixed-point model, so **no model, dictionary or stat
 
 ## Results vs zstd 1.5.7
 
-Measured on a Raspberry Pi 4B (Cortex-A72, 4 cores). Full tables in [PERFORMANCE.md](PERFORMANCE.md); every experiment is in [SPEC.md](SPEC.md).
+Measured on a Raspberry Pi 4B (Cortex-A72, 4 cores). Full tables in [PERFORMANCE.md](docs/PERFORMANCE.md); every experiment is in [SPEC.md](docs/SPEC.md).
 
 | dimension | Echo | zstd | |
 |---|---|---|---|
@@ -65,7 +65,7 @@ Sessions (ESP/2 framing, per-frame profiles, reorder window, optional FEC):
 | `tests/` | C test programs, Python suites, Tear property tests |
 | `bench/` | Benchmark and corpus-generation scripts |
 | `tools/` | Table generator and debug programs |
-| `docs/` | [SPEC.md](SPEC.md) (design + full experiment ledger), [PERFORMANCE.md](PERFORMANCE.md), [STRESS_RESULTS.md](STRESS_RESULTS.md) |
+| `docs/` | [SPEC.md](docs/SPEC.md) (design + full experiment ledger), [PERFORMANCE.md](docs/PERFORMANCE.md), [STRESS_RESULTS.md](docs/STRESS_RESULTS.md) |
 | `corpora/` | Standard benchmark corpora (not bundled; see corpora/README.md) |
 | `esp32/` | ESP32-S3 porting guide and measured MCU profiles |
 

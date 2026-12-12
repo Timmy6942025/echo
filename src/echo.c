@@ -72,7 +72,7 @@ static void tbl_free(void *p) {
 }
 
 int16_t echo_stretch_lut[ECHO_LUT_SIZE];
-int16_t echo_stretch_clut[ECHO_LUT_SIZE];
+int32_t echo_stretch_clut[ECHO_LUT_SIZE];
 uint16_t echo_squash_lut[2 * ECHO_LUT_OFFSET];
 uint16_t echo_rate_lut[ECHO_COUNT_MAX + 1];
 /* Saturating count increments n + (n < limit), precomputed.  The per-bit
@@ -1989,6 +1989,7 @@ __attribute__((noinline)) static void encode_byte(EchoEncoder *e, EchoPredictor 
 __attribute__((noinline)) static uint8_t decode_byte(EchoDecoder *d, EchoPredictor *p) {
     uint8_t cur = 0, out = 0;
     echo_predictor_begin_byte(p);
+#pragma GCC unroll 8
     for (int j = 0; j < 8; j++) {
         uint16_t prob = echo_predictor_predict(p, j, cur);
         int x = echo_dec_bit(d, prob);

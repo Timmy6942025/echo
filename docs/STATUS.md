@@ -1,7 +1,7 @@
 # Status (2026-12-12, 11:55 UTC)
 
 Shipped binary verified: golden streams match the ledger (text auto 41,978 B;
-enwik8 8 MB auto 2,115,606 B), `make test` 0 failures, Tear 7/7,
+enwik8 8 MB auto 2,115,606 B), `make test` 0 failures, Tear 10/10,
 SOCKS5 20/20, session fuzz 45/45, header fuzz 1333 cases / 0 crashes,
 valgrind clean on the header path.
 
@@ -16,7 +16,9 @@ auto encode-time pruning (4 KiB encode Ir -34%) and CM decode speed
 at 512 B / 4 KiB / 16 KiB / 64 KiB (was 20.0 / 20.1 / 20.5 / 20.5).
 Also integrated: the PPM decoder stale-chain fix (correctness; full
 1 GB roundtrip byte-exact, goldens unchanged, 412/412 identity
-samples, decode Ir -0.08%).
+samples, decode Ir -0.08%), and a CM decode Ir patch (widened stretch
+CLUT + 8x unrolled bit loop: decode Ir -4.75% on text auto, -5.0% on
+enwik max, output byte-identical).
 New explicit profile: `bin` (id 25) for executables - ooffice
 2,356,012 B, below zstd -22; auto never selects it.
 
@@ -31,6 +33,10 @@ Open items being worked:
 - esp32 port source drift: re-validation on hardware needed
 
 Closed since the last update (verdicts in SPEC.md):
+- CM decode Ir patch: INTEGRATED - decode Ir -4.75% (text auto) /
+  -5.0% (enwik max), output byte-identical, Tear 10/10
+- long-range match table: REJECTED - -0.29% enwik8 max at best for
+  +16 MiB RSS (the earlier -2.1% samba claim did not reproduce)
 - large-input RSS: INTEGRATED - size-profile VmHWM 21,064 -> 10,412 KiB
   (-50.6%, below zstd), identity 437/437, Ir -0.01% at the gate sample
 - PPM decode speed round 2: INTEGRATED - Ir -9.09%, user CPU -5.0%,
