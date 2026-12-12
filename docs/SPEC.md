@@ -5683,3 +5683,7 @@ stream; (2) memory - the PPM trial grows 24 -> 48 MB, worsening the
 RSS dimension that is already the one loss (and it dominates auto's
 small-input peak).  Revisit only as a NEW opt-in profile id with the
 memory cost solved.
+Profile-id space audit (2026-12-12 03:10): shipped wire ids are
+0-13, 17-24, 26-29; the `bin` candidate takes 25; free are 14-16,
+30, 31 (profiles 22-31 use the 8-byte header).  A future PPM v2
+opt-in profile would take 30.
