@@ -5975,6 +5975,14 @@ PPM wire change); p->pos int cast at 2 GiB and pecho's 32-bit total
 (wire changes); esc_mode asymmetry (unreachable, no setter).  Report:
 /tmp/audit_sym/REPORT.md.
 
+Reset-contract desync REPRODUCED end-to-end (2026-12-12 14:20): 12 MB
+of random data through `senc2 5242880 sync 2`, frame 0 dropped, the
+decoded tail compared from 10 MiB.  The pre-fix binary (public commit
+7b62677) decodes the tail WRONG (first byte after resync already
+differs); the fixed binary reproduces the tail exactly (RESYNC-OK).
+Finding 2 is a real silent session desync, not just a documented-
+contract violation.
+
 PPM decode speed round 2 - INTEGRATED (2026-12-12 13:50): a
 wall-neutral rewrite of the ppm_lite decode hot path
 (/tmp/lab_ppmspeed2/ppm_decode_speed2.patch, 487 lines,
