@@ -5910,3 +5910,11 @@ removed prefetches; restoring one prefetch returns wall to ~0.80 s but
 costs 2.3% Ir under LTO (-3.08% final, below the gate).  Not
 integrated until wall is neutral too.  Patch
 /tmp/lab_ppmspeed/ppm_decode_speed.patch.
+enwik9 size comparison (2026-12-12 10:26): echo auto 221,026,428
+vs zstd -22 213,721,214 B = +3.4% LARGER.  The enwik8 result (-3.9%
+at 100 MB) does not hold at 1 GB: like samba, enwik9 holds long-range
+duplication that zstd's 128 MB window exploits and echo's 18-bit
+match tables cannot.  Combined with the OPEN roundtrip desync, the
+enwik9 run is a loss on both size and correctness at this scale -
+keep enwik8 as the headline and treat the large-scale long-range
+match as an open frontier.
