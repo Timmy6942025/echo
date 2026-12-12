@@ -5975,6 +5975,32 @@ PPM wire change); p->pos int cast at 2 GiB and pecho's 32-bit total
 (wire changes); esc_mode asymmetry (unreachable, no setter).  Report:
 /tmp/audit_sym/REPORT.md.
 
+PPM decode speed round 2 - INTEGRATED (2026-12-12 13:50): a
+wall-neutral rewrite of the ppm_lite decode hot path
+(/tmp/lab_ppmspeed2/ppm_decode_speed2.patch, 487 lines,
+src/ppm_lite.c only) supersedes the held round-1 patch.  1 MB enwik8
+ppm decode: cachegrind Ir 1,064,787,829 -> 967,977,269 (-9.09%),
+user CPU median 0.788 -> 0.749 s (-5.0%), wall median 0.825 ->
+0.788 s (-4.5%); no-LTO cross-check -6.96% Ir.  Round 1's Ir win
+came partly from deleting the prefetch pass, which is exactly what
+user CPU needs; this variant folds the slot math and prefetch into
+push_hash and moves the compact-map branch to a cold out-of-line
+path.  Correctness: 286/286 encode streams and 286/286 decoded
+outputs identical, valgrind clean, goldens unchanged (text 41,978;
+enwik8 8 MB 2,115,606), hdr_fuzz 1333/0, test.py and C tests pass,
+8 MB enwik8 ppm roundtrip byte-exact.  A DoS found by the fuzzer in
+an earlier draft (low > high with tot == 0, cycling renorm
+shortcut) is not present: the final patch keeps the bulk bit reader
+but restores the baseline branch order.  Applied on top of the
+lazy-chain desync fix (verified still present); make pgo exit 0,
+make test exit 0, and the full 1 GB e9.enc decodes byte-exactly on the
+final PGO binary (E9-ROUNDTRIP-OK) in 840.4 s (1.19 MB/s) vs 937.8 s
+for the previous shipped build - the Ir win holds at GB scale.  (A
+raw 1 MB comparison against the pre-desync-fix backup binary is
+confounded: that binary predates the correctness fix whose
+prefetch removal costs wall time; the cachegrind arbiter is the
+valid measure.)
+
 enwik9 desync SHIPPED-BUILD VERIFICATION (2026-12-12 11:55): the
 integrated PGO binary decodes the full 1 GB e9.enc to exactly
 enwik9 (out=1000000000, 937.753 s = 1.07 MB/s, cmp PASS).  The

@@ -28,12 +28,11 @@ size profile (21,096 vs 12,232 KiB). Every scorecard dimension was
 independently re-verified on 2026-12-12 (ledger) except RSS.
 
 Open items being worked:
-- PPM decode speed (/tmp/lab_ppmspeed): PASS reported (decode Ir -5.4%,
-  identity 286/286) but with a measured wall-time regression; held for a
-  variant that keeps wall neutral
 - esp32 port source drift: re-validation on hardware needed
 
 Closed since the last update (verdicts in SPEC.md):
+- PPM decode speed round 2: INTEGRATED - Ir -9.09%, user CPU -5.0%,
+  wall -4.5%, identity 286/286 streams + 286/286 outputs, valgrind clean
 - state-symmetry audit: 7 findings FIXED (reset fresh-init contract,
   dirty predictor reuse after an aborted bounded encode, session BIN
   wiring, pecho LUT race, pecho profile truncation, match-grow guard);
