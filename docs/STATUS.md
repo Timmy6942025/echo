@@ -29,6 +29,12 @@ Closed since the last update (verdicts in SPEC.md):
 - block routing on mixed data: rejected (CM wins 46/50 blocks)
 - byte-level mixed model: held (match model helps text, regresses others)
 
+Pending integration (when the tree is free):
+- small-input memory patch: /home/timmy/tmpbuild/lab_mem/echo-smallmem.patch
+  (md5 117e2659e37cd725e5182f52f00e49e0). Checklist: apply -p0 ->
+  make pgo -> make test -> make tear-test -> golden streams (text 41,978;
+  enwik8 8m 2,115,606) -> RSS matrix spot-check -> ledger entry.
+
 Known open items:
 - Final PGO rebuild is deferred while the budget experiment uses `./echo`.
 - Silesia losses remain on nci (+19.2%), ooffice (+5.6%), samba (+0.8%).
