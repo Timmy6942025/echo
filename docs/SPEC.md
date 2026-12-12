@@ -5609,3 +5609,10 @@ recorded esp32 build evidence therefore predates the current tree -
 the port needs a re-validation and a rebuilt ESP32-S3 profile before
 its numbers can be cited against this source.  The hash file is left
 untouched as evidence.
+Nightly Tear triage (2026-12-12 01:36): PBT_PROFILE=nightly bun test
+reported 0 pass / 7 fail in 150 s under heavy load.  All seven are
+FlakyFailure (did not reproduce on immediate confirmation replay), and
+replaying all saved counterexample tokens natively (PBT_REPLAY=token
+bun test -t "^<testId>$") gives 1 pass / 0 fail for each of the 5
+tokens (plus the earlier first token) - load-induced subprocess
+flakes, not deterministic bugs.  No code change.
