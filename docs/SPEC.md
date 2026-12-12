@@ -5591,3 +5591,8 @@ cleanly -p0).  Re-verified: 81/81 byte-identical, auto 512 B
 free-tree PGO rebuild + full suite.  Also checked: the always_inline
 warnings on echo_predictor_update/push_byte are cosmetic - 0 call
 sites remain (fully inlined).
+Reproducibility of the published tree (2026-12-12 01:01): a binary
+built from a fresh clone of the public repo reproduces the shipped
+golden numbers exactly - text.txt auto 41,978 B and enwik8 8 MB auto
+2,115,606 B - both with exact roundtrips (non-PGO build; sizes are
+deterministic).
