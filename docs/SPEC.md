@@ -6133,3 +6133,10 @@ nci is a text-CM problem: PPM and the binary contexts are far behind,
 and the best echo result is 11.4% above zstd.  Structural sample:
 H0 2.43, H1 1.95, ~40-byte records, 60% repeated 32-byte probes - the
 remaining gap is column/record structure and long exact repeats.
+
+PPM pool capacity on enwik9 (2026-12-12 23:52, partial sweep): the
+200 MB enwik9 prefix shrinks from 48,320,648 B (pool 8 MB, hashbits
+20 - the shipped constants) to 47,161,467 B at pool 16 MB = -2.40%,
+RSS essentially flat (289 vs 291 MB encode), decode roundtrip OK.
+Pool exhaustion (pool_block returns PPM_NONE once full) is a real
+part of the enwik9 gap; p32/p64 continue in /tmp/lab_pool.
