@@ -5983,6 +5983,14 @@ differs); the fixed binary reproduces the tail exactly (RESYNC-OK).
 Finding 2 is a real silent session desync, not just a documented-
 contract violation.
 
+Session-reset regression test (2026-12-12 16:05): tests/sessiontest.c
+6k now guards the reset-contract fix - 4 MiB+ messages to cross the
+scale gate, one lost frame, then a SYNC with a pseudo-random tail.
+The pre-fix build FAILS ("reset-desync tail exact"); the fixed build
+passes (full sessiontest 24.9 s).  A repetitive-pattern tail had
+decoded by luck on the old code, so the tail is LCG noise that only a
+matching model can decode.
+
 Large-input RSS - INTEGRATED (2026-12-12 15:10): the size-profile peak
 was not the predictor tables but the PPM-lite trial's dense
 2^20-entry PpmCtx table (16 MB): only ~140K tags live, yet the

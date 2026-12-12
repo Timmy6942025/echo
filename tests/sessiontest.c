@@ -715,6 +715,62 @@ int main(void) {
         printf("FEC two-parity: clean/1-loss/Q-only/2-loss/Q-dropped ok\n");
     }
 
+    /* 6k. a lost frame before a SYNC must not desync the model: reset
+     * restores fresh table geometry on both sides (scale-gated tables) */
+    {
+        const size_t big = (4u << 20) + 1024;   /* > ECHO_SCALE_MIN */
+        const size_t tail = 200u << 10;         /* < ECHO_SCALE_MIN */
+        uint8_t *m0 = malloc(big), *m1 = malloc(big), *m2 = malloc(tail);
+        uint32_t lcg = 12345;
+        CHECK(m0 && m1 && m2, "reset-desync buffers");
+        if (m0 && m1 && m2) {
+            static const char *pa = "the quick brown fox jumps over the lazy dog. ";
+            static const char *pb = "pack my box with five dozen liquor jugs!! ";
+            for (size_t j = 0; j < big; j++) {
+                m0[j] = (uint8_t)pa[j % 45];
+                m1[j] = (uint8_t)pb[j % 40];
+            }
+            for (size_t j = 0; j < tail; j++) {
+                /* pseudo-random tail: the model must carry the decode,
+                 * a geometry mismatch desyncs immediately */
+                lcg = lcg * 1664525u + 1013904223u;
+                m2[j] = (uint8_t)(lcg >> 24);
+            }
+            EchoSessionEncoder e;
+            echo_session_enc_init(&e, ECHO_PROFILE_COMPACT, ECHO_PROFILE_LITE, 2, 0);
+            EchoBuf out; echo_buf_init(&out);
+            CHECK(echo_session_send(&e, 0, m0, big, &out) == ECHO_OK, "reset-desync send 0");
+            CHECK(echo_session_send(&e, 0, m1, big, &out) == ECHO_OK, "reset-desync send 1");
+            CHECK(echo_session_send(&e, 0, m2, tail, &out) == ECHO_OK, "reset-desync send 2");
+            echo_session_enc_free(&e);
+            size_t offs[4]; int n = 0; offs[0] = 0;
+            while (offs[n] < out.len && n < 3) {
+                size_t fl = 0;
+                CHECK(echo_session_frame_length(out.data + offs[n], out.len - offs[n], &fl) == ECHO_OK,
+                      "reset-desync frame length");
+                if (!fl) break;
+                offs[n + 1] = offs[n] + fl; n++;
+            }
+            CHECK(n == 3, "reset-desync frame count");
+            if (n == 3) {
+                EchoSessionDecoder d; echo_session_dec_init(&d, ECHO_PROFILE_COMPACT);
+                EchoBuf dec; echo_buf_init(&dec);
+                (void)echo_session_recv(&d, out.data + offs[1], offs[2] - offs[1], &dec, NULL);
+                EchoStatus st = echo_session_recv(&d, out.data + offs[2], offs[3] - offs[2], &dec, NULL);
+                CHECK(st == ECHO_OK, "reset-desync SYNC accepted");
+                EchoStatus fs;
+                while ((fs = echo_session_flush(&d, &dec, NULL)) == ECHO_OK) { }
+                CHECK(dec.len == tail, "reset-desync tail length");
+                CHECK(dec.len == tail && memcmp(dec.data, m2, tail) == 0,
+                      "reset-desync tail exact");
+                echo_buf_free(&dec); echo_session_dec_free(&d);
+            }
+            echo_buf_free(&out);
+        }
+        free(m0); free(m1); free(m2);
+        printf("lost frame + SYNC: model resync exact\n");
+    }
+
     /* 7. all three profiles round-trip through the session layer */
     for (unsigned pr = 0; pr <= ECHO_PROFILE_LITE; pr++) {
         EchoSessionEncoder e;

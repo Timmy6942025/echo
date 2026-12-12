@@ -77,7 +77,8 @@ Known open items:
 - CM decode speed gap vs zstd is architectural (~100x); the fast tier is the
   zstd-class point.
 
-Recent fixes: PPM decoder stale context chain (enwik9 desync); decoder
+Recent fixes: PPM decoder stale context chain (enwik9 desync); session
+reset-desync (regression test in sessiontest 6k); decoder
 8-byte header acceptance for profiles 22-31; bench_scorecard relative-path
 bug; bench_pareto --resume coercion; stale-PGO Makefile tolerance. Full
 history in [SPEC.md](SPEC.md).
