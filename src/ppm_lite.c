@@ -139,6 +139,13 @@ static inline __attribute__((always_inline)) void ppm_dec_escape(
 #define PPM_MAXCLS     6          /* pool block sizes 4 << cls, max 256 */
 #define PPM_NONE       0xFFFFFFFFu
 
+/* Compact bucket map tuning: pairs per block, and the largest input for
+ * which the map is used (above it the dense table is smaller). */
+#define PPM_PAIR_BLK   512u
+#ifndef PPM_COMPACT_MAX
+#define PPM_COMPACT_MAX (128u << 10)
+#endif
+
 /* Order >= 2 context, 16 bytes: two symbol/count pairs inline; when
  * nsym > 2 the pairs live in the pool and p0 holds the block offset.
  * meta = total:16 | nsym:8 | cls:8. */
@@ -159,6 +166,19 @@ typedef struct {
 struct Ppm {
     PpmCtx  *tab;
     uint32_t nbuckets;      /* 2 ways per bucket */
+
+    /* Compact bucket map (small inputs): the logical 2-way buckets are
+     * stored sparsely, so only touched buckets cost memory.  Bucket
+     * identity, tags, eviction and tie-breaks are exactly the dense
+     * table's; only the physical address of a bucket changes, which the
+     * model never observes (semantically identical, like the entry-table
+     * sparse maps in echo.c). */
+    int compact;            /* 1 = bucket map active for this encode */
+    int reuse;              /* pairs may hold a previous encode's data */
+    PpmCtx **blk;           /* pair blocks, PPM_PAIR_BLK pairs each */
+    uint32_t nblk_max, npairs;
+    uint64_t *idx;          /* open-addressed: key<<32 | pair slot, 0 = empty */
+    uint32_t idx_cap;
 
     uint32_t *pool;
     uint32_t pool_cap, pool_used;
@@ -196,6 +216,11 @@ struct Ppm {
      * knots over the 16-bit probability range. */
     uint16_t *apm;
     uint32_t apm_rows;
+
+    /* 1 while tab (and mt) still hold the calloc'd zeros: the reset
+     * memset would only fault in pages that the encode may never touch,
+     * so it is skipped until the first encode dirties the table. */
+    int tab_clean, mt_clean;
 };
 
 /* Exclusion set: 256 bits. */
@@ -240,9 +265,75 @@ static inline void ctx_slot(const Ppm *p, int k, uint32_t *i0, uint32_t *tag) {
     *tag = t ? t : 1;
 }
 
+static inline PpmCtx *pair_at(const Ppm *p, uint32_t slot) {
+    return p->blk[slot / PPM_PAIR_BLK] +
+           ((size_t)(slot % PPM_PAIR_BLK) << 1);
+}
+
+static void map_grow(Ppm *p) {
+    uint32_t ncap = p->idx_cap ? p->idx_cap << 1 : 1024u;
+    uint64_t *nidx = calloc(ncap, sizeof(uint64_t));
+    if (!nidx) abort();
+    uint32_t m = ncap - 1;
+    /* Rehash every live entry from the old table. */
+    if (p->idx)
+        for (uint32_t i = 0; i < p->idx_cap; i++) {
+            uint64_t v = p->idx[i];
+            if (!v) continue;
+            uint32_t s = (((uint32_t)(v >> 32) - 1) * 2654435761u) & m;
+            while (nidx[s]) s = (s + 1) & m;
+            nidx[s] = v;
+        }
+    free(p->idx);
+    p->idx = nidx;
+    p->idx_cap = ncap;
+}
+
+/* Return the 2-way bucket `bucket`, allocating it on first touch when
+ * `create`.  NULL only when !create and the bucket was never touched. */
+static inline __attribute__((always_inline)) PpmCtx *map_pair(Ppm *p, uint32_t bucket, int create) {
+    if (p->idx_cap == 0) {
+        if (!create) return NULL;
+        map_grow(p);
+    }
+    uint32_t m = p->idx_cap - 1;
+    uint32_t s = (bucket * 2654435761u) & m;
+    for (;;) {
+        uint64_t v = p->idx[s];
+        if (v == 0) {
+            if (!create) return NULL;
+            if ((p->npairs + 1) * 2 > p->idx_cap) {
+                map_grow(p);
+                m = p->idx_cap - 1;
+                s = (bucket * 2654435761u) & m;
+                continue;
+            }
+            uint32_t slot = p->npairs++;
+            if ((slot % PPM_PAIR_BLK) == 0) {
+                p->blk[slot / PPM_PAIR_BLK] =
+                    calloc((size_t)PPM_PAIR_BLK * 2, sizeof(PpmCtx));
+                if (!p->blk[slot / PPM_PAIR_BLK]) abort();
+            }
+            PpmCtx *pr = pair_at(p, slot);
+            if (p->reuse) memset(pr, 0, 2 * sizeof(PpmCtx));
+            p->idx[s] = ((uint64_t)(bucket + 1) << 32) | slot;
+            return pr;
+        }
+        if ((uint32_t)(v >> 32) == bucket + 1) return pair_at(p, (uint32_t)v);
+        s = (s + 1) & m;
+    }
+}
+
 static inline PpmCtx *ctx_at(Ppm *p, uint32_t i0, uint32_t tag, int create) {
-    PpmCtx *a = &p->tab[i0];
-    PpmCtx *b = &p->tab[i0 + 1];
+    PpmCtx *a, *b;
+    if (p->compact) {
+        PpmCtx *pr = map_pair(p, i0 >> 1, create);
+        if (!pr) return NULL;
+        a = pr; b = pr + 1;
+    } else {
+        a = &p->tab[i0];
+        b = &p->tab[i0 + 1];
+    }
     if (a->tag == tag) return a;
     if (b->tag == tag) return b;
     if (!create) return NULL;
@@ -870,16 +961,6 @@ static uint8_t ppm_decode_byte(Ppm *p, EchoDecoder *d) {
     PpmCtx *chain[PPM_MAXORDER + 1];
     for (int k = 0; k <= PPM_MAXORDER; k++) chain[k] = NULL;
 
-    /* Resolve the whole chain once (read-only), then prefetch the symbol
-     * blocks so the scans below start with the data in flight. */
-    for (int k = maxk; k >= 2; k--) {
-        uint64_t sl = p->nslot[k];
-        PpmCtx *c = ctx_at(p, (uint32_t)sl, (uint32_t)(sl >> 32), 0);
-        chain[k] = c;
-        if (c && CTX_NSYM(c) > 2)
-            __builtin_prefetch(&p->pool[c->p0], 0, 3);
-    }
-
     int out = -1;
     if (p->use_match && p->match_valid) {
         uint32_t mc = p->match_len > 31 ? 31 : p->match_len;
@@ -888,14 +969,29 @@ static uint8_t ppm_decode_byte(Ppm *p, EchoDecoder *d) {
         if (hit) {
             p->match_p[mc] = (uint16_t)(pr + ((65536 - pr) >> PPM_MATCH_RATE));
             out = p->hist[p->match_pos];
+            /* The encoder's match-hit branch resolves the whole chain
+             * before its creation pass; mirror that here. */
+            for (int k = maxk; k >= 2; k--) {
+                uint64_t sl = p->nslot[k];
+                chain[k] = ctx_at(p, (uint32_t)sl, (uint32_t)(sl >> 32), 0);
+            }
         } else {
             p->match_p[mc] = (uint16_t)(pr - (pr >> PPM_MATCH_RATE));
             excl_set(excl, p->hist[p->match_pos]);
         }
     }
     if (out < 0) {
+        /* Resolve each context exactly when the encoder's coding loop
+         * does: contexts below the one that codes the byte are only
+         * looked up later, in the creation pass.  Caching them here would
+         * let a creation of a lower order invalidate a cached pointer or
+         * tag that the encoder would have re-read. */
         for (int k = maxk; k >= 2; k--) {
-            PpmCtx *c = chain[k];
+            uint64_t sl = p->nslot[k];
+            PpmCtx *c = ctx_at(p, (uint32_t)sl, (uint32_t)(sl >> 32), 0);
+            chain[k] = c;
+            if (c && CTX_NSYM(c) > 2)
+                __builtin_prefetch(&p->pool[c->p0], 0, 3);
             if (!c || CTX_NSYM(c) == 0) continue;
             ctx_stats_dec(p, c, excl, &st);
             if (st.tot + st.esc == 0) continue;
@@ -975,21 +1071,12 @@ static uint8_t ppm_decode_byte(Ppm *p, EchoDecoder *d) {
     }
 
     uint8_t b = (uint8_t)out;
-    /* Create missing contexts straight from the resolved bucket: the tags
-     * cannot have changed since the lookup above, so skip the recheck. */
+    /* Same completion pass as the encoder: create the contexts its coding
+     * loop did not reach, with the full tag check. */
     for (int k = 2; k <= maxk; k++) {
         if (chain[k]) continue;
         uint64_t sl = p->nslot[k];
-        PpmCtx *a = &p->tab[(uint32_t)sl];
-        PpmCtx *b2 = a + 1;
-        PpmCtx *v = (CTX_TOTAL(a) <= CTX_TOTAL(b2)) ? a : b2;
-        uint32_t vn = CTX_NSYM(v);
-        if (v->tag != 0 && vn > 2) pool_free(p, (int)CTX_CLS(v), v->p0);
-        v->tag = (uint32_t)(sl >> 32);
-        v->p0 = 0;
-        v->p1 = 0;
-        CTX_SET(v, 0, 0, 0);
-        chain[k] = v;
+        chain[k] = ctx_at(p, (uint32_t)sl, (uint32_t)(sl >> 32), 1);
     }
     push_hash(p, b);
     prefetch_next(p);
@@ -1017,6 +1104,10 @@ Ppm *ppm_new(int order, int hashbits, size_t pool_bytes, int use_match) {
     p->nbuckets = 1u << (hashbits - 1);
     p->tab = calloc((size_t)p->nbuckets * 2, sizeof(PpmCtx));
     if (!p->tab) { free(p); return NULL; }
+    p->nblk_max = (p->nbuckets + PPM_PAIR_BLK - 1) / PPM_PAIR_BLK;
+    p->blk = calloc(p->nblk_max, sizeof(PpmCtx *));
+    if (!p->blk) { free(p->tab); free(p); return NULL; }
+    p->tab_clean = 1;
 
     p->pool_cap = (uint32_t)(pool_bytes / sizeof(uint32_t));
     p->pool = malloc((size_t)p->pool_cap * sizeof(uint32_t));
@@ -1030,6 +1121,7 @@ Ppm *ppm_new(int order, int hashbits, size_t pool_bytes, int use_match) {
         p->mt_mask = (1u << 18) - 1;
         p->mt = calloc(p->mt_mask + 1, sizeof(uint32_t));
         if (!p->mt) { free(p->pool); free(p->tab); free(p); return NULL; }
+        p->mt_clean = 1;
     }
 
     return p;
@@ -1037,6 +1129,9 @@ Ppm *ppm_new(int order, int hashbits, size_t pool_bytes, int use_match) {
 
 void ppm_free(Ppm *p) {
     if (!p) return;
+    for (uint32_t i = 0; i < p->nblk_max; i++) free(p->blk[i]);
+    free(p->blk);
+    free(p->idx);
     free(p->tab);
     free(p->pool);
     free(p->mt);
@@ -1046,7 +1141,21 @@ void ppm_free(Ppm *p) {
 }
 
 static void ppm_reset(Ppm *p, size_t n) {
-    memset(p->tab, 0, (size_t)p->nbuckets * 2 * sizeof(PpmCtx));
+    /* Small inputs use the compact bucket map: same logical buckets,
+     * only touched ones resident.  Larger inputs keep the dense table.
+     * A calloc'd table is already all-zero: skip the 16 MB memset on the
+     * first encode so untouched pages never become resident.  The encode
+     * that follows dirties the table, so the flag is cleared here. */
+    p->compact = (n <= (size_t)PPM_COMPACT_MAX);
+    if (p->compact) {
+        p->reuse = p->npairs != 0;
+        p->npairs = 0;
+        if (p->idx_cap) memset(p->idx, 0, (size_t)p->idx_cap * sizeof(uint64_t));
+    } else {
+        if (!p->tab_clean)
+            memset(p->tab, 0, (size_t)p->nbuckets * 2 * sizeof(PpmCtx));
+        p->tab_clean = 0;
+    }
     p->pool_used = 0;
     for (int i = 0; i <= PPM_MAXCLS; i++) p->free_head[i] = PPM_NONE;
     memset(p->o0_cnt, 0, sizeof(p->o0_cnt));
@@ -1070,7 +1179,9 @@ static void ppm_reset(Ppm *p, size_t n) {
             p->hist = h;
             p->hist_cap = n;
         }
-        memset(p->mt, 0, (size_t)(p->mt_mask + 1) * sizeof(uint32_t));
+        if (!p->mt_clean)
+            memset(p->mt, 0, (size_t)(p->mt_mask + 1) * sizeof(uint32_t));
+        p->mt_clean = 0;
     }
 }
 
