@@ -5825,3 +5825,10 @@ non-PGO builds, patch applies cleanly, golden text 41,978 and enwik8
 8 MB 2,115,606, identity samples (512 B/4 KiB/64 KiB) identical,
 64 KiB text max decode Ir 299,776,911 -> 272,281,675 (-9.17%,
 matching the lab exactly), decoded output identical.
+Small-input RSS round 2 (2026-12-12 05:41, independently verified):
+fresh build of mem1 + mem2 patches: golden text 41,978 and enwik8
+8 MB 2,115,606, auto streams IDENTICAL to the shipped binary at
+512 B/4 KiB/16 KiB/64 KiB, and VmHWM 3,936 / 4,456 / 5,348 / 9,896
+KiB (lab: 3,936 / 4,324 / 5,216 / 9,652).  The scorecard's RSS loss is
+now much smaller: vs zstd -19 (2.5-3.9 MB) echo is ~1.6-2.5x at
+512 B-64 KiB instead of ~8x.  Integration: apply mem1 then mem2.
