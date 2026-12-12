@@ -120,6 +120,9 @@ uint8_t *pecho_decode(const uint8_t *in, size_t inlen, size_t *outlen) {
     }
     uint8_t *out = malloc(total ? total : 1);
     if (!out) return NULL;
+    /* The LUT arrays are shared globals: initialise them in this thread
+     * before the decode workers start, exactly as pecho_encode does. */
+    echo_init_tables();
     Job jobs[8];
     pthread_t th[8];
     uint8_t *tmp[8];

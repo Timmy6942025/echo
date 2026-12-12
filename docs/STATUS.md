@@ -34,6 +34,10 @@ Open items being worked:
 - esp32 port source drift: re-validation on hardware needed
 
 Closed since the last update (verdicts in SPEC.md):
+- state-symmetry audit: 7 findings FIXED (reset fresh-init contract,
+  dirty predictor reuse after an aborted bounded encode, session BIN
+  wiring, pecho LUT race, pecho profile truncation, match-grow guard);
+  3 documented as latent or wire-compatibility breaking
 - enwik9 roundtrip desync: FIXED - the PPM decoder pre-resolved its
   context chain with stale cached pointers; the shipped binary now
   roundtrips the full 1 GB stream

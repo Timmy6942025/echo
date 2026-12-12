@@ -750,17 +750,24 @@ void echo_predictor_reset(EchoPredictor *p) {
         /* Disabled models' tables may have been released at profile
          * negotiation; they are recreated when re-enabled. */
         if (p->drop_mask & (1u << k)) continue;
-        if (t->cap) {
-            memset(t->map, 0, t->cap * sizeof(EchoSparseEntry));
-            t->nused = 0;
+        /* Restore the fresh-init geometry: a grown table shrinks back and a
+         * sparse map densifies, so the reset predictor matches a fresh one
+         * (the documented contract) no matter what the previous stream did. */
+        if (t->cap || t->bits != entry_bits[k] || !t->e) {
+            tbl_free(t->e);
+            t->e = NULL;
+            free(t->map);
+            t->map = NULL;
+            t->cap = 0;
+            etable_init(t, entry_bits[k]);
         } else {
             uint32_t slots = t->mask + 1;
             tbl_free(t->e);
             t->e = tbl_alloc(slots, sizeof(EchoEntry));
             if (!t->e) abort();
             t->map = NULL;
-            t->nused = 0;
         }
+        t->nused = 0;
     }
     p->sparse_any = 0;
     for (int j = 0; j < ECHO_NENTRY; j++) if (p->et[j].cap) { p->sparse_any = 1; break; }
@@ -828,7 +835,15 @@ void echo_predictor_reset(EchoPredictor *p) {
 #endif
     memset(&p->bs, 0, sizeof(p->bs));
     p->stream_digest = 0xcbf29ce484222325ULL;
-    echo_predictor_set_mask(p, ECHO_DROP);
+    /* Re-enable exactly the models whose tables are live: a released table
+     * must stay marked dropped so begin_byte never dereferences NULL, and a
+     * later set_profile() re-creates it when the mask changes. */
+    uint32_t dm = ECHO_DROP;
+    for (int k = 0; k < ECHO_NENTRY; k++)
+        if (!p->et[k].e && !p->et[k].cap) dm |= 1u << k;
+    for (int m = 0; m < ECHO_NFLAT; m++)
+        if (!p->ft[m].s) dm |= 1u << (ECHO_NENTRY + m);
+    echo_predictor_set_mask(p, dm);
 }
 
 #endif
@@ -1773,9 +1788,12 @@ static void match_tables_grow(EchoPredictor *p) {
     uint32_t nsize = ECHO_MATCH_SIZE_BIG;
     uint32_t nmask = nsize - 1;
     uint32_t *nt[4];
+    /* Only small inputs use sparse maps; while any table is sparse this
+     * must be a no-op, checked before allocating anything (it runs on
+     * every byte once the history gate is passed). */
+    for (int t = 0; t < 4; t++)
+        if (p->match_map[t]) return;
     for (int t = 0; t < 4; t++) {
-        nt[t] = NULL;
-        if (p->match_map[t]) goto keep;   /* only small inputs use sparse maps */
         nt[t] = tbl_alloc(nsize, sizeof(uint32_t));
         if (!nt[t]) abort();
     }
@@ -1805,9 +1823,6 @@ static void match_tables_grow(EchoPredictor *p) {
     }
     p->match_mask = nmask;
     p->match_bits = ECHO_MATCH_BITS_BIG;
-    return;
-keep:
-    for (int t = 0; t < 4; t++) tbl_free(nt[t]);
 }
 
 /* ------------------------------------------------------------------ */

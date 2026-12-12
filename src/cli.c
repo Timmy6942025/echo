@@ -1770,7 +1770,11 @@ int main(int argc, char **argv) {
                                 fc0 = NULL; fl_consumed = 1;
                                 bounded_done = 1;
                             }
-                            /* else fall through: unbounded main below */
+                            /* else fall through: unbounded main below.
+                             * The bounded encode left `p` partially advanced
+                             * and the decoder always starts the frame fresh,
+                             * so discard that prefix state first. */
+                            if (!use_text) echo_predictor_reset(&p);
                         }
                     } else {
                         size_t clim = (fc0 && fl0 < inlen / 20) ? fl0 : (size_t)-1;
@@ -2157,6 +2161,7 @@ int main(int argc, char **argv) {
     if (argc >= 4 && strcmp(argv[1], "encecho") == 0) {
         int threads = argc >= 5 ? (int)strtoul(argv[4], NULL, 10) : 4;
         unsigned ep = argc >= 6 ? (unsigned)strtoul(argv[5], NULL, 10) : ECHO_PROFILE_LITE;
+        if (ep > 255) { fprintf(stderr, "pecho profile out of range\n"); return 1; }
         g_pecho_profile = ep;
         size_t inlen;
         uint8_t *in = read_file(argv[2], &inlen);

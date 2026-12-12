@@ -5950,6 +5950,31 @@ auto golden 2,115,606 unchanged; auto output byte-identical to the
 pre-integration binary on ooffice and alice29; make test exit 0.
 Auto never selects profile 25.
 
+State-symmetry audit and fixes (2026-12-12 13:05): an independent audit
+of echo.c / ppm_lite.c / session.c / cli.c / pecho.c for the stale-cache
+bug class behind the enwik9 desync produced 10 findings.  FIXED
+(verified: make test green, enwik8 golden unchanged, block/session/
+pecho roundtrips exact, reset-contract unit check now matches a fresh
+init): (1) cli.c reused the predictor left partially advanced by an
+aborted bounded echo_encode_limit for the emitted frame - the decoder
+can never mirror that prefix - now reset before reuse; (2) echo.c reset
+kept scaled entry-table geometry and sparse maps, contradicting its
+documented fresh-init contract, so a lost frame followed by a smaller
+SYNC message could desync a session silently - now restored to
+canonical geometry; (3) reset forced drop_mask to MAX over possibly
+NULL tables (a later set_profile(MAX) was a no-op, then a NULL deref) -
+the mask now reflects the live tables; (4) session.c now accepts the
+BIN profile (25) in both header parsers and classifies it as CM;
+(5) pecho decode workers raced on the shared LUT init - now
+initialized in the main thread; (6) pecho truncated profiles > 255 on
+the wire (encode MAX, decode BIN) - now rejected; (7)
+match_tables_grow allocated/freed 1 MiB per byte on mixed sparse/dense
+tables - now short-circuits.  NOTED, NOT CHANGED (wire compatibility or
+latent): PPM chain cached across creation (symmetric today; a fix is a
+PPM wire change); p->pos int cast at 2 GiB and pecho's 32-bit total
+(wire changes); esc_mode asymmetry (unreachable, no setter).  Report:
+/tmp/audit_sym/REPORT.md.
+
 enwik9 desync SHIPPED-BUILD VERIFICATION (2026-12-12 11:55): the
 integrated PGO binary decodes the full 1 GB e9.enc to exactly
 enwik9 (out=1000000000, 937.753 s = 1.07 MB/s, cmp PASS).  The
