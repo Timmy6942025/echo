@@ -5723,3 +5723,9 @@ loses, +4.3%).  The documented 3.6% / 15-of-16 / 79.8 MB figures
 predate later zfast improvements; PERFORMANCE.md now carries the
 fresh numbers.  The qualitative claim (fast tier beats zstd -1 on
 Silesia except nci) is confirmed.
+Combined-build test (2026-12-12 04:25): current src + memory patch
+(-p0) + bin patch (-p1) in one lab tree builds cleanly and composes:
+text auto 41,978 B (golden), ooffice auto 2,356,012 B with an exact
+roundtrip, 512 B text auto VmHWM 9,336 KiB.  Neither candidate loses
+its win when both are applied - integration can proceed in that
+order once the tree is free.
