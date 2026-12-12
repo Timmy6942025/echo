@@ -5687,3 +5687,7 @@ Profile-id space audit (2026-12-12 03:10): shipped wire ids are
 0-13, 17-24, 26-29; the `bin` candidate takes 25; free are 14-16,
 30, 31 (profiles 22-31 use the 8-byte header).  A future PPM v2
 opt-in profile would take 30.
+bin profile generalization (2026-12-12 03:21): on a real system
+binary (/usr/bin/zstd, 1.3 MB ARM64 ELF) auto with the bin trial is
+441,238 -> 402,982 B (-8.7%), roundtrip exact, encode 6.0 -> 10.7 s.
+The win is not corpus-specific (binary.bin -9.7%, ooffice -14.0%).
