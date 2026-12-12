@@ -20,7 +20,7 @@ Measured on a Raspberry Pi 4B (Cortex-A72, 4 cores). Full tables in [PERFORMANCE
 | numeric streams `auto` | **285,435 B** | 588,193 B (-19) | 2.06x smaller |
 | scorecard | **15 wins, 1 loss, 1 tie** | | 17 dimensions, `bench/bench_scorecard.py`; loss = peak RSS at the size profile |
 
-**Limitations, plainly:** the size-oriented profiles decode roughly 100x slower than zstd (0.3-0.7 MB/s vs hundreds); peak memory is higher than zstd for small inputs (512 B - 1 MiB, the concurrent PPM trial heap; a pending patch cuts it at 512 B/4 KiB), lower at large ones; on Silesia it still loses nci (+19.2%), ooffice (+5.6%) and samba (+0.8%). Echo targets low-bandwidth links and storage where ratio matters more than decode CPU - or use the fast tier (`zfast`/`zf4`) when it doesn't.
+**Limitations, plainly:** the size-oriented profiles decode roughly 100x slower than zstd (0.3-0.7 MB/s vs hundreds); peak memory is higher than zstd for small inputs (512 B - 1 MiB: 3.7-9.6 MB vs 2.5-3.9 MB after the 2026-12-12 memory integration), lower at large ones; on Silesia it still loses nci (+19.2%), ooffice (+5.6%) and samba (+0.8%). Echo targets low-bandwidth links and storage where ratio matters more than decode CPU - or use the fast tier (`zfast`/`zf4`) when it doesn't.
 
 ## Build and test
 
