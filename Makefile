@@ -116,7 +116,7 @@ socks-test: socks_cli
 	python3 tests/socks_test.py
 
 tear-test:
-	cd tests/tear && bun test
+	cd tests/tear && bun test --timeout 60000
 
 stress: echo
 	python3 tests/stress.py

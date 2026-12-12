@@ -5636,3 +5636,9 @@ recorded verdict - overall size -20.3% (10/10 files, 833,159 vs
 parallel 4-thread 122.6 vs 39.1 MB/s enc and 367.8 vs 76.3 dec, bulk
 turbo 5/5 enc and 5/5 dec corpora.  The one exception is peak RSS at
 small inputs, the known loss (round-2 experiment running).
+Tear timeout under load (2026-12-12 02:20): on the saturated Pi the
+default Tear profile hit bun's 5 s per-test timeout on the two
+session tests (6.8 s), not assertion failures; rerunning with
+--timeout 60000 gives 2 pass / 0 fail, and make tear-test (now
+--timeout 60000) is 7 pass / 0 fail.  The Makefile target and Tear
+README use the higher timeout; a real hang still trips it.

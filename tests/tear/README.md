@@ -11,9 +11,9 @@ See ../docs/SPEC.md for the fixes.
 ```sh
 cd tests/tear
 npm install        # or bun install
-bun test           # 100 cases per property
-PBT_PROFILE=nightly bun test   # 1,000 cases per property
-ECHO_BIN=/path/to/echo bun test   # test another build
+bun test --timeout 60000   # 100 cases per property
+PBT_PROFILE=nightly bun test --timeout 60000   # 1,000 cases per property
+ECHO_BIN=/path/to/echo bun test --timeout 60000   # test another build
 ```
 
 Properties: encode/decode roundtrips across 14 profiles, ESP/2 session
