@@ -31,12 +31,18 @@ see `corpora/README.md`) and `bench_scorecard.py` (project dimensions).
 
 | input | echo auto | zstd -19 |
 |---|---|---|
-| 512 B | **2,456 KiB** | 2,492 KiB |
-| 4 KiB | 4,168 | 2,620 |
-| 16 KiB | 9,612 | 2,876 |
-| 64 KiB | 9,616 | 3,900 |
-| 1 MiB | **11,660 KiB** | 21,692 KiB |
+| 512 B | 20,340 KiB | **2,488 KiB** |
+| 4 KiB | 20,348 | **2,564** |
+| 16 KiB | 20,616 | **2,944** |
+| 64 KiB | 20,828 | **3,912** |
+| 1 MiB | 24,160 | **22,204** |
 | enwik8 | **334 MB** | 850 MB (zstd -22) |
+
+The small-input rows are the auto peak: the concurrent PPM trial's 26 MB
+heap. A pending patch (byte-identical streams) brings 512 B to 8,660 KiB
+and 4 KiB to 19,432; at 16-64 KiB the entry tables are the model state and
+cannot shrink without changing the stream. The fast profiles already use
+~1.9 MB at 16/64 KiB, below zstd.
 
 ## Incompressible data (10 MiB urandom)
 
