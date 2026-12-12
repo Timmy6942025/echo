@@ -18,7 +18,7 @@ see `corpora/README.md`) and `bench_scorecard.py` (project dimensions).
 | | echo | zstd |
 |---|---|---|
 | fast tier size vs zstd -1 (Canterbury+Calgary) | **3.2% smaller aggregate, wins 24/29 files** (zfast 1,791,673 vs 1,851,025 B) | - |
-| fast tier size vs zstd -1 (Silesia) | **3.6% smaller aggregate, wins 15/16 files** (zfast 79,785,941 vs 82,762,756 B; only nci loses) | - |
+| fast tier size vs zstd -1 (Silesia) | **4.1% smaller aggregate, wins 11/12 files** (zfast 70,300,382 vs 73,276,937 B; only nci loses, +4.3%) | - |
 | fast tier size vs zstd -1 (enwik8, 96 MB) | **7.1% smaller** (zfast 37,774,158 vs 40,675,947 B) | - |
 | fast encode (zfast/ZF4) | ~350 MB/s | ~476 MB/s (zstd -1) |
 | fast decode (zfast/ZF4) | ~230-350 MB/s | ~600 MB/s (zstd -1); echo wins on telemetry |

@@ -5717,3 +5717,9 @@ echo_predictor_set_profile calls etable_resize unconditionally, so
 it is only safe at pos==0 (all current callers are init-time) -
 guard it with p->pos == 0 during integration, like the memory
 patch does for table release.
+Silesia fast-tier re-measurement (2026-12-12 04:00): zfast
+70,300,382 vs zstd -1 73,276,937 B = -4.1%, wins 11/12 (only nci
+loses, +4.3%).  The documented 3.6% / 15-of-16 / 79.8 MB figures
+predate later zfast improvements; PERFORMANCE.md now carries the
+fresh numbers.  The qualitative claim (fast tier beats zstd -1 on
+Silesia except nci) is confirmed.
