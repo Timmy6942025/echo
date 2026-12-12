@@ -5628,3 +5628,11 @@ Re-verification sweep (2026-12-12 00:46-01:43, current binary):
   same md5 (deterministic).
 - golden: text.txt auto 41,978 B roundtrip exact; binary 262,520 B.
 No claims changed; no code change.
+Full scorecard re-verification (2026-12-12 02:12, current binary):
+every dimension independently re-measured tonight confirms its
+recorded verdict - overall size -20.3% (10/10 files, 833,159 vs
+1,045,843 B), target domain -36.6%, numeric -51.5%, tiny messages
+254 vs 337 B, segmented data -48.5%, dependencies 3 vs 7 ldd lines,
+parallel 4-thread 122.6 vs 39.1 MB/s enc and 367.8 vs 76.3 dec, bulk
+turbo 5/5 enc and 5/5 dec corpora.  The one exception is peak RSS at
+small inputs, the known loss (round-2 experiment running).
