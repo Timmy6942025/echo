@@ -12,13 +12,20 @@ Scorecard: 15 wins / 1 loss / 1 tie. The loss is peak RSS at the
 size profile (21,096 vs 12,232 KiB).
 
 Running experiments (results not in yet):
-- budget-selector replay (/tmp/lab_budget)
-- small-input peak memory (/tmp/lab_mem)
+- enwik9 (1 GB) full-corpus verification vs zstd -22
+- ZF6 round 2 (/tmp/lab_zf6b): close the size gap at >=20 MB/s
+- PPM-lite v2 (/tmp/lab_ppm2): higher orders, escape/SSE refinements
+- budget-selector replay (/tmp/lab_budget2)
 - auto encode time on small inputs (/tmp/lab_atime)
 
-Closed since the last update (rejected on pre-registered gates, in SPEC.md):
-- semi-static CM with shipped tables for large files (/tmp/lab_semi)
-- ZF6 middle-family codec (/tmp/lab_zf6; 23 MB/s decode, size gate failed)
+Closed since the last update (verdicts in SPEC.md):
+- small-input peak memory: RSS gate unachievable byte-identically; the
+  patch is a zero-regression win (byte-identical, less Ir, -11.5 MB at
+  512 B) and is an integration candidate
+- semi-static CM with shipped tables for large files: rejected
+- ZF6 round 1: rejected on the size gate (23 MB/s decode)
+- block routing on mixed data: rejected (CM wins 46/50 blocks)
+- byte-level mixed model: held (match model helps text, regresses others)
 
 Known open items:
 - Final PGO rebuild is deferred while the budget experiment uses `./echo`.
