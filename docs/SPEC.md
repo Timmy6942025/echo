@@ -6111,3 +6111,11 @@ text (the PPM race), decode Ir +0.005%; VmHWM +32 MiB (samba
 Session layer accepts id 30 (cm_profile + both header parsers),
 added at integration.  Lesson from the 1 GB run: more match
 capacity is not what closes the CM/PPM gap.
+
+Full scorecard re-verification (2026-12-12 21:55): bench_scorecard.py on
+the final PGO binary, after every 2026-12-12 integration (memory,
+pruning, CM decode, PPM desync fix, PPM decode round 2, large-input
+RSS, CM decode Ir, long profile): WINS 16, LOSSES 0, TIES 1 of 17
+dimensions.  The tie is determinism (both tools are deterministic).
+The headline scorecard is re-earned on the shipped binary, not
+inherited.
