@@ -5642,3 +5642,17 @@ session tests (6.8 s), not assertion failures; rerunning with
 --timeout 60000 gives 2 pass / 0 fail, and make tear-test (now
 --timeout 60000) is 7 pass / 0 fail.  The Makefile target and Tear
 README use the higher timeout; a real hang still trips it.
+Budget-selector replay (2026-12-12 02:36, REJECTED): the full profile
+portfolio was replayed against zstd at matched encode-speed budgets
+(B = 50/200/600 MB/s) over 42 files (588 cells, all roundtrips
+verified).  At every budget echo can only offer its fast tier and
+loses on size: B=50 67.8 vs 57.9 MB (1/42 wins), B=200 120.3 vs
+78.4 MB (3/42), B=600 125.2 vs 78.4 MB (0/42); FAIL under all three
+speed conventions and under the strict no-fallback rule.  zstd
+reaches echo's ratio-winning size class (24.8% vs 22.6%) at >= 50
+MB/s while echo needs 0.3-0.7 MB/s.  There is also a hard speed gap
+at 2-7 MB/s (CM/PPM top out ~1.9, the fast tier starts ~7).  The
+nominal cost table is unusable (per-file speed varies ~40x), so any
+future selector must be trial-based.  Bonus memory-budget replay:
+under a 128 MiB cap echo wins aggregate size (55.1 vs 59.1 MB).
+Report /tmp/lab_budget2/REPORT.md.

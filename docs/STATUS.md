@@ -16,7 +16,6 @@ Running experiments (results not in yet):
 - enwik9 (1 GB) full-corpus verification vs zstd -22
 - ZF6 round 2 (/tmp/lab_zf6b): close the size gap at >=20 MB/s
 - PPM-lite v2 (/tmp/lab_ppm2): higher orders, escape/SSE refinements
-- budget-selector replay (/tmp/lab_budget2)
 - auto encode time on small inputs (/tmp/lab_atime)
 - DNA-specialized model for nci (/tmp/lab_dna)
 - binary-tuned CM for ooffice (/tmp/lab_bin)
@@ -34,6 +33,8 @@ Closed since the last update (verdicts in SPEC.md):
 - byte-level mixed model: held (match model helps text, regresses others)
 - nightly Tear triage: 7 FlakyFailures under load; all saved
   counterexample tokens replay clean (1 pass / 0 fail each) - no bug
+- budget-selector replay: FAIL at every speed budget (fast tier loses
+  to zstd at matched speed); memory-budget replay is a win at 128 MiB
 
 Pending integration (when the tree is free):
 - small-input memory patch: /home/timmy/tmpbuild/lab_mem/echo-smallmem.patch
