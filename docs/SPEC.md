@@ -5747,3 +5747,16 @@ Combined-tree header fuzz (2026-12-12 04:35): hdr_fuzz pointed at the
 memory+bin combined build with "bin" added to the profile list:
 1,502 cases, 0 fails (mutated/truncated/extended frames never crash;
 first-byte mutations only exit 0 when the output is identical).
+Parallel auto trials (2026-12-12 04:46, REJECTED on the gate): worker
+pool (3 threads) speculatively runs independent auto trials with a
+loose bound and replays against the tight bound at the serial call
+site, so the decision tree is unchanged.  Byte identity PASS 219/219
+(full corpus slices 512 B-8 MiB, all fixtures, boundaries, decode
+roundtrip of every parallel output) and RSS PASS by the 2x cap (max
+1.82x).  But the wall gate FAILS: best 8 MiB measurement 1.40x on
+binary / 1.11x on text vs the required 1.7x (1 MiB text 0.97x vs
+1.5x) - the box was heavily shared (load ~18), and the intrinsic
+critical-path estimate is 1.48x text / 1.60x binary.  CPU cost is
++5-9% (speculative losers) and peak RSS rises (up to 1.82x), so it
+is not a zero-regression win; the CM MAIN continuation is inherently
+sequential and caps the gain.  Patch /tmp/lab_par/auto_parallel.patch.

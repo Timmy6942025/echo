@@ -16,7 +16,6 @@ Running experiments (results not in yet):
 - enwik9 (1 GB) full-corpus verification vs zstd -22
 - ZF6 round 2 (/tmp/lab_zf6b): close the size gap at >=20 MB/s
 - auto encode time on small inputs (/tmp/lab_atime)
-- parallel auto trials (/tmp/lab_par): 2-4 threads, byte-identical gate
 - small-input RSS round 2 (/tmp/lab_mem2): byte-identical, on top of the
   pending memory patch; targets the 16-64 KiB auto peak (~20.8 MB)
 - CM decode speed (/tmp/lab_dec): byte-identical, Ir-gated (>= 5% text,
@@ -49,6 +48,8 @@ Closed since the last update (verdicts in SPEC.md):
   PPM trial memory
 - DNA-specialized model for nci: REJECTED - nci is not DNA; size gate
   passes (1,557,430 B) but decode 0.202 MB/s misses the 0.3 gate
+- parallel auto trials: REJECTED - identity 219/219 and RSS under cap,
+  but wall speedup 1.40x misses the 1.7x gate (+5-9% CPU)
 
 Pending integration (when the tree is free):
 1. small-input memory patch: /home/timmy/tmpbuild/lab_mem/echo-smallmem.patch
