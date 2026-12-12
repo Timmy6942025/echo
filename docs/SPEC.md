@@ -5562,3 +5562,21 @@ free (needs a PGO rebuild + full suite).
 Published-repo verification (2026-12-12 00:03): a fresh clone of
 github.com/Timmy6942025/echo builds standalone (non-PGO, 524,664 B
 binary) and roundtrips text.txt at the golden 41,978 B.
+PLANNED (2026-12-12): auto's 16-64 KiB RSS peak is the concurrent
+26 MB-heap PPM trial (see the small-input memory entry), not the MAX
+predictor (9.3 MB).  If the running auto encode-time trace shows PPM
+never wins the 512 B-64 KiB buckets, gate the PPM trial by the same
+size/content rule: auto's output stays byte-identical while RSS at
+16/64 KiB could fall below zstd -19's 2,888/4,040 KiB.  Gate for that
+experiment: 1000+ samples byte-identical and true VmHWM below zstd.
+Wait for the trace before launching.
+Header-format audit (2026-12-12 00:20): exhaustively re-checked the
+compact/8-byte header decision tree on both sides.  Encoder picks the
+8-byte form only when chdr >= 8 (orig >= 2^28) or chdr+enc_len == 18;
+decoder classifies length-consistent 0xA0..0xFE as compact raw,
+0xB0..0xB3 non-consistent as container, everything else as 8-byte.
+The only silently-wrong window left is an 8-byte header whose total
+length equals first_byte-0x9E (e.g. a 50-byte STRIDE frame starting
+0xD0), which requires orig >= 256 MB with a ~42-byte payload - not
+constructible from real data, and corrupt-input wrong output is
+already inherent to the checksum-less format.  No new bug.
