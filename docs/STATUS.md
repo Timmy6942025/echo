@@ -50,25 +50,24 @@ Closed since the last update (verdicts in SPEC.md):
   at 19 bits) but misses the 170 KB gate, costs +5-31 MiB RSS and is a
   wire break (no header field for the table size)
 
-Pending integration (when the tree is free):
-1. small-input memory patch: /home/timmy/tmpbuild/lab_mem/echo-smallmem.patch
-   (md5 117e2659e37cd725e5182f52f00e49e0). Checklist: apply -p0 ->
-   make pgo -> make test -> make tear-test -> golden streams (text 41,978;
-   enwik8 8m 2,115,606) -> RSS matrix spot-check -> ledger entry.
-2. bin profile (OPT-IN ONLY): /tmp/lab_bin2/bin_profile_hardened.patch
-   (RSS fixed: VmHWM 56,476 = baseline; identity 396/396). The auto
-   trial FAILS the time gate (+69.6% Ir is a second full CM encode), so
-   integrate the profile WITHOUT the auto trial unless a structural fix
-   lands. Wire id 25 (the held zfmax must move if it is ever revived).
-   Checklist plus: ooffice bin 2,356,012 B md5 8e652b40..., auto
-   outputs unchanged everywhere.
-3. auto encode-time pruning: /tmp/lab_atime/prune.patch (-p0, cli.c only,
-   verified zero-regression: golden sizes, identity, 4 KiB Ir -34.3%).
-   Apply after 2 and regenerate if it conflicts.
-4. CM decode speed: /tmp/lab_dec/cm_decode_speed.patch (-p1, echo.c/h,
-   decode Ir -9%, encode Ir -5.8%, identity 250/250). Apply last;
-   re-run make pgo + golden streams (the noinline hints must prove
-   themselves under PGO).
+Pending integration (when the tree is free; all verified in labs):
+1. memory patch 1: /home/timmy/tmpbuild/lab_mem/echo-smallmem.patch (-p0;
+   md5 117e2659e37cd725e5182f52f00e49e0).
+2. memory patch 2: /tmp/lab_mem2/echo-smallmem2.patch (-p1, ON TOP of 1;
+   RSS 512 B 3.9 MB, 16 KiB 5.3 MB, 64 KiB 9.9 MB - verified).
+3. auto encode-time pruning: /tmp/lab_atime/prune.patch (-p0, cli.c;
+   4 KiB encode Ir -34.3% - verified). Regenerate if it conflicts.
+4. CM decode speed: /tmp/lab_dec/cm_decode_speed.patch (-p1, echo.c/h;
+   decode Ir -9.17% - verified). The noinline hints must prove
+   themselves under PGO.
+5. bin profile (OPT-IN ONLY): /tmp/lab_bin2/bin_profile_hardened.patch -
+   the auto trial fails the time gate (+69.6% Ir), so no auto trial.
+   Wire id 25 (held zfmax must move if revived).
+Checklist per step: apply -> make pgo -> make test -> make tear-test ->
+golden streams (text 41,978; enwik8 8m 2,115,606) -> hdr_fuzz -> RSS
+matrix spot-check -> ledger entry. Steps 1-4 first, re-running make pgo
+after each batch; bin last (it changes ooffice/binary output only when
+the profile is chosen).
 
 Known open items:
 - Final PGO rebuild is deferred while the budget experiment uses `./echo`.
