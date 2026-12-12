@@ -20,7 +20,10 @@ samples, decode Ir -0.08%), and a CM decode Ir patch (widened stretch
 CLUT + 8x unrolled bit loop: decode Ir -4.75% on text auto, -5.0% on
 enwik max, output byte-identical).
 New explicit profile: `bin` (id 25) for executables - ooffice
-2,356,012 B, below zstd -22; auto never selects it.
+2,356,012 B, below zstd -22; auto never selects it.  A second one:
+`long` (id 30, opt-in long-range CM racing PPM) - samba 3,815,774 B
+(-2.0% vs zstd -22), nci -1.46%, never worse than auto by
+construction; costs +32 MiB RSS.
 
 Current verified results vs zstd 1.5.7 (best point per corpus):
 Canterbury 11/11 wins, -20.8%; Calgary 16/18, -12.8%;

@@ -17,6 +17,11 @@ see `corpora/README.md`) and `bench_scorecard.py` (project dimensions).
 (2,595,256 B) and -14.0% vs echo's own auto. Auto never selects it (the trial
 fails the time gate), so the Silesia row above is unaffected.
 
+`long` profile (opt-in, id 30) on samba: 3,815,774 B = **-2.0% vs zstd -22**
+(3,894,675 B) and -2.1% vs echo auto; nci -1.46%. It races PPM against a
+long-range CM and keeps the smaller payload, so it never loses to auto on
+size; the cost is +32 MiB RSS and a slower encode.
+
 ## Speed (64 KiB text / 400 KB text, medians)
 
 | | echo | zstd |

@@ -6093,4 +6093,21 @@ enwik8 8 MiB max 2,428,477 -> 2,421,369 (-0.29%), text
 inputs (53 -> 69 MiB on enwik8 max); LR matches extend only ~2.8
 bytes after seeding.  An intermediate prototype had claimed samba
 -2.10% / nci -1.46%; the final matrix (/tmp/lr_match/out/final.txt)
-does not reproduce it.
+Long-range profile `long` (id 30) - INTEGRATED (2026-12-12 20:45):
+the text-tuned CM with long-range knobs (2^21 match tables grown at
+1 MiB of history, 255-byte candidate verification, 128 MB rolling
+history) racing PPM-lite; the smaller payload wins and the header
+lanes field records the decoder (1 = CM, 2 = PPM), so it can never
+lose to the PPM candidate auto already uses.  Distinct from the
+rejected fifth-table variant above.  Full-file sizes: samba
+3,897,432 -> 3,815,774 (-2.10%, now 2.0% below zstd -22 at
+3,894,675), nci 1,882,203 -> 1,854,790 (-1.46%), ooffice -0.02%,
+enwik8 8 MB / 100 MB and enwik9 1 GB tie (at 1 GB the CM never
+overtook PPM).  Costs: encode Ir +0.72% at 1.18 MB, +27.2% on 64 KiB
+text (the PPM race), decode Ir +0.005%; VmHWM +32 MiB (samba
+105,404 -> 137,328 KiB).  Identity 400/400 for existing profiles
+(knobs default to the shipped constants), goldens unchanged (text
+41,978; enwik8 8 MB 2,115,606), make test green, valgrind clean.
+Session layer accepts id 30 (cm_profile + both header parsers),
+added at integration.  Lesson from the 1 GB run: more match
+capacity is not what closes the CM/PPM gap.

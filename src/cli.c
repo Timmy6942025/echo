@@ -18,6 +18,8 @@
 extern uint8_t *txt_encode_buf(const uint8_t *, size_t, size_t *);
 extern uint8_t *txt_encode_buf_limit(const uint8_t *, size_t, size_t *, size_t);
 extern uint8_t *txt_decode_buf(const uint8_t *, size_t, size_t *, size_t);
+extern uint8_t *txt_encode_buf_long(const uint8_t *, size_t, size_t *, size_t);
+extern uint8_t *txt_decode_buf_long(const uint8_t *, size_t, size_t *, size_t);
 extern EchoEncCont *txt_cont_begin(const uint8_t *, size_t, size_t, size_t *);
 extern uint8_t *txt_cont_finish(EchoEncCont *, const uint8_t *, size_t, size_t *, size_t);
 extern void txt_cont_abandon(EchoEncCont *);
@@ -1165,6 +1167,7 @@ int main(int argc, char **argv) {
             else if (strcmp(argv[4], "o5") == 0) profile = ECHO_PROFILE_O5;
             else if (strcmp(argv[4], "lzsf") == 0) profile = ECHO_PROFILE_LZSF;
             else if (strcmp(argv[4], "text") == 0) profile = ECHO_PROFILE_TEXT;
+            else if (strcmp(argv[4], "long") == 0) profile = ECHO_PROFILE_LONG;
             else if (strcmp(argv[4], "small") == 0) profile = ECHO_PROFILE_SMALL;
             else if (strcmp(argv[4], "adlz") == 0) profile = ECHO_PROFILE_ADLZ;
             else if (strcmp(argv[4], "fastx") == 0) profile = 14u;
@@ -1241,7 +1244,7 @@ int main(int argc, char **argv) {
             profile == 16u || profile == ECHO_PROFILE_ZFAST || profile == ECHO_PROFILE_ZF4 ||
             profile == ECHO_PROFILE_ZFCA ||
             profile == ECHO_PROFILE_O5 || profile == ECHO_PROFILE_AUTO ||
-            profile == ECHO_PROFILE_SMALL ||
+            profile == ECHO_PROFILE_SMALL || profile == ECHO_PROFILE_LONG ||
             profile == ECHO_PROFILE_AUTOFAST || profile == ECHO_PROFILE_LOCAL ||
             profile == ECHO_PROFILE_BLOCK || profile == ECHO_PROFILE_ZFBLK ||
             profile == ECHO_PROFILE_PPM);
@@ -1253,6 +1256,7 @@ int main(int argc, char **argv) {
             profile != ECHO_PROFILE_LZS && profile != ECHO_PROFILE_O5 &&
             profile != ECHO_PROFILE_LZSF &&
             profile != ECHO_PROFILE_TEXT &&
+            profile != ECHO_PROFILE_LONG &&
             profile != ECHO_PROFILE_SMALL &&
             profile != ECHO_PROFILE_ADLZ &&
             profile != ECHO_PROFILE_DELTA &&
@@ -1953,6 +1957,25 @@ int main(int argc, char **argv) {
             enc = echo_encode_numeric_auto(in, inlen, &enc_len, &lanes);
         } else if (profile == ECHO_PROFILE_TEXT) {
             enc = txt_encode_buf(in, inlen, &enc_len);
+        } else if (profile == ECHO_PROFILE_LONG) {
+            /* Long-range profile: PPM-lite and the long-range text CM
+             * race; the smaller payload wins and the header lanes field
+             * records which decoder to use (1 = long CM, 2 = PPM).  The
+             * CM is bounded by the PPM length: a completed bounded encode
+             * is byte-identical, and on abort PPM is provably smaller. */
+            if (inlen == 0) { enc = malloc(1); enc_len = 0; profile = ECHO_PROFILE_RAW; }
+            else {
+                Ppm *pp = ppm_new(PPM_LITE_ORDER, PPM_LITE_HASHBITS,
+                                  (size_t)PPM_LITE_POOL_MB << 20, 0);
+                if (!pp) { fprintf(stderr, "ppm init failed\n"); return 1; }
+                enc = ppm_encode(pp, in, inlen, &enc_len);
+                ppm_free(pp);
+                lanes = 2;
+                size_t cl = 0;
+                uint8_t *c = txt_encode_buf_long(in, inlen, &cl, enc_len);
+                if (c && cl < enc_len) { free(enc); enc = c; enc_len = cl; lanes = 1; }
+                else free(c);
+            }
         } else if (profile == ECHO_PROFILE_SMALL) {
             enc = sm_encode_buf(in, inlen, &enc_len);
         } else if (profile == ECHO_PROFILE_PPM) {
@@ -1974,7 +1997,7 @@ int main(int argc, char **argv) {
          * plain malloc'd enc buffer at this point; lanes stay 1. */
         if ((profile == ECHO_PROFILE_MAX || profile == ECHO_PROFILE_FAST ||
              profile == ECHO_PROFILE_LITE || profile == ECHO_PROFILE_TEXT ||
-             profile == ECHO_PROFILE_SMALL ||
+             profile == ECHO_PROFILE_SMALL || profile == ECHO_PROFILE_LONG ||
              profile == ECHO_PROFILE_BIN) && inlen < enc_len) {
             free(enc);
             enc = malloc(inlen ? inlen : 1);
@@ -2509,7 +2532,7 @@ int main(int argc, char **argv) {
             profile == ECHO_PROFILE_BYTE || profile == ECHO_PROFILE_LZ ||
             profile == ECHO_PROFILE_LZS || profile == ECHO_PROFILE_LZSF ||
             profile == ECHO_PROFILE_ADLZ || profile == ECHO_PROFILE_TEXT ||
-            profile == ECHO_PROFILE_SMALL ||
+            profile == ECHO_PROFILE_SMALL || profile == ECHO_PROFILE_LONG ||
             profile == ECHO_PROFILE_O5 ||
             profile == ECHO_PROFILE_LOCAL ||
             profile == 14u || profile == 15u || profile == 16u ||
@@ -2526,6 +2549,7 @@ int main(int argc, char **argv) {
             profile != ECHO_PROFILE_LZS && profile != ECHO_PROFILE_O5 &&
             profile != ECHO_PROFILE_LZSF &&
             profile != ECHO_PROFILE_TEXT &&
+            profile != ECHO_PROFILE_LONG &&
             profile != ECHO_PROFILE_SMALL &&
             profile != ECHO_PROFILE_ADLZ &&
             profile != ECHO_PROFILE_DELTA &&
@@ -2607,6 +2631,20 @@ int main(int argc, char **argv) {
                 fprintf(stderr, "local decode failed\n");
                 return 1;
             }
+        } else if (profile == ECHO_PROFILE_LONG) {
+            outlen = (size_t)orig;
+            if (lanes == 2) {
+                Ppm *pp = ppm_new(PPM_LITE_ORDER, PPM_LITE_HASHBITS,
+                                  (size_t)PPM_LITE_POOL_MB << 20, 0);
+                if (!pp) { fprintf(stderr, "ppm init failed\n"); return 1; }
+                out = ppm_decode(pp, in + hdr_len, inlen - hdr_len,
+                                 (size_t)orig, &outlen);
+                ppm_free(pp);
+            } else {
+                out = txt_decode_buf_long(in + hdr_len, inlen - hdr_len,
+                                          &outlen, outlen);
+            }
+            if (!out) { fprintf(stderr, "long decode failed\n"); return 1; }
         } else if (profile == ECHO_PROFILE_TEXT) {
             outlen = (size_t)orig;
             out = txt_decode_buf(in + hdr_len, inlen - hdr_len, &outlen, outlen);

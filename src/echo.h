@@ -180,6 +180,19 @@
  * (stride-2 sparse, 16-bit word, general run length) and a wider run
  * table.  Auto only selects it when it beats the current best encoding. */
 #define ECHO_PROFILE_BIN  25u
+/* Long-range text profile (opt-in, wire id 30): the text-tuned CM with
+ * larger match tables grown earlier, a longer rolling history and full
+ * candidate verification.  The payload is one of two sub-encodings chosen
+ * by the encoder and carried in the header's lanes field (1 = long CM,
+ * 2 = PPM-lite), so it never loses to the current auto choice on prose. */
+#define ECHO_PROFILE_LONG 30u
+/* Long-profile model knobs: 2^21 match entries (4 tables x 8 MB), grown
+ * at 1 MiB of history instead of 4 MiB, 255-byte candidate verification
+ * and a 128 MB rolling history (the shipped cap is 64 MB). */
+#define ECHO_LONG_MATCH_BITS 21
+#define ECHO_LONG_MATCH_GATE (1u << 20)
+#define ECHO_LONG_MATCH_VMAX 255
+#define ECHO_LONG_HIST_MAX ((size_t)2 * ECHO_HIST_MAX)
 
 /* Model indices for drop masks. */
 #define ECHO_M_RUN     (1u << 12)
@@ -302,6 +315,12 @@ typedef struct {
     uint32_t *match_tab_s;
     uint32_t match_mask;    /* current match-table mask (grows at the gate) */
     int match_bits;         /* current match-table bits */
+    /* Long-range profile knobs.  Defaults are the shipped constants, so
+     * every existing profile is byte-identical by construction. */
+    uint32_t match_target_bits;  /* table bits to grow to (default 18) */
+    uint32_t match_gate;         /* history length that triggers growth */
+    uint32_t match_vmax;         /* candidate verification cap */
+    size_t hist_max;             /* rolling history cap (default 64 MB) */
     /* Sparse match tables (nonzero cap[t] = probing map in match_map[t];
      * indices 0..3 = match_tab, match_tab2, match_tab3, match_tab_s). */
     void *match_map[4];

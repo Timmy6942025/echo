@@ -587,8 +587,22 @@ static void etable_resize(EchoEntryTable *t, int bits);
 int echo_predictor_set_profile(EchoPredictor *p, unsigned profile) {
     uint32_t mask;
     p->bin_mode = 0;
+    /* Long-range knobs: shipped constants unless the profile says
+     * otherwise.  Both endpoints negotiate the profile before coding, so
+     * the choice is deterministic without any wire field. */
+    p->match_target_bits = ECHO_MATCH_BITS_BIG;
+    p->match_gate = ECHO_MATCH_GATE;
+    p->match_vmax = ECHO_MATCH_VMAX;
+    p->hist_max = ECHO_HIST_MAX;
     switch (profile) {
     case ECHO_PROFILE_MAX:  mask = ECHO_DROP; break;
+    case ECHO_PROFILE_LONG:
+        mask = ECHO_DROP;
+        p->match_target_bits = ECHO_LONG_MATCH_BITS;
+        p->match_gate = ECHO_LONG_MATCH_GATE;
+        p->match_vmax = ECHO_LONG_MATCH_VMAX;
+        p->hist_max = ECHO_LONG_HIST_MAX;
+        break;
     case ECHO_PROFILE_FAST: mask = ECHO_DROP | ECHO_DROP_FAST; break;
     case ECHO_PROFILE_LITE: mask = ECHO_DROP | ECHO_DROP_LITE; break;
     case ECHO_PROFILE_BIN:
@@ -720,6 +734,10 @@ void echo_predictor_init(EchoPredictor *p) {
     if (!p->match_tab || !p->match_tab2 || !p->match_tab3 ||        !p->match_tab_s) abort();
     p->match_mask = ECHO_MATCH_SIZE - 1;
     p->match_bits = ECHO_MATCH_BITS;
+    p->match_target_bits = ECHO_MATCH_BITS_BIG;
+    p->match_gate = ECHO_MATCH_GATE;
+    p->match_vmax = ECHO_MATCH_VMAX;
+    p->hist_max = ECHO_HIST_MAX;
     p->match_pos = 0; p->match_len = 0; p->match_valid = 0; p->match_agree = 0;
     p->match_pos_s = 0; p->match_len_s = 0; p->match_valid_s = 0;
     p->match_agree_s = 0;
@@ -1560,10 +1578,10 @@ __attribute__((noinline)) void echo_predictor_push_byte(EchoPredictor *p, uint8_
     p->stream_digest = (p->stream_digest ^ (uint64_t)b) * 1099511628211ULL;
     if (p->hist_len == p->hist_cap) {
         size_t nc = p->hist_cap ? p->hist_cap * 2 : 65536;
-        if (nc > ECHO_HIST_MAX) nc = ECHO_HIST_MAX;
+        if (nc > p->hist_max) nc = p->hist_max;
         if (nc == p->hist_cap) {
-            memmove(p->hist, p->hist + ECHO_HIST_MAX / 2, ECHO_HIST_MAX / 2);
-            p->hist_len = ECHO_HIST_MAX / 2;
+            memmove(p->hist, p->hist + p->hist_max / 2, p->hist_max / 2);
+            p->hist_len = p->hist_max / 2;
             for (int t = 0; t < 4; t++) {
                 if (p->match_map[t]) { memset(p->match_map[t], 0, p->match_cap[t] * sizeof(EchoMatchSparseEntry)); p->match_nused[t] = 0; }
                 else memset(match_dense_ptr(p, t), 0, ((size_t)p->match_mask + 1) * sizeof(uint32_t));
@@ -1578,7 +1596,7 @@ __attribute__((noinline)) void echo_predictor_push_byte(EchoPredictor *p, uint8_
         }
     }
     p->hist[p->hist_len++] = b;
-    if (p->match_bits < ECHO_MATCH_BITS_BIG && p->hist_len >= ECHO_MATCH_GATE)
+    if (p->match_bits < (int)p->match_target_bits && p->hist_len >= p->match_gate)
         match_tables_grow(p);
 
     {
@@ -1737,7 +1755,7 @@ __attribute__((noinline)) void echo_predictor_push_byte(EchoPredictor *p, uint8_
                 uint32_t cand = cands[t] - 1;
                 if (cand >= p->hist_len) continue;
                 uint32_t ml = 0;
-                while (ml < ECHO_MATCH_VMAX && cand > ml &&
+                while (ml < p->match_vmax && cand > ml &&
                        p->hist[cand - 1 - ml] == p->hist[p->hist_len - 1 - ml])
                     ml++;
                 if (ml > best_len + ECHO_MATCH_MARGIN) { best_len = ml; best_pos = cand; }
@@ -1785,7 +1803,7 @@ __attribute__((noinline)) void echo_predictor_push_byte(EchoPredictor *p, uint8_
  * Inputs below the gate never call it: their output and memory use are
  * exactly the shipped ones. */
 static void match_tables_grow(EchoPredictor *p) {
-    uint32_t nsize = ECHO_MATCH_SIZE_BIG;
+    uint32_t nsize = 1u << p->match_target_bits;
     uint32_t nmask = nsize - 1;
     uint32_t *nt[4];
     /* Only small inputs use sparse maps; while any table is sparse this
@@ -1822,7 +1840,7 @@ static void match_tables_grow(EchoPredictor *p) {
         }
     }
     p->match_mask = nmask;
-    p->match_bits = ECHO_MATCH_BITS_BIG;
+    p->match_bits = (int)p->match_target_bits;
 }
 
 /* ------------------------------------------------------------------ */
@@ -2155,6 +2173,29 @@ uint8_t *txt_decode_buf(const uint8_t *src, size_t n, size_t *outlen, size_t wan
     EchoPredictor p;
     echo_predictor_init(&p);
     echo_predictor_set_profile(&p, ECHO_PROFILE_MAX);
+    uint8_t *r = echo_decode(src, n, outlen, &p, want);
+    echo_predictor_free(&p);
+    return r;
+}
+/* Long-range profile (wire id 30): the text-tuned model with the LONG
+ * knobs.  `limit` bounds the encode; a completed bounded encode is
+ * byte-identical to the unbounded one. */
+uint8_t *txt_encode_buf_long(const uint8_t *src, size_t n, size_t *outlen,
+                            size_t limit) {
+    echo_init_tables();
+    EchoPredictor p;
+    echo_predictor_init(&p);
+    echo_predictor_set_profile(&p, ECHO_PROFILE_LONG);
+    uint8_t *r = echo_encode_limit(src, n, outlen, &p, limit);
+    echo_predictor_free(&p);
+    return r;
+}
+uint8_t *txt_decode_buf_long(const uint8_t *src, size_t n, size_t *outlen,
+                            size_t want) {
+    echo_init_tables();
+    EchoPredictor p;
+    echo_predictor_init(&p);
+    echo_predictor_set_profile(&p, ECHO_PROFILE_LONG);
     uint8_t *r = echo_decode(src, n, outlen, &p, want);
     echo_predictor_free(&p);
     return r;
