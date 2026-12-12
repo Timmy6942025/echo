@@ -5899,3 +5899,14 @@ every profile roundtrips, deterministic.  Small-input VmHWM 512 B
 3,668 / 4 KiB 4,196 / 16 KiB 5,036 / 64 KiB 9,560 KiB (before:
 20,028 / 20,112 / 20,456 / 20,516); 1 MiB 23,868 (neutral).  The bin
 profile stays opt-in for a later window.
+PPM decode speed (2026-12-12 09:18, HELD for a wall-neutral variant):
+ppm_lite.c hot-path rewrite (527-line patch: bulk bit reader, local
+decode/renorm, generation-stamped exclusion tags, APM changes, lazy
+context slots).  1 MB enwik8 ppm decode Ir 1,000,252,289 ->
+946,600,103 (-5.36%), encode -1.01%; identity 286/286 streams and
+286/286 decoded outputs; valgrind clean.  CAVEAT: 1 MB decode user
+CPU got WORSE (0.707 -> 0.928 s median), the Ir win comes partly from
+removed prefetches; restoring one prefetch returns wall to ~0.80 s but
+costs 2.3% Ir under LTO (-3.08% final, below the gate).  Not
+integrated until wall is neutral too.  Patch
+/tmp/lab_ppmspeed/ppm_decode_speed.patch.
