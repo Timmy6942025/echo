@@ -21,6 +21,10 @@ Running experiments (results not in yet):
 - parallel auto trials (/tmp/lab_par): 2-4 threads, byte-identical gate
 - small-input RSS round 2 (/tmp/lab_mem2): byte-identical, on top of the
   pending memory patch; targets the 16-64 KiB auto peak (~20.8 MB)
+- CM decode speed (/tmp/lab_dec): byte-identical, Ir-gated (>= 5% text,
+  >= 2% binary), the last unattacked frontier
+- bin profile mitigation (/tmp/lab_bin2): remove the +12.9% RSS and 2x
+  encode-time cost of the bin trial before integration
 
 Closed since the last update (verdicts in SPEC.md):
 - small-input peak memory: RSS gate unachievable byte-identically; the
