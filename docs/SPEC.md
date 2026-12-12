@@ -5596,3 +5596,16 @@ built from a fresh clone of the public repo reproduces the shipped
 golden numbers exactly - text.txt auto 41,978 B and enwik8 8 MB auto
 2,115,606 B - both with exact roundtrips (non-PGO build; sizes are
 deterministic).
+CANDIDATE (2026-12-12, not launched): parallelize auto's independent
+trials across cores (each trial has its own predictor and buffer).
+Expected 2-3x encode speedup at byte-identical output, but peak RSS
+multiplies (PPM trial 26 MB + CM 6.5 MB per concurrent trial) - the
+exact dimension already lost.  Worth a brief only if the atime
+pruning does not already cut the cascade cost.
+esp32 port drift check (2026-12-12 01:27): esp32/build/source_hashes.txt
+records sha256 of echo.c/echo.h/proto.c/cli.c/tables.h; 4 of 5 now
+differ from src/ (only tables.h matches) after a day of changes.  The
+recorded esp32 build evidence therefore predates the current tree -
+the port needs a re-validation and a rebuilt ESP32-S3 profile before
+its numbers can be cited against this source.  The hash file is left
+untouched as evidence.
