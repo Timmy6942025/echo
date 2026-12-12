@@ -5787,3 +5787,11 @@ unchanged.  Independently re-verified here: patch applies (-p0),
 builds, text 41,978 and enwik8 8m 2,115,606 golden, 512/4096/65536
 B identical, 4 KiB text encode Ir 75,139,697 -> 49,396,103 (-34.3%).
 Zero-regression (output and decode unchanged, encode faster).
+CANDIDATE (2026-12-12 05:26, not launched): true long-range match
+engine.  The match-table sweep (18 -> 21 bits) is size-inert on every
+input, so samba's long-range gap is not hash capacity - the next
+mechanism would be a large rolling-hash dictionary with verification
+(e.g. 2^22 slots) feeding a dedicated match model, or tar-member-aware
+parsing.  Any memory growth must be input-size gated to protect the
+small-input RSS dimension.  Launch only after the sweep's final
+report.
