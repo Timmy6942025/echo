@@ -5671,3 +5671,15 @@ peak VmHWM 56,340 -> 63,584 KiB (+12.9%) and encode 30.9 -> 61.4 s
 Integration requires mitigation first (free the PPM trial buffer
 before the bin trial; cap the trial by input size), else it is a
 size-for-RSS/time trade, not zero-regression domination.
+PPM-lite v2 (2026-12-12 03:08, REJECTED as-is): order 7 + update
+exclusion + top-order maturity gate + 2^21 table / 16 MB pool.  Size
+claim independently reproduced: enwik8 8 MB ppm 2,115,606 ->
+2,071,091 B (-2.10%; lab harness 2,071,085), text -6.5%, json -3.8%,
+telemetry +0.3%, decode Ir +1.45%.  Two blockers: (1) WIRE BREAK -
+the patch changes profile 29's model with no version marker; a stream
+encoded by the shipped binary decodes to WRONG BYTES (silently, no
+error) under the patched decoder - verified with a 64 KiB alice
+stream; (2) memory - the PPM trial grows 24 -> 48 MB, worsening the
+RSS dimension that is already the one loss (and it dominates auto's
+small-input peak).  Revisit only as a NEW opt-in profile id with the
+memory cost solved.

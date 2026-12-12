@@ -15,7 +15,6 @@ independently re-verified on 2026-12-12 (ledger) except RSS.
 Running experiments (results not in yet):
 - enwik9 (1 GB) full-corpus verification vs zstd -22
 - ZF6 round 2 (/tmp/lab_zf6b): close the size gap at >=20 MB/s
-- PPM-lite v2 (/tmp/lab_ppm2): higher orders, escape/SSE refinements
 - auto encode time on small inputs (/tmp/lab_atime)
 - DNA-specialized model for nci (/tmp/lab_dna)
 - parallel auto trials (/tmp/lab_par): 2-4 threads, byte-identical gate
@@ -41,6 +40,10 @@ Closed since the last update (verdicts in SPEC.md):
 - binary/ooffice CM (`bin` profile): PASS on size (-14.0% ooffice,
   now below zstd -22) and byte-identity, but +12.9% peak RSS and ~2x
   encode time on executables - mitigation needed before integration
+  (valgrind clean on the profile-25+BCJ decode path)
+- PPM-lite v2: size win reproduced (-2.10% enwik8) but REJECTED as-is:
+  silent wire break on profile 29 (no version marker) and 24 -> 48 MB
+  PPM trial memory
 
 Pending integration (when the tree is free):
 1. small-input memory patch: /home/timmy/tmpbuild/lab_mem/echo-smallmem.patch
