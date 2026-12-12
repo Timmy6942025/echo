@@ -16,8 +16,6 @@ Running experiments (results not in yet):
 - enwik9 (1 GB) full-corpus verification vs zstd -22
 - small-input RSS round 2 (/tmp/lab_mem2): byte-identical, on top of the
   pending memory patch; targets the 16-64 KiB auto peak (~20.8 MB)
-- CM decode speed (/tmp/lab_dec): byte-identical, Ir-gated (>= 5% text,
-  >= 2% binary), the last unattacked frontier
 - bin profile mitigation (/tmp/lab_bin2): remove the +12.9% RSS and 2x
   encode-time cost of the bin trial before integration
 - match-table long-range sweep (/tmp/lab_match): samba's whole-file loss
@@ -65,6 +63,10 @@ Pending integration (when the tree is free):
 3. auto encode-time pruning: /tmp/lab_atime/prune.patch (-p0, cli.c only,
    verified zero-regression: golden sizes, identity, 4 KiB Ir -34.3%).
    Apply after 2 and regenerate if it conflicts.
+4. CM decode speed: /tmp/lab_dec/cm_decode_speed.patch (-p1, echo.c/h,
+   decode Ir -9%, encode Ir -5.8%, identity 250/250). Apply last;
+   re-run make pgo + golden streams (the noinline hints must prove
+   themselves under PGO).
 
 Known open items:
 - Final PGO rebuild is deferred while the budget experiment uses `./echo`.

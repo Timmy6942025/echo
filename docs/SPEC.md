@@ -5800,3 +5800,23 @@ dna profile = 1,534,112 B (roundtrip verified; standalone 1,527,778).
 Bookkeeping: the patch labels dna as profile 29, which COLLIDES with
 the shipped PPM-lite (29) - it would need a free id (30+) if ever
 revived, on top of the decode-speed gate.
+Correction to the long-range candidate (2026-12-12 05:33): the match
+sweep's flat sizes were an ARTIFACT - on samba auto selects the TEXT
+predictor (profile 12, echotxt.o) or PPM (29), so rebuilding only
+echo.o could not move them.  The sweep is being redone with the
+bit-width applied to both objects; "capacity is not the limiter" is
+retracted pending that result.
+
+CM decode speed (2026-12-12 05:32, INTEGRATION CANDIDATE): register-
+pressure and redundant-address work in the CM decode bit loop.
+Non-PGO LTO measurement, cachegrind Ir: decode 64 KiB text (max)
+299,776,954 -> 272,281,708 (-9.17%), 64 KiB ooffice 295,996,465 ->
+269,226,726 (-9.04%); encode Ir ALSO improves (-5.77% text, -5.81%
+binary); identity 250/250 + 156/156 extended profiles; valgrind
+clean; wall neutral within noise.  Key steps: noinline on the bit
+loop boundary functions, dense/sparse prefetch split, per-byte
+mixer/APM context bases, cached mixer weight-row pointer (-3.88%
+alone).  CAVEAT: the noinline hints were tuned on non-PGO and the
+ledger previously rejected a noinline variant on PGO/wall grounds,
+so make pgo + golden streams must be re-run at integration.
+Patch /tmp/lab_dec/cm_decode_speed.patch (md5 42465e2bf3a1c002...).
