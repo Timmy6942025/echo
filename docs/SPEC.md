@@ -5700,3 +5700,11 @@ text -0.13%, decode Ir -1.59%.  The shipped PGO binary measures
 19,976 KiB at 512 B, so absolute levels differ between PGO and
 non-PGO builds, but the delta direction and byte-identity hold -
 the integration candidate is confirmed.
+Samba localization (2026-12-12 03:30): split into 2 MB blocks, echo
+auto WINS samba per block (4,130,057 vs zstd -22 4,257,464 = -3.0%;
+vs -19 -131,465) even though the whole-file comparison loses +0.8%.
+The loss is therefore long-range matching across the tar (zstd -22
+exploits the full 21.6 MB window), not local modeling - and echo's
+match tables are hashed at 18 bits (growable), so most long-range
+positions are evicted on a file this size.  Lead for a match-table /
+long-range experiment, not a block-routing one.
