@@ -5844,3 +5844,11 @@ keeping the exact output: the trial is a second full CM encode
 only (auto untouched) - zero regression to every existing path and a
 -14% ooffice win for users who choose it - or leave it out.  Harden
 patch /tmp/lab_bin2/bin_profile_hardened.patch.
+Match-table whole-file check (2026-12-12 06:00): samba auto vs zstd
+-22 whole file: b18 +0.80% (exactly the documented loss), b19
+-0.03% (FLIPS to a win), b20 -0.49%, b21 -0.66%.  Peak RSS on samba:
+105.8 (b18) -> 111.1 (b19) -> 121.5 -> 137.7 MB; small inputs are
+unchanged (text64k 20.5 MB - the table only grows on large inputs,
+where echo already wins RSS vs zstd).  19 bits is the sweet spot if
+the sweep's max variants confirm no other regression - the change is
+one default (ECHO_MATCH_BITS_BIG 18 -> 19).
