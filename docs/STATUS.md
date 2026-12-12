@@ -1,4 +1,4 @@
-# Status (2026-12-12, 11:55 UTC)
+# Status (2026-12-12, 23:40 UTC)
 
 Shipped binary verified: golden streams match the ledger (text auto 41,978 B;
 enwik8 8 MB auto 2,115,606 B), `make test` 0 failures, Tear 10/10,
@@ -6,9 +6,10 @@ SOCKS5 20/20, session fuzz 45/45, header fuzz 1333 cases / 0 crashes,
 valgrind clean on the header path.
 
 enwik9 (1 GB) roundtrip on the shipped binary: PASS - e9.enc decodes to
-exactly enwik9 (1,000,000,000 B, 937.8 s, 1.07 MB/s) after the PPM
-stale-context-chain fix.  The desync at byte 437,389,461 was a real
-decoder bug, root-caused and fixed (details in SPEC.md).
+exactly enwik9 (1,000,000,000 B; 840.4 s, 1.19 MB/s after the PPM decode
+round-2 patch; 937.8 s before it) after the PPM stale-context-chain fix.
+The desync at byte 437,389,461 was a real decoder bug, root-caused and
+fixed (details in SPEC.md).
 
 Integrated 2026-12-12 08:50 (PGO rebuild): the two memory patches,
 auto encode-time pruning (4 KiB encode Ir -34%) and CM decode speed
@@ -33,13 +34,15 @@ profile) is now a win: 10,412 vs 12,232 KiB median. Every scorecard
 dimension was independently re-verified on 2026-12-12 (ledger).
 
 Open items being worked:
+- CM decode speed research (the ~100x gap vs zstd) - active push
 - esp32 port source drift: re-validation on hardware needed
 
 Closed since the last update (verdicts in SPEC.md):
 - CM decode Ir patch: INTEGRATED - decode Ir -4.75% (text auto) /
   -5.0% (enwik max), output byte-identical, Tear 10/10
-- long-range match table: REJECTED - -0.29% enwik8 max at best for
-  +16 MiB RSS (the earlier -2.1% samba claim did not reproduce)
+- long-range fifth match table: REJECTED - -0.29% enwik8 max at best
+  for +16 MiB RSS; the separately integrated `long` profile (2^21
+  tables, 128 MB history) is what delivers samba -2.1%
 - large-input RSS: INTEGRATED - size-profile VmHWM 21,064 -> 10,412 KiB
   (-50.6%, below zstd), identity 437/437, Ir -0.01% at the gate sample
 - PPM decode speed round 2: INTEGRATED - Ir -9.09%, user CPU -5.0%,
@@ -82,9 +85,10 @@ Closed since the last update (verdicts in SPEC.md):
   wire break (no header field for the table size)
 
 Known open items:
-- Silesia losses remain on nci (+19.2%), ooffice (+5.6%), samba (+0.8%).
+- Silesia losses remain on nci (+19.2%) and samba (+0.8%) under `auto`;
+  `bin` covers ooffice and `long` covers samba when opted in.
 - CM decode speed gap vs zstd is architectural (~100x); the fast tier is the
-  zstd-class point.
+  zstd-class point, and the decode-speed research is the active push.
 
 Recent fixes: PPM decoder stale context chain (enwik9 desync); session
 reset-desync (regression test in sessiontest 6k); decoder
