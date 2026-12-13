@@ -6193,6 +6193,11 @@ curve saturates at 128 MiB at this size (64 MiB: 204,612,390).  So
 measured.  vs the shipped 8 MB/h20 PPM (221,026,428) that is -8.3%,
 and vs zstd -22 (213,721,214) -5.2%.
 
+Final-binary scorecard (2026-12-13 06:12): bench_scorecard.py on the PGO
+binary carrying every 2026-12-12..13 integration: WINS 16, LOSSES 0,
+TIES 1 of 17 (determinism).  Size-profile peak RSS 10,244 vs
+12,092 KiB.
+
 Warm-up blocks for blocki - REJECTED (2026-12-13 04:30): implemented
 as an opt-in `blockiw:KB:GAIN:K` token with container v3 (each CM
 block stores min(K, decoded) raw prefix bytes and pushes them through
