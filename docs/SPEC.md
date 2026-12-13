@@ -6220,6 +6220,12 @@ h22 202.6 > h23 ~201.2-201.7 MB, still descending) is consistent,
 but the exact h23 value is not settled - re-measure in one
 uninterrupted sweep before relying on it.
 
+Context-size curve RESOLVED (2026-12-13 07:56): provenance-checked re-run
+(binary md5 69ba520e...) gives h23 = 201,222,168 B, matching the second
+observation and superseding the 201,708,482 outlier. Final curve at pool
+128: h21 204,849,634; h22 202,611,221; h23 201,222,168 (-0.69% h22->h23,
+still descending).
+
 Public-repo reproducibility (2026-12-13 07:18): a fresh clone of
 github.com/Timmy6942025/echo builds clean and passes its full test
 suite (0 failures) - the published source is self-consistent.
