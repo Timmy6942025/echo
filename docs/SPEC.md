@@ -6205,6 +6205,16 @@ decode costs +36% vs the shipped 8 MiB-pool PPM decode (840 s for the
 same 1 GB output) - the cache price of the 4x larger context table,
 documented as the profile's size/decode trade.
 
+Context-size curve at 1 GB, pool 128 MiB (2026-12-13 07:15): h21
+204,849,634; h22 202,611,221; h23 201,708,482 - still descending
+(-0.45% from h22 to h23), so `long`'s h22 is a documented follow-up
+point, not a proven optimum.  Each step costs another 64 MB of
+context table.
+
+Public-repo reproducibility (2026-12-13 07:18): a fresh clone of
+github.com/Timmy6942025/echo builds clean and passes its full test
+suite (0 failures) - the published source is self-consistent.
+
 Nightly Tear on the final binary (2026-12-13 06:20): 10/10 properties,
 20,990 assertions (1,000 cases each), 151 s.
 
