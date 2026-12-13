@@ -6234,6 +6234,11 @@ characterization: 70.9% of bytes are 69-column atom lines,
 H(b | col+linelen) = 0.547 bits, 10.7% of the file is matchable only
 beyond 1 MiB.
 
+nci profile generalization (2026-12-13 04:45): osdb auto 2,695,309
+vs nci 2,748,741 (+2.0%); sao auto 4,723,377 vs nci 4,875,688
+(+3.2%) - the column model is MDL/SDF-specific, not a general
+record model.  samba stays -4.5%; enwik8 +12.2%.
+
 Session wiring follow-up (2026-12-13 02:03): the new opt-in session
 test (sessiontest 8) caught that the ESP/2 header parsers still
 rejected id 31 (frame_length returned ECHO_ERR_PROFILE) - both
