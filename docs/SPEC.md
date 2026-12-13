@@ -6396,6 +6396,25 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    file 306,836 B on 1 MB input including frame+container overhead,
    roundtrip exact).  300 corrupted/truncated containers: 0 crashes.
    400 KB text: 42,947 B at 44 MB/s decode (auto 41,978).
-   Note: the CLI speed printout uses clock() (CPU time), so 4-thread
-   wall speedups must be measured externally (3.1x measured: 0.430 ->
-   0.139 s on 8 MB).
+   Note: the CLI speed printout used clock() (CPU time), which
+   understates 4-thread speedups; it now reports wall time
+   (CLOCK_MONOTONIC) - a reporting fix only, no output change.
+
+4. elzai encode is now BLOCK-PARALLEL (2026-12-13): worker pool over
+   blocks, capped so threads x block <= 8 MB of DP state (~256 MB).
+   8 MB enwik8 elzai:2048 encode: 225.8 s = 0.037 MB/s, 3.2x the
+   sequential 0.012 MB/s, stream byte-identical to the sequential
+   encoder (determinism across thread counts proven by cmp).
+
+5. elzaf - FAST-ENCODE elza (2026-12-13): second build of elza.c
+   (ELZA_DEPTH 128, ELZA_NICE 64, one DP pass) writing the SAME codec-3
+   stream (decode identical, no new codec id).  1 MB enwik8: 5.2 s and
+   310,222 B vs elzai's 18.3 s and 306,836 (+1.1% size, 3.5x faster);
+   8 MB elzaf:2048: 39.1 s = 0.215 MB/s at 2,523,564 B (+1.4% vs
+   elzai:2048's 2,488,066), 4T decode 51.2 MB/s.  Token `elzaf:KB`.
+   Net: encode is up to 18x faster than the original sequential
+   quality path (0.012 -> 0.215 MB/s), and the ratio cost is 1-2%.
+
+6. elza decode profile (for the record): 99 Ir/byte on 1 MB, D1 read
+   misses only 97,112 per MB - compute-bound in the range coder and
+   literal trees, no cache pathology.  No decode patch claimed.

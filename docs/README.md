@@ -40,6 +40,8 @@ make socks-test # SOCKS5 end-to-end cases
 ./echo enc INPUT OUT bin        # binary/executable CM (opt-in; below zstd -22 on ooffice)
 ./echo enc INPUT OUT long       # long-range CM for big text (opt-in; never worse than auto)
 ./echo enc INPUT OUT nci        # fixed-column records (opt-in; below zstd -22 on nci)
+./echo enc INPUT OUT elzai:1024 # LZ+CM fast-decode coder (codec 3 in the block container)
+./echo enc INPUT OUT elzaf:1024 # same stream, fast encode (+1-2% size)
 ./echo enc INPUT OUT fast       # reduced model set
 ./echo enc INPUT OUT numeric    # 16-bit sensor streams
 ./echo enc INPUT OUT zfast      # fast sequence+rANS codec

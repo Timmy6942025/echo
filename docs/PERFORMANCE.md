@@ -47,7 +47,8 @@ opt-in only.
 | parallel CM decode (blocki, 4 threads) | 2.21x at +1.2% size | - |
 | elza decode (single stream, enwik8 8 MB) | **24.1 MB/s at 2,363,346 B** | 84.7 MB/s at 2,365,824 B (zstd -19) |
 | elza decode (`elzai:1024`, 4 threads, 8 MB) | **59.5 MB/s at 2,566,125 B** | - |
-| elza encode | 0.01-0.07 MB/s (DP parse; the price of the ratio) | 1.3 MB/s (zstd -19) |
+| elza encode (`elzai`, 4 threads, 2 MB blocks, 8 MB) | 0.037 MB/s | 1.3 MB/s (zstd -19) |
+| elza encode (`elzaf`, fast variant) | **0.215 MB/s at +1.4% size** | 1.3 MB/s (zstd -19) |
 
 PPM-lite decode improved 2026-12-12 (round-2 hot-path rewrite): -9.09% Ir,
 -5.0% user CPU, -4.5% wall on 1 MB enwik8 (cachegrind arbiter); the full 1 GB

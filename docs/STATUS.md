@@ -66,6 +66,10 @@ Closed since the last update (verdicts in SPEC.md):
   84.7; the ratio end is now 3.5x from zstd's speed, not 100x),
   59.5 MB/s at 4 threads; no id or header change; old decoders reject
   codec 3 cleanly; 300 corrupt containers 0 crashes
+- elzai encode: block-parallel (8 MB in 225.8 s, 3.2x sequential,
+  stream-identical) + `elzaf:KB` fast-encode variant (same stream,
+  0.215 MB/s = 18x the original, +1.4% size); CLI timings now report
+  wall time instead of CPU time
 - PPM 3-4x decode: REJECTED - structural; the PPM-6 model itself is the
   cost (no hotspot above 53%)
 - CM decode Ir patch: INTEGRATED - decode Ir -4.75% (text auto) /

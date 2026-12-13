@@ -1,3 +1,4 @@
+#define _POSIX_C_SOURCE 200809L
 #include "echo.h"
 #include "proto.h"
 #include "session.h"
@@ -583,6 +584,50 @@ static uint8_t *blk_cm_encode(const uint8_t *in, size_t n, size_t *outlen,
     return r;
 }
 
+typedef struct {
+    const uint8_t *in;
+    size_t inlen;
+    uint32_t bsize, nblk;
+    BlkEnt *ent;
+    uint8_t **pay;
+    size_t next;
+    int fast;
+} ElzJob;
+
+/* Fast-encode elza build (same stream format; see Makefile elza_fast.o). */
+size_t elzaf_compress_bound(size_t n);
+size_t elzaf_encode(const uint8_t *src, size_t n, uint8_t *dst, size_t cap);
+
+static void *elz_enc_worker(void *arg) {
+    ElzJob *j = (ElzJob *)arg;
+    for (;;) {
+        size_t b = __atomic_fetch_add(&j->next, 1, __ATOMIC_RELAXED);
+        if (b >= j->nblk) break;
+        size_t off = b * (size_t)j->bsize;
+        if (off > j->inlen) break;
+        size_t n = j->inlen - off;
+        if (n > j->bsize) n = j->bsize;
+        size_t cap = j->fast ? elzaf_compress_bound(n) : elza_compress_bound(n);
+        uint8_t *c = malloc(cap ? cap : 1);
+        if (!c) abort();
+        size_t cl = j->fast ? elzaf_encode(j->in + off, n, c, cap)
+                            : elza_encode(j->in + off, n, c, cap);
+        if (!cl || cl > n) {
+            free(c);
+            c = malloc(n ? n : 1);
+            if (!c) abort();
+            if (n) memcpy(c, j->in + off, n);
+            cl = n;
+            j->ent[b].codec = BLK_CODEC_RAW;
+        } else {
+            j->ent[b].codec = BLK_CODEC_ELZA;
+        }
+        j->ent[b].enc_len = (uint32_t)cl;
+        j->pay[b] = c;
+    }
+    return NULL;
+}
+
 static uint8_t *block_encode(const uint8_t *in, size_t inlen, size_t *outlen,
                              unsigned bsize, unsigned gain, int indep, int force_elza) {
     if (bsize < 4096) bsize = 4096;
@@ -595,35 +640,34 @@ static uint8_t *block_encode(const uint8_t *in, size_t inlen, size_t *outlen,
     size_t total = 0;
 
     if (force_elza) {
-        /* elza blocks: self-contained per block (v2 container), so decode
-         * is fully parallel.  No analysis pass is needed - every block is
-         * elza, falling back to raw only if the coded block would not be
-         * smaller than the input. */
-        size_t off = 0;
+        /* elza blocks: self-contained per block (v2 container), so both
+         * encode and decode are fully parallel.  No analysis pass is
+         * needed - every block is elza, falling back to raw only if the
+         * coded block would not be smaller than the input.  Worker count
+         * is capped so threads x block <= 8 MB of DP state (~256 MB). */
+        int t = 1;
+        long ncpu = sysconf(_SC_NPROCESSORS_ONLN);
+        if (ncpu > 0) t = (int)ncpu;
+        if (t > 4) t = 4;
+        size_t cap_blocks = (8u << 20) / bsize;
+        if (cap_blocks < 1) cap_blocks = 1;
+        if ((size_t)t > cap_blocks) t = (int)cap_blocks;
+        if ((size_t)t > nblk) t = (int)(nblk ? nblk : 1);
+        ElzJob job = { in, inlen, bsize, (uint32_t)nblk, ent, pay, 0, force_elza == 2 };
+        if (t > 1) {
+            pthread_t th[4];
+            int nt = 0;
+            for (int i = 0; i < t; i++)
+                if (pthread_create(&th[i], NULL, elz_enc_worker, &job) == 0) nt++;
+            for (int i = 0; i < nt; i++) pthread_join(th[i], NULL);
+        } else {
+            elz_enc_worker(&job);
+        }
         for (size_t b = 0; b < nblk; b++) {
-            size_t n = inlen - off;
-            if (n > bsize) n = bsize;
-            size_t cap = elza_compress_bound(n);
-            uint8_t *c = malloc(cap ? cap : 1);
-            if (!c) abort();
-            size_t cl = elza_encode(in + off, n, c, cap);
-            if (!cl || cl > n) {
-                free(c);
-                c = malloc(n ? n : 1);
-                if (!c) abort();
-                if (n) memcpy(c, in + off, n);
-                cl = n;
-                ent[b].codec = BLK_CODEC_RAW;
-            } else {
-                ent[b].codec = BLK_CODEC_ELZA;
-            }
-            ent[b].enc_len = (uint32_t)cl;
-            pay[b] = c;
-            total += cl;
+            total += ent[b].enc_len;
             if (stats)
-                fprintf(stderr, "blk %zu raw=%zu elza=%zu pick=%u\n",
-                        b, n, cl, ent[b].codec);
-            off += n;
+                fprintf(stderr, "blk %zu elza=%zu pick=%u\n",
+                        b, ent[b].enc_len, ent[b].codec);
         }
         indep = 1;   /* v2 container: blocks independently decodable */
         goto assemble;
@@ -1187,6 +1231,12 @@ static unsigned auto_prune_mask(size_t inlen, int use_text, unsigned H) {
     return m;
 }
 
+static double now_s(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec + ts.tv_nsec * 1e-9;
+}
+
 int main(int argc, char **argv) {
     if (argc >= 4 && argc <= 5 && strcmp(argv[1], "enc") == 0) {
         unsigned profile = ECHO_PROFILE_AUTO, lanes = 1;
@@ -1237,6 +1287,15 @@ int main(int argc, char **argv) {
                 unsigned kb = 0;
                 if (opt[0] == ':' && sscanf(opt + 1, "%u", &kb) == 1 && kb)
                     zfb_bsize = kb * 1024u;
+            }
+            else if (strncmp(argv[4], "elzaf", 5) == 0) {
+                profile = ECHO_PROFILE_BLOCK;
+                blk_indep = 1;
+                blk_force = 2;
+                const char *opt = argv[4] + 5;
+                unsigned kb = 0;
+                if (opt[0] == ':' && sscanf(opt + 1, "%u", &kb) == 1 && kb)
+                    blk_bsize = kb * 1024u;
             }
             else if (strncmp(argv[4], "elzai", 5) == 0) {
                 profile = ECHO_PROFILE_BLOCK;
@@ -1329,7 +1388,7 @@ int main(int argc, char **argv) {
             fprintf(stderr, "unknown profile %u\n", profile);
             return 1;
         }
-        clock_t t0 = clock();
+        double t0 = now_s();
         size_t enc_len = 0;
         uint8_t *enc = NULL;
         /* LZ match finders reject tiny inputs; fall back to verbatim bytes. */
@@ -2085,7 +2144,7 @@ int main(int argc, char **argv) {
                 enc_len = inlen;
             }
         }
-        double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
+        double secs = now_s() - t0;
         uint8_t *out;
         size_t out_len;
         if (profile == ECHO_PROFILE_RAW) {
@@ -2186,7 +2245,7 @@ int main(int argc, char **argv) {
         EchoStreamEncoder enc;
         echo_stream_enc_init(&enc, prof, sync);
         EchoBuf out; echo_buf_init(&out);
-        clock_t t0 = clock();
+        double t0 = now_s();
         if (in.len == 0) {
             echo_stream_encode(&enc, (const uint8_t *)"", 0, &out);
         } else {
@@ -2196,7 +2255,7 @@ int main(int argc, char **argv) {
                 echo_stream_encode(&enc, in.data + off, m, &out);
             }
         }
-        double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
+        double secs = now_s() - t0;
         fwrite(out.data, 1, out.len, stdout);
         fprintf(stderr, "stream: %zu bytes in %u frames -> %zu bytes "
                 "(%.3f) time=%.3fs\n", in.len, enc.frames, out.len,
@@ -2221,7 +2280,7 @@ int main(int argc, char **argv) {
         EchoBuf out; echo_buf_init(&out);
         size_t off = 0;
         unsigned ok = 0, bad = 0;
-        clock_t t0 = clock();
+        double t0 = now_s();
         while (off < in.len) {
             size_t flen = 0;
             EchoStatus st = echo_frame_length(in.data + off, in.len - off, prof, &flen);
@@ -2231,7 +2290,7 @@ int main(int argc, char **argv) {
             if (st == ECHO_OK) ok++; else bad++;
             off += flen;
         }
-        double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
+        double secs = now_s() - t0;
         fwrite(out.data, 1, out.len, stdout);
         fprintf(stderr, "stream: %u frames ok, %u bad -> %zu bytes time=%.3fs\n",
                 ok, bad, out.len, secs);
@@ -2411,7 +2470,7 @@ int main(int argc, char **argv) {
         echo_session_enc_set_compact_hdr(&s, chdr);
         echo_session_enc_set_perframe(&s, smart);
         EchoBuf out; echo_buf_init(&out);
-        clock_t t0 = clock();
+        double t0 = now_s();
         if (in.len == 0) {
             echo_session_send(&s, 0, (const uint8_t *)"", 0, &out);
         } else {
@@ -2425,7 +2484,7 @@ int main(int argc, char **argv) {
             }
         }
         echo_session_enc_flush_parity(&s, &out);
-        double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
+        double secs = now_s() - t0;
         fwrite(out.data, 1, out.len, stdout);
         fprintf(stderr, "session: %zu bytes in %u frames / %d streams -> %zu "
                 "(%.3f) profile=%u fec=%u time=%.3fs\n",
@@ -2450,7 +2509,7 @@ int main(int argc, char **argv) {
         EchoBuf out; echo_buf_init(&out);
         size_t off = 0;
         unsigned ok = 0, bad = 0;
-        clock_t t0 = clock();
+        double t0 = now_s();
         while (off < in.len) {
             size_t flen = 0;
             EchoStatus st = echo_session_frame_length(in.data + off, in.len - off, &flen);
@@ -2462,7 +2521,7 @@ int main(int argc, char **argv) {
             if (fs != ECHO_OK && fs != ECHO_ERR_WAIT) bad++;
             off += flen;
         }
-        double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
+        double secs = now_s() - t0;
         fwrite(out.data, 1, out.len, stdout);
         fprintf(stderr, "session: %u frames ok, %u bad -> %zu bytes time=%.3fs\n",
                 ok, bad, out.len, secs);
@@ -2533,11 +2592,11 @@ int main(int argc, char **argv) {
                     return 1;
                 }
             }
-            clock_t t0 = clock();
+            double t0 = now_s();
             size_t outlen = (size_t)orig;
             uint8_t *out = malloc(outlen ? outlen : 1);
             if (outlen) memcpy(out, in + vn, outlen);
-            double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
+            double secs = now_s() - t0;
             write_file(argv[3], out, outlen);
             fprintf(stderr, "out=%zu time=%.3fs (%.2f MB/s)\n",
                     outlen, secs, outlen && secs ? outlen / secs / 1e6 : 0.0);
@@ -2623,7 +2682,7 @@ int main(int argc, char **argv) {
             fprintf(stderr, "unknown profile %u\n", profile);
             return 1;
         }
-        clock_t t0 = clock();
+        double t0 = now_s();
         size_t outlen;
         uint8_t *out;
         if (profile == ECHO_PROFILE_O5) {
@@ -2812,7 +2871,7 @@ int main(int argc, char **argv) {
                 return 1;
             }
         }
-        double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
+        double secs = now_s() - t0;
         write_file(argv[3], out, outlen);
         fprintf(stderr, "out=%zu time=%.3fs (%.2f MB/s)\n",
                 outlen, secs, outlen && secs ? outlen / secs / 1e6 : 0.0);

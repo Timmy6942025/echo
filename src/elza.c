@@ -59,7 +59,7 @@ typedef struct {
     uint64_t price;     /* cost in 1/16 bit units */
 } ElzEnc;
 
-extern uint16_t g_price0[2048];
+static uint16_t g_price0[2048];
 static inline uint32_t price_bit(uint16_t prob, int bit) {
     return g_price0[bit ? (2048 - prob) : prob];
 }
@@ -538,7 +538,7 @@ static void prices_build(const PriceMeter *pm, Prices *pr) {
 /* Encoder                                                             */
 /* ------------------------------------------------------------------ */
 
-uint16_t g_price0[2048];
+static uint16_t g_price0[2048];
 static void price_init(void) {
     static int done = 0;
     if (done) return;
