@@ -6161,7 +6161,10 @@ the long profile's PPM candidate now uses hashbits 22 (context table
 KiB).  100 MB enwik8 PPM 23,637,763 -> 23,305,371 (-1.41%), 200 MB
 enwik9 prefix 46,648,756 -> 46,074,084 (-1.23%); the 8 MB long stream
 2,115,412 -> 2,108,813 (exact roundtrip).  Combined with the pool, the
-long PPM candidate is -4.03% at 100 MB vs the old 8 MB/h20.
+long PPM candidate is -4.03% at 100 MB vs the old 8 MB/h20.  Same
+accepted intra-profile consequence as the pool change: h20 long PPM
+streams from earlier tonight do not decode on this binary (`long` is
+hours old and opt-in, with no external users).
 
 long profile PPM pool 8 -> 32 MB - INTEGRATED (2026-12-13 00:58):
 the long profile's PPM candidate now uses the measured saturation
