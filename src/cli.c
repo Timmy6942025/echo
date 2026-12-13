@@ -1966,7 +1966,7 @@ int main(int argc, char **argv) {
              * is byte-identical, and on abort PPM is provably smaller. */
             if (inlen == 0) { enc = malloc(1); enc_len = 0; profile = ECHO_PROFILE_RAW; }
             else {
-                Ppm *pp = ppm_new(PPM_LITE_ORDER, PPM_LITE_HASHBITS,
+                Ppm *pp = ppm_new(PPM_LITE_ORDER, ECHO_LONG_PPM_HASHBITS,
                                   (size_t)ECHO_LONG_PPM_POOL_MB << 20, 0);
                 if (!pp) { fprintf(stderr, "ppm init failed\n"); return 1; }
                 enc = ppm_encode(pp, in, inlen, &enc_len);
@@ -2636,7 +2636,7 @@ int main(int argc, char **argv) {
         } else if (profile == ECHO_PROFILE_LONG) {
             outlen = (size_t)orig;
             if (lanes == 2) {
-                Ppm *pp = ppm_new(PPM_LITE_ORDER, PPM_LITE_HASHBITS,
+                Ppm *pp = ppm_new(PPM_LITE_ORDER, ECHO_LONG_PPM_HASHBITS,
                                   (size_t)ECHO_LONG_PPM_POOL_MB << 20, 0);
                 if (!pp) { fprintf(stderr, "ppm init failed\n"); return 1; }
                 out = ppm_decode(pp, in + hdr_len, inlen - hdr_len,

@@ -207,6 +207,9 @@
 /* PPM pool for the long profile's PPM candidate: measured saturation is
  * 32 MB (p32 == p64 streams; -2.7% at 100 MB, -3.5% at 200 MB enwik9). */
 #define ECHO_LONG_PPM_POOL_MB 32
+/* Context slots for the long profile's PPM candidate: hashbits 22 adds
+ * -1.2..-1.4% over 20 at the same pool (the table grows 16 -> 64 MB). */
+#define ECHO_LONG_PPM_HASHBITS 22
 
 /* Wire profile id registry (the frame header carries 5 bits, 0..31):
  *   0 max      1 fast     2 lite     3 numeric  4 raw      5 auto
@@ -215,7 +218,8 @@
  *  18 varint  19 local   20 small   21 zfast  22 block   23 zfblk
  *  24 zf4     25 bin     26 stride  27 bcj    28 zfca    29 ppm
  *  30 long    31 nci (opt-in fixed-column record profile)
- * Keep this table current when adding a profile. */
+ * All 32 ids are now assigned: a new profile needs a 6-bit extension
+ * (or reuse of a retired id).  Keep this table current. */
 
 /* Model indices for drop masks. */
 #define ECHO_M_RUN     (1u << 12)
