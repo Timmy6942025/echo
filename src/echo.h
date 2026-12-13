@@ -186,6 +186,17 @@
  * by the encoder and carried in the header's lanes field (1 = long CM,
  * 2 = PPM-lite), so it never loses to the current auto choice on prose. */
 #define ECHO_PROFILE_LONG 30u
+/* Fixed-column record profile (opt-in, wire id 31): for line-oriented
+ * fixed-width records (Silesia nci).  M_POS4/M_SPARSE/M_WORD/M_RUN/M_IND
+ * are re-keyed to (previous line length, column, previous lines'
+ * same-column bytes) instead of their generic text contexts.  Everything
+ * else is the MAX model set.  Existing profiles never set nci_mode, so
+ * their contexts (and output) are unchanged. */
+#define ECHO_PROFILE_NCI  31u
+/* nci-profile table growth: the column/record-grammar contexts are opt-in,
+ * so the profile pays for ECHO_NCI_SCALE extra entry-table bits on top of
+ * the shipped size-gated geometry (see echo_predictor_set_profile). */
+#define ECHO_NCI_SCALE 4
 /* Long-profile model knobs: 2^21 match entries (4 tables x 8 MB), grown
  * at 1 MiB of history instead of 4 MiB, 255-byte candidate verification
  * and a 128 MB rolling history (the shipped cap is 64 MB). */
@@ -203,7 +214,7 @@
  *  12 text    13 adlz    14 fastx   15 inl    16 turbo   17 delta
  *  18 varint  19 local   20 small   21 zfast  22 block   23 zfblk
  *  24 zf4     25 bin     26 stride  27 bcj    28 zfca    29 ppm
- *  30 long    31 free (the last 5-bit id)
+ *  30 long    31 nci (opt-in fixed-column record profile)
  * Keep this table current when adding a profile. */
 
 /* Model indices for drop masks. */
@@ -309,9 +320,13 @@ typedef struct {
     EchoEntryTable et[ECHO_NENTRY];
     EchoFlatTable ft[ECHO_NFLAT];
     int32_t w[ECHO_MIXCTX][ECHO_NMODELS + 1];   /* +1 bias input */
-    uint8_t prev[16];
+    uint8_t prev[32];   /* 16 live bytes; the NEON prev move stores 16 at +1 */
     uint64_t hist8;
     uint64_t ctx_h[ECHO_NENTRY];   /* per-byte context hashes */
+    /* Entry-table indices for the next byte, computed by push_byte's
+     * prefetch loop and reused by the next begin_byte (table geometry is
+     * frozen once coding starts, so they cannot go stale mid-stream). */
+    size_t next_idx[ECHO_NENTRY];
 
     /* LZ match models */
     uint8_t *hist;
@@ -352,6 +367,12 @@ typedef struct {
     uint8_t ind_pred;
     uint8_t sparse_any;   /* any entry table in sparse mode (begin_byte dispatch) */
     uint8_t bin_mode;     /* binary profile: alignment-aware contexts */
+    /* nci profile: fixed-column record state.  nci_col is the column of
+     * the next byte; nci_cur/nci_prev/nci_prev2 hold the current and the
+     * two previous lines (nci_prev_len / nci_prev2_len bytes valid). */
+    uint8_t nci_mode;
+    uint32_t nci_col, nci_prev_len, nci_prev2_len;
+    uint8_t nci_cur[512], nci_prev[512], nci_prev2[512];
 
     EchoApm apm1;
     EchoApm apm2;
@@ -429,9 +450,9 @@ uint64_t echo_predictor_digest(const EchoPredictor *p);
 /* Phase 0: resolve the byte-context entries once per byte. */
 void echo_predictor_begin_byte(EchoPredictor *p);
 /* Phase 1: probability of bit=1 scaled by 65536. */
-uint16_t echo_predictor_predict(EchoPredictor *p, int j, uint8_t byte_so_far);
+uint16_t echo_predictor_predict(EchoPredictor *p, int j, uint8_t byte_so_far, int32_t *pmix_out);
 /* Phase 2: feed the actual bit (j = bit index 0..7). */
-void echo_predictor_update(EchoPredictor *p, int j, int x);
+void echo_predictor_update(EchoPredictor *p, int j, int x, int32_t pmix);
 /* Phase 2b: after the 8th update, commit the byte to the entry models. */
 void echo_predictor_end_byte(EchoPredictor *p, uint8_t b);
 /* Phase 3: after a full byte, advance byte history and match models. */

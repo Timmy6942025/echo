@@ -9,7 +9,7 @@
 
 /* CM predictor profiles (MAX/FAST/LITE); everything else on the wire is a
  * non-CM codec whose frames must not touch the shared CM model. */
-static int cm_profile(unsigned p) { return p <= ECHO_PROFILE_LITE || p == ECHO_PROFILE_BIN || p == ECHO_PROFILE_LONG; }
+static int cm_profile(unsigned p) { return p <= ECHO_PROFILE_LITE || p == ECHO_PROFILE_BIN || p == ECHO_PROFILE_LONG || p == ECHO_PROFILE_NCI; }
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */

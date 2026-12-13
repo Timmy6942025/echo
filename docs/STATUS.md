@@ -24,7 +24,9 @@ New explicit profile: `bin` (id 25) for executables - ooffice
 2,356,012 B, below zstd -22; auto never selects it.  A second one:
 `long` (id 30, opt-in long-range CM racing PPM) - samba 3,815,774 B
 (-2.0% vs zstd -22), nci -1.46%, never worse than auto by
-construction; costs +32 MiB RSS.
+construction; costs +32 MiB RSS.  And `nci` (id 31, fixed-column
+record contexts) - nci 1,614,070 B (-3.1% vs zstd -22), the first
+nci win; opt-in (enwik8 +12.2%).
 
 Current verified results vs zstd 1.5.7 (best point per corpus):
 Canterbury 11/11 wins, -20.8%; Calgary 16/18, -12.8%;
@@ -47,6 +49,10 @@ Closed since the last update (verdicts in SPEC.md):
   (-50.6%, below zstd), identity 437/437, Ir -0.01% at the gate sample
 - PPM decode speed round 2: INTEGRATED - Ir -9.09%, user CPU -5.0%,
   wall -4.5%, identity 286/286 streams + 286/286 outputs, valgrind clean
+- CM decode speed round 2: INTEGRATED - Ir -4.38% (text auto), -5.0%
+  cross-check (enwik max), output byte-identical
+- nci profile (id 31): INTEGRATED opt-in - nci 1,614,070 B (-3.1% vs
+  zstd -22), the first nci win; enwik8 +12.2% so opt-in only
 - state-symmetry audit: 7 findings FIXED (reset fresh-init contract,
   dirty predictor reuse after an aborted bounded encode, session BIN
   wiring, pecho LUT race, pecho profile truncation, match-grow guard);
@@ -86,7 +92,8 @@ Closed since the last update (verdicts in SPEC.md):
 
 Known open items:
 - Silesia losses remain on nci (+19.2%) and samba (+0.8%) under `auto`;
-  `bin` covers ooffice and `long` covers samba when opted in.
+  `bin` covers ooffice, `long` covers samba and `nci` covers nci when
+  opted in.
 - CM decode speed gap vs zstd is architectural (~100x); the fast tier is the
   zstd-class point, and the decode-speed research is the active push.
 

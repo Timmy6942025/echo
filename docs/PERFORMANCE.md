@@ -23,6 +23,11 @@ fails the time gate), so the Silesia row above is unaffected.
 against a long-range CM and keeps the smaller payload, so it never loses
 to auto on size; the cost is +32 MiB RSS and a slower encode.
 
+`nci` profile (opt-in, id 31) on nci: 1,614,070 B = **-3.1% vs zstd -22**
+(1,664,988 B) and -14.2% vs auto - the first nci win. Fixed-column record
+contexts for MDL/SDF data; also samba -4.5%, but enwik8 +12.2%, so it is
+opt-in only.
+
 ## Speed (64 KiB text / 400 KB text, medians)
 
 | | echo | zstd |

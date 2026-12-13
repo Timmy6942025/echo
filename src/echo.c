@@ -587,6 +587,7 @@ static void etable_resize(EchoEntryTable *t, int bits);
 int echo_predictor_set_profile(EchoPredictor *p, unsigned profile) {
     uint32_t mask;
     p->bin_mode = 0;
+    p->nci_mode = 0;
     /* Long-range knobs: shipped constants unless the profile says
      * otherwise.  Both endpoints negotiate the profile before coding, so
      * the choice is deterministic without any wire field. */
@@ -616,6 +617,31 @@ int echo_predictor_set_profile(EchoPredictor *p, unsigned profile) {
          * would collapse.  Profiles are negotiated before coding starts,
          * so resizing here is deterministic on both endpoints. */
         etable_resize(&p->et[M_RUN], 10);
+        break;
+    case ECHO_PROFILE_NCI:
+        /* Fixed-column record data (Silesia nci): MAX model set with the
+         * column/record contexts of push_byte, the long-range match knobs
+         * (cross-record repeats) and wider entry tables.  Opt-in only. */
+        mask = ECHO_DROP;
+        p->nci_mode = 1;
+        p->match_target_bits = ECHO_LONG_MATCH_BITS;
+        p->match_gate = ECHO_LONG_MATCH_GATE;
+        p->match_vmax = ECHO_LONG_MATCH_VMAX;
+        p->hist_max = ECHO_LONG_HIST_MAX;
+        if (p->pos == 0) {
+            etable_resize(&p->et[M_POS4], 16);
+            etable_resize(&p->et[M_SPARSE], 18);
+            etable_resize(&p->et[M_WORD], 18);
+            etable_resize(&p->et[M_RUN], 12);
+            /* Same geometry the size-gated policy would give at
+             * ECHO_NCI_SCALE extra bits (the profile owns the memory). */
+            for (int k = 0; k < ECHO_NENTRY; k++) {
+                if (k == M_RUN) continue;
+                int bits = entry_bits[k] + ECHO_NCI_SCALE;
+                if (bits > ECHO_SCALE_MAXBITS) bits = ECHO_SCALE_MAXBITS;
+                etable_resize(&p->et[k], bits);
+            }
+        }
         break;
     default: return -1;
     }
@@ -745,6 +771,11 @@ void echo_predictor_init(EchoPredictor *p) {
     p->word_hash = 0;
     p->run_zero = 0;
     p->bin_mode = 0;
+    p->nci_mode = 0;
+    p->nci_col = 0; p->nci_prev_len = 0; p->nci_prev2_len = 0;
+    memset(p->nci_cur, 0, sizeof(p->nci_cur));
+    memset(p->nci_prev, 0, sizeof(p->nci_prev));
+    memset(p->nci_prev2, 0, sizeof(p->nci_prev2));
     p->ind_tab = tbl_alloc(65536, 1);
     if (!p->ind_tab) abort();
     p->ind_pred = 0;
@@ -844,6 +875,11 @@ void echo_predictor_reset(EchoPredictor *p) {
     p->word_hash = 0;
     p->run_zero = 0;
     p->bin_mode = 0;
+    p->nci_mode = 0;
+    p->nci_col = 0; p->nci_prev_len = 0; p->nci_prev2_len = 0;
+    memset(p->nci_cur, 0, sizeof(p->nci_cur));
+    memset(p->nci_prev, 0, sizeof(p->nci_prev));
+    memset(p->nci_prev2, 0, sizeof(p->nci_prev2));
     memset(p->ind_tab, 0, 65536);
     p->ind_pred = 0;
     apm_fill(&p->apm1);
@@ -886,6 +922,12 @@ void echo_predictor_free(EchoPredictor *p) {
 __attribute__((always_inline)) void echo_predictor_begin_byte(EchoPredictor *p) {
     EchoBitState *bs = &p->bs;
     bs->pos3 = p->pos & 3;
+    if (p->pos == 0) {
+        /* First byte (fresh or reset predictor): push_byte has not run
+         * yet, so seed the indices begin_byte reuses afterwards. */
+        for (int k = 0; k < ECHO_NENTRY; k++)
+            p->next_idx[k] = etable_index(&p->et[k], p->ctx_h[k]);
+    }
     uint32_t dm = p->drop_mask | ECHO_DROP;
     if (dm == ECHO_DROP) {
         /* Fast path (MAX profile): only compile-time drops are inactive,
@@ -894,7 +936,7 @@ __attribute__((always_inline)) void echo_predictor_begin_byte(EchoPredictor *p) 
             for (int k = 0; k < ECHO_NENTRY; k++) {
                 if (ECHO_DROP & (1u << k)) { bs->eptr[k] = NULL; continue; }
                 uint64_t h = p->ctx_h[k];
-                size_t idx = etable_index(&p->et[k], h);
+                size_t idx = p->next_idx[k];
                 uint32_t fp = (uint32_t)(h >> 32) | 1u;
                 EchoEntry *e;
                 if (p->et[k].cap) {
@@ -909,7 +951,7 @@ __attribute__((always_inline)) void echo_predictor_begin_byte(EchoPredictor *p) 
             for (int k = 0; k < ECHO_NENTRY; k++) {
                 if (ECHO_DROP & (1u << k)) { bs->eptr[k] = NULL; continue; }
                 uint64_t h = p->ctx_h[k];
-                size_t idx = etable_index(&p->et[k], h);
+                size_t idx = p->next_idx[k];
                 EchoEntry *e = &p->et[k].e[idx];
                 uint32_t fp = (uint32_t)(h >> 32) | 1u;
                 if (e->chk != fp) entry_reset(e, fp);
@@ -920,7 +962,7 @@ __attribute__((always_inline)) void echo_predictor_begin_byte(EchoPredictor *p) 
         for (int k = 0; k < ECHO_NENTRY; k++) {
             if (dm & (1u << k)) { bs->eptr[k] = NULL; continue; }
             uint64_t h = p->ctx_h[k];
-            size_t idx = etable_index(&p->et[k], h);
+            size_t idx = p->next_idx[k];
             uint32_t fp = (uint32_t)(h >> 32) | 1u;
             EchoEntry *e;
             if (p->et[k].cap) {
@@ -935,7 +977,7 @@ __attribute__((always_inline)) void echo_predictor_begin_byte(EchoPredictor *p) 
         for (int k = 0; k < ECHO_NENTRY; k++) {
             if (dm & (1u << k)) { bs->eptr[k] = NULL; continue; }
             uint64_t h = p->ctx_h[k];
-            size_t idx = etable_index(&p->et[k], h);
+            size_t idx = p->next_idx[k];
             EchoEntry *e = &p->et[k].e[idx];
             uint32_t fp = (uint32_t)(h >> 32) | 1u;
             if (e->chk != fp) entry_reset(e, fp);
@@ -965,6 +1007,14 @@ __attribute__((always_inline)) void echo_predictor_begin_byte(EchoPredictor *p) 
     /* j-independent parts of the mixer/APM context indices (all shipped
      * layouts end their index with | j, so base | rest == the original). */
 #if ECHO_MIXCTX == 256 && ECHO_MIX_LAYOUT == 58
+    if (__builtin_expect(p->nci_mode, 0)) {
+        /* Column class: coordinate fields (0-9/10-19/20-29) vs the
+         * atom/bond token fields.  For 21-byte bond lines this separates
+         * atom1/atom2/type too. */
+        uint32_t c = p->nci_col;
+        uint32_t cc = c < 10 ? 0 : c < 20 ? 1 : c < 30 ? 2 : 3;
+        bs->mctx_b = (int)((bs->cls << 7) | (cc << 3));
+    } else
     bs->mctx_b = (int)((bs->cls << 7) | (bs->pos3 << 3));
 #elif ECHO_MIXCTX == 512 && ECHO_MIX_LAYOUT == 9
     bs->mctx_b = (int)(bs->mstate << 7);
@@ -972,6 +1022,11 @@ __attribute__((always_inline)) void echo_predictor_begin_byte(EchoPredictor *p) 
     bs->mctx_b = 0;
 #endif
 #if ECHO_APM1_CTX == 2
+    if (__builtin_expect(p->nci_mode, 0)) {
+        uint32_t c = p->nci_col;
+        uint32_t cc = c < 10 ? 0 : c < 20 ? 1 : c < 30 ? 2 : 3;
+        bs->c1_b = (int)(((p->prev[0] >> 2) << 5) | (cc << 3));
+    } else
     bs->c1_b = (int)(((p->prev[0] >> 2) << 5) | (bs->pos3 << 3));
 #elif ECHO_APM1_CTX == 15
     bs->c1_b = (int)((p->prev[0] >> 1) << 5);
@@ -993,7 +1048,7 @@ __attribute__((always_inline)) void echo_predictor_begin_byte(EchoPredictor *p) 
 #endif
 }
 
-__attribute__((always_inline)) uint16_t echo_predictor_predict(EchoPredictor *p, int j, uint8_t byte_so_far) {
+__attribute__((always_inline)) uint16_t echo_predictor_predict(EchoPredictor *p, int j, uint8_t byte_so_far, int32_t *pmix_out) {
     EchoBitState *bs = &p->bs;
     uint32_t dm = p->drop_mask | ECHO_DROP;
 
@@ -1219,7 +1274,7 @@ __attribute__((always_inline)) uint16_t echo_predictor_predict(EchoPredictor *p,
     int pr = echo_squash_lut[t + ECHO_LUT_OFFSET];
     if (pr < 1) pr = 1;
     if (pr > 4094) pr = 4094;
-    bs->p_mix12 = (uint16_t)pr;
+    *pmix_out = pr;   /* mixer probability, consumed by update */
 
     /* ---- Two-stage APM chain. */
 #if ECHO_APM1_CTX == 1
@@ -1272,6 +1327,10 @@ __attribute__((always_inline)) uint16_t echo_predictor_predict(EchoPredictor *p,
     int q = apm_pp(&p->apm1, c1, pr, &bs->a1_w, &bs->a1_row);
 #endif
     pr = (pr * (4 - ECHO_APM_BLEND1) + q * ECHO_APM_BLEND1) >> 2;
+#if ECHO_APM_BLEND1 < 4
+    /* pr,q <= 4094/4095: the blend is <= 4094, so the upper clamp below
+     * can never fire for this stage; only the lower one is live. */
+#endif
 
 #if ECHO_APM2_CTX == 0
     int c2 = (mstate << 3) | j;
@@ -1360,6 +1419,9 @@ __attribute__((always_inline)) uint16_t echo_predictor_predict(EchoPredictor *p,
     q = apm_pp(&p->apm2, c2, pr, &bs->a2_w, &bs->a2_row);
 #endif
     pr = (pr * (4 - ECHO_APM_BLEND2) + q * ECHO_APM_BLEND2) >> 2;
+#if ECHO_APM_BLEND2 >= 4
+    if (pr > 4094) pr = 4094;
+#endif
 
 #if ECHO_APM3_BLEND > 0
 #if ECHO_APM3_CTX == 1
@@ -1376,7 +1438,9 @@ __attribute__((always_inline)) uint16_t echo_predictor_predict(EchoPredictor *p,
 #endif
 
     if (pr < 1) pr = 1;
+#if ECHO_APM_BLEND2 >= 4 || ECHO_APM3_BLEND >= 4
     if (pr > 4094) pr = 4094;
+#endif
     return (uint16_t)((pr << 4) | (pr >> 8));
 }
 
@@ -1466,7 +1530,7 @@ static inline void entry_update_byte(EchoPredictor *p, uint8_t byte) {
 #endif
 }
 
-__attribute__((always_inline)) void echo_predictor_update(EchoPredictor *p, int j, int x) {
+__attribute__((always_inline)) void echo_predictor_update(EchoPredictor *p, int j, int x, int32_t pmix) {
     EchoBitState *bs = &p->bs;
     uint32_t dm = p->drop_mask | ECHO_DROP;
     int32_t target = x ? (int32_t)ECHO_P_MAX : 0;
@@ -1503,7 +1567,7 @@ __attribute__((always_inline)) void echo_predictor_update(EchoPredictor *p, int 
     }
 #endif
 
-    int32_t err = (x << 12) - (int32_t)bs->p_mix12;
+    int32_t err = (x << 12) - pmix;
     int32_t *wr = bs->wrow;
 #if ECHO_NEON
     if (ECHO_DROP || !dm) {  /* compile-time-dropped models have st==0 */
@@ -1551,7 +1615,13 @@ __attribute__((always_inline)) void echo_predictor_update(EchoPredictor *p, int 
         if (wr[k] > ECHO_WCLAMP) wr[k] = ECHO_WCLAMP;
         if (wr[k] < -ECHO_WCLAMP) wr[k] = -ECHO_WCLAMP;
     }
+#if ECHO_MIX_SHIFT >= 6
+    /* (err * 256) >> (SHIFT+2) == err >> (SHIFT-6) for arithmetic shift;
+     * exact for every int32 err. */
+    int32_t db = err >> (ECHO_MIX_SHIFT - 6);
+#else
     int64_t db = ((int64_t)err * 256) >> (ECHO_MIX_SHIFT + 2);
+#endif
     wr[ECHO_NMODELS] += (int32_t)db;
     if (wr[ECHO_NMODELS] > ECHO_WCLAMP) wr[ECHO_NMODELS] = ECHO_WCLAMP;
     if (wr[ECHO_NMODELS] < -ECHO_WCLAMP) wr[ECHO_NMODELS] = -ECHO_WCLAMP;
@@ -1604,9 +1674,28 @@ __attribute__((noinline)) void echo_predictor_push_byte(EchoPredictor *p, uint8_
         p->ind_tab[ih] = b;
     }
     p->hist8 = (p->hist8 << 8) | b;
+#if ECHO_NEON
+    vst1q_u8(&p->prev[1], vld1q_u8(&p->prev[0]));   /* 15-byte move, 16-byte op */
+#else
     memmove(&p->prev[1], &p->prev[0], 15);
+#endif
     p->prev[0] = b;
     p->pos++;
+    if (__builtin_expect(p->nci_mode, 0)) {
+        if (b == '\n') {
+            uint32_t L = p->nci_col < (uint32_t)sizeof(p->nci_prev)
+                             ? p->nci_col : (uint32_t)sizeof(p->nci_prev);
+            memcpy(p->nci_prev2, p->nci_prev, p->nci_prev_len);
+            p->nci_prev2_len = p->nci_prev_len;
+            memcpy(p->nci_prev, p->nci_cur, L);
+            p->nci_prev_len = L;
+            p->nci_col = 0;
+        } else {
+            if (p->nci_col < (uint32_t)sizeof(p->nci_cur))
+                p->nci_cur[p->nci_col] = b;
+            p->nci_col++;
+        }
+    }
     uint64_t pairh;
     {
         pairh = hash1(((uint64_t)p->prev[1] << 8) | p->prev[0]);
@@ -1684,12 +1773,34 @@ __attribute__((noinline)) void echo_predictor_push_byte(EchoPredictor *p, uint8_
                                    ((uint64_t)p->prev[3] << 16) |
                                    ((uint64_t)p->prev[4] << 8) | p->prev[5]);
     }
+    if (__builtin_expect(p->nci_mode, 0)) {
+        /* Fixed-column record contexts: column of the next byte keyed by
+         * the previous line's length (line type), plus the previous
+         * lines' bytes at / before the same column (record grammar). */
+        uint32_t col = p->nci_col > 255 ? 255 : p->nci_col;
+        uint32_t type = p->nci_prev_len > 255 ? 255 : p->nci_prev_len;
+        uint32_t pc  = col < p->nci_prev_len ? p->nci_prev[col] : 0;
+        uint32_t pc1 = (col > 0 && col - 1 < p->nci_prev_len) ? p->nci_prev[col - 1] : 0;
+        uint32_t p2  = col < p->nci_prev2_len ? p->nci_prev2[col] : 0;
+        uint64_t base = ((uint64_t)type << 40) | ((uint64_t)col << 32);
+        p->ctx_h[M_POS4]   = hash1(base | 0x11);
+        p->ctx_h[M_SPARSE] = hash1(base | ((uint64_t)pc << 8) | 0x22);
+        p->ctx_h[M_WORD]   = hash1(base | ((uint64_t)pc << 16) |
+                                   ((uint64_t)pc1 << 8) | p->prev[0]);
+        p->ctx_h[M_RUN]    = hash1(base | ((uint64_t)pc << 24) |
+                                   ((uint64_t)pc1 << 16) |
+                                   ((uint64_t)p->prev[0] << 8) | p->prev[1]);
+        p->ctx_h[M_IND]    = hash1(base | ((uint64_t)pc << 24) |
+                                   ((uint64_t)p->prev[0] << 16) |
+                                   ((uint64_t)p->prev[1] << 8) | p2);
+    }
 
     /* Next byte's contexts are already known: prefetch those cache lines so
      * the following begin_byte's random loads hit L1. */
     if (__builtin_expect(p->sparse_any, 0)) {
         for (int k = 0; k < ECHO_NENTRY; k++) {
             size_t idx = etable_index(&p->et[k], p->ctx_h[k]);
+            p->next_idx[k] = idx;
             if (p->et[k].cap) {
                 EchoSparseEntry *mp = (EchoSparseEntry *)p->et[k].map;
                 __builtin_prefetch(&mp[(idx * 2654435761u) & (p->et[k].cap - 1)], 0, 1);
@@ -1700,6 +1811,7 @@ __attribute__((noinline)) void echo_predictor_push_byte(EchoPredictor *p, uint8_
     } else {
         for (int k = 0; k < ECHO_NENTRY; k++) {
             size_t idx = etable_index(&p->et[k], p->ctx_h[k]);
+            p->next_idx[k] = idx;
             __builtin_prefetch(&p->et[k].e[idx], 0, 1);
         }
     }
@@ -1956,7 +2068,7 @@ void echo_dec_init(EchoDecoder *d, const uint8_t *data, size_t len) {
     for (int i = 0; i < 32; i++) d->code = (d->code << 1) | echo_br_bit(&d->br);
 }
 
-__attribute__((noinline)) int echo_dec_bit(EchoDecoder *d, uint16_t p1_int) {
+__attribute__((always_inline)) inline int echo_dec_bit(EchoDecoder *d, uint16_t p1_int) {
     uint64_t range = (uint64_t)(d->high - d->low) + 1;
     uint32_t split = (uint32_t)(d->low + ((range * (65536u - p1_int)) >> 16));
     int bit;
@@ -1995,9 +2107,10 @@ __attribute__((noinline)) static void encode_byte(EchoEncoder *e, EchoPredictor 
     echo_predictor_begin_byte(p);
     for (int j = 0; j < 8; j++) {
         int x = (b >> (7 - j)) & 1;
-        uint16_t prob = echo_predictor_predict(p, j, cur);
+        int32_t pmix;
+        uint16_t prob = echo_predictor_predict(p, j, cur, &pmix);
         echo_enc_bit(e, prob, x);
-        echo_predictor_update(p, j, x);
+        echo_predictor_update(p, j, x, pmix);
         cur = (uint8_t)((cur << 1) | x);
     }
     entry_update_byte(p, b);
@@ -2005,19 +2118,19 @@ __attribute__((noinline)) static void encode_byte(EchoEncoder *e, EchoPredictor 
 }
 
 __attribute__((noinline)) static uint8_t decode_byte(EchoDecoder *d, EchoPredictor *p) {
-    uint8_t cur = 0, out = 0;
+    uint8_t cur = 0;
     echo_predictor_begin_byte(p);
 #pragma GCC unroll 8
     for (int j = 0; j < 8; j++) {
-        uint16_t prob = echo_predictor_predict(p, j, cur);
+        int32_t pmix;
+        uint16_t prob = echo_predictor_predict(p, j, cur, &pmix);
         int x = echo_dec_bit(d, prob);
-        echo_predictor_update(p, j, x);
+        echo_predictor_update(p, j, x, pmix);
         cur = (uint8_t)((cur << 1) | x);
-        out = (uint8_t)((out << 1) | x);
     }
-    entry_update_byte(p, out);
-    echo_predictor_push_byte(p, out);
-    return out;
+    entry_update_byte(p, cur);
+    echo_predictor_push_byte(p, cur);
+    return cur;
 }
 
 uint8_t *echo_encode(const uint8_t *in, size_t inlen, size_t *outlen,

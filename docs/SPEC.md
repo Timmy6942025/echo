@@ -6158,3 +6158,34 @@ wins there, exact roundtrip).  Auto goldens unchanged (41,978 /
 exact.  NOTE: lanes=2 long streams produced before this change (8 MB
 pool) do not decode on the new binary - accepted for an opt-in
 profile introduced hours earlier.  make pgo exit 0, make test exit 0.
+
+CM decode speed round 2 - INTEGRATED (2026-12-13 01:20): 21-hunk
+byte-identical patch to echo.c/echo.h (lab /tmp/lab_dspeed,
+REPORT.md): range decoder inlined into the bit loop, provably dead
+APM upper clamps removed, bias-weight update in shift form,
+begin_byte reuses the entry indices push_byte already computed
+(next_idx), mixer probability passed to update directly, prev[]
+moved with one NEON load/store, duplicate decode accumulator
+dropped.  Text auto decode Ir 1,640,446,674 -> 1,568,644,601
+(-4.38%) on the shipped-style build; decoded output identical; 24
+profile/file roundtrips 0 failures; old->new cross-decode exact;
+goldens 41,978 / 2,115,606; make test green.  The lab's map: per-bit
+cost is distributed (no line above 7%), SIMD across models is
+already exploited and further gather vectorisation measured +26%
+(rejected), 4-way unroll +5.3% (rejected); the model-drop frontier
+(O5..O10: -7.2% Ir at +0.01% size on 400 KB text) is documented for
+a possible speed profile.
+
+nci profile (id 31) - INTEGRATED (2026-12-13 01:20): fixed-column
+record contexts for MDL/SDF chemical data.  M_POS4/M_SPARSE/M_WORD/
+M_RUN/M_IND re-key to (previous line length, column, previous lines'
+same-column bytes) when nci_mode is set; column-class mixer/APM1
+contexts; long-range match knobs; +4 entry-table bits.  nci
+1,614,070 B = -12.96% vs long, -14.24% vs auto, -3.06% vs zstd -22
+(the first nci win).  Also samba 3,720,755 (-4.5% vs auto) but
+enwik8 8 MB 2,373,739 (+12.2%) - opt-in only.  0.31 MB/s, VmHWM
+188/190 MB.  Existing profiles byte-identical (200/200 + goldens),
+make test green, valgrind clean, full nci roundtrip exact.  The
+characterization: 70.9% of bytes are 69-column atom lines,
+H(b | col+linelen) = 0.547 bits, 10.7% of the file is matchable only
+beyond 1 MiB.

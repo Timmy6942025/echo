@@ -1168,6 +1168,7 @@ int main(int argc, char **argv) {
             else if (strcmp(argv[4], "lzsf") == 0) profile = ECHO_PROFILE_LZSF;
             else if (strcmp(argv[4], "text") == 0) profile = ECHO_PROFILE_TEXT;
             else if (strcmp(argv[4], "long") == 0) profile = ECHO_PROFILE_LONG;
+            else if (strcmp(argv[4], "nci") == 0) profile = ECHO_PROFILE_NCI;
             else if (strcmp(argv[4], "small") == 0) profile = ECHO_PROFILE_SMALL;
             else if (strcmp(argv[4], "adlz") == 0) profile = ECHO_PROFILE_ADLZ;
             else if (strcmp(argv[4], "fastx") == 0) profile = 14u;
@@ -1998,6 +1999,7 @@ int main(int argc, char **argv) {
         if ((profile == ECHO_PROFILE_MAX || profile == ECHO_PROFILE_FAST ||
              profile == ECHO_PROFILE_LITE || profile == ECHO_PROFILE_TEXT ||
              profile == ECHO_PROFILE_SMALL || profile == ECHO_PROFILE_LONG ||
+             profile == ECHO_PROFILE_NCI ||
              profile == ECHO_PROFILE_BIN) && inlen < enc_len) {
             free(enc);
             enc = malloc(inlen ? inlen : 1);
