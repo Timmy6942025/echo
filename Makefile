@@ -180,6 +180,10 @@ pgo: pgo-clean
 	./echo dec /tmp/echo_pgo_ppm1.bin /tmp/echo_pgo_ppm1.out >/dev/null 2>&1 || true
 	./echo enc /tmp/text2m.bin /tmp/echo_pgo_ppm2.bin ppm >/dev/null 2>&1 || true
 	./echo dec /tmp/echo_pgo_ppm2.bin /tmp/echo_pgo_ppm2.out >/dev/null 2>&1 || true
+	./echo enc text.txt /tmp/echo_pgo_elza1.bin elzaf:1024 >/dev/null 2>&1 || true
+	./echo dec /tmp/echo_pgo_elza1.bin /tmp/echo_pgo_elza1.out 4 >/dev/null 2>&1 || true
+	./echo enc csv.txt /tmp/echo_pgo_elza2.bin elzaf:512 >/dev/null 2>&1 || true
+	./echo dec /tmp/echo_pgo_elza2.bin /tmp/echo_pgo_elza2.out 4 >/dev/null 2>&1 || true
 	$(MAKE) clean
 	$(MAKE) PGOFLAGS="-fprofile-use -fprofile-correction"
 
