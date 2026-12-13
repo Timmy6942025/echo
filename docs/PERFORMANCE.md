@@ -19,7 +19,7 @@ fails the time gate), so the Silesia row above is unaffected.
 
 `long` profile (opt-in, id 30) on samba: 3,815,774 B = **-2.0% vs zstd -22**
 (3,894,675 B) and -2.1% vs echo auto; nci -1.46%; enwik8 100 MB
-23,637,763 B = **-6.5% vs zstd -22** (-2.66% vs auto). It races PPM
+23,218,632 B = **-8.1% vs zstd -22** (-4.4% vs auto). It races PPM
 against a long-range CM and keeps the smaller payload, so it never loses
 to auto on size; the cost is +32 MiB RSS and a slower encode.
 
