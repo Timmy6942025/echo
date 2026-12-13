@@ -37,6 +37,8 @@ dimension was independently re-verified on 2026-12-12 (ledger).
 
 Open items being worked:
 - CM decode speed research (the ~100x gap vs zstd) - active push
+- `long` PPM hashbits 22 is in the source; the PGO rebuild is deferred
+  until the 1 GB verifications using `./echo` complete
 - esp32 port source drift: re-validation on hardware needed
 
 Closed since the last update (verdicts in SPEC.md):
