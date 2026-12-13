@@ -834,6 +834,24 @@ int main(void) {
         printf("opt-in profiles (bin, long, nci) in ESP/2 session, v2+v3: exact\n");
     }
 
+    /* 9. reset must equal a fresh init (geometry contract): a profile that
+     * resized a table (BIN grows M_RUN) must not leak that size across a
+     * reset, or a session that loses a frame can silently desync. */
+    {
+        EchoPredictor a, b;
+        echo_predictor_init(&a);
+        echo_predictor_init(&b);
+        echo_predictor_set_profile(&a, ECHO_PROFILE_BIN);
+        CHECK(a.et[12].bits > b.et[12].bits, "BIN widened M_RUN before reset");
+        echo_predictor_reset(&a);
+        echo_predictor_set_profile(&a, ECHO_PROFILE_MAX);
+        CHECK(a.et[12].bits == b.et[12].bits && a.et[12].mask == b.et[12].mask,
+              "reset restores fresh table geometry");
+        echo_predictor_free(&a);
+        echo_predictor_free(&b);
+        printf("reset geometry: fresh-init contract holds\n");
+    }
+
     printf(fails ? "%d FAILURE(S)\n" : "session tests passed\n", fails);
     return fails ? 1 : 0;
 }
