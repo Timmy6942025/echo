@@ -38,13 +38,14 @@ profile) is now a win: 10,412 vs 12,232 KiB median. Every scorecard
 dimension was independently re-verified on 2026-12-12 (ledger).
 
 Open items being worked:
-- CM decode speed frontier push ACTIVE (2026-12-13): deep-engineering
-  mandate with authority to restructure - targets >= 10 MB/s decode at
-  zstd -22-class size, else a measured impossibility frontier; 3x CM
-  decode at <= 1% size loss; block-parallel + pruning combined; profile
-  id policy decided with data.  Existing profiles must stay byte-identical.
-  The current map is in SPEC.md (per-bit cost is structural, Ir cuts and
-  parallel blocks are the measured levers)
+- CM decode speed frontier push COMPLETE (2026-12-13): 10 MB/s at
+  zstd -22-class size is proven unreachable (structural per-byte cost);
+  3x CM decode at <= 1% size loss is a boundary result (2.55x at
+  +0.57%); blocki is at the host's parallel capacity.  A real pruned
+  12-model predictor (-11.5% decode Ir) was measured and REJECTED for
+  integration (binary +8.1%, text dominated by PPM).  Full numbers in
+  SPEC.md; lab artifacts in /home/timmy/tmpbuild/frontier/.  No id
+  policy change made (header-extension proposal documented).
 - esp32 port source drift: re-validation on hardware needed
 
 Closed since the last update (verdicts in SPEC.md):

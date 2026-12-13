@@ -6311,3 +6311,52 @@ published tree), but I1 misses 107,762 -> 1,627 (-98.5%), D1
 unchanged, decoded output identical.  Kept for the I-cache win at no
 instruction cost.  Goldens exact (41,978 / 2,115,606), make test
 green.
+
+Decode-speed frontier push (2026-12-13, deep lab in /tmp/lab_frontier;
+full report /home/timmy/tmpbuild/frontier/REPORT.md - spot-checked by
+me: guarded patch leaves default builds byte-identical, pruned sizes
+and the binary regression reproduced exactly):
+
+1. Target "10 MB/s decode at <= zstd -22 size" is NOT REACHABLE -
+   measured frontier, enwik8 8 MB: zstd -22 2,365,824 B @ 84.7 MB/s;
+   PPM 2,115,606 @ 1.23 MB/s; PPM 8x1MB blocks 4-way 2,335,654 @
+   ~2.3 MB/s; blocki CM 5.15 MB @ 1.05; blocki pruned 5.05 MB @ 1.32;
+   zfast (smallest at >=10 MB/s) 3,196,672 = 1.35x zstd -22 @ 76.6.
+   Cost per byte: PPM 923 Ir, 18-model CM 3,853, 12-model 3,411 -
+   the 10 MB/s budget is a few hundred Ir/byte even at 4 IPC.
+   Granting every measured lever (<=3x parallel, 1.15x prune) to the
+   best at-bar stream still gives <=3.7 MB/s.  The gap is structural:
+   bit-level CM/PPM cannot reach zstd-class speed at zstd-class size.
+
+2. "3x CM decode at <=1% size loss": boundary, not cleanly met.  Best
+   at <=1%: 2.55x at +0.57% (pruned 12-model, 16 MB blocks, 64 MB
+   enwik8, 4T; ~2.96x vs the shipped 18-model MAX by extrapolation).
+   Clean 3x+ costs ~5% size (3.41x at +4.9%, 2 MB blocks).
+
+3. blocki maximum: swept block x threads on 16/32 MB.  Best 2.53x at
+   1 MB blocks (2.47-2.50x at 2 MB); 16 MB blocks only 1.71x on 32 MB.
+   Four independent decoder PROCESSES cap at 2.26x on this host, so
+   blocki is already at/above the machine's parallel capacity.  Size
+   penalty grows as blocks shrink (+8.6% at 1 MB, +7.0% at 2 MB,
+   +1.5% at 8 MB vs single MAX) - a user knob trade, not a default
+   change.
+
+4. Pruned 12-model predictor (real compile-time model set, not the
+   drop mask; guarded `ECHO_PRUNE`, default builds unchanged): decode
+   Ir 4,040.3M -> 3,575.7M = -11.5% on 1 MB enwik8 (drop mask alone
+   -6.07%), D1 misses -7.8%.  Sizes: text 42,003 (+0.06% vs auto,
+   -0.83% vs MAX); enwik8 8 MB 2,384,941 (-1.79% vs MAX); binary.bin
+   132,188 vs MAX 122,246 = +8.1%.  REJECTED for integration: on text
+   PPM is both smaller and faster (auto 41,978 @ 1.23 MB/s vs pruned
+   @ ~0.49), and binary is exactly where CM runs (auto = max there) -
+   so it regresses the only niche CM serves.  Kept as a lab result;
+   decode wall 2.13 s vs MAX 2.52 s on 1 MB enwik8 reproduced.
+
+5. Id policy (documented, no change made): all 32 5-bit ids assigned.
+   Preferred extension for a future speed profile: a flag bit in the
+   header length field (bits 28-56 are provably unused given the 2^28
+   decoder cap; old decoders reject as "bad frame length" before
+   allocating).  A blocki container v3 (version byte + model-set byte)
+   would also need no id.  Retiring `inl` (15) is the least-damaging
+   id reuse (no test/bench coverage), but strictly worse than the
+   header extension.
