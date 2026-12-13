@@ -12,6 +12,7 @@ Measured on a Raspberry Pi 4B (Cortex-A72, 4 cores). Full tables in [PERFORMANCE
 |---|---|---|---|
 | enwik8 (100 MB) `auto` | **24,283,695 B** | 25,272,471 B (-22) | 3.9% smaller |
 | enwik8 8 MB slice `auto` | **2,115,606 B** | 2,365,824 B (-22) | 10.6% smaller |
+| enwik9 1 GB `long` | **202,611,221 B** | 213,721,214 B (-22) | 5.2% smaller |
 | Canterbury (11 files), best point | wins 11/11 | | 20.8% smaller aggregate |
 | Calgary (18 files), best point | wins 16/18 | | 12.8% smaller aggregate |
 | Silesia (12 files), best point | wins 9/12 | | 8.7% smaller aggregate |

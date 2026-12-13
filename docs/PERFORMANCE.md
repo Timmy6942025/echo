@@ -12,6 +12,7 @@ see `corpora/README.md`) and `bench_scorecard.py` (project dimensions).
 | Calgary (18 files) | 16/18 | **-12.8%** (loses obj1 +265, obj2 +1,520 B) |
 | Silesia (12 files) | 9/12 | **-8.7%** aggregate; losses nci +19.2%, ooffice +5.6%, samba +0.8% |
 | enwik8 (100 MB) | 1/1 | **-3.9% smaller** than zstd -22 (24,283,695 vs 25,272,471 B; PPM-lite auto) |
+| enwik9 (1 GB), `long` | 1/1 | **-5.2% vs zstd -22** (202,611,221 vs 213,721,214 B; auto 221,026,428) |
 
 `bin` profile (opt-in, id 25) on ooffice: 2,356,012 B = **-9.2% vs zstd -22**
 (2,595,256 B) and -14.0% vs echo's own auto. Auto never selects it (the trial

@@ -9,7 +9,9 @@ enwik9 (1 GB) roundtrip on the shipped binary: PASS - e9.enc decodes to
 exactly enwik9 (1,000,000,000 B; 840.4 s, 1.19 MB/s after the PPM decode
 round-2 patch; 937.8 s before it) after the PPM stale-context-chain fix.
 The desync at byte 437,389,461 was a real decoder bug, root-caused and
-fixed (details in SPEC.md).
+fixed (details in SPEC.md).  Size: with `long` (128 MiB pool, h22)
+enwik9 is 202,611,221 B = -5.2% vs zstd -22 (213,721,214) and -8.3% vs
+the shipped PPM (221,026,428) - the first enwik9 win.
 
 Integrated 2026-12-12 08:50 (PGO rebuild): the two memory patches,
 auto encode-time pruning (4 KiB encode Ir -34%) and CM decode speed

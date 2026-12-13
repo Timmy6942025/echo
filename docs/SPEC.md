@@ -6198,6 +6198,9 @@ binary carrying every 2026-12-12..13 integration: WINS 16, LOSSES 0,
 TIES 1 of 17 (determinism).  Size-profile peak RSS 10,244 vs
 12,092 KiB.
 
+Nightly Tear on the final binary (2026-12-13 06:20): 10/10 properties,
+20,990 assertions (1,000 cases each), 151 s.
+
 Warm-up blocks for blocki - REJECTED (2026-12-13 04:30): implemented
 as an opt-in `blockiw:KB:GAIN:K` token with container v3 (each CM
 block stores min(K, decoded) raw prefix bytes and pushes them through
