@@ -6198,6 +6198,13 @@ binary carrying every 2026-12-12..13 integration: WINS 16, LOSSES 0,
 TIES 1 of 17 (determinism).  Size-profile peak RSS 10,244 vs
 12,092 KiB.
 
+Shipped-path 1 GB verification - PASS (2026-12-13 06:41): `long` at
+128 MiB/h22 encodes enwik9 to 202,611,221 B and decodes byte-exactly
+(E9-LONG128-OK); encode 4,932 s, decode 1,139 s (0.88 MB/s).  The
+decode costs +36% vs the shipped 8 MiB-pool PPM decode (840 s for the
+same 1 GB output) - the cache price of the 4x larger context table,
+documented as the profile's size/decode trade.
+
 Nightly Tear on the final binary (2026-12-13 06:20): 10/10 properties,
 20,990 assertions (1,000 cases each), 151 s.
 
