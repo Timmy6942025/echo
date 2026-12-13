@@ -6211,6 +6211,15 @@ Context-size curve at 1 GB, pool 128 MiB (2026-12-13 07:15): h21
 point, not a proven optimum.  Each step costs another 64 MB of
 context table.
 
+Context-size curve CAVEAT (2026-12-13 07:28): the h23 point was
+observed twice from restarted shells with different values
+(201,708,482 and 201,222,168; the latter overwrote the output file
+and is the row in results.tsv), and the sweep's rows were written
+across several shell restarts.  The curve's DIRECTION (h21 204.8 >
+h22 202.6 > h23 ~201.2-201.7 MB, still descending) is consistent,
+but the exact h23 value is not settled - re-measure in one
+uninterrupted sweep before relying on it.
+
 Public-repo reproducibility (2026-12-13 07:18): a fresh clone of
 github.com/Timmy6942025/echo builds clean and passes its full test
 suite (0 failures) - the published source is self-consistent.
