@@ -22,7 +22,10 @@ fails the time gate), so the Silesia row above is unaffected.
 (3,894,675 B) and -2.1% vs echo auto; nci -1.46%; enwik8 100 MB
 23,218,632 B = **-8.1% vs zstd -22** (-4.4% vs auto). It races PPM
 against a long-range CM and keeps the smaller payload, so it never loses
-to auto on size; the cost is +32 MiB RSS and a slower encode.
+to auto on size. Costs at large inputs: up to ~220 MB more table memory
+than the shipped PPM (128 MiB pool + 64 MB contexts + 32 MiB match
+tables, demand-paged - 2.9 MB peak at 512 B), a slower encode, and a
+slower 1 GB decode (1,139 vs 840 s).
 
 `nci` profile (opt-in, id 31) on nci: 1,614,070 B = **-3.1% vs zstd -22**
 (1,664,988 B) and -14.2% vs auto - the first nci win. Fixed-column record
