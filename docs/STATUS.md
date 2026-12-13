@@ -1,4 +1,4 @@
-# Status (2026-12-12, 23:40 UTC)
+# Status (2026-12-13, 07:15 UTC)
 
 Shipped binary verified: golden streams match the ledger (text auto 41,978 B;
 enwik8 8 MB auto 2,115,606 B), `make test` 0 failures, Tear 10/10,
@@ -26,7 +26,7 @@ New explicit profile: `bin` (id 25) for executables - ooffice
 2,356,012 B, below zstd -22; auto never selects it.  A second one:
 `long` (id 30, opt-in long-range CM racing PPM) - samba 3,815,774 B
 (-2.0% vs zstd -22), nci -1.46%, never worse than auto by
-construction; costs +32 MiB RSS.  And `nci` (id 31, fixed-column
+construction; table memory at large inputs (see PERFORMANCE).  And `nci` (id 31, fixed-column
 record contexts) - nci 1,614,070 B (-3.1% vs zstd -22), the first
 nci win; opt-in (enwik8 +12.2%).
 
@@ -38,10 +38,9 @@ profile) is now a win: 10,412 vs 12,232 KiB median. Every scorecard
 dimension was independently re-verified on 2026-12-12 (ledger).
 
 Open items being worked:
-- CM decode speed research (the ~100x gap vs zstd) - active push
-- `long` PPM pool 128 MiB / hashbits 22 is in the source; the PGO
-  rebuild is deferred until the 1 GB verification using `./echo`
-  completes
+- CM decode speed research (the ~100x gap vs zstd) - standing push; the
+  current map is in SPEC.md (per-bit cost is structural, Ir cuts and
+  parallel blocks are the measured levers)
 - esp32 port source drift: re-validation on hardware needed
 
 Closed since the last update (verdicts in SPEC.md):
@@ -65,8 +64,9 @@ Closed since the last update (verdicts in SPEC.md):
 - enwik9 roundtrip desync: FIXED - the PPM decoder pre-resolved its
   context chain with stale cached pointers; the shipped binary now
   roundtrips the full 1 GB stream
-- enwik9 size: +3.4% vs zstd -22 at 1 GB (221,026,428 vs 213,721,214 B) -
-  long-range duplication limit; enwik8 remains the headline
+- enwik9 size vs zstd: first closed at +3.4% (221,026,428 vs 213,721,214 B -
+  the long-range duplication limit), then flipped to a WIN with `long`'s
+  128 MiB/h22 PPM candidate: 202,611,221 B = -5.2%, roundtrip exact
 - small-input peak memory: integrated (RSS 20.0 -> 3.7 MB at 512 B)
 - CM decode speed: integrated (decode Ir -9.17%, encode -5.8%)
 - small-input RSS round 2: integrated (16 KiB 5.3 MB, 64 KiB 9.9 MB)
