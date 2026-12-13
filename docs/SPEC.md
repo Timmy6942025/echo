@@ -6148,6 +6148,13 @@ scale-dependent: 8 MB enwik8 -0.009% (2,115,606 -> 2,115,412), 200 MB
 -3.46%.  At 32 MB the pool no longer evicts, so more memory buys
 nothing; RSS impact at large inputs is ~0 (input dominates).
 
+PPM hashbits on enwik9 (2026-12-13 03:20): at pool 32 MB,
+hashbits 22 gives 46,074,084 B on the 200 MB prefix vs 46,648,756
+at hashbits 20 = -1.23% (combined with the pool gain, -4.65% vs the
+shipped 8 MB/h20 48,320,648).  Cost: the context table grows 16 ->
+64 MB.  At 1 GB this projects ~210.8 MB, clearly below zstd -22
+(213,721,214).
+
 long profile PPM pool 8 -> 32 MB - INTEGRATED (2026-12-13 00:58):
 the long profile's PPM candidate now uses the measured saturation
 pool (p32 == p64).  100 MB enwik8: long 24,283,695 -> 23,637,763
