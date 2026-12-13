@@ -6180,6 +6180,18 @@ evicts and this is a lower bound.  `long` carries the constants
 rejected - an old decoder would silently mis-decode it, while `long`
 already owns its stream format.
 
+Warm-up blocks for blocki - REJECTED (2026-12-13 04:30): implemented
+as an opt-in `blockiw:KB:GAIN:K` token with container v3 (each CM
+block stores min(K, decoded) raw prefix bytes and pushes them through
+the model update-only, mirroring encode_byte's per-bit sequence
+exactly, before decoding).  Pareto-dominated by plain blocki at every
+K: the raw prefix costs more stream bytes than the model warm-up
+saves, and the warm-up costs almost as much CPU as decoding the same
+bytes.  No K reached the target (~2.2x speed at <= 2% size penalty on
+8 MB enwik8).  v1/v2 streams are untouched and blocki stays
+byte-identical.  Patch and report kept in /home/timmy/tmpbuild/
+(warmup_blocks.patch, warmup_blocks_REPORT.md).
+
 long profile PPM pool 8 -> 32 MB - INTEGRATED (2026-12-13 00:58):
 the long profile's PPM candidate now uses the measured saturation
 pool (p32 == p64).  100 MB enwik8: long 24,283,695 -> 23,637,763
