@@ -70,6 +70,11 @@ Closed since the last update (verdicts in SPEC.md):
   stream-identical) + `elzaf:KB` fast-encode variant (same stream,
   0.215 MB/s = 18x the original, +1.4% size); CLI timings now report
   wall time instead of CPU time
+- elza PGO training: INTEGRATED - the profile was trained without elza,
+  so its hot code compiled as cold (PGO binary ran 52% more Ir than a
+  plain -O3 build).  With elza in the training set: decode Ir 103.9M ->
+  80.9M (-22%), wall 0.069 -> 0.0605 s (-12%), now level with the best
+  plain build.
 - PPM 3-4x decode: REJECTED - structural; the PPM-6 model itself is the
   cost (no hotspot above 53%)
 - CM decode Ir patch: INTEGRATED - decode Ir -4.75% (text auto) /
