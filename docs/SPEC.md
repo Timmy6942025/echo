@@ -6147,3 +6147,14 @@ p32 and p64 streams on the 200 MB enwik9 prefix are byte-identical
 scale-dependent: 8 MB enwik8 -0.009% (2,115,606 -> 2,115,412), 200 MB
 -3.46%.  At 32 MB the pool no longer evicts, so more memory buys
 nothing; RSS impact at large inputs is ~0 (input dominates).
+
+long profile PPM pool 8 -> 32 MB - INTEGRATED (2026-12-13 00:58):
+the long profile's PPM candidate now uses the measured saturation
+pool (p32 == p64).  100 MB enwik8: long 24,283,695 -> 23,637,763
+(-2.66%, now 6.5% below zstd -22 at 25,272,471); 8 MB enwik8
+2,115,606 -> 2,115,412; samba unchanged at 3,815,774 (the CM still
+wins there, exact roundtrip).  Auto goldens unchanged (41,978 /
+2,115,606): the constant is used only by profile 30.  100 MB roundtrip
+exact.  NOTE: lanes=2 long streams produced before this change (8 MB
+pool) do not decode on the new binary - accepted for an opt-in
+profile introduced hours earlier.  make pgo exit 0, make test exit 0.
