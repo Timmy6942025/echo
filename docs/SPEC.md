@@ -6418,3 +6418,10 @@ sources preserved in /home/timmy/tmpbuild/innov/):
 6. elza decode profile (for the record): 99 Ir/byte on 1 MB, D1 read
    misses only 97,112 per MB - compute-bound in the range coder and
    literal trees, no cache pathology.  No decode patch claimed.
+
+7. Scale check, 100 MB enwik8 (2026-12-13): elzaf:2048 -> 29,978,175 B
+   at 55.4 MB/s 4T decode (encode 556 s, roundtrip exact) vs zstd -19/-22
+   26,944,227 at ~85 MB/s.  So +11.3% size at 100 MB - the 8 MB
+   zstd-class result does not fully scale: block independence and the
+   shallow fast parse cost more on 100 MB.  Single-stream at 100 MB not
+   measured (encode cost); PPM auto is 24,283,695 (-9.9%) at 1.2 MB/s.
