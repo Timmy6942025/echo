@@ -6186,6 +6186,13 @@ zstd -22's 213,721,214).  The pool fills near 450 MB at this size, so
 even 128 MiB is not saturated; `long` now uses 128 MiB and its
 shipped-path 1 GB verification runs at this geometry.
 
+PPM pool saturation at 1 GB (2026-12-13 05:45): pool 128 and 256 MiB
+give the SAME enwik9 size (202,611,221 B) with hashbits 22 - the
+curve saturates at 128 MiB at this size (64 MiB: 204,612,390).  So
+`long`'s 128 MiB is the saturation point at 1 GB, not merely the best
+measured.  vs the shipped 8 MB/h20 PPM (221,026,428) that is -8.3%,
+and vs zstd -22 (213,721,214) -5.2%.
+
 Warm-up blocks for blocki - REJECTED (2026-12-13 04:30): implemented
 as an opt-in `blockiw:KB:GAIN:K` token with container v3 (each CM
 block stores min(K, decoded) raw prefix bytes and pushes them through
