@@ -38,6 +38,11 @@ profile) is now a win: 10,412 vs 12,232 KiB median. Every scorecard
 dimension was independently re-verified on 2026-12-12 (ledger).
 
 Open items being worked:
+- Structural decode innovation push ACTIVE (2026-12-13): after the
+  frontier map, the user asked to innovate at the structural level.
+  Targets: PPM decode 3-4x faster (923 Ir/byte measured) and a new
+  fast-coder point >= 8 MB/s at <= zstd -19 size (the ladder has a
+  10x hole between 1.1 and 11.8 MB/s).  Lab /tmp/lab_innov.
 - CM decode speed frontier push COMPLETE (2026-12-13): 10 MB/s at
   zstd -22-class size is proven unreachable (structural per-byte cost);
   3x CM decode at <= 1% size loss is a boundary result (2.55x at
