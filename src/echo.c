@@ -130,6 +130,21 @@ static inline uint64_t hash1(uint64_t k) {
     return k;
 }
 
+/* Little-endian 64-bit window of the previous-byte ring: prev[0] is the
+ * newest byte, so the low N bytes of this load are exactly the N-byte
+ * context prev[N-1]..prev[0]. */
+static inline uint64_t prev_window(const uint8_t *prev) {
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    uint64_t v;
+    memcpy(&v, prev, sizeof(v));
+    return v;
+#else
+    uint64_t v = 0;
+    for (int i = 7; i >= 0; i--) v = (v << 8) | prev[i];
+    return v;
+#endif
+}
+
 static inline uint32_t len_bucket(uint32_t ml) {
     if (ml < 16) return ml;
     if (ml < 32) return 16 + ((ml - 16) >> 2);   /* 16..19 */
@@ -1048,9 +1063,8 @@ __attribute__((always_inline)) void echo_predictor_begin_byte(EchoPredictor *p) 
 #endif
 }
 
-__attribute__((always_inline)) uint16_t echo_predictor_predict(EchoPredictor *p, int j, uint8_t byte_so_far, int32_t *pmix_out) {
+__attribute__((always_inline)) uint16_t echo_predictor_predict(EchoPredictor *p, int j, uint8_t byte_so_far, int32_t *pmix_out, uint32_t dm) {
     EchoBitState *bs = &p->bs;
-    uint32_t dm = p->drop_mask | ECHO_DROP;
 
     /* ---- Byte-context models: one cache line holds all 8 bit positions. */
     if (dm == ECHO_DROP) {
@@ -1077,10 +1091,10 @@ __attribute__((always_inline)) uint16_t echo_predictor_predict(EchoPredictor *p,
 
     /* ---- Per-bit models. */
     uint8_t prefix = byte_so_far;
-    uint64_t key[ECHO_NFLAT] = {0};
-    key[0] = (uint64_t)j;                                   /* order 0 */
-    key[1] = ((uint64_t)j << 8) | p->prev[0];               /* order 1 */
-    key[2] = ((uint64_t)j << 8) | prefix;                   /* prefix  */
+    uint32_t key[ECHO_NFLAT] = {0};
+    key[0] = (uint32_t)j;                                   /* order 0 */
+    key[1] = ((uint32_t)j << 8) | p->prev[0];               /* order 1 */
+    key[2] = ((uint32_t)j << 8) | prefix;                   /* prefix  */
 
     int pbA = (bs->mbA >> (7 - j)) & 1;
     uint32_t lbA = bs->lbA, agA = 0;
@@ -1095,7 +1109,7 @@ __attribute__((always_inline)) uint16_t echo_predictor_predict(EchoPredictor *p,
         if (agA > 7) agA = 7;
     }
 #endif
-    key[3] = ((uint64_t)j << 9) | (agA << 6) | ((uint64_t)lbA << 1) | (uint64_t)pbA;
+    key[3] = ((uint32_t)j << 9) | (agA << 6) | (lbA << 1) | (uint32_t)pbA;
 
     int pbB = (bs->mbB >> (7 - j)) & 1;
     uint32_t lbB = bs->lbB, agB = 0;
@@ -1110,7 +1124,7 @@ __attribute__((always_inline)) uint16_t echo_predictor_predict(EchoPredictor *p,
         if (agB > 7) agB = 7;
     }
 #endif
-    key[4] = ((uint64_t)j << 9) | (agB << 6) | ((uint64_t)lbB << 1) | (uint64_t)pbB;
+    key[4] = ((uint32_t)j << 9) | (agB << 6) | (lbB << 1) | (uint32_t)pbB;
 
     if (dm == ECHO_DROP) {
         for (int m = 0; m < ECHO_NFLAT; m++) {
@@ -1530,9 +1544,8 @@ static inline void entry_update_byte(EchoPredictor *p, uint8_t byte) {
 #endif
 }
 
-__attribute__((always_inline)) void echo_predictor_update(EchoPredictor *p, int j, int x, int32_t pmix) {
+__attribute__((always_inline)) void echo_predictor_update(EchoPredictor *p, int j, int x, int32_t pmix, uint32_t dm) {
     EchoBitState *bs = &p->bs;
-    uint32_t dm = p->drop_mask | ECHO_DROP;
     int32_t target = x ? (int32_t)ECHO_P_MAX : 0;
     if (dm == ECHO_DROP) {
         for (int m = 0; m < ECHO_NFLAT; m++) {
@@ -1714,33 +1727,17 @@ __attribute__((noinline)) void echo_predictor_push_byte(EchoPredictor *p, uint8_
 #else
     p->ctx_h[M_O2] = hash1(((uint64_t)p->prev[1] << 8) | p->prev[0]);
 #endif
-    p->ctx_h[M_O3] = hash1(((uint64_t)p->prev[2] << 16) |
-                           ((uint64_t)p->prev[1] << 8) | p->prev[0]);
+    uint64_t pw = prev_window(p->prev);
+    p->ctx_h[M_O3] = hash1(pw & 0xFFFFFFu);
 #if ECHO_PROF7
-    uint64_t lo32 = ((uint64_t)p->prev[3] << 24) |
-                    ((uint64_t)p->prev[2] << 16) |
-                    ((uint64_t)p->prev[1] << 8) | (uint64_t)p->prev[0];
+    uint64_t lo32 = (uint32_t)pw;
     p->ctx_h[M_O4] = hash1(lo32);
 #else
-    p->ctx_h[M_O4] = hash1(((uint64_t)p->prev[3] << 24) |
-                           ((uint64_t)p->prev[2] << 16) |
-                           ((uint64_t)p->prev[1] << 8) | p->prev[0]);
+    p->ctx_h[M_O4] = hash1((uint32_t)pw);
 #endif
-    p->ctx_h[M_O5] = hash1(((uint64_t)p->prev[4] << 32) |
-                           ((uint64_t)p->prev[3] << 24) |
-                           ((uint64_t)p->prev[2] << 16) |
-                           ((uint64_t)p->prev[1] << 8) | p->prev[0]);
-    p->ctx_h[M_O6] = hash1(((uint64_t)p->prev[5] << 40) |
-                           ((uint64_t)p->prev[4] << 32) |
-                           ((uint64_t)p->prev[3] << 24) |
-                           ((uint64_t)p->prev[2] << 16) |
-                           ((uint64_t)p->prev[1] << 8) | p->prev[0]);
-    p->ctx_h[M_O7] = hash1(((uint64_t)p->prev[6] << 48) |
-                           ((uint64_t)p->prev[5] << 40) |
-                           ((uint64_t)p->prev[4] << 32) |
-                           ((uint64_t)p->prev[3] << 24) |
-                           ((uint64_t)p->prev[2] << 16) |
-                           ((uint64_t)p->prev[1] << 8) | p->prev[0]);
+    p->ctx_h[M_O5] = hash1(pw & 0xFFFFFFFFFFULL);
+    p->ctx_h[M_O6] = hash1(pw & 0xFFFFFFFFFFFFULL);
+    p->ctx_h[M_O7] = hash1(pw & 0xFFFFFFFFFFFFFFULL);
     p->ctx_h[M_O8] = hash1(p->hist8);
     p->ctx_h[M_O10] = hash1(p->hist8 ^ hash1(((uint64_t)p->prev[9] << 8) |
                                              (uint64_t)p->prev[8]));
@@ -1880,7 +1877,8 @@ __attribute__((noinline)) void echo_predictor_push_byte(EchoPredictor *p, uint8_
         }
 
 #if ECHO_PROF7
-        uint64_t hk_s = hash1(p->hist8 & 0xFFFFFFFFULL);
+        /* Last 4 bytes == M_O4's context (prev[3..0]), already hashed. */
+        uint64_t hk_s = p->ctx_h[M_O4];
 #else
         uint64_t hk_s = hash1(((uint64_t)h[-4] << 24) | ((uint64_t)h[-3] << 16) |
                               ((uint64_t)h[-2] << 8) | (uint64_t)h[-1]);
@@ -2104,13 +2102,14 @@ void echo_dec_free(EchoDecoder *d) { (void)d; }
 
 __attribute__((noinline)) static void encode_byte(EchoEncoder *e, EchoPredictor *p, uint8_t b) {
     uint8_t cur = 0;
+    const uint32_t dm = p->drop_mask | ECHO_DROP;   /* constant per byte */
     echo_predictor_begin_byte(p);
     for (int j = 0; j < 8; j++) {
         int x = (b >> (7 - j)) & 1;
         int32_t pmix;
-        uint16_t prob = echo_predictor_predict(p, j, cur, &pmix);
+        uint16_t prob = echo_predictor_predict(p, j, cur, &pmix, dm);
         echo_enc_bit(e, prob, x);
-        echo_predictor_update(p, j, x, pmix);
+        echo_predictor_update(p, j, x, pmix, dm);
         cur = (uint8_t)((cur << 1) | x);
     }
     entry_update_byte(p, b);
@@ -2119,13 +2118,14 @@ __attribute__((noinline)) static void encode_byte(EchoEncoder *e, EchoPredictor 
 
 __attribute__((noinline)) static uint8_t decode_byte(EchoDecoder *d, EchoPredictor *p) {
     uint8_t cur = 0;
+    const uint32_t dm = p->drop_mask | ECHO_DROP;   /* constant per byte */
     echo_predictor_begin_byte(p);
 #pragma GCC unroll 8
     for (int j = 0; j < 8; j++) {
         int32_t pmix;
-        uint16_t prob = echo_predictor_predict(p, j, cur, &pmix);
+        uint16_t prob = echo_predictor_predict(p, j, cur, &pmix, dm);
         int x = echo_dec_bit(d, prob);
-        echo_predictor_update(p, j, x, pmix);
+        echo_predictor_update(p, j, x, pmix, dm);
         cur = (uint8_t)((cur << 1) | x);
     }
     entry_update_byte(p, cur);

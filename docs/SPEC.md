@@ -6199,3 +6199,13 @@ session roundtrip decodes 4096/4096 bytes exactly.
 Session header coverage (2026-12-13 02:25): sessiontest 8 now
 round-trips bin/long/nci through BOTH the v2 fixed and the v3 compact
 header forms - 6/6 exact.
+
+CM decode final variant (2026-12-13 02:55): three further exact
+changes (32-bit flat keys, 64-bit prev window load with O4 match-hash
+reuse, drop mask passed once per byte).  My independent A/B on 1 MB
+enwik8 auto decode: Ir NEUTRAL (967,977,415 vs 967,977,337 - the
+lab's earlier -0.73% does not reproduce as a delta against the
+published tree), but I1 misses 107,762 -> 1,627 (-98.5%), D1
+unchanged, decoded output identical.  Kept for the I-cache win at no
+instruction cost.  Goldens exact (41,978 / 2,115,606), make test
+green.

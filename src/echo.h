@@ -450,9 +450,9 @@ uint64_t echo_predictor_digest(const EchoPredictor *p);
 /* Phase 0: resolve the byte-context entries once per byte. */
 void echo_predictor_begin_byte(EchoPredictor *p);
 /* Phase 1: probability of bit=1 scaled by 65536. */
-uint16_t echo_predictor_predict(EchoPredictor *p, int j, uint8_t byte_so_far, int32_t *pmix_out);
+uint16_t echo_predictor_predict(EchoPredictor *p, int j, uint8_t byte_so_far, int32_t *pmix_out, uint32_t dm);
 /* Phase 2: feed the actual bit (j = bit index 0..7). */
-void echo_predictor_update(EchoPredictor *p, int j, int x, int32_t pmix);
+void echo_predictor_update(EchoPredictor *p, int j, int x, int32_t pmix, uint32_t dm);
 /* Phase 2b: after the 8th update, commit the byte to the entry models. */
 void echo_predictor_end_byte(EchoPredictor *p, uint8_t b);
 /* Phase 3: after a full byte, advance byte history and match models. */
