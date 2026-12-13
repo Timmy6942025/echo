@@ -6180,6 +6180,12 @@ evicts and this is a lower bound.  `long` carries the constants
 rejected - an old decoder would silently mis-decode it, while `long`
 already owns its stream format.
 
+PPM pool 128 MiB at 1 GB (2026-12-13 04:57): the PPM candidate encodes
+enwik9 to 202,611,221 B (-0.98% vs 64 MiB's 204,612,390; -5.2% vs
+zstd -22's 213,721,214).  The pool fills near 450 MB at this size, so
+even 128 MiB is not saturated; `long` now uses 128 MiB and its
+shipped-path 1 GB verification runs at this geometry.
+
 Warm-up blocks for blocki - REJECTED (2026-12-13 04:30): implemented
 as an opt-in `blockiw:KB:GAIN:K` token with container v3 (each CM
 block stores min(K, decoded) raw prefix bytes and pushes them through

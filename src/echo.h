@@ -204,11 +204,11 @@
 #define ECHO_LONG_MATCH_GATE (1u << 20)
 #define ECHO_LONG_MATCH_VMAX 255
 #define ECHO_LONG_HIST_MAX ((size_t)2 * ECHO_HIST_MAX)
-/* PPM pool for the long profile's PPM candidate.  The pool still fills at
- * ~229 MB of input even at 64 MiB, so this is the measured best point, not
- * a proven saturation (p32 == p64 held only on the 200 MB prefix).
- * 200 MB enwik9: -5.58% vs the shipped 8 MiB pool. */
-#define ECHO_LONG_PPM_POOL_MB 64
+/* PPM pool for the long profile's PPM candidate.  Still not saturated at
+ * 128 MiB: the pool fills at ~229 MB of input at 64 MiB and ~450 MB here.
+ * 1 GB enwik9: 202,611,221 B vs 204,612,390 at 64 MiB and 213,721,214 for
+ * zstd -22. */
+#define ECHO_LONG_PPM_POOL_MB 128
 /* Context slots for the long profile's PPM candidate: hashbits 22 adds
  * -1.2..-1.4% over 20 at the same pool (the table grows 16 -> 64 MB). */
 #define ECHO_LONG_PPM_HASHBITS 22
