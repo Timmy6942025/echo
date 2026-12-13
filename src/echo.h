@@ -193,6 +193,9 @@
 #define ECHO_LONG_MATCH_GATE (1u << 20)
 #define ECHO_LONG_MATCH_VMAX 255
 #define ECHO_LONG_HIST_MAX ((size_t)2 * ECHO_HIST_MAX)
+/* PPM pool for the long profile's PPM candidate: measured saturation is
+ * 32 MB (p32 == p64 streams; -2.7% at 100 MB, -3.5% at 200 MB enwik9). */
+#define ECHO_LONG_PPM_POOL_MB 32
 
 /* Wire profile id registry (the frame header carries 5 bits, 0..31):
  *   0 max      1 fast     2 lite     3 numeric  4 raw      5 auto
