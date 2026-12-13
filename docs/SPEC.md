@@ -6195,3 +6195,7 @@ test (sessiontest 8) caught that the ESP/2 header parsers still
 rejected id 31 (frame_length returned ECHO_ERR_PROFILE) - both
 parsers now accept NCI.  Re-verified: sessiontest green, a 4 KiB NCI
 session roundtrip decodes 4096/4096 bytes exactly.
+
+Session header coverage (2026-12-13 02:25): sessiontest 8 now
+round-trips bin/long/nci through BOTH the v2 fixed and the v3 compact
+header forms - 6/6 exact.

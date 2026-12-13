@@ -798,14 +798,17 @@ int main(void) {
         echo_buf_free(&dec); echo_session_dec_free(&d); echo_buf_free(&out);
     }
 
-    /* 8. opt-in CM profiles (bin 25, long 30) through the session layer:
-     * the header parsers and cm_profile must carry them, and the payload
-     * must round-trip exactly. */
+    /* 8. opt-in CM profiles (bin 25, long 30, nci 31) through the session
+     * layer: the header parsers and cm_profile must carry them, and the
+     * payload must round-trip exactly - both the v2 and the v3 compact
+     * header forms. */
     {
         static const unsigned optin[] = { ECHO_PROFILE_BIN, ECHO_PROFILE_LONG, ECHO_PROFILE_NCI };
         for (int o = 0; o < 3; o++) {
+          for (int chdr = 0; chdr < 2; chdr++) {
             EchoSessionEncoder e;
             echo_session_enc_init(&e, ECHO_PROFILE_COMPACT, optin[o], 0, 0);
+            e.chdr = (uint32_t)chdr;
             EchoBuf out; echo_buf_init(&out);
             uint8_t msg[4096];
             for (int i = 0; i < 4096; i++) msg[i] = (uint8_t)(i * 7 + 3);
@@ -826,8 +829,9 @@ int main(void) {
             CHECK(ok && dec.len == sizeof msg && memcmp(dec.data, msg, sizeof msg) == 0,
                   "opt-in profile session roundtrip");
             echo_buf_free(&dec); echo_session_dec_free(&d); echo_buf_free(&out);
+          }
         }
-        printf("opt-in profiles (bin, long) in ESP/2 session: exact\n");
+        printf("opt-in profiles (bin, long, nci) in ESP/2 session, v2+v3: exact\n");
     }
 
     printf(fails ? "%d FAILURE(S)\n" : "session tests passed\n", fails);
