@@ -802,8 +802,8 @@ int main(void) {
      * the header parsers and cm_profile must carry them, and the payload
      * must round-trip exactly. */
     {
-        static const unsigned optin[] = { ECHO_PROFILE_BIN, ECHO_PROFILE_LONG };
-        for (int o = 0; o < 2; o++) {
+        static const unsigned optin[] = { ECHO_PROFILE_BIN, ECHO_PROFILE_LONG, ECHO_PROFILE_NCI };
+        for (int o = 0; o < 3; o++) {
             EchoSessionEncoder e;
             echo_session_enc_init(&e, ECHO_PROFILE_COMPACT, optin[o], 0, 0);
             EchoBuf out; echo_buf_init(&out);

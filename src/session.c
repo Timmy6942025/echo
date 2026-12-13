@@ -123,6 +123,7 @@ static EchoStatus parse_header(const uint8_t *buf, size_t len,
             h->profile != ECHO_PROFILE_ZFAST &&
             h->profile != ECHO_PROFILE_BIN &&
             h->profile != ECHO_PROFILE_LONG &&
+            h->profile != ECHO_PROFILE_NCI &&
             h->profile != ECHO_SPROFILE_PARITY &&
             h->profile != ECHO_SPROFILE_PARITY3 &&
             h->profile != ECHO_SPROFILE_PARITY4)
@@ -146,7 +147,8 @@ static EchoStatus parse_header(const uint8_t *buf, size_t len,
         uint8_t pb2 = buf[pos++];
         h->profile = pb2 & 31u;
         if (h->profile > ECHO_PROFILE_LZ && h->profile != ECHO_PROFILE_ZFAST &&
-            h->profile != ECHO_PROFILE_BIN && h->profile != ECHO_PROFILE_LONG)
+            h->profile != ECHO_PROFILE_BIN && h->profile != ECHO_PROFILE_LONG &&
+            h->profile != ECHO_PROFILE_NCI)
             return ECHO_ERR_PROFILE;
         h->lanes = (unsigned)((pb2 >> 5) & 3u) + 1;
     }

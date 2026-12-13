@@ -6189,3 +6189,9 @@ make test green, valgrind clean, full nci roundtrip exact.  The
 characterization: 70.9% of bytes are 69-column atom lines,
 H(b | col+linelen) = 0.547 bits, 10.7% of the file is matchable only
 beyond 1 MiB.
+
+Session wiring follow-up (2026-12-13 02:03): the new opt-in session
+test (sessiontest 8) caught that the ESP/2 header parsers still
+rejected id 31 (frame_length returned ECHO_ERR_PROFILE) - both
+parsers now accept NCI.  Re-verified: sessiontest green, a 4 KiB NCI
+session roundtrip decodes 4096/4096 bytes exactly.
