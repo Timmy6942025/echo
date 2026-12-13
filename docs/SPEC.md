@@ -6140,3 +6140,10 @@ PPM pool capacity on enwik9 (2026-12-12 23:52, partial sweep): the
 RSS essentially flat (289 vs 291 MB encode), decode roundtrip OK.
 Pool exhaustion (pool_block returns PPM_NONE once full) is a real
 part of the enwik9 gap; p32/p64 continue in /tmp/lab_pool.
+
+PPM pool curve (2026-12-13 00:19): the pool saturates at 32 MB -
+p32 and p64 streams on the 200 MB enwik9 prefix are byte-identical
+(46,648,756 B, -3.46% vs the shipped 8 MB / 48,320,648).  The gain is
+scale-dependent: 8 MB enwik8 -0.009% (2,115,606 -> 2,115,412), 200 MB
+-3.46%.  At 32 MB the pool no longer evicts, so more memory buys
+nothing; RSS impact at large inputs is ~0 (input dominates).
