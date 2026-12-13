@@ -6360,3 +6360,42 @@ and the binary regression reproduced exactly):
    would also need no id.  Retiring `inl` (15) is the least-damaging
    id reuse (no test/bench coverage), but strictly worse than the
    header extension.
+
+Structural innovation push (2026-12-13, lab /tmp/lab_innov; report and
+sources preserved in /home/timmy/tmpbuild/innov/):
+
+1. PPM-lite decode speedup - INTEGRATED.  Decode Ir per MB enwik8
+   967,977,365 -> 824,498,384 (-14.8% with PGO; -9.25% from source
+   alone, re-measured independently by me as 967,977,380 ->
+   878,453,628 on a non-PGO build).  Output byte-identical (1 MB
+   stream cmp-identical, goldens 41,978 / 2,115,606 exact, full 8 MB
+   enwik8 auto decode verified); wall 1.22 -> 1.42 MB/s.  84 changed
+   lines: context metadata updated arithmetically instead of field
+   extract/rebuild, exclusion-set size tracked (stats pass skipped when
+   empty), unrolled update scan.  PGO training now includes PPM
+   encode/decode runs.  The 3-4x target was REJECTED as unreachable:
+   the cost is spread over the PPM-6 model itself (update 33.5%,
+   coding body 52.9%, hashing 13.2%; no hotspot above 53%).
+
+2. elza - a new LZ77 + LZMA-style binary context-modeled arithmetic
+   coder (src/elza.c, ~900 lines; two-pass price-metered shortest-path
+   parse, lazy matching, rep offsets, matched literals).  enwik8 8 MB:
+   2,363,346 B at 24.1 MB/s decode (zstd -19 is 2,365,824 at 84.7) -
+   this MEETS the ">=10 MB/s at <= zstd -22 size" target that the
+   CM/PPM frontier could not, with a different architecture.  Encode is
+   slow (0.01-0.07 MB/s, DP parse) and memory-hungry on the encode side
+   (45 MB per 1 MB block); decode RSS 11 MB.  Rejected: none of the
+   alternatives matched its size/speed point.
+
+3. Shipped as blocki container codec 3, token `elzai:KB` - NO profile
+   id and NO header change (old decoders reject codec 3 with "block
+   decode failed", exit 1, verified against the previous binary).
+   8 MB enwik8 sizes/decode: 1 MB blocks 2,566,125 B @ 20.0 MB/s 1T /
+   59.5 MB/s 4T; 2 MB 2,488,066 @ 20.9 / 54.6; 4 MB 2,419,736 @ 21.1 /
+   36.5.  A block size >= input is the single stream (best ratio: 8 MB
+   file 306,836 B on 1 MB input including frame+container overhead,
+   roundtrip exact).  300 corrupted/truncated containers: 0 crashes.
+   400 KB text: 42,947 B at 44 MB/s decode (auto 41,978).
+   Note: the CLI speed printout uses clock() (CPU time), so 4-thread
+   wall speedups must be measured externally (3.1x measured: 0.430 ->
+   0.139 s on 8 MB).

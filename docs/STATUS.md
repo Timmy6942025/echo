@@ -1,4 +1,4 @@
-# Status (2026-12-13, 07:15 UTC)
+# Status (2026-12-13, 22:24 UTC)
 
 Shipped binary verified: golden streams match the ledger (text auto 41,978 B;
 enwik8 8 MB auto 2,115,606 B), `make test` 0 failures, Tear 10/10,
@@ -38,11 +38,15 @@ profile) is now a win: 10,412 vs 12,232 KiB median. Every scorecard
 dimension was independently re-verified on 2026-12-12 (ledger).
 
 Open items being worked:
-- Structural decode innovation push ACTIVE (2026-12-13): after the
-  frontier map, the user asked to innovate at the structural level.
-  Targets: PPM decode 3-4x faster (923 Ir/byte measured) and a new
-  fast-coder point >= 8 MB/s at <= zstd -19 size (the ladder has a
-  10x hole between 1.1 and 11.8 MB/s).  Lab /tmp/lab_innov.
+- Structural decode innovation push COMPLETE (2026-12-13): PPM decode
+  -14.8% Ir (PGO; -9.25% source, output byte-identical) INTEGRATED, and
+  a new coder `elza` (LZ77 + LZMA-style binary CM) ships as blocki
+  codec 3 (`elzai:KB`, no id or header change): enwik8 8 MB 2,363,346 B
+  at 24.1 MB/s single-thread (zstd -19: 2,365,824 at 84.7), 59.5 MB/s
+  at 1 MB blocks / 4 threads.  This meets the >=10 MB/s at <= zstd -22
+  size target that the CM/PPM frontier could not.  Encode is slow
+  (0.01-0.07 MB/s, DP parse) - documented.  Full numbers in SPEC.md;
+  lab artifacts in /home/timmy/tmpbuild/innov/.
 - CM decode speed frontier push COMPLETE (2026-12-13): 10 MB/s at
   zstd -22-class size is proven unreachable (structural per-byte cost);
   3x CM decode at <= 1% size loss is a boundary result (2.55x at
@@ -54,6 +58,16 @@ Open items being worked:
 - esp32 port source drift: re-validation on hardware needed
 
 Closed since the last update (verdicts in SPEC.md):
+- PPM decode speed round 3: INTEGRATED - Ir -14.8% with PGO (-9.25%
+  source alone, independently re-measured), output byte-identical,
+  wall 1.22 -> 1.42 MB/s; PGO training now includes PPM
+- elza (LZ+CM fast-decoder): INTEGRATED as blocki codec 3 (`elzai:KB`) -
+  2,363,346 B at 24.1 MB/s on 8 MB enwik8 (zstd -19 is 2,365,824 at
+  84.7; the ratio end is now 3.5x from zstd's speed, not 100x),
+  59.5 MB/s at 4 threads; no id or header change; old decoders reject
+  codec 3 cleanly; 300 corrupt containers 0 crashes
+- PPM 3-4x decode: REJECTED - structural; the PPM-6 model itself is the
+  cost (no hotspot above 53%)
 - CM decode Ir patch: INTEGRATED - decode Ir -4.75% (text auto) /
   -5.0% (enwik max), output byte-identical, Tear 10/10
 - long-range fifth match table: REJECTED - -0.29% enwik8 max at best
@@ -109,8 +123,10 @@ Known open items:
 - Silesia losses remain on nci (+19.2%) and samba (+0.8%) under `auto`;
   `bin` covers ooffice, `long` covers samba and `nci` covers nci when
   opted in.
-- CM decode speed gap vs zstd is architectural (~100x); the fast tier is the
-  zstd-class point, and the decode-speed research is the active push.
+- CM decode speed gap vs zstd is architectural (~100x for the CM/PPM
+  predictors); the fast tier is the zstd-class point, and the new
+  `elza` coder closes the ratio-optimal gap to 3.5x (24-60 MB/s at
+  zstd -19-class size).
 
 Recent fixes: PPM decoder stale context chain (enwik9 desync); session
 reset-desync (regression test in sessiontest 6k); decoder

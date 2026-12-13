@@ -79,6 +79,7 @@ def main():
         roundtrip("lzs profile: " + name, data, profile="lzs")
         roundtrip("o5 profile: " + name, data, profile="o5")
         roundtrip("lzsf profile: " + name, data, profile="lzsf")
+        roundtrip("elzai profile: " + name, data, profile="elzai:4")
 
     # 1d. Delta-transform profile (16-bit deltas + MAX predictor)
     import math

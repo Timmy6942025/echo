@@ -13,6 +13,7 @@
 #include "ranku.h"
 #include "bcj.h"
 #include "ppm_lite.h"
+#include "elza.h"
 
 /* Text-tuned predictor (separate compiled model). */
 extern uint8_t *txt_encode_buf(const uint8_t *, size_t, size_t *);
@@ -554,6 +555,7 @@ static uint8_t *stride_auto_try(const uint8_t *in, size_t inlen,
 #define BLK_CODEC_RAW   0
 #define BLK_CODEC_ZFAST 1
 #define BLK_CODEC_CM    2
+#define BLK_CODEC_ELZA  3
 #define BLK_VERSION     1
 
 static void blk_put32(uint8_t *p, uint32_t v) {
@@ -582,7 +584,7 @@ static uint8_t *blk_cm_encode(const uint8_t *in, size_t n, size_t *outlen,
 }
 
 static uint8_t *block_encode(const uint8_t *in, size_t inlen, size_t *outlen,
-                             unsigned bsize, unsigned gain, int indep) {
+                             unsigned bsize, unsigned gain, int indep, int force_elza) {
     if (bsize < 4096) bsize = 4096;
     if (gain > 100) gain = 100;
     size_t nblk = inlen ? (inlen + bsize - 1) / bsize : 0;
@@ -591,6 +593,41 @@ static uint8_t *block_encode(const uint8_t *in, size_t inlen, size_t *outlen,
     if (!ent || !pay) abort();
     int stats = getenv("ECHO_BLK_STATS") != NULL;
     size_t total = 0;
+
+    if (force_elza) {
+        /* elza blocks: self-contained per block (v2 container), so decode
+         * is fully parallel.  No analysis pass is needed - every block is
+         * elza, falling back to raw only if the coded block would not be
+         * smaller than the input. */
+        size_t off = 0;
+        for (size_t b = 0; b < nblk; b++) {
+            size_t n = inlen - off;
+            if (n > bsize) n = bsize;
+            size_t cap = elza_compress_bound(n);
+            uint8_t *c = malloc(cap ? cap : 1);
+            if (!c) abort();
+            size_t cl = elza_encode(in + off, n, c, cap);
+            if (!cl || cl > n) {
+                free(c);
+                c = malloc(n ? n : 1);
+                if (!c) abort();
+                if (n) memcpy(c, in + off, n);
+                cl = n;
+                ent[b].codec = BLK_CODEC_RAW;
+            } else {
+                ent[b].codec = BLK_CODEC_ELZA;
+            }
+            ent[b].enc_len = (uint32_t)cl;
+            pay[b] = c;
+            total += cl;
+            if (stats)
+                fprintf(stderr, "blk %zu raw=%zu elza=%zu pick=%u\n",
+                        b, n, cl, ent[b].codec);
+            off += n;
+        }
+        indep = 1;   /* v2 container: blocks independently decodable */
+        goto assemble;
+    }
 
     /* Pass 1 (analysis): run the CM over the whole input exactly as if every
      * block were CM (the all-CM path) and compare each block against zfast.
@@ -682,6 +719,7 @@ static uint8_t *block_encode(const uint8_t *in, size_t inlen, size_t *outlen,
         }
         echo_predictor_free(&p);
     }
+assemble:;
     size_t hdr = 9 + 5 * nblk;
     uint8_t *out = malloc(hdr + total ? hdr + total : 1);
     if (!out) abort();
@@ -719,6 +757,8 @@ static int blk_decode_fresh(const uint8_t *src, size_t cl, uint8_t codec,
     }
     if (codec == BLK_CODEC_ZFAST)
         return ZF_decompress(src, cl, dst, n) == n;
+    if (codec == BLK_CODEC_ELZA)
+        return elza_decode(src, cl, dst, n) == n;
     if (cl != n) return 0;
     if (n) memcpy(dst, src, n);
     return 1;
@@ -766,7 +806,7 @@ static uint8_t *block_decode(const uint8_t *in, size_t inlen, size_t *outlen,
     size_t total = 0;
     for (size_t b = 0; b < nblk; b++) {
         uint8_t codec = in[9 + 5 * b];
-        if (codec > BLK_CODEC_CM) return NULL;
+        if (codec > BLK_CODEC_ELZA) return NULL;
         total += blk_get32(in + 10 + 5 * b);
     }
     if (total != inlen - hdr) return NULL;
@@ -791,6 +831,11 @@ static uint8_t *block_decode(const uint8_t *in, size_t inlen, size_t *outlen,
                 free(d);
             } else if (codec == BLK_CODEC_ZFAST) {
                 if (ZF_decompress(in + io, cl, out + ro, n) != n) {
+                    free(out); echo_predictor_free(&p); return NULL;
+                }
+                echo_predictor_reset(&p);
+            } else if (codec == BLK_CODEC_ELZA) {
+                if (elza_decode(in + io, cl, out + ro, n) != n) {
                     free(out); echo_predictor_free(&p); return NULL;
                 }
                 echo_predictor_reset(&p);
@@ -1147,6 +1192,7 @@ int main(int argc, char **argv) {
         unsigned profile = ECHO_PROFILE_AUTO, lanes = 1;
         unsigned blk_bsize = 1u << 20, blk_gain = 0;
         int blk_indep = 0;   /* blocki: independent CM blocks (parallel decodable) */
+        int blk_force = 0;   /* elzai: every block coded with elza */
         unsigned zfb_bsize = 1u << 20;   /* zfblk: ZF4 block size */
         /* Executable (BCJ) filter opt-in.  0 = off, 1 = auto token
          * (`bcj`: non-executables keep the auto profile), 2 = explicit
@@ -1191,6 +1237,15 @@ int main(int argc, char **argv) {
                 unsigned kb = 0;
                 if (opt[0] == ':' && sscanf(opt + 1, "%u", &kb) == 1 && kb)
                     zfb_bsize = kb * 1024u;
+            }
+            else if (strncmp(argv[4], "elzai", 5) == 0) {
+                profile = ECHO_PROFILE_BLOCK;
+                blk_indep = 1;
+                blk_force = 1;
+                const char *opt = argv[4] + 5;
+                unsigned kb = 0;
+                if (opt[0] == ':' && sscanf(opt + 1, "%u", &kb) == 1 && kb)
+                    blk_bsize = kb * 1024u;
             }
             else if (strncmp(argv[4], "block", 5) == 0) {
                 profile = ECHO_PROFILE_BLOCK;
@@ -1407,7 +1462,7 @@ int main(int argc, char **argv) {
                 enc = dst; enc_len = dl;
             }
         } else if (profile == ECHO_PROFILE_BLOCK) {
-            enc = block_encode(in, inlen, &enc_len, blk_bsize, blk_gain, blk_indep);
+            enc = block_encode(in, inlen, &enc_len, blk_bsize, blk_gain, blk_indep, blk_force);
         } else if (profile == ECHO_PROFILE_ZFBLK) {
             enc = zfblk_encode(in, inlen, &enc_len, zfb_bsize);
         } else if (profile == ECHO_PROFILE_RAW) {

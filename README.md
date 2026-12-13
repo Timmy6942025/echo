@@ -21,7 +21,7 @@ Measured on a Raspberry Pi 4B (Cortex-A72, 4 cores). Full tables in [PERFORMANCE
 | numeric streams `auto` | **285,435 B** | 588,193 B (-19) | 2.06x smaller |
 | scorecard | **16 wins, 1 tie** | | 17 dimensions, `bench/bench_scorecard.py`; no remaining loss |
 
-**Limitations, plainly:** the size-oriented profiles decode roughly 100x slower than zstd (0.3-0.7 MB/s vs hundreds; the opt-in `long` profile decodes 1 GB at 0.88 MB/s); peak memory is higher than zstd for small inputs (512 B - 1 MiB: 3.7-9.6 MB vs 2.5-3.9 MB after the 2026-12-12 memory integration), lower at large ones; on Silesia `auto` still loses nci (+19.2%), ooffice (+5.6%) and samba (+0.8%), though the opt-in `nci`/`bin`/`long` profiles now beat zstd -22 on all three. Echo targets low-bandwidth links and storage where ratio matters more than decode CPU - or use the fast tier (`zfast`/`zf4`) when it doesn't.
+**Limitations, plainly:** the CM/PPM profiles decode roughly 100x slower than zstd (0.3-0.7 MB/s vs hundreds; the opt-in `long` profile decodes 1 GB at 0.88 MB/s), though the new `elza` coder (`elzai:KB`) reaches zstd -19-class size at 24 MB/s single-thread / 59 MB/s on 4 threads; peak memory is higher than zstd for small inputs (512 B - 1 MiB: 3.7-9.6 MB vs 2.5-3.9 MB after the 2026-12-12 memory integration), lower at large ones; on Silesia `auto` still loses nci (+19.2%), ooffice (+5.6%) and samba (+0.8%), though the opt-in `nci`/`bin`/`long` profiles now beat zstd -22 on all three. Echo targets low-bandwidth links and storage where ratio matters more than decode CPU - or use the fast tier (`zfast`/`zf4`) when it doesn't.
 
 ## Build and test
 
@@ -40,6 +40,7 @@ make socks-test # SOCKS5 end-to-end cases
 ./echo enc INPUT OUT bin        # binary/executable CM (opt-in; below zstd -22 on ooffice)
 ./echo enc INPUT OUT long       # long-range CM for big text (opt-in; never worse than auto)
 ./echo enc INPUT OUT nci        # fixed-column records (opt-in; below zstd -22 on nci)
+./echo enc INPUT OUT elzai:1024 # LZ+CM fast-decode coder (codec 3 in the block container)
 ./echo enc INPUT OUT fast       # reduced model set
 ./echo enc INPUT OUT numeric    # 16-bit sensor streams
 ./echo enc INPUT OUT zfast      # fast sequence+rANS codec

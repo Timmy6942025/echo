@@ -8,13 +8,13 @@ LDFLAGS ?= -s
 
 all: echo echo_text
 
-echo: echo.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o
-	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS) -lpthread
+echo: echo.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o
+	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS) -lpthread -lm
 	-strip --strip-section-headers $@ 2>/dev/null
 
 # Text-tuned build: smaller mixer, slower counter decay, shorter match scan.
-echo_text: echo_text.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o
-	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS) -lpthread
+echo_text: echo_text.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o
+	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS) -lpthread -lm
 	-strip --strip-section-headers $@ 2>/dev/null
 
 echo_text.o: $(SRC)/echo.c $(SRC)/echo.h $(SRC)/tables.h
@@ -41,6 +41,9 @@ ranku.o: $(SRC)/ranku.c $(SRC)/ranku.h
 
 ppm_lite.o: $(SRC)/ppm_lite.c $(SRC)/ppm_lite.h
 	$(CC) $(CFLAGS) -c -o $@ $(SRC)/ppm_lite.c
+
+elza.o: $(SRC)/elza.c $(SRC)/elza.h
+	$(CC) $(CFLAGS) -c -o $@ $(SRC)/elza.c
 
 fblocal.o: $(SRC)/fb.c $(SRC)/fb.h
 	$(CC) $(CFLAGS) -DORDER=0 -DBLOCK=96 -DMAXTOT=640 -DINITCOUNT=1 -DCFG_ID=91 -Dfb_encode=fb_encode_local -Dfb_decode=fb_decode_local -Dfb_config_name=fb_config_name_local -c -o $@ $(SRC)/fb.c
@@ -168,6 +171,10 @@ pgo: pgo-clean
 	./echo dec /tmp/echo_pgo_num4.bin /tmp/echo_pgo_num4.out >/dev/null 2>&1 || true
 	./echo encpt /tmp/text2m.bin /tmp/echo_pgo_pt.bin 4 >/dev/null 2>&1 || true
 	./echo decpt /tmp/echo_pgo_pt.bin /tmp/echo_pgo_pt.out >/dev/null 2>&1 || true
+	./echo enc text.txt /tmp/echo_pgo_ppm1.bin ppm >/dev/null 2>&1 || true
+	./echo dec /tmp/echo_pgo_ppm1.bin /tmp/echo_pgo_ppm1.out >/dev/null 2>&1 || true
+	./echo enc /tmp/text2m.bin /tmp/echo_pgo_ppm2.bin ppm >/dev/null 2>&1 || true
+	./echo dec /tmp/echo_pgo_ppm2.bin /tmp/echo_pgo_ppm2.out >/dev/null 2>&1 || true
 	$(MAKE) clean
 	$(MAKE) PGOFLAGS="-fprofile-use -fprofile-correction"
 

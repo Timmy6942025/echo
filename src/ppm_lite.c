@@ -317,10 +317,12 @@ struct Ppm {
 typedef struct {
     uint8_t *tag;
     uint32_t gen;
+    uint32_t n;
 } PpmExcl;
 
 static inline void excl_begin(Ppm *p, PpmExcl *e) {
     e->tag = p->excl_tag;
+    e->n = 0;
     p->excl_gen++;
     if ((p->excl_gen & 0xFF) == 0) {
         memset(p->excl_tag, 0, sizeof(p->excl_tag));
@@ -330,6 +332,7 @@ static inline void excl_begin(Ppm *p, PpmExcl *e) {
 }
 static inline void excl_set(PpmExcl *e, uint32_t s) {
     e->tag[s] = (uint8_t)e->gen;
+    e->n++;
 }
 static inline int excl_test(const PpmExcl *e, uint32_t s) {
     return e->tag[s] == (uint8_t)e->gen;
@@ -694,6 +697,31 @@ static inline __attribute__((always_inline)) int ctx_find_sym(Ppm *p, PpmCtx *c,
     return -1;
 }
 
+static inline __attribute__((always_inline)) int ctx_find_sym_noexcl(Ppm *p, PpmCtx *c,
+                        uint32_t target, uint32_t *cum, uint32_t *cnt) {
+    uint32_t acc = 0;
+    uint32_t n = CTX_NSYM(c);
+    if (n <= 2) {
+        uint32_t v = c->p0;
+        uint32_t cc = v >> 8;
+        if (target < acc + cc) { *cum = acc; *cnt = cc; return (int)(v & 0xFF); }
+        acc += cc;
+        if (n == 2) {
+            v = c->p1; cc = v >> 8;
+            if (target < acc + cc) { *cum = acc; *cnt = cc; return (int)(v & 0xFF); }
+        }
+        return -1;
+    }
+    const uint32_t *pl = p->pool + c->p0;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t v = pl[i];
+        uint32_t cc = v >> 8;
+        if (target < acc + cc) { *cum = acc; *cnt = cc; return (int)(v & 0xFF); }
+        acc += cc;
+    }
+    return -1;
+}
+
 static inline __attribute__((always_inline)) int dir_find_sym(const uint16_t *cnt, const uint8_t *list, uint32_t n,
                         const PpmExcl *excl, uint32_t target,
                         uint32_t *cum, uint32_t *cnt_out) {
@@ -855,7 +883,7 @@ static inline __attribute__((always_inline)) void ctx_add(Ppm *p, PpmCtx *c, uin
             if (ctx_grow(p, c) != 0) return;
             p->pool[c->p0 + 2] = v;
         }
-        CTX_SET(c, tot + 1, n + 1, CTX_CLS(c));
+        c->meta += 0x10001;
         return;
     }
     if (n == (4u << CTX_CLS(c))) {
@@ -875,10 +903,9 @@ static inline void update_one(Ppm *p, PpmCtx *c, uint8_t b) {
     uint32_t n = CTX_NSYM(c);
     if (n == 1) {
         if ((c->p0 & 0xFF) == b) {
-            uint32_t cc = (c->p0 >> 8) + 1;
-            c->p0 = b | (cc << 8);
-            CTX_SET(c, CTX_TOTAL(c) + 1, 1, 0);
-            if (CTX_TOTAL(c) > PPM_MAXTOT) ctx_rescale(p, c);
+            c->p0 += 0x100;
+            c->meta++;
+            if ((uint16_t)c->meta > PPM_MAXTOT) ctx_rescale(p, c);
         } else {
             ctx_add(p, c, b);
         }
@@ -886,30 +913,40 @@ static inline void update_one(Ppm *p, PpmCtx *c, uint8_t b) {
     }
     if (n == 2) {
         if ((c->p0 & 0xFF) == b) {
-            uint32_t cc = (c->p0 >> 8) + 1;
-            c->p0 = b | (cc << 8);
+            c->p0 += 0x100;
         } else if ((c->p1 & 0xFF) == b) {
-            uint32_t cc = (c->p1 >> 8) + 1;
-            c->p1 = b | (cc << 8);
+            c->p1 += 0x100;
         } else {
             ctx_add(p, c, b);
             return;
         }
-        CTX_SET(c, CTX_TOTAL(c) + 1, 2, CTX_CLS(c));
-        if (CTX_TOTAL(c) > PPM_MAXTOT) ctx_rescale(p, c);
+        c->meta++;
+        if ((uint16_t)c->meta > PPM_MAXTOT) ctx_rescale(p, c);
         return;
     }
-    for (uint32_t i = 0; i < n; i++) {
-        uint32_t v = p->pool[c->p0 + i];
-        if ((v & 0xFF) == b) {
-            uint32_t cc = (v >> 8) + 1;
-            p->pool[c->p0 + i] = b | (cc << 8);
-            CTX_SET(c, CTX_TOTAL(c) + 1, n, CTX_CLS(c));
-            if (CTX_TOTAL(c) > PPM_MAXTOT) ctx_rescale(p, c);
-            return;
+    if (n == 0) { ctx_add(p, c, b); return; }
+    {
+        uint32_t *pl = p->pool + c->p0;
+        uint32_t v0 = pl[0], v1 = pl[1], v2 = pl[2], v3 = pl[3];
+        uint32_t bb = b;
+        if ((v0 & 0xFF) == bb) { pl[0] = v0 + 0x100; goto bump; }
+        if ((v1 & 0xFF) == bb) { pl[1] = v1 + 0x100; goto bump; }
+        if ((v2 & 0xFF) == bb) { pl[2] = v2 + 0x100; goto bump; }
+        if (n > 3 && (v3 & 0xFF) == bb) { pl[3] = v3 + 0x100; goto bump; }
+        for (uint32_t i = 4; i < n; i++) {
+            uint32_t v = pl[i];
+            if ((v & 0xFF) == bb) {
+                pl[i] = v + 0x100;
+                goto bump;
+            }
         }
+        ctx_add(p, c, b);
+        return;
     }
-    ctx_add(p, c, b);
+bump:
+    c->meta++;
+    if ((uint16_t)c->meta > PPM_MAXTOT) ctx_rescale(p, c);
+    return;
 }
 
 /* Full update: every suffix context learns the byte. */
@@ -1091,7 +1128,8 @@ static inline __attribute__((always_inline)) uint8_t ppm_decode_byte_impl(
             if (c && CTX_NSYM(c) > 2)
                 __builtin_prefetch(&p->pool[c->p0], 0, 3);
             if (!c || CTX_NSYM(c) == 0) continue;
-            ctx_stats_dec(p, c, excl, &st);
+            if (excl->n == 0) { st.tot = CTX_TOTAL(c); st.esc = CTX_NSYM(c); }
+            else ctx_stats_dec(p, c, excl, &st);
             if (st.tot + st.esc == 0) continue;
             uint32_t actx, abase;
             uint32_t pf = apm_esc_prob(p, k, st.tot, st.esc, &actx, &abase);
@@ -1100,7 +1138,9 @@ static inline __attribute__((always_inline)) uint8_t ppm_decode_byte_impl(
             if (!escaped && st.tot) {
                 uint32_t target = ppm_dec_target(d, st.tot);
                 uint32_t cum = 0, cnt = 0;
-                int s = ctx_find_sym(p, c, excl, target, &cum, &cnt);
+                int s = excl->n == 0
+                    ? ctx_find_sym_noexcl(p, c, target, &cum, &cnt)
+                    : ctx_find_sym(p, c, excl, target, &cum, &cnt);
                 ppm_dec_range_f(d, pb, cum, cnt, st.tot);
                 out = s;
                 break;

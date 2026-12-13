@@ -45,6 +45,9 @@ opt-in only.
 | CM decode (auto/max) | 0.3-0.7 MB/s | 34-104 MB/s |
 | parallel decode (4 threads, pturbo) | **1,093 MB/s** | 388 MB/s |
 | parallel CM decode (blocki, 4 threads) | 2.21x at +1.2% size | - |
+| elza decode (single stream, enwik8 8 MB) | **24.1 MB/s at 2,363,346 B** | 84.7 MB/s at 2,365,824 B (zstd -19) |
+| elza decode (`elzai:1024`, 4 threads, 8 MB) | **59.5 MB/s at 2,566,125 B** | - |
+| elza encode | 0.01-0.07 MB/s (DP parse; the price of the ratio) | 1.3 MB/s (zstd -19) |
 
 PPM-lite decode improved 2026-12-12 (round-2 hot-path rewrite): -9.09% Ir,
 -5.0% user CPU, -4.5% wall on 1 MB enwik8 (cachegrind arbiter); the full 1 GB
@@ -89,4 +92,7 @@ aggregate and now ahead of zstd -22 on large text (enwik8, -3.9%).
 
 The predictor profiles decode 100x+ slower than zstd - the fast tier
 (zfast/ZF4) is the zstd-class speed point, and the parallel containers
-multiply it.
+multiply it.  The `elza` coder (`elzai:KB`) is the high-ratio speed
+point: zstd -19-class size at 24 MB/s single-thread (59 MB/s with 1 MB
+blocks on 4 threads) - the ratio-optimal end that the CM/PPM profiles
+could not reach.
