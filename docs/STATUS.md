@@ -38,8 +38,12 @@ profile) is now a win: 10,412 vs 12,232 KiB median. Every scorecard
 dimension was independently re-verified on 2026-12-12 (ledger).
 
 Open items being worked:
-- CM decode speed research (the ~100x gap vs zstd) - standing push; the
-  current map is in SPEC.md (per-bit cost is structural, Ir cuts and
+- CM decode speed frontier push ACTIVE (2026-12-13): deep-engineering
+  mandate with authority to restructure - targets >= 10 MB/s decode at
+  zstd -22-class size, else a measured impossibility frontier; 3x CM
+  decode at <= 1% size loss; block-parallel + pruning combined; profile
+  id policy decided with data.  Existing profiles must stay byte-identical.
+  The current map is in SPEC.md (per-bit cost is structural, Ir cuts and
   parallel blocks are the measured levers)
 - esp32 port source drift: re-validation on hardware needed
 
