@@ -6166,6 +6166,20 @@ accepted intra-profile consequence as the pool change: h20 long PPM
 streams from earlier tonight do not decode on this binary (`long` is
 hours old and opt-in, with no external users).
 
+PPM capacity at 1 GB - INTEGRATED into `long` (2026-12-13 04:20): the
+best measured geometry is pool 64 MiB + hashbits 22 (2^22 contexts).
+200 MB enwik9 prefix 48,320,648 -> 45,623,856 (-5.58%); enwik8 100 MB
+24,283,695 -> 23,218,632 (-4.39%); samba 4,751,248 -> 4,558,690
+(-4.05%).  FULL 1 GB enwik9: 204,612,390 B with a byte-exact
+roundtrip (2,503.6 s encode, VmHWM 1,377,664 KiB) = -7.4% vs auto
+(221,026,428) and -4.3% vs zstd -22 (213,721,214) - the first enwik9
+win.  The pool fills at 8,098,081 B of input with the shipped 8 MB
+pool and at 229,311,656 B with 64 MiB/h22, so at 1 GB it still
+evicts and this is a lower bound.  `long` carries the constants
+(id 30, opt-in); the proposal to overload profile 29 via lanes=2 was
+rejected - an old decoder would silently mis-decode it, while `long`
+already owns its stream format.
+
 long profile PPM pool 8 -> 32 MB - INTEGRATED (2026-12-13 00:58):
 the long profile's PPM candidate now uses the measured saturation
 pool (p32 == p64).  100 MB enwik8: long 24,283,695 -> 23,637,763
