@@ -597,6 +597,7 @@ typedef struct {
 /* Fast-encode elza build (same stream format; see Makefile elza_fast.o). */
 size_t elzaf_compress_bound(size_t n);
 size_t elzaf_encode(const uint8_t *src, size_t n, uint8_t *dst, size_t cap);
+extern unsigned elzaf_dp_iters;
 
 static void *elz_enc_worker(void *arg) {
     ElzJob *j = (ElzJob *)arg;
@@ -1324,18 +1325,22 @@ int main(int argc, char **argv) {
                 blk_indep = 1;
                 blk_force = 2;
                 const char *opt = argv[4] + 5;
-                unsigned kb = 0;
-                if (opt[0] == ':' && sscanf(opt + 1, "%u", &kb) == 1 && kb)
-                    blk_bsize = kb * 1024u;
+                unsigned kb = 0, dit = 0;
+                if (opt[0] == ':' && sscanf(opt + 1, "%u:%u", &kb, &dit) >= 1) {
+                    if (kb) blk_bsize = kb * 1024u;
+                    if (dit) elzaf_dp_iters = dit;
+                }
             }
             else if (strncmp(argv[4], "elzai", 5) == 0) {
                 profile = ECHO_PROFILE_BLOCK;
                 blk_indep = 1;
                 blk_force = 1;
                 const char *opt = argv[4] + 5;
-                unsigned kb = 0;
-                if (opt[0] == ':' && sscanf(opt + 1, "%u", &kb) == 1 && kb)
-                    blk_bsize = kb * 1024u;
+                unsigned kb = 0, dit = 0;
+                if (opt[0] == ':' && sscanf(opt + 1, "%u:%u", &kb, &dit) >= 1) {
+                    if (kb) blk_bsize = kb * 1024u;
+                    if (dit) elza_dp_iters = dit;
+                }
             }
             else if (strncmp(argv[4], "block", 5) == 0) {
                 profile = ECHO_PROFILE_BLOCK;

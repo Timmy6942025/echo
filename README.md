@@ -29,6 +29,7 @@ profiles when you know what you want:
 ```sh
 ./echo enc in out max          # full context-mixing model, smallest
 ./echo enc in out elzai:2048   # LZ+CM: zstd -19-class size, 20-70 MB/s decode
+./echo enc in out elzai:2048:8 # same, 8 DP passes (smaller, slower encode)
 ./echo enc in out zfast        # fast sequence + rANS tier
 ```
 

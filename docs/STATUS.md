@@ -1,5 +1,21 @@
 # Status (2026-12-14, 07:21 UTC)
 
+Latest (2026-12-14, later): elza decode is now branchless in the range
+coder step (cmov arithmetic instead of the data-dependent branch):
++20% decode wall on 1 MB enwik8, +47% on mozilla, +10-19% elsewhere,
+at +0.04% Ir and identical streams (SPEC 35, INTEGRATED).  Also the
+elza DP pass count is a runtime knob
+(`elzai:KB:N` / `elzaf:KB:N`, 1..16) and the encoder keeps the best
+parse over all passes (best-of, exact size from the dry encode, so it
+never regresses).  Measured: 1 MB enwik8 306,817 B at 2 passes ->
+305,596 at 8 (-0.40%), text.txt 42,928 -> 42,797 (-0.31%), book1
+264,840 -> 263,877 (-0.36%), dickens 512 KB 163,528 -> 162,726
+(-0.49%); encode time scales with the pass count, so defaults are
+unchanged.  Also measured and rejected: short rep (mixed, net worse),
+full frontier length sampling (lossless pruning, no gain), maxp 16
+(negligible), literal position contexts lp (worse everywhere).  SPEC
+items 30-34.
+
 Envelope program (2026-12-14): `docs/OBJECTIVE.md` now holds the standing
 goal - beat zstd across the whole envelope, not one benchmark - the
 improvement contract (exact sizes, Ir, VmHWM, correctness, explicit

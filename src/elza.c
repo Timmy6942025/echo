@@ -53,6 +53,13 @@ __attribute__((constructor)) static void nxt_init(void) {
 #ifndef ELZA_DP_ITERS
 #define ELZA_DP_ITERS 2
 #endif
+/* Runtime override of the DP pass count (0 = compile-time default).
+ * The best parse over all passes is kept, so more passes never lose. */
+unsigned elza_dp_iters = 0;
+static int dp_iters(void) {
+    int n = elza_dp_iters ? (int)elza_dp_iters : ELZA_DP_ITERS;
+    return n < 1 ? 1 : (n > 16 ? 16 : n);
+}
 
 /* ------------------------------------------------------------------ */
 /* Range coder                                                         */
@@ -139,22 +146,18 @@ static inline void dec_init(ElzDec *d, const uint8_t *in, const uint8_t *end) {
 
 static inline int dec_bit(ElzDec *d, uint16_t *prob) {
     uint32_t bound = (d->range >> 11) * *prob;
-    int bit;
-    if (d->code < bound) {
-        d->range = bound;
-        *prob = g_nxt[0][*prob];
-        bit = 0;
-    } else {
-        d->code -= bound;
-        d->range -= bound;
-        *prob = g_nxt[1][*prob];
-        bit = 1;
-    }
+    /* Branchless: the data-dependent branch is unpredictable and costs
+     * far more than the extra cmov arithmetic (measured: decode wall
+     * +10..20% at +0.04% Ir, streams identical). */
+    uint32_t bit = (uint32_t)(d->code >= bound);
+    d->code -= bound & (0u - bit);
+    d->range = bit ? d->range - bound : bound;
+    *prob = g_nxt[bit][*prob];
     while (d->range < (1u << 24)) {
         d->range <<= 8;
         d->code = (d->code << 8) | (d->in < d->end ? *d->in++ : 0);
     }
-    return bit;
+    return (int)bit;
 }
 
 static inline uint32_t dec_direct(ElzDec *d, int nbits) {
@@ -725,7 +728,9 @@ size_t elza_encode(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
     if (!dp || !rdist || !rmeta) abort();
     uint32_t *tend = NULL;
     uint32_t nt = 0;
-    for (int it = 0; it < ELZA_DP_ITERS; it++) {
+    size_t best_sz = 0;
+    int iters = dp_iters();
+    for (int it = 0; it < iters; it++) {
         for (int i = 0; i < DP_RING; i++) dp[i].cost = 0xFFFFFFFFu;
         DPN(0)->cost = 0;
         DPN(0)->state = 0;
@@ -822,48 +827,42 @@ size_t elza_encode(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
             while (q > 0) { tend[--k] = q; q -= (rmeta[q] & 511); }
         }
 
-        if (it + 1 < ELZA_DP_ITERS) {
-            /* dry-encode the path to re-measure the prices, then redo the DP */
-            PriceMeter *pm2 = calloc(1, sizeof *pm2);
-            if (!pm2) abort();
-            ElzModel *m2 = malloc(sizeof *m2);
-            uint8_t *scr = malloc(n + n / 2 + 4096);
-            if (!m2 || !scr) abort();
-            model_init(m2);
-            ElzEnc e2;
-            enc_init(&e2, scr, scr + n + n / 2 + 4096);
-            uint32_t r2[4] = {0, 0, 0, 0};
-            int st2 = 0;
-            uint8_t pv2 = 0;
-            for (uint32_t i = 0; i < nt; i++) {
-                uint32_t qe = tend[i];
-                uint32_t qq = qe - (rmeta[qe] & 511);
-                code_token(&e2, m2, &st2, r2, &pv2, src, qq,
-                           (rmeta[qe] >> 9) & 3, rmeta[qe] & 511, rdist[qe],
-                           (rmeta[qe] >> 11) & 3, pm2);
-            }
-            prices_build(pm2, &pr);
-            free(pm2); free(m2); free(scr);
+        /* Encode this path with the real model.  That gives its exact
+         * size - so the best of all iterations is kept, never a worse
+         * later parse - and, when another iteration follows, the prices
+         * that iteration is metered with. */
+        PriceMeter *pm2 = calloc(1, sizeof *pm2);
+        ElzModel *m2 = malloc(sizeof *m2);
+        uint8_t *scr = malloc(n + n / 2 + 4096);
+        if (!pm2 || !m2 || !scr) abort();
+        model_init(m2);
+        ElzEnc e2;
+        enc_init(&e2, scr, scr + n + n / 2 + 4096);
+        uint32_t r2[4] = {0, 0, 0, 0};
+        int st2 = 0;
+        uint8_t pv2 = 0;
+        for (uint32_t i = 0; i < nt; i++) {
+            uint32_t qe = tend[i];
+            uint32_t qq = qe - (rmeta[qe] & 511);
+            code_token(&e2, m2, &st2, r2, &pv2, src, qq,
+                       (rmeta[qe] >> 9) & 3, rmeta[qe] & 511, rdist[qe],
+                       (rmeta[qe] >> 11) & 3, pm2);
         }
+        enc_flush(&e2);
+        size_t sz = (size_t)(e2.out - scr);
+        if (best_sz == 0 || sz < best_sz) {
+            best_sz = sz;
+            memcpy(dst, scr, sz);
+        }
+        if (it + 1 < iters) prices_build(pm2, &pr);
+        free(pm2); free(m2); free(scr);
     }
-
-    /* final encode of the chosen path */
-    model_init(m = malloc(sizeof *m));
-    enc_init(&e, dst, dst + cap);
-    rep[0] = rep[1] = rep[2] = rep[3] = 0;
-    state = 0; prev_byte = 0;
-    for (uint32_t i = 0; i < nt; i++) {
-        uint32_t qe = tend[i];
-        uint32_t qq = qe - (rmeta[qe] & 511);
-        code_token(&e, m, &state, rep, &prev_byte, src, qq,
-                   (rmeta[qe] >> 9) & 3, rmeta[qe] & 511, rdist[qe],
-                   (rmeta[qe] >> 11) & 3, NULL);
-    }
-    enc_flush(&e);
     free(tend);
     free(dp);
     free(rdist);
     free(rmeta);
+    finder_free(&f);
+    return best_sz;
 #endif
     free(m);
     finder_free(&f);

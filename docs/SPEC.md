@@ -6692,3 +6692,70 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    by a constructor, before any worker thread exists.  INTEGRATED: PGO
    rebuild, goldens exact (text auto 41,978 B; enwik8 8 MB auto
    2,115,606 B), make test 0 failures.
+
+30. elza short rep (len-1 rep0), 2026-12-14 (lab `tmpbuild/elza2`): the
+   decoder has always accepted the short-rep form (is_rep0_long=0 copies
+   one byte, no length), but no parse ever emitted it.  Added it to the
+   greedy pass (state >= 7 and the byte equals rep0) and as a priced DP
+   edge, with its own metered price.  Sizes vs the 2-iteration baseline:
+   256 KB enwik8 79,899 (+12), 1 MB enwik8 306,797 (-20), text.txt
+   42,995 (+67), alice29 48,937 (+140), book1 264,772 (-68), dickens
+   (512 KB) 163,647 (+119), mozilla (256 KB) 113,841 (+95).  Mixed and
+   net worse: the static price cannot see that a short rep keeps the
+   rep cache aligned.  REJECTED; the format support stays unused.
+
+31. elza frontier length sampling, 2026-12-14: the DP tries every length
+   for the last frontier pair but only <= 12 plus lens-1/lens-2 for the
+   others.  Removing the pruning (all lengths for all pairs) measured
+   256 KB enwik8 79,887 (identical), 1 MB 306,815 (-2), text.txt 42,924
+   (-4), book1 264,838 (-2), alice29 48,797 (identical) at a much larger
+   DP edge count.  The pruning is effectively lossless: NO CHANGE.
+
+32. elza frontier width, 2026-12-14: maxp 8 -> 16 measured 256 KB enwik8
+   79,888 (+1), 1 MB 306,792 (-25), text.txt 42,922 (-6), book1 264,841
+   (+1).  Mixed and negligible: REJECTED, maxp stays 8.
+
+33. elza literal position contexts (lp), 2026-12-14: adding position bits
+   to the literal context (never tried before).  lc=5, lp=1: 256 KB
+   enwik8 80,358 (+0.6%), text.txt 43,390 (+1.1%), mozilla 113,814
+   (+0.06%).  lc=4, lp=1 (same 32 contexts): 80,179 / 43,154 / 265,224 /
+   113,818 / 48,959 - worse everywhere than lc=5, lp=0 (79,887 / 42,928 /
+   264,840 / 113,746 / 48,797).  REJECTED; consistent with the lc/pb
+   sweep (item 16).
+
+34. elza DP price convergence and best-of retention, 2026-12-14
+   (INTEGRATED): the DP re-meters prices on its own chosen path each
+   pass; passes beyond the default 2 keep improving the parse - 1 MB
+   enwik8 306,817 (2) / 305,789 (4) / 305,632 (6), text.txt 42,928 /
+   42,859 / 42,827, book1 264,840 / 264,227 / 264,029, dickens 512 KB
+   163,528 / 163,049 / 163,005 - but individual files can regress at
+   higher counts (alice29 48,797 -> 48,839 at 6; mozilla 113,746 ->
+   113,773).  The dry encode each pass already produces the exact final
+   bytes, so the encoder now keeps the smallest output over all passes
+   (best-of; byte-identical streams at 2 passes, so no golden changes).
+   With best-of at 8 passes: 256 KB 79,685 (-0.25%), 1 MB 305,596
+   (-0.40%), text.txt 42,797 (-0.31%), alice29 48,656 (-0.29%), book1
+   263,877 (-0.36%), dickens 162,726 (-0.49%), mozilla 113,737 (-0.01%).
+   Cost: encode time scales with the pass count (~2x at 4, ~4x at 8) -
+   a ratio/encode trade, so the default is unchanged (2 for elza, 1 for
+   elzaf) and the count is now a runtime knob: `elzai:KB:N` /
+   `elzaf:KB:N` (1..16).  `elza_dp_iters` is the global; the elzaf build
+   renames it to `elzaf_dp_iters`.  Roundtrips on all lab files and the
+   CLI `elzai:64:8` on text.txt (81,480 vs 81,619 at 2).
+
+35. Branchless range-decoder step (2026-12-14, INTEGRATED): dec_bit
+   branched on `code < bound`, a data-dependent branch taken at roughly
+   the entropy of the bit stream.  Replaced with cmov arithmetic:
+   bit = code >= bound; code -= bound & -bit; range = bit ? range-bound :
+   bound; prob = g_nxt[bit][prob].  The renormalisation loop is
+   unchanged (a peeled `if` was measured faster but is not provably
+   equivalent: after a 1-bit with near-maximal prob the range can need
+   two shifts, and rare data could reach it).  Controlled A/B on the
+   lab decbench (best of 20 decodes, identical streams):
+   1 MB enwik8 26.1 -> 31.4 MB/s (+20%), text.txt 69.7 -> 76.7 (+10%),
+   mozilla 256 KB 18.2 -> 26.9 (+47%), book1 23.3 -> 27.5 (+18%),
+   dickens 512 KB 25.7 -> 30.2 (+18%), alice29 24.9 -> 29.7 (+19%).
+   Cachegrind Ir for one encode+decode: 5,930.9M -> 5,933.1M (+0.04%):
+   the win is branch mispredicts, not instructions.  The branchless
+   encoder was also measured: no change (18.2-18.4 s on 1 MB), so the
+   encoder keeps its branch.

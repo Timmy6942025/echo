@@ -10,6 +10,10 @@ use it. The documents here go deeper:
 | [PERFORMANCE.md](PERFORMANCE.md) | measured performance vs zstd: size, speed, memory, ratio/speed surface |
 | [STATUS.md](STATUS.md) | the current verified state and open items |
 | [STRESS_RESULTS.md](STRESS_RESULTS.md) | stress, fuzz and robustness results |
+| [RESEARCH.md](RESEARCH.md) | open research directions, hypotheses, literature |
+| [ALGORITHMS.md](ALGORITHMS.md) | how each codec works and why |
+| [EXPERIMENTS.md](EXPERIMENTS.md) | measurement protocol and the running experiment log |
+| [ROADMAP.md](ROADMAP.md) | priorities and current bottlenecks |
 
 Benchmark and corpus scripts live in [`bench/`](../bench); the standard
 corpora are described in [`corpora/README.md`](../corpora/README.md).

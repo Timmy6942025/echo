@@ -65,6 +65,13 @@ elza is a large-input coder: on text below ~1 MB PPM (`auto`) is both
 smaller and faster to encode, so `auto` stays the small-file path and
 `elzai`/`elzaf` are for large inputs.
 
+The DP pass count is a runtime knob (`elzai:KB:N`, `elzaf:KB:N`, 1..16;
+default 2 / 1).  The encoder keeps the best parse over all passes, so
+more passes never lose: 1 MB enwik8 306,817 B at 2 -> 305,596 at 8
+(-0.40%), text.txt 42,928 -> 42,797, book1 264,840 -> 263,877, dickens
+512 KB 163,528 -> 162,726.  Encode time scales with N (a ratio/encode
+trade, why the default is unchanged).
+
 PPM-lite decode improved 2026-12-12 (round-2 hot-path rewrite): -9.09% Ir,
 -5.0% user CPU, -4.5% wall on 1 MB enwik8 (cachegrind arbiter); the full 1 GB
 enwik9 decode went from 937.8 s to 840.4 s.  Round 3 (2026-12-13):

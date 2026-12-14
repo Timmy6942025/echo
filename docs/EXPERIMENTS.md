@@ -1,0 +1,89 @@
+# Experiments
+
+The protocol, then the running log. The authoritative ledger for every
+integrated or rejected idea is [SPEC.md](SPEC.md); this file records the
+working method and the experiments that are not yet (or never will be)
+SPEC items.
+
+## Protocol
+
+Every claim must survive:
+
+1. exact compressed size on more than one corpus, never one file;
+2. CPU arbitrated by Ir (cachegrind) and wall time on the shipped
+   binary; memory by VmHWM, not estimates;
+3. a zstd comparison at an equivalent setting;
+4. correctness: roundtrip, `make test`, and valgrind/UBSAN for new
+   parsing or decoding code (ASAN does not run on this host);
+5. the command that produced the number;
+6. losses stated, not hidden in an aggregate.
+
+Hardware: Raspberry Pi 4B (Cortex-A72, 4 cores, 8 GB), Linux aarch64,
+gcc with `-O3 -mcpu=native`. Elza micro-experiments run in
+`/home/timmy/tmpbuild/elza2` with a single-threaded harness (`elzabench`)
+that prints exact encoded size, encode time and decode time.
+
+## 2026-12-14: elza parse experiments
+
+Baseline: 2 DP passes, lc=5, pb=1, depth 512, nice 273.
+
+| experiment | enwik 256 KB | enwik 1 MB | text 400 KB | book1 | verdict |
+|---|---|---|---|---|---|
+| baseline (2 passes) | 79,887 | 306,817 | 42,928 | 264,840 | - |
+| short rep (len-1 rep0) | 79,899 | 306,797 | 42,995 | 264,772 | rejected, net worse |
+| full length sampling | 79,887 | 306,815 | 42,924 | 264,838 | rejected, no gain |
+| frontier width 16 | 79,888 | 306,792 | 42,922 | 264,841 | rejected, noise |
+| lp=1, lc=5 | 80,358 | - | 43,390 | - | rejected, worse |
+| lp=1, lc=4 | 80,179 | - | 43,154 | 265,224 | rejected, worse |
+| 4 passes | 79,737 | 305,789 | 42,859 | 264,227 | kept as a knob |
+| 6 passes | 79,714 | 305,632 | 42,827 | 264,029 | kept as a knob |
+| 8 passes, best-of | 79,685 | 305,596 | 42,797 | 263,877 | integrated |
+| 4 passes, damped prices | 79,820 | - | 42,880 | - | rejected, slower convergence |
+
+Best-of retention is integrated (the dry encode each pass gives the
+exact final size, so the smallest parse is kept). The pass count is a
+runtime knob, `elzai:KB:N`; the default stays 2 because encode time
+scales with N.
+
+## 2026-12-14: elza decode, branchless range step
+
+dec_bit branched on `code < bound`. Replacing it with cmov arithmetic
+keeps the stream identical and moves wall time a lot: 1 MB enwik8
+26.1 -> 31.4 MB/s (+20%), text.txt 69.7 -> 76.7, mozilla 256 KB
+18.2 -> 26.9 (+47%), book1 23.3 -> 27.5, dickens 512 KB 25.7 -> 30.2,
+alice29 24.9 -> 29.7 (best of 20 decodes each). Ir for one
+encode+decode: 5,930.9M -> 5,933.1M (+0.04%), so the win is branch
+mispredicts, not fewer instructions. The same change in the encoder
+measured no change, so the encoder keeps its branch. Integrated
+(SPEC 35).
+
+A peeled `if` renormalisation instead of the `while` loop measured
+another ~4%, but it is only equivalent under an invariant (the
+probability stays in [31, 2017], so one shift always suffices); the
+`while` stays for robustness.
+
+Reproduce:
+
+```sh
+cd /home/timmy/tmpbuild/elza2
+gcc -O3 -mcpu=native -funroll-loops -std=c11 -DELZA_DP_ITERS=8 \
+    -I/home/timmy/echo/src -o elzabench elzabench.c /home/timmy/echo/src/elza.c -lm
+./elzabench enwik1m
+```
+
+## 2026-12-14: literature survey
+
+A survey of LZ+CM improvements (LZMA variants, Brotli, zstd, LZHAM,
+LZFSE, BWT/CM family, preprocessing, neural coders) found no cheap model
+win. The LZMA model has barely changed since 2001; the documented gains
+since then are match finders, encoder speed, decoder implementation
+(+20-60% on ARM64 in 7-Zip's own history) and filters. That shapes the
+roadmap: decode-side engineering and parse quality, not a new model.
+
+## Failed directions worth remembering
+
+- CM literal coder inside elza: no gain, 2-4x slower (SPEC 19).
+- Rank-coded distances: undecodable (SPEC 21).
+- ROLZ parse: lower coverage (SPEC 22).
+- Short rep with a static price: the price model cannot see the rep
+  cache benefit; it would need a state-conditioned price.
