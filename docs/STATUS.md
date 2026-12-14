@@ -20,6 +20,9 @@ vectorization INTEGRATED: +5.0% decode wall, -4.6% Ir, plus pattern-doubled
 overlap copies (-0.6% Ir); byte-exact output, stream size unchanged (SPEC
 23); PGO rebuilt, goldens exact, make test 0 failures.  4-thread elza
 decode re-measured at 67.7 MB/s (3.16x scaling) on 8 MB enwik8.
+Then elza's DP was ring-buffered (SPEC 24): encoder peak heap 44.67 ->
+20.69 MB (-53.7%), streams byte-identical, encode speed unchanged, shipped
+VmHWM 20,368 KiB at 1 MB; PGO rebuilt, goldens exact, make test green.
 
 Shipped binary verified: golden streams match the ledger (text auto 41,978 B;
 enwik8 8 MB auto 2,115,606 B), `make test` 0 failures (220 checks, coder

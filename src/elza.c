@@ -562,7 +562,20 @@ typedef struct {
     uint8_t repidx;
 } DpNode;
 
+/* The DP only ever looks ELZA_MAXLEN positions ahead, so a ring of
+ * DP_RING nodes holds every live state; a compact record per position
+ * keeps the chosen path for backtracking. */
+#define DP_RING 512
+typedef struct {
+    uint32_t dist;
+    uint16_t len;
+    uint8_t type;
+    uint8_t repidx;
+} DpRec;
+
 static inline uint32_t min_u32(uint32_t a, uint32_t b) { return a < b ? a : b; }
+
+#define DPN(q) (&dp[(q) & (DP_RING - 1)])
 
 size_t elza_encode(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
     if (!n) return 0;
@@ -684,29 +697,35 @@ size_t elza_encode(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
     enc_flush(&e);
 #else
     /* ---- pass 2: DP shortest path with the static prices --------------- */
-    DpNode *dp = malloc((n + 1) * sizeof *dp);
-    if (!dp) abort();
+    DpNode *dp = malloc(DP_RING * sizeof *dp);
+    DpRec *rec = malloc((n + 1) * sizeof *rec);
+    if (!dp || !rec) abort();
     uint32_t *tend = NULL;
     uint32_t nt = 0;
     for (int it = 0; it < ELZA_DP_ITERS; it++) {
-        for (size_t i = 0; i <= n; i++) dp[i].cost = 0xFFFFFFFFu;
-        dp[0].cost = 0;
-        dp[0].state = 0;
-        dp[0].rep[0] = dp[0].rep[1] = dp[0].rep[2] = dp[0].rep[3] = 0;
+        for (int i = 0; i < DP_RING; i++) dp[i].cost = 0xFFFFFFFFu;
+        DPN(0)->cost = 0;
+        DPN(0)->state = 0;
+        DPN(0)->rep[0] = DPN(0)->rep[1] = DPN(0)->rep[2] = DPN(0)->rep[3] = 0;
 
         finder_free(&f);
         finder_init(&f, src, n);
         for (uint32_t q = 0; q < n; q++) {
-            if (dp[q].cost == 0xFFFFFFFFu) { finder_insert(&f, q); continue; }
-            uint32_t cost = dp[q].cost;
-            int st = dp[q].state;
-            const uint32_t *rq = dp[q].rep;
+            DpNode *cq = DPN(q);
+            if (cq->cost == 0xFFFFFFFFu) { finder_insert(&f, q); continue; }
+            uint32_t cost = cq->cost;
+            int st = cq->state;
+            const uint32_t *rq = cq->rep;
+            if (q) {
+                rec[q].len = cq->len; rec[q].dist = cq->dist;
+                rec[q].type = cq->type; rec[q].repidx = cq->repidx;
+            }
             uint32_t ps = q & (ELZA_POS_STATES - 1);
 
             /* literal */
             {
                 uint32_t nc = cost + pr.lit[q ? (src[q - 1] >> (8 - ELZA_LC)) : 0];
-                DpNode *t = &dp[q + 1];
+                DpNode *t = DPN(q + 1);
                 if (nc < t->cost) {
                     t->cost = nc; t->len = 1; t->dist = 0; t->type = TOK_LIT;
                     t->state = (uint8_t)st_literal(st);
@@ -725,7 +744,7 @@ size_t elza_encode(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
                 for (uint32_t L = 2; L <= maxl + (l > maxl ? 1 : 0); L++) {
                     uint32_t LL = L <= maxl ? L : l;
                     uint32_t nc = cost + pr.rbase[r] + pr.rlen[ps][LL];
-                    DpNode *t = &dp[q + LL];
+                    DpNode *t = DPN(q + LL);
                     if (nc < t->cost) {
                         t->cost = nc; t->len = (uint16_t)LL; t->dist = 0; t->type = TOK_REP;
                         t->repidx = (uint8_t)r;
@@ -750,7 +769,7 @@ size_t elza_encode(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
                         }
                         uint32_t ds = (L - 2) < ELZA_DIST_STATES ? (L - 2) : ELZA_DIST_STATES - 1;
                         uint32_t nc = cost + pr.mbase + pr.len[ps][L] + pr.dist[ds][slot];
-                        DpNode *t = &dp[q + L];
+                        DpNode *t = DPN(q + L);
                         if (nc < t->cost) {
                             t->cost = nc; t->len = (uint16_t)L; t->dist = d; t->type = TOK_MATCH;
                             t->state = (uint8_t)st_match(st);
@@ -760,19 +779,25 @@ size_t elza_encode(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
                     }
                 }
             }
+            cq->cost = 0xFFFFFFFFu;
             finder_insert(&f, q);
+        }
+        {
+            DpNode *t = DPN((uint32_t)n);
+            rec[n].len = t->len; rec[n].dist = t->dist;
+            rec[n].type = t->type; rec[n].repidx = t->repidx;
         }
 
         /* backtrack into tend[0..nt) (token end positions, in order) */
         {
             uint32_t q = (uint32_t)n;
             nt = 0;
-            while (q > 0) { q -= dp[q].len; nt++; }
+            while (q > 0) { q -= rec[q].len; nt++; }
             free(tend);
             tend = malloc((nt + 1) * sizeof(uint32_t));
             uint32_t k = nt;
             q = (uint32_t)n;
-            while (q > 0) { tend[--k] = q; q -= dp[q].len; }
+            while (q > 0) { tend[--k] = q; q -= rec[q].len; }
         }
 
         if (it + 1 < ELZA_DP_ITERS) {
@@ -790,7 +815,7 @@ size_t elza_encode(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
             uint8_t pv2 = 0;
             for (uint32_t i = 0; i < nt; i++) {
                 uint32_t qe = tend[i];
-                DpNode *t = &dp[qe];
+                DpRec *t = &rec[qe];
                 uint32_t qq = qe - t->len;
                 code_token(&e2, m2, &st2, r2, &pv2, src, qq,
                            t->type, t->len, t->dist, t->repidx, pm2);
@@ -807,7 +832,7 @@ size_t elza_encode(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
     state = 0; prev_byte = 0;
     for (uint32_t i = 0; i < nt; i++) {
         uint32_t qe = tend[i];
-        DpNode *t = &dp[qe];
+        DpRec *t = &rec[qe];
         uint32_t qq = qe - t->len;
         code_token(&e, m, &state, rep, &prev_byte, src, qq,
                    t->type, t->len, t->dist, t->repidx, NULL);
@@ -815,6 +840,7 @@ size_t elza_encode(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
     enc_flush(&e);
     free(tend);
     free(dp);
+    free(rec);
 #endif
     free(m);
     finder_free(&f);

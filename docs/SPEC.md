@@ -6629,3 +6629,20 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    auto 41,978 B; enwik8 8 MB auto 2,115,606 B), make test 0 failures.
    (The historical 24.1 MB/s shipped figure is a different-day number; a
    cross-day comparison of the rebuilt binary is not used as evidence.)
+
+24. elza DP ring buffer (2026-12-14): the DP allocated 32 B per input
+   position (32 MB at a 1 MB block, 77% of the encoder's peak), but a
+   shortest-path pass only ever reads the current position and writes at
+   most ELZA_MAXLEN (273) ahead.  Replaced with a 512-node ring (16 KB,
+   L1-resident) plus an 8 B backpointer record per position for the path
+   replay; a slot is cleared when its position is processed, so ring
+   reuse is safe.  Parse and stream are unchanged by construction and by
+   measurement: streams byte-identical on 256 KB enwik8 and text.txt.
+   massif peak heap for a 1 MB enwik8 encode: 44.67 -> 20.69 MB
+   (-53.7%); encode wall unchanged (13.95 vs 13.97 s, -O2 lab build).
+   Shipped CLI VmHWM for `elzai:1024` on 1 MB: 20,368 KiB (documented
+   massif baseline 44.69 MB), stream size unchanged at 306,836 B.
+   INTEGRATED: PGO rebuild, goldens exact (text auto 41,978 B; enwik8
+   8 MB auto 2,115,606 B), make test 0 failures.  With 4x less DP state
+   per block, the CLI's threads x block cap can be raised in a follow-up
+   (it only changes encode parallelism, not output).
