@@ -58,6 +58,16 @@ Open items being worked:
 - esp32 port source drift: re-validation on hardware needed
 
 Closed since the last update (verdicts in SPEC.md):
+- APM unaligned NEON store (pre-existing UB, found by UBSAN fuzz):
+  FIXED - defined store now, CM stream byte-identical, Ir-neutral,
+  identity 200/200, Tear 10/10, make test green
+- elza hardening: 2000 UBSAN mutations 3 findings (fixed), valgrind 150
+  mutations 0, crafted container metadata all rejected cleanly
+- elza characterization: large-input coder (loses to auto on text < 1 MB),
+  fast option on Silesia (2.02 MB nci at ~50 MB/s vs the 1.61 MB nci
+  profile at 0.2), 100 MB enwik8 29.98 MB at 55.4 MB/s 4T (+11.3% vs zstd)
+- PPM decode speed round 4: CLOSED - line-level profile at the floor
+  (hash chain is serial 64-bit FNV, not vectorizable on A72)
 - PPM decode speed round 3: INTEGRATED - Ir -14.8% with PGO (-9.25%
   source alone, independently re-measured), output byte-identical,
   wall 1.22 -> 1.42 MB/s; PGO training now includes PPM
