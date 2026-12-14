@@ -6453,3 +6453,11 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    and harmless by design: it is only a per-block cap and each block is
    bounded by the remaining original length.  No integer overflow and no
    oversized allocation observed.
+
+11. Silesia check (elzaf:2048, 2026-12-14): nci 2,020,342 B (+21% vs zstd
+   -22's 1,664,988; the `nci` profile is still best at 1,614,070), samba
+   4,273,522 (+9.7% vs 3,894,675; `long` best at 3,815,774), ooffice
+   2,617,432 (+0.9% vs 2,595,256; `bin` best at 2,356,012) - all at
+   ~50 MB/s decode instead of 0.2-0.9.  elza is the fast high-ratio
+   option; the specialized CM profiles stay the smallest on structured
+   binary.
