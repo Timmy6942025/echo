@@ -6454,6 +6454,13 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    bounded by the remaining original length.  No integer overflow and no
    oversized allocation observed.
 
+12. PPM decode round 4 (2026-12-14, line-level cachegrind on a non-LTO
+   build): ppm_decode 55.7%, update_byte 29.7%, push_hash 14.4%.  The
+   hash is a serial 64-bit FNV chain and this core has no NEON 64-bit
+   multiply, so it cannot vectorize; the update-scan fallback is 3.3%
+   and hash probes 2.4%.  No further output-preserving cut found - the
+   earlier ~450-550 Ir/byte floor estimate stands.  PPM speed is closed.
+
 11. Silesia check (elzaf:2048, 2026-12-14): nci 2,020,342 B (+21% vs zstd
    -22's 1,664,988; the `nci` profile is still best at 1,614,070), samba
    4,273,522 (+9.7% vs 3,894,675; `long` best at 3,815,774), ooffice
