@@ -6446,3 +6446,10 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    but 1 MB 119,559 vs 122,246 (-2.2%) - elza wins once the model warms.
    The cold-start model is why PPM stays the small-file coder; `elzai`
    remains explicit opt-in and is documented for larger inputs.
+
+10. Crafted container metadata (2026-12-14): version 3/255, nblk
+   0xFFFFFFFF/0x7FFFFFFF and enc_len 0xFFFFFFFF are all rejected cleanly
+   ("block decode failed", exit 1, no crash).  bsize 0xFFFFFFFF is accepted
+   and harmless by design: it is only a per-block cap and each block is
+   bounded by the remaining original length.  No integer overflow and no
+   oversized allocation observed.
