@@ -1,0 +1,27 @@
+START Sun 29 Nov 20:50:24 GMT 2026 load=15.96 17.05 16.64
+BUILT
+RUN ab3_sanity telemetry.txt reps=9 20:51:32
+telemetry.txt n=177500  enc=31700   sanity_med=1.062 opt_med=0.813 norm_speedup=0.765 sanity[0.527,9.813] opt[0.122,4.199]
+RUN ab3_sanity tele2.txt reps=9 20:51:45
+tele2.txt     n=373835  enc=110204  sanity_med=2.242 opt_med=2.440 norm_speedup=1.088 sanity[0.762,6.275] opt[0.655,6.786]
+RUN ab3_sanity binary.bin reps=5 20:52:02
+binary.bin    n=300000  enc=235063  sanity_med=1.151 opt_med=1.199 norm_speedup=1.042 sanity[0.560,1.306] opt[0.436,1.259]
+RUN ab3_opt telemetry.txt reps=9 20:52:26
+telemetry.txt n=177500  enc=31700   sanity_med=1.150 opt_med=1.400 norm_speedup=1.217 sanity[0.722,1.732] opt[0.908,2.007]
+RUN ab3_opt tele2.txt reps=9 20:52:30
+tele2.txt     n=373835  enc=110204  sanity_med=1.016 opt_med=1.874 norm_speedup=1.844 sanity[0.775,3.032] opt[0.941,3.930]
+RUN ab3_opt binary.bin reps=5 20:52:40
+binary.bin    n=300000  enc=235063  sanity_med=1.085 opt_med=1.790 norm_speedup=1.649 sanity[0.849,1.133] opt[1.117,3.300]
+RUN ab3_opt_sk telemetry.txt reps=9 20:53:00
+telemetry.txt n=177500  enc=31700   sanity_med=1.067 opt_med=1.667 norm_speedup=1.562 sanity[0.585,4.273] opt[0.992,4.250]
+RUN ab3_opt_sk tele2.txt reps=9 20:53:02
+tele2.txt     n=373835  enc=110204  sanity_med=0.850 opt_med=1.301 norm_speedup=1.531 sanity[0.345,1.496] opt[0.485,1.944]
+RUN ab3_opt_sk binary.bin reps=5 20:53:10
+binary.bin    n=300000  enc=235063  sanity_med=1.358 opt_med=1.343 norm_speedup=0.989 sanity[0.786,2.568] opt[0.945,1.964]
+RUN ab3_opt_nopf telemetry.txt reps=9 20:53:28
+telemetry.txt n=177500  enc=31700   sanity_med=1.468 opt_med=10.957 norm_speedup=7.463 sanity[0.042,11.479] opt[0.052,33.596]
+RUN ab3_opt_nopf tele2.txt reps=9 20:53:38
+tele2.txt     n=373835  enc=110204  sanity_med=2.002 opt_med=3.836 norm_speedup=1.916 sanity[0.679,4.201] opt[1.430,10.741]
+RUN ab3_opt_nopf binary.bin reps=5 20:53:58
+binary.bin    n=300000  enc=235063  sanity_med=0.693 opt_med=1.279 norm_speedup=1.847 sanity[0.333,1.352] opt[0.469,2.490]
+END Sun 29 Nov 20:54:31 GMT 2026

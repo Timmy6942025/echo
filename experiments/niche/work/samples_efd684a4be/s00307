@@ -1,0 +1,1 @@
+/* error_t may or may not be available from errno.h, depending on the

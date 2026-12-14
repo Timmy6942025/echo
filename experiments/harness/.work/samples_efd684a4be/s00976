@@ -1,0 +1,1 @@
+#  define assert_perror(errnum)	(__ASSERT_VOID_CAST (0))

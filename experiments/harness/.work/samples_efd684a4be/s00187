@@ -1,0 +1,1 @@
+#  define aio_fsync aio_fsync64

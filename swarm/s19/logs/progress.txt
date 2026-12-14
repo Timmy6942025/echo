@@ -1,0 +1,2 @@
+telemetry.txt rc=0
+tele2.txt rc=0

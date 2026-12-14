@@ -1,1 +1,1 @@
-/home/timmy/echo/proto.c
+/home/timmy/echo/src/proto.c

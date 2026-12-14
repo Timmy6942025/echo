@@ -1,0 +1,1 @@
+    return __argz_len > 0 ? (char *) __argz : NULL;

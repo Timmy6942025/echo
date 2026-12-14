@@ -1,0 +1,54 @@
+
+=== telemetry.txt (4260000 bytes) ===
+  zstd -1   t1: 66975 B, enc 0.0889s dec 0.0476s
+  zstd -1  -T4: 66975 B, enc 0.0633s dec 0.0647s
+  echo serial       cont=17129 payload=17093 enc_w=44.47s dec_w=36.94s ok=1
+  echo fresh2       cont=31282 payload=31238 enc_w=26.90s dec_w=25.06s ok=1
+  echo fresh4       cont=59592 payload=59532 enc_w=19.19s dec_w=18.07s ok=1
+  echo fresh4x8     cont=116220 payload=116128 enc_w=19.02s dec_w=19.39s ok=1
+  echo warmbits4    cont=59787 payload=59727 enc_w=23.64s dec_w=24.34s ok=1
+  echo checkpoint4  cont=44823 payload=44763 enc_w=21.92s dec_w=25.42s ok=1
+  cross-decode fresh4       T=1 ok=1
+  cross-decode warmbits4    T=1 ok=1
+  cross-decode checkpoint4  T=1 ok=1
+
+=== tele2.txt (4486020 bytes) ===
+  zstd -1   t1: 241481 B, enc 0.0991s dec 0.0374s
+  zstd -1  -T4: 241481 B, enc 0.0552s dec 0.0957s
+  echo serial       cont=60009 payload=59973 enc_w=49.45s dec_w=48.70s ok=1
+  echo fresh2       cont=109876 payload=109832 enc_w=40.13s dec_w=34.16s ok=1
+  echo fresh4       cont=209592 payload=209532 enc_w=27.24s dec_w=23.92s ok=1
+  echo fresh4x8     cont=409084 payload=408992 enc_w=22.55s dec_w=22.06s ok=1
+  echo warmbits4    cont=209334 payload=209274 enc_w=23.56s dec_w=21.89s ok=1
+  echo checkpoint4  cont=181083 payload=181023 enc_w=21.36s dec_w=31.79s ok=1
+  cross-decode fresh4       T=1 ok=1
+  cross-decode warmbits4    T=1 ok=1
+  cross-decode checkpoint4  T=1 ok=1
+
+=== text.txt (5390736 bytes) ===
+  zstd -1   t1: 1504153 B, enc 0.2593s dec 0.1290s
+  zstd -1  -T4: 1504153 B, enc 0.2140s dec 0.0930s
+  echo serial       cont=515930 payload=515894 enc_w=61.72s dec_w=64.89s ok=1
+  echo fresh2       cont=1016330 payload=1016286 enc_w=41.86s dec_w=45.79s ok=1
+  echo fresh4       cont=1005964 payload=1005904 enc_w=33.34s dec_w=31.52s ok=1
+  echo fresh4x8     cont=1012092 payload=1012000 enc_w=30.25s dec_w=21.87s ok=1
+  echo warmbits4    cont=1051091 payload=1051031 enc_w=28.20s dec_w=32.05s ok=1
+  echo checkpoint4  cont=997562 payload=997502 enc_w=31.53s dec_w=35.78s ok=1
+  cross-decode fresh4       T=1 ok=1
+  cross-decode warmbits4    T=1 ok=1
+  cross-decode checkpoint4  T=1 ok=1
+
+=== binary.bin (5537780 bytes) ===
+  zstd -1   t1: 2989025 B, enc 0.3244s dec 0.1059s
+  zstd -1  -T4: 2989025 B, enc 0.2071s dec 0.1215s
+  echo serial       cont=1015033 payload=1014997 enc_w=74.84s dec_w=57.17s ok=1
+  echo fresh2       cont=2013840 payload=2013796 enc_w=44.00s dec_w=46.34s ok=1
+  echo fresh4       cont=2022084 payload=2022024 enc_w=32.81s dec_w=34.89s ok=1
+  echo fresh4x8     cont=2012016 payload=2011924 enc_w=27.10s dec_w=29.44s ok=1
+  echo warmbits4    cont=2104622 payload=2104562 enc_w=30.34s dec_w=32.59s ok=1
+  echo checkpoint4  cont=1999998 payload=1999938 enc_w=26.64s dec_w=39.22s ok=1
+  cross-decode fresh4       T=1 ok=1
+  cross-decode warmbits4    T=1 ok=1
+  cross-decode checkpoint4  T=1 ok=1
+
+Done. results.json written.

@@ -1,0 +1,61 @@
+START Sun 29 Nov 20:14:51 GMT 2026 load=16.68 15.33 14.17
+BUILT ab_sanity 20:14:53
+BUILT ab_opt 20:14:54
+BUILT ab_opt_sk 20:14:56
+=== ROUND 1 ===
+RUN ab_sanity telemetry.txt reps=9 20:14:56
+telemetry.txt n=177500  enc=31700   ratio_med=1.256 [Afirst=1.256 Asecond=1.191] A_mean= 65103099 B_mean= 52847006 RT=OK IDENTICAL
+DONE ab_sanity telemetry.txt rc=0 20:14:58
+RUN ab_opt telemetry.txt reps=9 20:14:58
+telemetry.txt n=177500  enc=31700   ratio_med=1.581 [Afirst=1.581 Asecond=1.410] A_mean= 56663189 B_mean= 24138014 RT=OK IDENTICAL
+DONE ab_opt telemetry.txt rc=0 20:14:59
+RUN ab_opt_sk telemetry.txt reps=9 20:14:59
+telemetry.txt n=177500  enc=31700   ratio_med=1.701 [Afirst=1.701 Asecond=1.641] A_mean= 31954124 B_mean= 19645418 RT=OK IDENTICAL
+DONE ab_opt_sk telemetry.txt rc=0 20:15:00
+RUN ab_sanity tele2.txt reps=9 20:15:00
+tele2.txt     n=373835  enc=110204  ratio_med=0.915 [Afirst=0.714 Asecond=1.075] A_mean=210274569 B_mean=234122817 RT=OK IDENTICAL
+DONE ab_sanity tele2.txt rc=0 20:15:05
+RUN ab_opt tele2.txt reps=9 20:15:06
+tele2.txt     n=373835  enc=110204  ratio_med=1.552 [Afirst=1.552 Asecond=1.302] A_mean=113090418 B_mean= 98451021 RT=OK IDENTICAL
+DONE ab_opt tele2.txt rc=0 20:15:09
+RUN ab_opt_sk tele2.txt reps=9 20:15:09
+tele2.txt     n=373835  enc=110204  ratio_med=1.802 [Afirst=1.867 Asecond=1.638] A_mean=126545308 B_mean= 64480766 RT=OK IDENTICAL
+DONE ab_opt_sk tele2.txt rc=0 20:15:11
+RUN ab_sanity binary.bin reps=5 20:15:11
+binary.bin    n=300000  enc=235063  ratio_med=0.943 [Afirst=0.943 Asecond=0.899] A_mean=534695786 B_mean=562374298 RT=OK IDENTICAL
+DONE ab_sanity binary.bin rc=0 20:15:20
+RUN ab_opt binary.bin reps=5 20:15:20
+binary.bin    n=300000  enc=235063  ratio_med=0.823 [Afirst=0.819 Asecond=0.823] A_mean=429453126 B_mean=447739952 RT=OK IDENTICAL
+DONE ab_opt binary.bin rc=0 20:15:28
+RUN ab_opt_sk binary.bin reps=5 20:15:28
+binary.bin    n=300000  enc=235063  ratio_med=1.475 [Afirst=1.077 Asecond=2.122] A_mean=455809108 B_mean=316814906 RT=OK IDENTICAL
+DONE ab_opt_sk binary.bin rc=0 20:15:34
+=== ROUND 2 ===
+RUN ab_sanity telemetry.txt reps=9 20:15:34
+telemetry.txt n=177500  enc=31700   ratio_med=0.863 [Afirst=0.825 Asecond=0.863] A_mean= 47484455 B_mean= 54308873 RT=OK IDENTICAL
+DONE ab_sanity telemetry.txt rc=0 20:15:35
+RUN ab_opt telemetry.txt reps=9 20:15:35
+telemetry.txt n=177500  enc=31700   ratio_med=9.410 [Afirst=7.926 Asecond=15.029] A_mean=221353719 B_mean= 95255192 RT=OK IDENTICAL
+DONE ab_opt telemetry.txt rc=0 20:15:40
+RUN ab_opt_sk telemetry.txt reps=9 20:15:40
+telemetry.txt n=177500  enc=31700   ratio_med=1.074 [Afirst=0.549 Asecond=1.074] A_mean=274737164 B_mean=226334612 RT=OK IDENTICAL
+DONE ab_opt_sk telemetry.txt rc=0 20:15:45
+RUN ab_sanity tele2.txt reps=9 20:15:46
+tele2.txt     n=373835  enc=110204  ratio_med=1.272 [Afirst=0.945 Asecond=1.272] A_mean=1014111976 B_mean=837407841 RT=OK IDENTICAL
+DONE ab_sanity tele2.txt rc=0 20:16:07
+RUN ab_opt tele2.txt reps=9 20:16:07
+tele2.txt     n=373835  enc=110204  ratio_med=1.530 [Afirst=1.285 Asecond=1.530] A_mean=151785252 B_mean=143633713 RT=OK IDENTICAL
+DONE ab_opt tele2.txt rc=0 20:16:11
+RUN ab_opt_sk tele2.txt reps=9 20:16:11
+tele2.txt     n=373835  enc=110204  ratio_med=1.442 [Afirst=1.069 Asecond=1.666] A_mean=121833144 B_mean=133995182 RT=OK IDENTICAL
+DONE ab_opt_sk tele2.txt rc=0 20:16:15
+RUN ab_sanity binary.bin reps=5 20:16:15
+binary.bin    n=300000  enc=235063  ratio_med=1.054 [Afirst=0.449 Asecond=1.057] A_mean=300405762 B_mean=701176021 RT=OK IDENTICAL
+DONE ab_sanity binary.bin rc=0 20:16:23
+RUN ab_opt binary.bin reps=5 20:16:23
+binary.bin    n=300000  enc=235063  ratio_med=1.160 [Afirst=1.094 Asecond=1.160] A_mean=463430890 B_mean=410979020 RT=OK IDENTICAL
+DONE ab_opt binary.bin rc=0 20:16:33
+RUN ab_opt_sk binary.bin reps=5 20:16:33
+binary.bin    n=300000  enc=235063  ratio_med=1.464 [Afirst=1.267 Asecond=1.553] A_mean=438544607 B_mean=341281704 RT=OK IDENTICAL
+DONE ab_opt_sk binary.bin rc=0 20:16:40
+END Sun 29 Nov 20:16:40 GMT 2026

@@ -1,0 +1,20 @@
+Ccache – a fast compiler cache
+==============================
+
+[![Build Status](https://github.com/ccache/ccache/workflows/Build/badge.svg)](https://github.com/ccache/ccache/actions?query=workflow%3A%22Build%22)
+[![CII Best Practices](https://bestpractices.coreinfrastructure.org/projects/5057/badge)](https://bestpractices.coreinfrastructure.org/projects/5057)
+[![Discussions](https://img.shields.io/github/discussions/ccache/ccache)](discussions)
+
+Ccache is a compiler cache. It [speeds up
+recompilation](https://ccache.dev/performance.html) by caching previous
+compilations and detecting when the same compilation is being done again.
+
+
+General information
+-------------------
+
+* [Main web site](https://ccache.dev)
+* [Supported platforms, compilers and languages](https://ccache.dev/platform-compiler-language-support.html)
+* [Documentation](https://ccache.dev/documentation.html)
+* [Installation instructions](https://github.com/ccache/ccache/blob/master/doc/INSTALL.md)
+* [Release notes](https://ccache.dev/releaseno

@@ -1,0 +1,19 @@
+# hashBits	hashBytes	file	raw	compressed	best_cpu_s	best_wall_s	roundtrip
+10	4	/home/timmy/echo/telemetry.txt	177500	36996	0.010691742	0.049119648	OK
+10	8	/home/timmy/echo/telemetry.txt	177500	34225	0.010962370	0.050198063	OK
+11	4	/home/timmy/echo/telemetry.txt	177500	36281	0.010093481	0.059154994	OK
+11	8	/home/timmy/echo/telemetry.txt	177500	34331	0.010518316	0.049375311	OK
+12	4	/home/timmy/echo/telemetry.txt	177500	35779	0.009797724	0.043366778	OK
+12	8	/home/timmy/echo/telemetry.txt	177500	34092	0.010439000	0.060741311	OK
+13	4	/home/timmy/echo/telemetry.txt	177500	35338	0.009864556	0.052462448	OK
+13	8	/home/timmy/echo/telemetry.txt	177500	33888	0.011228741	0.053699991	OK
+14	4	/home/timmy/echo/telemetry.txt	177500	35246	0.011196777	0.052605835	OK
+14	8	/home/timmy/echo/telemetry.txt	177500	33836	0.012318776	0.048974593	OK
+15	4	/home/timmy/echo/telemetry.txt	177500	35199	0.011365186	0.061230473	OK
+15	8	/home/timmy/echo/telemetry.txt	177500	33780	0.015505853	0.081638661	OK
+16	4	/home/timmy/echo/telemetry.txt	177500	35172	0.012809333	0.055785582	OK
+16	8	/home/timmy/echo/telemetry.txt	177500	33760	0.019646238	0.108086179	OK
+17	4	/home/timmy/echo/telemetry.txt	177500	35164	0.013460277	0.083012833	OK
+17	8	/home/timmy/echo/telemetry.txt	177500	33749	0.018022740	0.105073894	OK
+18	4	/home/timmy/echo/telemetry.txt	177500	35164	0.014997520	0.117655345	OK
+18	8	/home/timmy/echo/telemetry.txt	177500	33748	0.024308168	0.202982545	OK

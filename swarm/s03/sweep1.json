@@ -1,0 +1,1136 @@
+{
+ "o3_h0_b11_s1": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=0",
+   "-DHASHBITS=11",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 36176,
+   "cfg": "o3/h11/t8192/recip/i1",
+   "embps": 7.050451401675418,
+   "dmbps": 6.545995149104125,
+   "rt": "1"
+  }
+ },
+ "o3_h0_b11_s2": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=0",
+   "-DHASHBITS=11",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 82204,
+   "cfg": "o3/h11/t8192/recip/i1",
+   "embps": 12.495424210852363,
+   "dmbps": 12.025591271222881,
+   "rt": "1"
+  }
+ },
+ "o3_h0_b12_s1": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=0",
+   "-DHASHBITS=12",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 36473,
+   "cfg": "o3/h12/t8192/recip/i1",
+   "embps": 6.4502013026063425,
+   "dmbps": 6.038566812336176,
+   "rt": "1"
+  }
+ },
+ "o3_h0_b12_s2": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=0",
+   "-DHASHBITS=12",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 80369,
+   "cfg": "o3/h12/t8192/recip/i1",
+   "embps": 12.277154090664743,
+   "dmbps": 11.15746750756885,
+   "rt": "1"
+  }
+ },
+ "o3_h0_b13_s1": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=0",
+   "-DHASHBITS=13",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 35908,
+   "cfg": "o3/h13/t8192/recip/i1",
+   "embps": 6.2501888261272125,
+   "dmbps": 5.647031096466371,
+   "rt": "1"
+  }
+ },
+ "o3_h0_b13_s2": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=0",
+   "-DHASHBITS=13",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 77590,
+   "cfg": "o3/h13/t8192/recip/i1",
+   "embps": 10.515698130385887,
+   "dmbps": 9.460679444144843,
+   "rt": "1"
+  }
+ },
+ "o3_h2_b11_s1": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=2",
+   "-DHASHBITS=11",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 34614,
+   "cfg": "o3/h11/t8192/recip/i1",
+   "embps": 7.02361620713487,
+   "dmbps": 6.444212686756007,
+   "rt": "1"
+  }
+ },
+ "o3_h2_b11_s2": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=2",
+   "-DHASHBITS=11",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 86537,
+   "cfg": "o3/h11/t8192/recip/i1",
+   "embps": 10.02789902747458,
+   "dmbps": 10.028721127311874,
+   "rt": "1"
+  }
+ },
+ "o3_h2_b12_s1": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=2",
+   "-DHASHBITS=12",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 34932,
+   "cfg": "o3/h12/t8192/recip/i1",
+   "embps": 6.7876515524850465,
+   "dmbps": 6.211730925594103,
+   "rt": "1"
+  }
+ },
+ "o3_h2_b12_s2": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=2",
+   "-DHASHBITS=12",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 84346,
+   "cfg": "o3/h12/t8192/recip/i1",
+   "embps": 10.17872055604372,
+   "dmbps": 9.931611760706907,
+   "rt": "1"
+  }
+ },
+ "o3_h2_b13_s1": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=2",
+   "-DHASHBITS=13",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 35177,
+   "cfg": "o3/h13/t8192/recip/i1",
+   "embps": 5.817238046165732,
+   "dmbps": 5.205277981785574,
+   "rt": "1"
+  }
+ },
+ "o3_h2_b13_s2": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=2",
+   "-DHASHBITS=13",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 82939,
+   "cfg": "o3/h13/t8192/recip/i1",
+   "embps": 9.3005469926773,
+   "dmbps": 8.87214627415092,
+   "rt": "1"
+  }
+ },
+ "o3_h3_b11_s1": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=3",
+   "-DHASHBITS=11",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 36389,
+   "cfg": "o3/h11/t8192/recip/i1",
+   "embps": 6.724020987279478,
+   "dmbps": 5.9905193871432045,
+   "rt": "1"
+  }
+ },
+ "o3_h3_b11_s2": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=3",
+   "-DHASHBITS=11",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 82755,
+   "cfg": "o3/h11/t8192/recip/i1",
+   "embps": 10.947912177637184,
+   "dmbps": 10.219635218325378,
+   "rt": "1"
+  }
+ },
+ "o3_h3_b12_s1": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=3",
+   "-DHASHBITS=12",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 36066,
+   "cfg": "o3/h12/t8192/recip/i1",
+   "embps": 6.230440366121035,
+   "dmbps": 6.038118591642686,
+   "rt": "1"
+  }
+ },
+ "o3_h3_b12_s2": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=3",
+   "-DHASHBITS=12",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 80817,
+   "cfg": "o3/h12/t8192/recip/i1",
+   "embps": 9.965404047166734,
+   "dmbps": 9.075562210626977,
+   "rt": "1"
+  }
+ },
+ "o3_h3_b13_s1": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=3",
+   "-DHASHBITS=13",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 35157,
+   "cfg": "o3/h13/t8192/recip/i1",
+   "embps": 5.660237168720669,
+   "dmbps": 5.328279182857506,
+   "rt": "1"
+  }
+ },
+ "o3_h3_b13_s2": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=3",
+   "-DHASHBITS=13",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 75829,
+   "cfg": "o3/h13/t8192/recip/i1",
+   "embps": 8.453793943654391,
+   "dmbps": 7.777542138942394,
+   "rt": "1"
+  }
+ },
+ "o4_h0_b11_s1": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=0",
+   "-DHASHBITS=11",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 41406,
+   "cfg": "o4/h11/t8192/recip/i1",
+   "embps": 7.775384516857099,
+   "dmbps": 6.776232945128356,
+   "rt": "1"
+  }
+ },
+ "o4_h0_b11_s2": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=0",
+   "-DHASHBITS=11",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 75012,
+   "cfg": "o4/h11/t8192/recip/i1",
+   "embps": 10.555671354078548,
+   "dmbps": 9.972942704123803,
+   "rt": "1"
+  }
+ },
+ "o4_h0_b12_s1": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=0",
+   "-DHASHBITS=12",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 40497,
+   "cfg": "o4/h12/t8192/recip/i1",
+   "embps": 7.998307873480197,
+   "dmbps": 7.56064821888379,
+   "rt": "1"
+  }
+ },
+ "o4_h0_b12_s2": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=0",
+   "-DHASHBITS=12",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 60477,
+   "cfg": "o4/h12/t8192/recip/i1",
+   "embps": 9.92949943519329,
+   "dmbps": 9.037540619926407,
+   "rt": "1"
+  }
+ },
+ "o4_h0_b13_s1": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=0",
+   "-DHASHBITS=13",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 39949,
+   "cfg": "o4/h13/t8192/recip/i1",
+   "embps": 6.540479747690031,
+   "dmbps": 6.105668027502543,
+   "rt": "1"
+  }
+ },
+ "o4_h0_b13_s2": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=0",
+   "-DHASHBITS=13",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 53897,
+   "cfg": "o4/h13/t8192/recip/i1",
+   "embps": 9.166503520118098,
+   "dmbps": 7.981646260632451,
+   "rt": "1"
+  }
+ },
+ "o4_h2_b11_s1": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=2",
+   "-DHASHBITS=11",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 42254,
+   "cfg": "o4/h11/t8192/recip/i1",
+   "embps": 8.176099643945832,
+   "dmbps": 7.006858391944553,
+   "rt": "1"
+  }
+ },
+ "o4_h2_b11_s2": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=2",
+   "-DHASHBITS=11",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 77273,
+   "cfg": "o4/h11/t8192/recip/i1",
+   "embps": 10.48022455431,
+   "dmbps": 9.872364509722805,
+   "rt": "1"
+  }
+ },
+ "o4_h2_b12_s1": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=2",
+   "-DHASHBITS=12",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 40350,
+   "cfg": "o4/h12/t8192/recip/i1",
+   "embps": 7.92489114101645,
+   "dmbps": 7.610022815920236,
+   "rt": "1"
+  }
+ },
+ "o4_h2_b12_s2": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=2",
+   "-DHASHBITS=12",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 64626,
+   "cfg": "o4/h12/t8192/recip/i1",
+   "embps": 10.140779152340555,
+   "dmbps": 9.46373215260079,
+   "rt": "1"
+  }
+ },
+ "o4_h2_b13_s1": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=2",
+   "-DHASHBITS=13",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 40242,
+   "cfg": "o4/h13/t8192/recip/i1",
+   "embps": 8.236641351020781,
+   "dmbps": 6.93350383112219,
+   "rt": "1"
+  }
+ },
+ "o4_h2_b13_s2": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=2",
+   "-DHASHBITS=13",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 57885,
+   "cfg": "o4/h13/t8192/recip/i1",
+   "embps": 9.120757441137844,
+   "dmbps": 8.038044995300346,
+   "rt": "1"
+  }
+ },
+ "o4_h3_b11_s1": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=3",
+   "-DHASHBITS=11",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 43450,
+   "cfg": "o4/h11/t8192/recip/i1",
+   "embps": 7.450818198482829,
+   "dmbps": 8.059268633403667,
+   "rt": "1"
+  }
+ },
+ "o4_h3_b11_s2": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=3",
+   "-DHASHBITS=11",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 75460,
+   "cfg": "o4/h11/t8192/recip/i1",
+   "embps": 9.956234077738051,
+   "dmbps": 9.233834183435658,
+   "rt": "1"
+  }
+ },
+ "o4_h3_b12_s1": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=3",
+   "-DHASHBITS=12",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 40562,
+   "cfg": "o4/h12/t8192/recip/i1",
+   "embps": 8.01581739796361,
+   "dmbps": 7.174298759788067,
+   "rt": "1"
+  }
+ },
+ "o4_h3_b12_s2": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=3",
+   "-DHASHBITS=12",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 58866,
+   "cfg": "o4/h12/t8192/recip/i1",
+   "embps": 9.515174773926148,
+   "dmbps": 9.181354247165158,
+   "rt": "1"
+  }
+ },
+ "o4_h3_b13_s1": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=3",
+   "-DHASHBITS=13",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 41453,
+   "cfg": "o4/h13/t8192/recip/i1",
+   "embps": 8.18274697074707,
+   "dmbps": 7.020312988888169,
+   "rt": "1"
+  }
+ },
+ "o4_h3_b13_s2": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=3",
+   "-DHASHBITS=13",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 55233,
+   "cfg": "o4/h13/t8192/recip/i1",
+   "embps": 8.346397993215577,
+   "dmbps": 8.193420863071413,
+   "rt": "1"
+  }
+ },
+ "o5_h0_b11_s1": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=0",
+   "-DHASHBITS=11",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 44467,
+   "cfg": "o5/h11/t8192/recip/i1",
+   "embps": 6.311234979616311,
+   "dmbps": 5.8358354820441205,
+   "rt": "1"
+  }
+ },
+ "o5_h0_b11_s2": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=0",
+   "-DHASHBITS=11",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 88624,
+   "cfg": "o5/h11/t8192/recip/i1",
+   "embps": 9.13628166718868,
+   "dmbps": 7.9305457546917335,
+   "rt": "1"
+  }
+ },
+ "o5_h0_b12_s1": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=0",
+   "-DHASHBITS=12",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 43028,
+   "cfg": "o5/h12/t8192/recip/i1",
+   "embps": 5.481556600252745,
+   "dmbps": 5.018045315012953,
+   "rt": "1"
+  }
+ },
+ "o5_h0_b12_s2": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=0",
+   "-DHASHBITS=12",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 73617,
+   "cfg": "o5/h12/t8192/recip/i1",
+   "embps": 8.003352841224075,
+   "dmbps": 7.380667292159162,
+   "rt": "1"
+  }
+ },
+ "o5_h0_b13_s1": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=0",
+   "-DHASHBITS=13",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 41825,
+   "cfg": "o5/h13/t8192/recip/i1",
+   "embps": 5.263934881181276,
+   "dmbps": 4.437184738024364,
+   "rt": "1"
+  }
+ },
+ "o5_h0_b13_s2": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=0",
+   "-DHASHBITS=13",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 62846,
+   "cfg": "o5/h13/t8192/recip/i1",
+   "embps": 5.599886147216179,
+   "dmbps": 5.157648240254006,
+   "rt": "1"
+  }
+ },
+ "o5_h2_b11_s1": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=2",
+   "-DHASHBITS=11",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 42240,
+   "cfg": "o5/h11/t8192/recip/i1",
+   "embps": 5.061879552590305,
+   "dmbps": 5.402188358025392,
+   "rt": "1"
+  }
+ },
+ "o5_h2_b11_s2": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=2",
+   "-DHASHBITS=11",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 94896,
+   "cfg": "o5/h11/t8192/recip/i1",
+   "embps": 6.880498075185509,
+   "dmbps": 6.133936631631118,
+   "rt": "1"
+  }
+ },
+ "o5_h2_b12_s1": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=2",
+   "-DHASHBITS=12",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 42968,
+   "cfg": "o5/h12/t8192/recip/i1",
+   "embps": 4.866360021100538,
+   "dmbps": 4.983971407559728,
+   "rt": "1"
+  }
+ },
+ "o5_h2_b12_s2": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=2",
+   "-DHASHBITS=12",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 81793,
+   "cfg": "o5/h12/t8192/recip/i1",
+   "embps": 7.303753693230495,
+   "dmbps": 6.392852567529863,
+   "rt": "1"
+  }
+ },
+ "o5_h2_b13_s1": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=2",
+   "-DHASHBITS=13",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 42863,
+   "cfg": "o5/h13/t8192/recip/i1",
+   "embps": 5.15949930823468,
+   "dmbps": 4.583217795361727,
+   "rt": "1"
+  }
+ },
+ "o5_h2_b13_s2": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=2",
+   "-DHASHBITS=13",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 69907,
+   "cfg": "o5/h13/t8192/recip/i1",
+   "embps": 6.080929810139668,
+   "dmbps": 5.529640837522205,
+   "rt": "1"
+  }
+ },
+ "o5_h3_b11_s1": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=3",
+   "-DHASHBITS=11",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 43163,
+   "cfg": "o5/h11/t8192/recip/i1",
+   "embps": 5.524879935021187,
+   "dmbps": 5.055960078253159,
+   "rt": "1"
+  }
+ },
+ "o5_h3_b11_s2": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=3",
+   "-DHASHBITS=11",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 95914,
+   "cfg": "o5/h11/t8192/recip/i1",
+   "embps": 6.236645234391399,
+   "dmbps": 6.613943168454375,
+   "rt": "1"
+  }
+ },
+ "o5_h3_b12_s1": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=3",
+   "-DHASHBITS=12",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 44749,
+   "cfg": "o5/h12/t8192/recip/i1",
+   "embps": 5.707153632524513,
+   "dmbps": 5.069578464979052,
+   "rt": "1"
+  }
+ },
+ "o5_h3_b12_s2": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=3",
+   "-DHASHBITS=12",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 81903,
+   "cfg": "o5/h12/t8192/recip/i1",
+   "embps": 6.265182257328578,
+   "dmbps": 5.897289157377052,
+   "rt": "1"
+  }
+ },
+ "o5_h3_b13_s1": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=3",
+   "-DHASHBITS=13",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 44667,
+   "cfg": "o5/h13/t8192/recip/i1",
+   "embps": 4.695702971469941,
+   "dmbps": 4.176843654082609,
+   "rt": "1"
+  }
+ },
+ "o5_h3_b13_s2": {
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=3",
+   "-DHASHBITS=13",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ],
+  "telemetry.txt": {
+   "n": 177500,
+   "enc": 69866,
+   "cfg": "o5/h13/t8192/recip/i1",
+   "embps": 5.68660902249882,
+   "dmbps": 5.261603362019298,
+   "rt": "1"
+  }
+ }
+}

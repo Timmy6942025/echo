@@ -1,0 +1,1 @@
+sanity,hb=11,c=4,m=5,lazy=2,ctx=1,ins=4,hbytes=8,mm=2048,of=2,r=8,nr=0

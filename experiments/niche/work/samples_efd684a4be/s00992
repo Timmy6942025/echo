@@ -1,0 +1,1 @@
+extern void __assert (const char *__assertion, const char *__file, int __line)

@@ -1,0 +1,1 @@
+#define ARGP_HELP_POST_DOC	0x20 /* doc string following long help.  */

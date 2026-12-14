@@ -1,0 +1,1 @@
+#define ARGP_HELP_PRE_DOC	0x10 /* doc string preceding long help.  */

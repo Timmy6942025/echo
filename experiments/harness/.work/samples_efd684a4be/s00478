@@ -1,0 +1,1 @@
+  char *(*help_filter) (int __key, const char *__text, void *__input);

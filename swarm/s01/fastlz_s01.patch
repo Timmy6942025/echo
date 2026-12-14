@@ -1,0 +1,83 @@
+--- base/fastlz.c	2026-11-29 18:29:34.604284372 +0000
++++ fastlz.c	2026-11-29 21:00:45.911614656 +0000
+@@ -365,7 +365,7 @@
+     uint64_t nseq;
+ } Freqs;
+ 
+-static inline int match_len(const uint8_t *a, const uint8_t *b, int max) {
++static inline __attribute__((always_inline)) int match_len(const uint8_t *a, const uint8_t *b, int max) {
+     int i = 0;
+     while (i + 8 <= max) {
+         uint64_t x = ld64(a + i) ^ ld64(b + i);
+@@ -384,7 +384,7 @@
+     uint32_t repv[MAX_REPS];
+ } MatchCtx;
+ 
+-static inline void mc_insert(MatchCtx *m, size_t pos) {
++static inline __attribute__((always_inline)) void mc_insert(MatchCtx *m, size_t pos) {
+ #ifdef FLZ_STATS
+     st_inserts++;
+ #endif
+@@ -393,12 +393,16 @@
+     if (m->hb == 8) h = hash8(ld64(m->src + pos), m->HB);
+     else h = hash4(ld32(m->src + pos), m->HB);
+     uint32_t *slot = m->tab + (size_t)h * m->C;
+-    for (int j = m->C - 1; j > 0; j--) slot[j] = slot[j - 1];
++    if (__builtin_expect(m->C == 4, 1)) {
++        slot[3] = slot[2]; slot[2] = slot[1]; slot[1] = slot[0];
++    } else {
++        for (int j = m->C - 1; j > 0; j--) slot[j] = slot[j - 1];
++    }
+     slot[0] = (uint32_t)pos + 1;
+ }
+ 
+ /* Repetition-offset-only probe (cheap lazy check). */
+-static inline int mc_find_reps(MatchCtx *m, size_t pos, uint32_t *off, int *repIdx) {
++static inline __attribute__((always_inline)) int mc_find_reps(MatchCtx *m, size_t pos, uint32_t *off, int *repIdx) {
+     const uint8_t *s = m->src;
+     int max = (int)(m->n - pos);
+     if (max > m->maxMatch) max = m->maxMatch;
+@@ -419,7 +423,7 @@
+ }
+ 
+ /* Find longest match at pos; returns length and fills off/rep index. */
+-static inline int mc_find(MatchCtx *m, size_t pos, uint32_t *off, int *repIdx) {
++static inline __attribute__((always_inline)) int mc_find(MatchCtx *m, size_t pos, uint32_t *off, int *repIdx) {
+ #ifdef FLZ_STATS
+     st_finds++;
+ #endif
+@@ -429,6 +433,7 @@
+     int best = 0;
+     uint32_t bestOff = 0; int bestRep = -1;
+     uint32_t probe = ld32(s + pos);
++    uint64_t probe8 = ld64(s + pos);
+     /* repeat offsets first */
+     for (int r = 0; r < m->reps; r++) {
+ #ifdef FLZ_STATS
+@@ -443,8 +448,8 @@
+     }
+     /* hash candidates; a long repeat match is usually good enough */
+     if (best < 24 && pos + 4 <= m->n) {
+-        uint32_t h = (m->hb == 8) ? hash8(ld64(s + pos), m->HB)
+-                                  : hash4(ld32(s + pos), m->HB);
++        uint32_t h = (m->hb == 8) ? hash8(probe8, m->HB)
++                                  : hash4(probe, m->HB);
+         const uint32_t *slot = m->tab + (size_t)h * m->C;
+         for (int c = 0; c < m->C; c++) {
+ #ifdef FLZ_STATS
+@@ -540,7 +545,14 @@
+             fr->of[sq->code]++;
+             /* update repeat offsets */
+             if (ri < 0) {
+-                for (int r = m.reps - 1; r > 0; r--) m.repv[r] = m.repv[r - 1];
++                if (__builtin_expect(m.reps == 8, 1)) {
++                    m.repv[7] = m.repv[6]; m.repv[6] = m.repv[5];
++                    m.repv[5] = m.repv[4]; m.repv[4] = m.repv[3];
++                    m.repv[3] = m.repv[2]; m.repv[2] = m.repv[1];
++                    m.repv[1] = m.repv[0];
++                } else {
++                    for (int r = m.reps - 1; r > 0; r--) m.repv[r] = m.repv[r - 1];
++                }
+                 m.repv[0] = off;
+             } else if (ri > 0) {
+                 uint32_t v = m.repv[ri];

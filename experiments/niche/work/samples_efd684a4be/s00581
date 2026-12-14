@@ -1,0 +1,1 @@
+/* Don't provide the standard long option --help, which causes usage and

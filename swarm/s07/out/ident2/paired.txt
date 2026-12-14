@@ -1,0 +1,22 @@
+# profile=lz hb=11 c=4 m=5 lazy=2 reps=8 ins=4 bytes=8 of=2 K=6
+telemetry.txt        raw=  177500 base=   32017 opt=   32017 dsize=     +0 b_ms=   0.011 o_ms=   0.011 b_mbps=  16.424 o_mbps=  15.964 speedup= 0.972x OK
+tele2.txt            raw=  373835 base=   96764 opt=   96764 dsize=     +0 b_ms=   0.025 o_ms=   0.025 b_mbps=  14.787 o_mbps=  14.916 speedup= 1.009x OK
+logs.txt             raw=  701136 base=  158061 opt=  158061 dsize=     +0 b_ms=   0.043 o_ms=   0.041 b_mbps=  16.379 o_mbps=  16.915 speedup= 1.033x OK
+json.txt             raw=  386700 base=   64137 opt=   64137 dsize=     +0 b_ms=   0.019 o_ms=   0.019 b_mbps=  20.380 o_mbps=  20.369 speedup= 0.999x OK
+csv.txt              raw=  804026 base=  323082 opt=  323082 dsize=     +0 b_ms=   0.071 o_ms=   0.071 b_mbps=  11.348 o_mbps=  11.335 speedup= 0.999x OK
+text.txt             raw=  400000 base=   70719 opt=   70719 dsize=     +0 b_ms=   0.013 o_ms=   0.013 b_mbps=  29.833 o_mbps=  29.935 speedup= 1.003x OK
+source.txt           raw=  300000 base=   78605 opt=   78605 dsize=     +0 b_ms=   0.015 o_ms=   0.015 b_mbps=  19.489 o_mbps=  19.531 speedup= 1.002x OK
+english.txt          raw=  103506 base=   78112 opt=   78112 dsize=     +0 b_ms=   0.009 o_ms=   0.009 b_mbps=  11.949 o_mbps=  11.924 speedup= 0.998x OK
+binary.bin           raw=  300000 base=  165788 opt=  165788 dsize=     +0 b_ms=   0.023 o_ms=   0.023 b_mbps=  12.970 o_mbps=  13.118 speedup= 1.011x OK
+random.bin           raw=  200000 base=  200582 opt=  200582 dsize=     +0 b_ms=   0.018 o_ms=   0.017 b_mbps=  11.246 o_mbps=  11.495 speedup= 1.022x OK
+# profile=lzs hb=15 c=2 m=4 lazy=1 reps=4 ins=32 bytes=4 of=0 K=6
+telemetry.txt        raw=  177500 base=   35199 opt=   35199 dsize=     +0 b_ms=   0.011 o_ms=   0.011 b_mbps=  15.728 o_mbps=  15.597 speedup= 0.992x OK
+tele2.txt            raw=  373835 base=  101948 opt=  101948 dsize=     +0 b_ms=   0.041 o_ms=   0.041 b_mbps=   9.086 o_mbps=   9.153 speedup= 1.007x OK
+logs.txt             raw=  701136 base=  171320 opt=  171320 dsize=     +0 b_ms=   0.082 o_ms=   0.084 b_mbps=   8.558 o_mbps=   8.311 speedup= 0.971x OK
+json.txt             raw=  386700 base=   70056 opt=   70056 dsize=     +0 b_ms=   0.029 o_ms=   0.029 b_mbps=  13.499 o_mbps=  13.196 speedup= 0.978x OK
+csv.txt              raw=  804026 base=  337906 opt=  337906 dsize=     +0 b_ms=   0.115 o_ms=   0.119 b_mbps=   6.978 o_mbps=   6.747 speedup= 0.967x OK
+text.txt             raw=  400000 base=   53160 opt=   53160 dsize=     +0 b_ms=   0.022 o_ms=   0.021 b_mbps=  17.989 o_mbps=  18.987 speedup= 1.055x OK
+source.txt           raw=  300000 base=   67679 opt=   67679 dsize=     +0 b_ms=   0.026 o_ms=   0.027 b_mbps=  11.634 o_mbps=  11.167 speedup= 0.960x OK
+english.txt          raw=  103506 base=   70450 opt=   70450 dsize=     +0 b_ms=   0.022 o_ms=   0.021 b_mbps=   4.680 o_mbps=   4.854 speedup= 1.037x OK
+binary.bin           raw=  300000 base=  146316 opt=  146316 dsize=     +0 b_ms=   0.060 o_ms=   0.057 b_mbps=   5.021 o_mbps=   5.242 speedup= 1.044x OK
+random.bin           raw=  200000 base=  201075 opt=  201075 dsize=     +0 b_ms=   0.066 o_ms=   0.072 b_mbps=   3.049 o_mbps=   2.793 speedup= 0.916x OK

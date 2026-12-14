@@ -1,0 +1,226 @@
+[
+  {
+    "name": "v0_base",
+    "fixed": 23765184,
+    "rss_kib": 23100,
+    "sizes": {
+      "telemetry.txt": 14247,
+      "tele2.txt": 50555,
+      "json.txt": 29808,
+      "text.txt": 42638,
+      "binary.bin": 133527
+    },
+    "total": 270775,
+    "memraw": "sizeof(EchoPredictor)=3160 sizeof(EchoEntry)=32 sizeof(EchoSlot)=8\nafter tables           VmSize=   2344 KiB VmRSS=   1352 KiB RssAnon=    116 KiB RssFile=  1236 KiB uordblks=     6288 B\ninit allocations: 25 calls=23765184 total=23765184 B (22.664 MiB)\n  alloc   2097152 B x  11 =  23068672 B\n  alloc     65536 B x   7 =    458752 B\n  alloc        64 B x   1 =        64 B\n  alloc     16384 B x   2 =     32768 B\n  alloc     32768 B x   2 =     65536 B\n  alloc    135168 B x   1 =    135168 B\n  alloc      4224 B x   1 =      4224 B\nafter init             VmSize=  25536 KiB VmRSS=   2000 KiB RssAnon=    764 KiB RssFile=  1236 KiB uordblks=   567840 B\nafter free             VmSize=   2828 KiB VmRSS=   1820 KiB RssAnon=    584 KiB RssFile=  1236 KiB uordblks=     6368 B\n"
+  },
+  {
+    "name": "v10_h15_3m16",
+    "fixed": 7968960,
+    "rss_kib": 9312,
+    "sizes": {
+      "telemetry.txt": 14276,
+      "tele2.txt": 51121,
+      "json.txt": 30137,
+      "text.txt": 42956,
+      "binary.bin": 134251
+    },
+    "total": 272741,
+    "memraw": "sizeof(EchoPredictor)=3160 sizeof(EchoEntry)=32 sizeof(EchoSlot)=8\nafter tables           VmSize=   2344 KiB VmRSS=   1352 KiB RssAnon=    116 KiB RssFile=  1236 KiB uordblks=     6288 B\ninit allocations: 24 calls=7968960 total=7968960 B (7.600 MiB)\n  alloc   1048576 B x   6 =   6291456 B\n  alloc     65536 B x   7 =    458752 B\n  alloc        64 B x   1 =        64 B\n  alloc     16384 B x   2 =     32768 B\n  alloc     32768 B x   2 =     65536 B\n  alloc    262144 B x   4 =   1048576 B\n  alloc     67584 B x   1 =     67584 B\n  alloc      4224 B x   1 =      4224 B\nafter init             VmSize=  10168 KiB VmRSS=   1928 KiB RssAnon=    692 KiB RssFile=  1236 KiB uordblks=   635440 B\nafter free             VmSize=   2960 KiB VmRSS=   1888 KiB RssAnon=    652 KiB RssFile=  1236 KiB uordblks=     6368 B\n"
+  },
+  {
+    "name": "v11_h14_3m17",
+    "fixed": 5871808,
+    "rss_kib": 7844,
+    "sizes": {
+      "telemetry.txt": 14301,
+      "tele2.txt": 51216,
+      "json.txt": 30288,
+      "text.txt": 43028,
+      "binary.bin": 134749
+    },
+    "total": 273582,
+    "memraw": "sizeof(EchoPredictor)=3160 sizeof(EchoEntry)=32 sizeof(EchoSlot)=8\nafter tables           VmSize=   2344 KiB VmRSS=   1352 KiB RssAnon=    116 KiB RssFile=  1236 KiB uordblks=     6288 B\ninit allocations: 24 calls=5871808 total=5871808 B (5.600 MiB)\n  alloc    524288 B x  10 =   5242880 B\n  alloc     65536 B x   7 =    458752 B\n  alloc        64 B x   1 =        64 B\n  alloc     16384 B x   2 =     32768 B\n  alloc     32768 B x   2 =     65536 B\n  alloc     67584 B x   1 =     67584 B\n  alloc      4224 B x   1 =      4224 B\nafter init             VmSize=   8120 KiB VmRSS=   1928 KiB RssAnon=    692 KiB RssFile=  1236 KiB uordblks=   635440 B\nafter free             VmSize=   2960 KiB VmRSS=   1888 KiB RssAnon=    652 KiB RssFile=  1236 KiB uordblks=     6368 B\n"
+  },
+  {
+    "name": "v12_h14_m17_hash2",
+    "fixed": 6396096,
+    "rss_kib": 8352,
+    "sizes": {
+      "telemetry.txt": 14289,
+      "tele2.txt": 51691,
+      "json.txt": 30316,
+      "text.txt": 42997,
+      "binary.bin": 135215
+    },
+    "total": 274508,
+    "memraw": "sizeof(EchoPredictor)=3160 sizeof(EchoEntry)=32 sizeof(EchoSlot)=8\nafter tables           VmSize=   2344 KiB VmRSS=   1352 KiB RssAnon=    116 KiB RssFile=  1236 KiB uordblks=     6288 B\ninit allocations: 25 calls=6396096 total=6396096 B (6.100 MiB)\n  alloc    524288 B x  11 =   5767168 B\n  alloc     65536 B x   7 =    458752 B\n  alloc        64 B x   1 =        64 B\n  alloc     16384 B x   2 =     32768 B\n  alloc     32768 B x   2 =     65536 B\n  alloc     67584 B x   1 =     67584 B\n  alloc      4224 B x   1 =      4224 B\nafter init             VmSize=   8636 KiB VmRSS=   1932 KiB RssAnon=    696 KiB RssFile=  1236 KiB uordblks=   635440 B\nafter free             VmSize=   2960 KiB VmRSS=   1888 KiB RssAnon=    652 KiB RssFile=  1236 KiB uordblks=     6368 B\n"
+  },
+  {
+    "name": "v13_h15_3m17",
+    "fixed": 9017536,
+    "rss_kib": 10324,
+    "sizes": {
+      "telemetry.txt": 14271,
+      "tele2.txt": 51002,
+      "json.txt": 30053,
+      "text.txt": 42926,
+      "binary.bin": 134126
+    },
+    "total": 272378,
+    "memraw": "sizeof(EchoPredictor)=3160 sizeof(EchoEntry)=32 sizeof(EchoSlot)=8\nafter tables           VmSize=   2344 KiB VmRSS=   1348 KiB RssAnon=    112 KiB RssFile=  1236 KiB uordblks=     6288 B\ninit allocations: 24 calls=9017536 total=9017536 B (8.600 MiB)\n  alloc   1048576 B x   6 =   6291456 B\n  alloc     65536 B x   7 =    458752 B\n  alloc        64 B x   1 =        64 B\n  alloc     16384 B x   2 =     32768 B\n  alloc     32768 B x   2 =     65536 B\n  alloc    524288 B x   4 =   2097152 B\n  alloc     67584 B x   1 =     67584 B\n  alloc      4224 B x   1 =      4224 B\nafter init             VmSize=  11192 KiB VmRSS=   1928 KiB RssAnon=    692 KiB RssFile=  1236 KiB uordblks=   635440 B\nafter free             VmSize=   2960 KiB VmRSS=   1888 KiB RssAnon=    652 KiB RssFile=  1236 KiB uordblks=     6368 B\n"
+  },
+  {
+    "name": "v14_h15_m15_share",
+    "fixed": 6527168,
+    "rss_kib": 8296,
+    "sizes": {
+      "telemetry.txt": 14306,
+      "tele2.txt": 51162,
+      "json.txt": 30268,
+      "text.txt": 43032,
+      "binary.bin": 134455
+    },
+    "total": 273223,
+    "memraw": "sizeof(EchoPredictor)=3160 sizeof(EchoEntry)=32 sizeof(EchoSlot)=8\nafter tables           VmSize=   2344 KiB VmRSS=   1348 KiB RssAnon=    116 KiB RssFile=  1232 KiB uordblks=     6288 B\ninit allocations: 24 calls=6527168 total=6527168 B (6.225 MiB)\n  alloc   1048576 B x   5 =   5242880 B\n  alloc     65536 B x   7 =    458752 B\n  alloc        64 B x   1 =        64 B\n  alloc     16384 B x   2 =     32768 B\n  alloc     32768 B x   2 =     65536 B\n  alloc    131072 B x   5 =    655360 B\n  alloc     67584 B x   1 =     67584 B\n  alloc      4224 B x   1 =      4224 B\nafter init             VmSize=   8688 KiB VmRSS=   1992 KiB RssAnon=    760 KiB RssFile=  1232 KiB uordblks=   766528 B\nafter free             VmSize=   3020 KiB VmRSS=   1956 KiB RssAnon=    724 KiB RssFile=  1232 KiB uordblks=     6368 B\n"
+  },
+  {
+    "name": "v15_lazy_drop",
+    "fixed": 792704,
+    "rss_kib": 8948,
+    "sizes": {
+      "telemetry.txt": 14306,
+      "tele2.txt": 51159,
+      "json.txt": 30266,
+      "text.txt": 43020,
+      "binary.bin": 134419
+    },
+    "total": 273170,
+    "memraw": "sizeof(EchoPredictor)=3160 sizeof(EchoEntry)=32 sizeof(EchoSlot)=8\nafter tables           VmSize=   2340 KiB VmRSS=   1348 KiB RssAnon=    116 KiB RssFile=  1232 KiB uordblks=     6288 B\ninit allocations: 8 calls=792704 total=792704 B (0.756 MiB)\n  alloc    131072 B x   5 =    655360 B\n  alloc     65536 B x   1 =     65536 B\n  alloc     67584 B x   1 =     67584 B\n  alloc      4224 B x   1 =      4224 B\nafter init             VmSize=   3136 KiB VmRSS=   1508 KiB RssAnon=    276 KiB RssFile=  1232 KiB uordblks=   143680 B\nafter free             VmSize=   2476 KiB VmRSS=   1488 KiB RssAnon=    256 KiB RssFile=  1232 KiB uordblks=     6288 B\n"
+  },
+  {
+    "name": "v1_match15",
+    "fixed": 13934784,
+    "rss_kib": 13500,
+    "sizes": {
+      "telemetry.txt": 14260,
+      "tele2.txt": 50903,
+      "json.txt": 30104,
+      "text.txt": 42796,
+      "binary.bin": 133867
+    },
+    "total": 271930,
+    "memraw": "sizeof(EchoPredictor)=3160 sizeof(EchoEntry)=32 sizeof(EchoSlot)=8\nafter tables           VmSize=   2344 KiB VmRSS=   1352 KiB RssAnon=    116 KiB RssFile=  1236 KiB uordblks=     6288 B\ninit allocations: 25 calls=13934784 total=13934784 B (13.289 MiB)\n  alloc   2097152 B x   6 =  12582912 B\n  alloc     65536 B x   7 =    458752 B\n  alloc        64 B x   1 =        64 B\n  alloc     16384 B x   2 =     32768 B\n  alloc     32768 B x   2 =     65536 B\n  alloc    131072 B x   5 =    655360 B\n  alloc    135168 B x   1 =    135168 B\n  alloc      4224 B x   1 =      4224 B\nafter init             VmSize=  15996 KiB VmRSS=   2068 KiB RssAnon=    832 KiB RssFile=  1236 KiB uordblks=   698928 B\nafter free             VmSize=   3020 KiB VmRSS=   1892 KiB RssAnon=    656 KiB RssFile=  1236 KiB uordblks=     6368 B\n"
+  },
+  {
+    "name": "v2_match16",
+    "fixed": 14590144,
+    "rss_kib": 14168,
+    "sizes": {
+      "telemetry.txt": 14251,
+      "tele2.txt": 50766,
+      "json.txt": 29963,
+      "text.txt": 42713,
+      "binary.bin": 133709
+    },
+    "total": 271402,
+    "memraw": "sizeof(EchoPredictor)=3160 sizeof(EchoEntry)=32 sizeof(EchoSlot)=8\nafter tables           VmSize=   2344 KiB VmRSS=   1352 KiB RssAnon=    116 KiB RssFile=  1236 KiB uordblks=     6288 B\ninit allocations: 25 calls=14590144 total=14590144 B (13.914 MiB)\n  alloc   2097152 B x   6 =  12582912 B\n  alloc     65536 B x   7 =    458752 B\n  alloc        64 B x   1 =        64 B\n  alloc     16384 B x   2 =     32768 B\n  alloc     32768 B x   2 =     65536 B\n  alloc    262144 B x   5 =   1310720 B\n  alloc    135168 B x   1 =    135168 B\n  alloc      4224 B x   1 =      4224 B\nafter init             VmSize=  16576 KiB VmRSS=   2000 KiB RssAnon=    764 KiB RssFile=  1236 KiB uordblks=   567840 B\nafter free             VmSize=   2828 KiB VmRSS=   1820 KiB RssAnon=    584 KiB RssFile=  1236 KiB uordblks=     6368 B\n"
+  },
+  {
+    "name": "v3_h14_m15",
+    "fixed": 4497600,
+    "rss_kib": 6520,
+    "sizes": {
+      "telemetry.txt": 14308,
+      "tele2.txt": 51205,
+      "json.txt": 30439,
+      "text.txt": 42973,
+      "binary.bin": 134965
+    },
+    "total": 273890,
+    "memraw": "sizeof(EchoPredictor)=3160 sizeof(EchoEntry)=32 sizeof(EchoSlot)=8\nafter tables           VmSize=   2344 KiB VmRSS=   1352 KiB RssAnon=    116 KiB RssFile=  1236 KiB uordblks=     6288 B\ninit allocations: 25 calls=4497600 total=4497600 B (4.289 MiB)\n  alloc    524288 B x   6 =   3145728 B\n  alloc     65536 B x   7 =    458752 B\n  alloc        64 B x   1 =        64 B\n  alloc     16384 B x   2 =     32768 B\n  alloc     32768 B x   2 =     65536 B\n  alloc    131072 B x   5 =    655360 B\n  alloc    135168 B x   1 =    135168 B\n  alloc      4224 B x   1 =      4224 B\nafter init             VmSize=   6780 KiB VmRSS=   2068 KiB RssAnon=    832 KiB RssFile=  1236 KiB uordblks=   698928 B\nafter free             VmSize=   3020 KiB VmRSS=   1892 KiB RssAnon=    656 KiB RssFile=  1236 KiB uordblks=     6368 B\n"
+  },
+  {
+    "name": "v4_h15_m15",
+    "fixed": 7575744,
+    "rss_kib": 8944,
+    "sizes": {
+      "telemetry.txt": 14306,
+      "tele2.txt": 51159,
+      "json.txt": 30266,
+      "text.txt": 43020,
+      "binary.bin": 134419
+    },
+    "total": 273170,
+    "memraw": "sizeof(EchoPredictor)=3160 sizeof(EchoEntry)=32 sizeof(EchoSlot)=8\nafter tables           VmSize=   2344 KiB VmRSS=   1352 KiB RssAnon=    116 KiB RssFile=  1236 KiB uordblks=     6288 B\ninit allocations: 25 calls=7575744 total=7575744 B (7.225 MiB)\n  alloc   1048576 B x   6 =   6291456 B\n  alloc     65536 B x   7 =    458752 B\n  alloc        64 B x   1 =        64 B\n  alloc     16384 B x   2 =     32768 B\n  alloc     32768 B x   2 =     65536 B\n  alloc    131072 B x   5 =    655360 B\n  alloc     67584 B x   1 =     67584 B\n  alloc      4224 B x   1 =      4224 B\nafter init             VmSize=   9716 KiB VmRSS=   2000 KiB RssAnon=    764 KiB RssFile=  1236 KiB uordblks=   766528 B\nafter free             VmSize=   3020 KiB VmRSS=   1960 KiB RssAnon=    724 KiB RssFile=  1236 KiB uordblks=     6368 B\n"
+  },
+  {
+    "name": "v5_h15_m16",
+    "fixed": 8231104,
+    "rss_kib": 9572,
+    "sizes": {
+      "telemetry.txt": 14300,
+      "tele2.txt": 51035,
+      "json.txt": 30132,
+      "text.txt": 42926,
+      "binary.bin": 134233
+    },
+    "total": 272626,
+    "memraw": "sizeof(EchoPredictor)=3160 sizeof(EchoEntry)=32 sizeof(EchoSlot)=8\nafter tables           VmSize=   2344 KiB VmRSS=   1348 KiB RssAnon=    116 KiB RssFile=  1232 KiB uordblks=     6288 B\ninit allocations: 25 calls=8231104 total=8231104 B (7.850 MiB)\n  alloc   1048576 B x   6 =   6291456 B\n  alloc     65536 B x   7 =    458752 B\n  alloc        64 B x   1 =        64 B\n  alloc     16384 B x   2 =     32768 B\n  alloc     32768 B x   2 =     65536 B\n  alloc    262144 B x   5 =   1310720 B\n  alloc     67584 B x   1 =     67584 B\n  alloc      4224 B x   1 =      4224 B\nafter init             VmSize=  10428 KiB VmRSS=   1928 KiB RssAnon=    696 KiB RssFile=  1232 KiB uordblks=   635440 B\nafter free             VmSize=   2960 KiB VmRSS=   1884 KiB RssAnon=    652 KiB RssFile=  1232 KiB uordblks=     6368 B\n"
+  },
+  {
+    "name": "v6_h14_m16",
+    "fixed": 5085376,
+    "rss_kib": 7096,
+    "sizes": {
+      "telemetry.txt": 14334,
+      "tele2.txt": 51240,
+      "json.txt": 30337,
+      "text.txt": 43032,
+      "binary.bin": 134883
+    },
+    "total": 273826,
+    "memraw": "sizeof(EchoPredictor)=3160 sizeof(EchoEntry)=32 sizeof(EchoSlot)=8\nafter tables           VmSize=   2344 KiB VmRSS=   1352 KiB RssAnon=    116 KiB RssFile=  1236 KiB uordblks=     6288 B\ninit allocations: 25 calls=5085376 total=5085376 B (4.850 MiB)\n  alloc    524288 B x   6 =   3145728 B\n  alloc     65536 B x   7 =    458752 B\n  alloc        64 B x   1 =        64 B\n  alloc     16384 B x   2 =     32768 B\n  alloc     32768 B x   2 =     65536 B\n  alloc    262144 B x   5 =   1310720 B\n  alloc     67584 B x   1 =     67584 B\n  alloc      4224 B x   1 =      4224 B\nafter init             VmSize=   7356 KiB VmRSS=   1932 KiB RssAnon=    696 KiB RssFile=  1236 KiB uordblks=   635440 B\nafter free             VmSize=   2960 KiB VmRSS=   1888 KiB RssAnon=    652 KiB RssFile=  1236 KiB uordblks=     6368 B\n"
+  },
+  {
+    "name": "v7_h15_m17",
+    "fixed": 9541824,
+    "rss_kib": 10852,
+    "sizes": {
+      "telemetry.txt": 14296,
+      "tele2.txt": 50908,
+      "json.txt": 30054,
+      "text.txt": 42894,
+      "binary.bin": 134114
+    },
+    "total": 272266,
+    "memraw": "sizeof(EchoPredictor)=3160 sizeof(EchoEntry)=32 sizeof(EchoSlot)=8\nafter tables           VmSize=   2344 KiB VmRSS=   1352 KiB RssAnon=    116 KiB RssFile=  1236 KiB uordblks=     6288 B\ninit allocations: 25 calls=9541824 total=9541824 B (9.100 MiB)\n  alloc   1048576 B x   6 =   6291456 B\n  alloc     65536 B x   7 =    458752 B\n  alloc        64 B x   1 =        64 B\n  alloc     16384 B x   2 =     32768 B\n  alloc     32768 B x   2 =     65536 B\n  alloc    524288 B x   5 =   2621440 B\n  alloc     67584 B x   1 =     67584 B\n  alloc      4224 B x   1 =      4224 B\nafter init             VmSize=  11708 KiB VmRSS=   1932 KiB RssAnon=    696 KiB RssFile=  1236 KiB uordblks=   635440 B\nafter free             VmSize=   2960 KiB VmRSS=   1888 KiB RssAnon=    652 KiB RssFile=  1236 KiB uordblks=     6368 B\n"
+  },
+  {
+    "name": "v8_h14_m17",
+    "fixed": 6396096,
+    "rss_kib": 8376,
+    "sizes": {
+      "telemetry.txt": 14329,
+      "tele2.txt": 51121,
+      "json.txt": 30256,
+      "text.txt": 42989,
+      "binary.bin": 134735
+    },
+    "total": 273430,
+    "memraw": "sizeof(EchoPredictor)=3160 sizeof(EchoEntry)=32 sizeof(EchoSlot)=8\nafter tables           VmSize=   2344 KiB VmRSS=   1352 KiB RssAnon=    116 KiB RssFile=  1236 KiB uordblks=     6288 B\ninit allocations: 25 calls=6396096 total=6396096 B (6.100 MiB)\n  alloc    524288 B x  11 =   5767168 B\n  alloc     65536 B x   7 =    458752 B\n  alloc        64 B x   1 =        64 B\n  alloc     16384 B x   2 =     32768 B\n  alloc     32768 B x   2 =     65536 B\n  alloc     67584 B x   1 =     67584 B\n  alloc      4224 B x   1 =      4224 B\nafter init             VmSize=   8636 KiB VmRSS=   1932 KiB RssAnon=    696 KiB RssFile=  1236 KiB uordblks=   635440 B\nafter free             VmSize=   2960 KiB VmRSS=   1888 KiB RssAnon=    652 KiB RssFile=  1236 KiB uordblks=     6368 B\n"
+  },
+  {
+    "name": "v9_h15_m15_apm3",
+    "fixed": 7525056,
+    "rss_kib": 8860,
+    "sizes": {
+      "telemetry.txt": 14554,
+      "tele2.txt": 51830,
+      "json.txt": 30453,
+      "text.txt": 43269,
+      "binary.bin": 135397
+    },
+    "total": 275503,
+    "memraw": "sizeof(EchoPredictor)=3160 sizeof(EchoEntry)=32 sizeof(EchoSlot)=8\nafter tables           VmSize=   2344 KiB VmRSS=   1340 KiB RssAnon=    116 KiB RssFile=  1224 KiB uordblks=     6288 B\ninit allocations: 25 calls=7525056 total=7525056 B (7.176 MiB)\n  alloc   1048576 B x   6 =   6291456 B\n  alloc     65536 B x   7 =    458752 B\n  alloc        64 B x   1 =        64 B\n  alloc     16384 B x   2 =     32768 B\n  alloc     32768 B x   2 =     65536 B\n  alloc    131072 B x   5 =    655360 B\n  alloc     16896 B x   1 =     16896 B\n  alloc      4224 B x   1 =      4224 B\nafter init             VmSize=   9716 KiB VmRSS=   1936 KiB RssAnon=    712 KiB RssFile=  1224 KiB uordblks=   715840 B\nafter free             VmSize=   3020 KiB VmRSS=   1896 KiB RssAnon=    672 KiB RssFile=  1224 KiB uordblks=     6368 B\n"
+  }
+]

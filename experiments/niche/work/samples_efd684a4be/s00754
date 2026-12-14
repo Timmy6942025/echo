@@ -1,0 +1,1 @@
+  return !__opt->key && !__opt->name && !__opt->doc && !__opt->group;

@@ -1,0 +1,1 @@
+/* Allocate a block that will be freed when the calling function exits.  */

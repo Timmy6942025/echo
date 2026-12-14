@@ -1,0 +1,1 @@
+/* Delete ENTRY from ARGZ & ARGZ_LEN, if it appears there.  */

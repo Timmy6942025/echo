@@ -1,0 +1,1 @@
+typedef error_t (*argp_parser_t) (int __key, char *__arg,

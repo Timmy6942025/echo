@@ -1,0 +1,830 @@
+{
+  "sizes": {
+    "1": {
+      "v0_matches_core": true,
+      "v0": {
+        "bytes": 3892,
+        "frames": 1000,
+        "frametest_ok": true,
+        "wall_enc_s": 0.09598524100147188,
+        "wall_dec_s": 0.11605364498973358,
+        "core_enc_s": 0.03879,
+        "core_dec_s": 0.044884,
+        "rt": true
+      },
+      "v1": {
+        "bytes": 3784,
+        "frames": 1000,
+        "frametest_ok": true,
+        "wall_enc_s": 0.05836175299191382,
+        "wall_dec_s": 0.05367663298966363,
+        "core_enc_s": 0.044103,
+        "core_dec_s": 0.037224,
+        "rt": true
+      },
+      "v2": {
+        "bytes": 2892,
+        "frames": 1000,
+        "frametest_ok": true,
+        "wall_enc_s": 0.04967844899510965,
+        "wall_dec_s": 0.05098472700046841,
+        "core_enc_s": 0.038517,
+        "core_dec_s": 0.037525,
+        "rt": true
+      },
+      "v3": {
+        "bytes": 2892,
+        "frames": 1000,
+        "frametest_ok": true,
+        "wall_enc_s": 0.09824954401119612,
+        "wall_dec_s": 0.11623221699846908,
+        "core_enc_s": 0.035601,
+        "core_dec_s": 0.034831,
+        "rt": true
+      },
+      "v4K1": {
+        "bytes": 2892,
+        "frames": 1000,
+        "frametest_ok": true,
+        "wall_enc_s": 0.09355659200809896,
+        "wall_dec_s": 0.1081810899922857,
+        "core_enc_s": 0.037845,
+        "core_dec_s": 0.041361,
+        "rt": true
+      },
+      "v4K8": {
+        "bytes": 1726,
+        "frames": 125,
+        "frametest_ok": true,
+        "wall_enc_s": 0.0948869440035196,
+        "wall_dec_s": 0.08765163799398579,
+        "core_enc_s": 0.036272,
+        "core_dec_s": 0.038927,
+        "rt": true
+      },
+      "v4K32": {
+        "bytes": 1187,
+        "frames": 32,
+        "frametest_ok": true,
+        "wall_enc_s": 0.05167303299822379,
+        "wall_dec_s": 0.05124246500781737,
+        "core_enc_s": 0.035902,
+        "core_dec_s": 0.039137,
+        "rt": true
+      },
+      "v4K1000": {
+        "bytes": 1014,
+        "frames": 1,
+        "frametest_ok": true,
+        "wall_enc_s": 0.051109984997310676,
+        "wall_dec_s": 0.04863713099621236,
+        "core_enc_s": 0.036466,
+        "core_dec_s": 0.035707,
+        "rt": true
+      },
+      "zstd_lib": {
+        "bytes": 10000,
+        "wall_enc_s": 0.0165556749998359,
+        "wall_dec_s": 0.014143024003715254,
+        "rt": true
+      },
+      "zstd_dict": {
+        "dict_nominal": 1024,
+        "dict_bytes": 135,
+        "train_s": 0.12848921499971766,
+        "lib": {
+          "bytes": 14000,
+          "wall_enc_s": 0.03251980300410651,
+          "wall_dec_s": 0.02987295099592302,
+          "rt": true
+        },
+        "lib_total": 14135,
+        "dict": "37a430ec9969581c091010df303333b3770a33f1783c1e8fc7e3f1783ccff3bcf7d44241414141414141414141414141414141414141414141414141a15028140a8542a15028140a85a2288aa2284a297d74e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1f1783c1e8fc7e3f1789ee779ef010100000004000000080000000000000000000000"
+      },
+      "zstd_dict_candidates": {
+        "1024": {
+          "dict_nominal": 1024,
+          "dict_bytes": 135,
+          "train_s": 0.12848921499971766,
+          "lib": {
+            "bytes": 14000,
+            "wall_enc_s": 0.03251980300410651,
+            "wall_dec_s": 0.02987295099592302,
+            "rt": true
+          },
+          "lib_total": 14135
+        },
+        "4096": {
+          "dict_nominal": 4096,
+          "dict_bytes": 135,
+          "train_s": 0.15257969399681315,
+          "lib": {
+            "bytes": 14000,
+            "wall_enc_s": 0.031081712993909605,
+            "wall_dec_s": 0.028142698996816762,
+            "rt": true
+          },
+          "lib_total": 14135
+        }
+      }
+    },
+    "2": {
+      "v0_matches_core": true,
+      "v0": {
+        "bytes": 4836,
+        "frames": 1000,
+        "frametest_ok": true,
+        "wall_enc_s": 0.14723406700068153,
+        "wall_dec_s": 0.144416013994487,
+        "core_enc_s": 0.048941,
+        "core_dec_s": 0.05476,
+        "rt": true
+      },
+      "v1": {
+        "bytes": 4672,
+        "frames": 1000,
+        "frametest_ok": true,
+        "wall_enc_s": 0.1587926280044485,
+        "wall_dec_s": 0.11249261000193655,
+        "core_enc_s": 0.047915,
+        "core_dec_s": 0.046695,
+        "rt": true
+      },
+      "v2": {
+        "bytes": 3836,
+        "frames": 1000,
+        "frametest_ok": true,
+        "wall_enc_s": 0.12391196899989154,
+        "wall_dec_s": 0.14140565000707284,
+        "core_enc_s": 0.051432,
+        "core_dec_s": 0.057766,
+        "rt": true
+      },
+      "v3": {
+        "bytes": 3836,
+        "frames": 1000,
+        "frametest_ok": true,
+        "wall_enc_s": 0.18397698100307025,
+        "wall_dec_s": 0.12688759400043637,
+        "core_enc_s": 0.055019,
+        "core_dec_s": 0.049557,
+        "rt": true
+      },
+      "v4K1": {
+        "bytes": 3836,
+        "frames": 1000,
+        "frametest_ok": true,
+        "wall_enc_s": 0.130797559992061,
+        "wall_dec_s": 0.12143482000101358,
+        "core_enc_s": 0.049281,
+        "core_dec_s": 0.049062,
+        "rt": true
+      },
+      "v4K8": {
+        "bytes": 2725,
+        "frames": 125,
+        "frametest_ok": true,
+        "wall_enc_s": 0.06424304599931929,
+        "wall_dec_s": 0.06197233700368088,
+        "core_enc_s": 0.049414,
+        "core_dec_s": 0.048171,
+        "rt": true
+      },
+      "v4K32": {
+        "bytes": 2192,
+        "frames": 32,
+        "frametest_ok": true,
+        "wall_enc_s": 0.06310924699937459,
+        "wall_dec_s": 0.060971518003498204,
+        "core_enc_s": 0.049612,
+        "core_dec_s": 0.047694,
+        "rt": true
+      },
+      "v4K1000": {
+        "bytes": 2022,
+        "frames": 1,
+        "frametest_ok": true,
+        "wall_enc_s": 0.06880183500470594,
+        "wall_dec_s": 0.07173564498953056,
+        "core_enc_s": 0.053388,
+        "core_dec_s": 0.055569,
+        "rt": true
+      },
+      "zstd_lib": {
+        "bytes": 11000,
+        "wall_enc_s": 0.030715589004103094,
+        "wall_dec_s": 0.031464040992432274,
+        "rt": true
+      },
+      "zstd_dict": {
+        "dict_nominal": 1024,
+        "dict_bytes": 135,
+        "train_s": 0.11198078900633845,
+        "lib": {
+          "bytes": 15000,
+          "wall_enc_s": 0.029822676995536312,
+          "wall_dec_s": 0.02839962199504953,
+          "rt": true
+        },
+        "lib_total": 15135,
+        "dict": "37a430ec9969581c091010df303333b3770a33f1783c1e8fc7e3f1783ccff3bcf7d44241414141414141414141414141414141414141414141414141a15028140a8542a15028140a85a2288aa2284a297d74e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1f1783c1e8fc7e3f1789ee779ef010100000004000000080000000000000000000000"
+      },
+      "zstd_dict_candidates": {
+        "1024": {
+          "dict_nominal": 1024,
+          "dict_bytes": 135,
+          "train_s": 0.11198078900633845,
+          "lib": {
+            "bytes": 15000,
+            "wall_enc_s": 0.029822676995536312,
+            "wall_dec_s": 0.02839962199504953,
+            "rt": true
+          },
+          "lib_total": 15135
+        },
+        "4096": {
+          "dict_nominal": 4096,
+          "dict_bytes": 135,
+          "train_s": 0.17585630901157856,
+          "lib": {
+            "bytes": 15000,
+            "wall_enc_s": 0.04675781200057827,
+            "wall_dec_s": 0.043629577005049214,
+            "rt": true
+          },
+          "lib_total": 15135
+        }
+      }
+    },
+    "8": {
+      "v0_matches_core": true,
+      "v0": {
+        "bytes": 10841,
+        "frames": 1000,
+        "frametest_ok": true,
+        "wall_enc_s": 0.23268927799654193,
+        "wall_dec_s": 0.22176580199447926,
+        "core_enc_s": 0.097405,
+        "core_dec_s": 0.092809,
+        "rt": true
+      },
+      "v1": {
+        "bytes": 10682,
+        "frames": 1000,
+        "frametest_ok": true,
+        "wall_enc_s": 0.23130824300460517,
+        "wall_dec_s": 0.210081668003113,
+        "core_enc_s": 0.09993,
+        "core_dec_s": 0.096299,
+        "rt": true
+      },
+      "v2": {
+        "bytes": 11841,
+        "frames": 1000,
+        "frametest_ok": true,
+        "wall_enc_s": 0.18120418400212657,
+        "wall_dec_s": 0.11998149901046418,
+        "core_enc_s": 0.102497,
+        "core_dec_s": 0.098908,
+        "rt": true
+      },
+      "v3": {
+        "bytes": 9841,
+        "frames": 1000,
+        "frametest_ok": true,
+        "wall_enc_s": 0.23464516398962587,
+        "wall_dec_s": 0.23178005700174253,
+        "core_enc_s": 0.101851,
+        "core_dec_s": 0.100887,
+        "rt": true
+      },
+      "v4K1": {
+        "bytes": 9841,
+        "frames": 1000,
+        "frametest_ok": true,
+        "wall_enc_s": 0.2372693149955012,
+        "wall_dec_s": 0.20722382700478192,
+        "core_enc_s": 0.094743,
+        "core_dec_s": 0.096507,
+        "rt": true
+      },
+      "v4K8": {
+        "bytes": 8754,
+        "frames": 125,
+        "frametest_ok": true,
+        "wall_enc_s": 0.16416194300109055,
+        "wall_dec_s": 0.1832134389987914,
+        "core_enc_s": 0.096396,
+        "core_dec_s": 0.089734,
+        "rt": true
+      },
+      "v4K32": {
+        "bytes": 8270,
+        "frames": 32,
+        "frametest_ok": true,
+        "wall_enc_s": 0.2235810650017811,
+        "wall_dec_s": 0.29308106399548706,
+        "core_enc_s": 0.102394,
+        "core_dec_s": 0.103246,
+        "rt": true
+      },
+      "v4K1000": {
+        "bytes": 8068,
+        "frames": 1,
+        "frametest_ok": true,
+        "wall_enc_s": 0.23258555299253203,
+        "wall_dec_s": 0.21286806900752708,
+        "core_enc_s": 0.096177,
+        "core_dec_s": 0.091299,
+        "rt": true
+      },
+      "zstd_lib": {
+        "bytes": 17000,
+        "wall_enc_s": 0.0505331140011549,
+        "wall_dec_s": 0.03848524400382303,
+        "rt": true
+      },
+      "zstd_dict": {
+        "dict_nominal": 1024,
+        "dict_bytes": 1024,
+        "train_s": 0.2738297090108972,
+        "lib": {
+          "bytes": 21000,
+          "wall_enc_s": 0.044648697003140114,
+          "wall_dec_s": 0.02609854598995298,
+          "rt": true
+        },
+        "lib_total": 22024,
+        "dict": "37a430ec9ce9b63b091010df303333b3770a33f1783c1e8fc7e3f1783ccff3bcf7d44241414141414141414141414141414141414141414141414141a15028140a8542a15028140a85a2288aa2284a297d74e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1f1783c1e8fc7e3f1789ee779ef01010000000400000008000000e1cd2571199466365bd488b479e63670e53c139aa48e7eb562541fb61a0078839057c44f17902f4179fdff107360709e3597d3e28a5e0295cdc37389987608eae215e8f3d07796b6e8712db9d6a5f1cab74fd3d81ce05e7c00e1ba8c087e54bfac8b0d8828a90bfed3189dbca5e0685d2da76ba67699126ff4cda2677df1131b7cb8500297da2d7f86e20359c5252050a2166930c81af8060dd8ebca39793af4a3515a60b411277d9327e9c29fe974ba4783611b6998fa55a61b6f558ff45d90a6c03d39345fca80c91cc6e8ca61b59d0d840d8e25476ff20c011823fb12f83ac8567352371eb2ec9868d225aaf05307ec33aa3f230bec80f92d1855af2effb2bc40b8a18cf2521283f2046d3e375515b744b97a3eaf743c37a96a3f39b3d562bb0a6aaf24eef05d35b96a0b9305edf8f937643f537d05f5ba0a3d69b99255278133daff9f822d505ac927171bd52c5301f9dc89887e7844a7356b8643e76e1f8304844522f53e93334f89e2c466bdd8b017d26c03c18529aa07127a92dfd7a16884dea5c7f0323bedb35ad144885bca51995e656fd2d9c3c195a8e65f8ea18d7c0b712822b1a3458902f16e112da5c66e113a251a135b03136c0ec4a28232b8bebf01926e48259b363f1167db75af8a18ad1d29e7f8d35590e6bbfe820adc5172253c43205dbb35e2d0164ed719d8ac6b812f2ae1dbe3e00c16ca8a5f23177cff4b74aac352078ee3d106ef3f55d4f097b640d5454cce93ec12158f47302be2b3f669f2e0871ab3c9b349d72fcc1e906d25e592f2fe7230133b083ebdd7352b6e80794ce1cd881627239ed20c774b684bc7c511c0ead73e9f8dac03b992fcc4c7c17fbc0ff1c8d27aafe1288b0a42c4991259bb596f976d96d3c6f36d1f927d741237cdfb54195b0b3f83b12d555735c6202d9c35e52cdb6148aa263b31f245be1b9756852ad4ed1e6f86caed4d77d7777470c70dabbb45e80c08c6b01f5b1ffb3a3176463ff24029ddee4f95cb4cdb3448b70d7497025b2d7fd32b35270b8568affff7ef892ec44a55c6be6854ee627c55db1f22e02500486406c9e8a52e2b3f8f7ce4193f7e4290ada61bc98dec87f80c2a43b3d7494b033c0d5dc05010c57580085867949a35f35c5944f5d9e78b68cf3a203faed957a04dd2253a97849609557f19a14acec48c14ba964390212bed85c68a817cf39dab4c88bc095cdaf943cbbd42e15c5564b56807ac39b3b1a407d31b8bcbfe926a072a17dc1ebde23f13"
+      },
+      "zstd_dict_candidates": {
+        "1024": {
+          "dict_nominal": 1024,
+          "dict_bytes": 1024,
+          "train_s": 0.2738297090108972,
+          "lib": {
+            "bytes": 21000,
+            "wall_enc_s": 0.044648697003140114,
+            "wall_dec_s": 0.02609854598995298,
+            "rt": true
+          },
+          "lib_total": 22024
+        },
+        "4096": {
+          "dict_nominal": 4096,
+          "dict_bytes": 4096,
+          "train_s": 0.14478689200768713,
+          "lib": {
+            "bytes": 21000,
+            "wall_enc_s": 0.03790351399220526,
+            "wall_dec_s": 0.030021622995263897,
+            "rt": true
+          },
+          "lib_total": 25096
+        }
+      }
+    },
+    "16": {
+      "v0_matches_core": true,
+      "v0": {
+        "bytes": 18826,
+        "frames": 1000,
+        "frametest_ok": true,
+        "wall_enc_s": 0.30023743699712213,
+        "wall_dec_s": 0.35999120499764103,
+        "core_enc_s": 0.165961,
+        "core_dec_s": 0.170255,
+        "rt": true
+      },
+      "v1": {
+        "bytes": 18652,
+        "frames": 1000,
+        "frametest_ok": true,
+        "wall_enc_s": 0.19619296300515998,
+        "wall_dec_s": 0.1899273469898617,
+        "core_enc_s": 0.170955,
+        "core_dec_s": 0.17068,
+        "rt": true
+      },
+      "v2": {
+        "bytes": 19826,
+        "frames": 1000,
+        "frametest_ok": true,
+        "wall_enc_s": 0.23566979300812818,
+        "wall_dec_s": 0.2504744780017063,
+        "core_enc_s": 0.178339,
+        "core_dec_s": 0.179896,
+        "rt": true
+      },
+      "v3": {
+        "bytes": 17826,
+        "frames": 1000,
+        "frametest_ok": true,
+        "wall_enc_s": 0.24528281300445087,
+        "wall_dec_s": 0.2166735009959666,
+        "core_enc_s": 0.172682,
+        "core_dec_s": 0.165896,
+        "rt": true
+      },
+      "v4K1": {
+        "bytes": 17826,
+        "frames": 1000,
+        "frametest_ok": true,
+        "wall_enc_s": 0.18164279800839722,
+        "wall_dec_s": 0.18889010600105394,
+        "core_enc_s": 0.16416,
+        "core_dec_s": 0.164555,
+        "rt": true
+      },
+      "v4K8": {
+        "bytes": 16938,
+        "frames": 125,
+        "frametest_ok": true,
+        "wall_enc_s": 0.17858900999999605,
+        "wall_dec_s": 0.18459281598916277,
+        "core_enc_s": 0.164878,
+        "core_dec_s": 0.167118,
+        "rt": true
+      },
+      "v4K32": {
+        "bytes": 16327,
+        "frames": 32,
+        "frametest_ok": true,
+        "wall_enc_s": 0.18595289099903312,
+        "wall_dec_s": 0.17383840899856295,
+        "core_enc_s": 0.16644,
+        "core_dec_s": 0.160108,
+        "rt": true
+      },
+      "v4K1000": {
+        "bytes": 16124,
+        "frames": 1,
+        "frametest_ok": true,
+        "wall_enc_s": 0.18928832799429074,
+        "wall_dec_s": 0.17144953599199653,
+        "core_enc_s": 0.163303,
+        "core_dec_s": 0.15577,
+        "rt": true
+      },
+      "zstd_lib": {
+        "bytes": 25000,
+        "wall_enc_s": 0.0206188279989874,
+        "wall_dec_s": 0.013736478009377606,
+        "rt": true
+      },
+      "zstd_dict": {
+        "dict_nominal": 1024,
+        "dict_bytes": 1024,
+        "train_s": 0.2031659589993069,
+        "lib": {
+          "bytes": 28507,
+          "wall_enc_s": 0.04744724300689995,
+          "wall_dec_s": 0.03048686299007386,
+          "rt": true
+        },
+        "lib_total": 29531,
+        "dict": "37a430eceffc5848091010df303333b3770a434040403828221edafa1011910754a04041414141414141414141c1d842a15028140a854251144551144551144551144529a594524a55550f24d56030180c0683c16030180cc3300cc3300cc3308c31c6186366070100000004000000080000009532141dec8bf8fe74561e5865eb0fe5d16608bdffa38e6764386614f488c0fa620640b92b05760ae3669db849ced4f58515a012b66af0d066048faefc6a247624ed7f15ea92aef6fd55ea6f26abf5aa0da420abd4b7af5d22f80ffdb45982e0c2a38cd4e8efe647032bf90e102a387d05dfb0dc61d469412e4b962a95fa09f6bd513a9e9bc671dd80f0eebeb2e921c9150a0813bba03d911de502508ca14a8487744e9c6dba8aeaa1a7facf1d38adc97d8508b08bdb29c26c02b34360151f188466b0ab115820df6d8d192287b4141e3ac90cdf07e8bc18923cb9bbdfbba8641fc5efeada01a29c95168737854bb91905c7e0dc3970d4b37344b10662ccaa71e915095beb48ba7fcb89097733d095158b1265469bd85b70e1ba403e79aa336aba41f26403c9ae406d78adf825a1f36c8fca8a4649108cbee23fa63cc42bc83193868ace5534a37bdc68a71d45f985369fc625fe3d3b8568f0e4ca8307dff0a4be46b4936e71ce1f1e85ca2a1073f24bc6e126b1384151450aea77db355f1a38dd11ec277a4ae7fdd7503448866b1fca357aa2bfd5950bb1afe5932dec33d6f9cfa9746c12a894ca858ed12b9fa38a0d91e81e9e61189b3593a79b1e5cc2cf6fab5f6e9edd7289a80b991f2d24dd438eb3cd05fdaf65afea380c683a11f2944a8e9ca20bee16610d5c59c4a1a77831e42bd06e614613a93a76b32160c83d5ad82f2ab94c5541fd72782b7791128a320b867f72e919496350c5fac20d4cf2943a93833f3dfcda459b1fe88228b0e6092d995c49eea2bf43fbd830b37f887637ea8fcea925e8892af358329867f6bd7b0528b35368c9819b71f24696b3af3ec70e0347f625d63f5f5306e50be4005b1756ae6185b6bab117efa9e37244f55a8f1ebdb4cd1a9557dd61d947b9ecfd64c76de217a7eec088b8aa6fed63076acd439c16807000774f2e5158835a673e25c8cdeaa2272806db3109ce499bea4539d2257761cb2d9aa3cff4f463ee06c7ca07a1920abe48d8950917b9f950053269170acf7ce8d95a75d2952db779d4acd2782068066333d7358a50c1a12c4e2067877af2a97e56310b20012ef6ea94337fac9a8793a5f37e26370cdea97e81bb0aae57c86ed72c4d35d5bf4473876d78cf1c391660e4928df241b08d477c7263d968823cf1dba14e578f51bda4f7cd37429c280b45e7271474a2b1d1c04a00801355cf907c72867aa86227b70a6840b458a40e4a1c8e10b3fb0129fc141b74bf34d730bcc2a90b03db2fa833f5c12e71"
+      },
+      "zstd_dict_candidates": {
+        "1024": {
+          "dict_nominal": 1024,
+          "dict_bytes": 1024,
+          "train_s": 0.2031659589993069,
+          "lib": {
+            "bytes": 28507,
+            "wall_enc_s": 0.04744724300689995,
+            "wall_dec_s": 0.03048686299007386,
+            "rt": true
+          },
+          "lib_total": 29531
+        },
+        "4096": {
+          "dict_nominal": 4096,
+          "dict_bytes": 4096,
+          "train_s": 0.3796142510109348,
+          "lib": {
+            "bytes": 26833,
+            "wall_enc_s": 0.04793903700192459,
+            "wall_dec_s": 0.032105621008668095,
+            "rt": true
+          },
+          "lib_total": 30929
+        }
+      }
+    },
+    "64": {
+      "v0_matches_core": true,
+      "v0": {
+        "bytes": 67018,
+        "frames": 1000,
+        "frametest_ok": true,
+        "wall_enc_s": 0.6005445650080219,
+        "wall_dec_s": 0.6013227529911092,
+        "core_enc_s": 0.522066,
+        "core_dec_s": 0.515444,
+        "rt": true
+      },
+      "v1": {
+        "bytes": 68018,
+        "frames": 1000,
+        "frametest_ok": true,
+        "wall_enc_s": 0.6961854809924262,
+        "wall_dec_s": 0.6372387790033827,
+        "core_enc_s": 0.540693,
+        "core_dec_s": 0.542343,
+        "rt": true
+      },
+      "v2": {
+        "bytes": 68018,
+        "frames": 1000,
+        "frametest_ok": true,
+        "wall_enc_s": 0.837542494002264,
+        "wall_dec_s": 0.7842582509911153,
+        "core_enc_s": 0.546332,
+        "core_dec_s": 0.517716,
+        "rt": true
+      },
+      "v3": {
+        "bytes": 68018,
+        "frames": 1000,
+        "frametest_ok": true,
+        "wall_enc_s": 0.6504570339893689,
+        "wall_dec_s": 0.5810881600045832,
+        "core_enc_s": 0.553255,
+        "core_dec_s": 0.510643,
+        "rt": true
+      },
+      "v4K1": {
+        "bytes": 68018,
+        "frames": 1000,
+        "frametest_ok": true,
+        "wall_enc_s": 1.1455250310100382,
+        "wall_dec_s": 0.8985620190069312,
+        "core_enc_s": 0.529602,
+        "core_dec_s": 0.508663,
+        "rt": true
+      },
+      "v4K8": {
+        "bytes": 65283,
+        "frames": 125,
+        "frametest_ok": true,
+        "wall_enc_s": 0.9391849370003911,
+        "wall_dec_s": 0.9977114009961952,
+        "core_enc_s": 0.539992,
+        "core_dec_s": 0.476711,
+        "rt": true
+      },
+      "v4K32": {
+        "bytes": 64664,
+        "frames": 32,
+        "frametest_ok": true,
+        "wall_enc_s": 0.6923265820078086,
+        "wall_dec_s": 0.953208448991063,
+        "core_enc_s": 0.498945,
+        "core_dec_s": 0.489773,
+        "rt": true
+      },
+      "v4K1000": {
+        "bytes": 64464,
+        "frames": 1,
+        "frametest_ok": true,
+        "wall_enc_s": 0.7230036490072962,
+        "wall_dec_s": 0.7787356570042903,
+        "core_enc_s": 0.517028,
+        "core_dec_s": 0.499086,
+        "rt": true
+      },
+      "zstd_lib": {
+        "bytes": 73000,
+        "wall_enc_s": 0.034630020993063226,
+        "wall_dec_s": 0.020947684010025114,
+        "rt": true
+      },
+      "zstd_dict": {
+        "dict_nominal": 1024,
+        "dict_bytes": 1024,
+        "train_s": 0.2054185869928915,
+        "lib": {
+          "bytes": 76267,
+          "wall_enc_s": 0.028833099000621587,
+          "wall_dec_s": 0.020380062007461675,
+          "rt": true
+        },
+        "lib_total": 77291,
+        "dict": "37a430ec7ad7294d321050fab24b89a2d848647095be142dbee755fe096c95e9b58ba2656e8df662ae2db8570cfafab72a4f9e8883115e9fdc9407737070381c1c8e0d2aea9c73cedd018400010202020202020202020202020202020202028203020202020202020202020202020202a48320088220084208213e44674322212141224122614322216949241289442291244992244992524af90100000004000000080000004989cb892a67e33fc7661f8e3e099ed356f20fbc9a2fc0fb36d4e39e16225e9763b79b7a86aa925dd2c3ff2deeb5b0a6e83bc984075dc9f2e36ba83f6487a157ae7030da15791459af7c77cddb9b8232089539e0b71e50e4b2fe7ad30eba68ff34950b95c9915a7ea378a2ca4a43ae266d44731eecf6a39e9153b9c038efd2d4c8e3662aa1bfc88386be048e334c2f822ee907bc60f050a6d24834f95f845b3e8ba261f7720421939d504e720eade0a6c170ab1e186c1e55b7d5702866a872c2a3fbbea3b717f9f0a733c65b613bbcf75c244258fae6ef2c84f2414ab40fa9d38501a17dce2ddff32800561e2f1d4958763612ae89f5b89fa0a1f94780897c6b2b47758e3f8df79a59b4eaa809483a1aeea55c1d2f05336e06113a3bde9c808f7faec8256fc2faa5e49100e0cc755fbc9786ba036557fbd8e9a84812d02e2d256e8974850b5b1b9011ef244bca95715561d0f7a07ff2954271b45753e2134af1821511a7567e134d537bb8a90ebd660a5d431393818572af42e1ada1d50d3235847f6fc18d3ea6a671572ec9d1f6567f9c3b15187f4b8d99f4f6721cf7243c8f7a09ea77d91d1caa26599d551cbb5db775d1155e29ae7c84cd6bfa04e692c4d1bf3f34e183fe75963404d6b498dfd2acbdc21e2c89bb836ee97a091e8ca9dfcf25c871b94a35cba9af2f83865340d6cde8fbc42779f738eda533caa90c6fcc107cadbbf77992fa2f0389f838884be4f762ebd60cecba345aba0e626c84e9872bc85676d2428d7cb6080e0386e09f8940eee9b4b532f81824289247482d13c20a042528d5c68fafe68c49bdae777da3c677fe7e8df441d3e774e74ebe88d5b762d21802d75123f4e3ae6c2edefabcf1174b5777d90ec53f70cf82b4bd440deb815afc22ce5b6d01a204cec4f40960efe7d6b81cca5ee0fdf62f5945b6d8475c8c6ab061906a8f6c68adc1cce35896231b75697cb376f22ef592ceb12d3e8c2d6956e445487be7e7809f7f1a6399ae1141a2f0f52c7b13ba5cb9168f7516fe458667e3ac96464a66eba6e0c7a60da06f384e752405907d459f690b3d166f3621d985dbbbfd136e4466f629c49e4d23da7bfbc71325d06098f6dedc5fb5a8075f24b7b8c8bee7d7936db18d644597bd8e9adf8ea605e9452f5a75199d2290b9229ee5d55f6913773f2007efc74ce20bd855a4afc4a26f19ebc4c230"
+      },
+      "zstd_dict_candidates": {
+        "1024": {
+          "dict_nominal": 1024,
+          "dict_bytes": 1024,
+          "train_s": 0.2054185869928915,
+          "lib": {
+            "bytes": 76267,
+            "wall_enc_s": 0.028833099000621587,
+            "wall_dec_s": 0.020380062007461675,
+            "rt": true
+          },
+          "lib_total": 77291
+        },
+        "4096": {
+          "dict_nominal": 4096,
+          "dict_bytes": 4096,
+          "train_s": 0.20619015498959925,
+          "lib": {
+            "bytes": 73632,
+            "wall_enc_s": 0.025596474995836616,
+            "wall_dec_s": 0.014804489008383825,
+            "rt": true
+          },
+          "lib_total": 77728
+        }
+      }
+    },
+    "256": {
+      "v0_matches_core": true,
+      "v0": {
+        "bytes": 262408,
+        "frames": 1000,
+        "frametest_ok": true,
+        "wall_enc_s": 3.320975208989694,
+        "wall_dec_s": 2.8755821569939144,
+        "core_enc_s": 1.871297,
+        "core_dec_s": 1.752204,
+        "rt": true
+      },
+      "v1": {
+        "bytes": 262408,
+        "frames": 1000,
+        "frametest_ok": true,
+        "wall_enc_s": 3.303211894002743,
+        "wall_dec_s": 2.8616036939929472,
+        "core_enc_s": 1.820001,
+        "core_dec_s": 1.854886,
+        "rt": true
+      },
+      "v2": {
+        "bytes": 262408,
+        "frames": 1000,
+        "frametest_ok": true,
+        "wall_enc_s": 3.055506218006485,
+        "wall_dec_s": 2.7858994369889842,
+        "core_enc_s": 1.817232,
+        "core_dec_s": 1.819014,
+        "rt": true
+      },
+      "v3": {
+        "bytes": 262408,
+        "frames": 1000,
+        "frametest_ok": true,
+        "wall_enc_s": 2.505067081001471,
+        "wall_dec_s": 2.955986542001483,
+        "core_enc_s": 1.937615,
+        "core_dec_s": 1.934629,
+        "rt": true
+      },
+      "v4K1": {
+        "bytes": 262408,
+        "frames": 1000,
+        "frametest_ok": true,
+        "wall_enc_s": 2.775947100002668,
+        "wall_dec_s": 2.882667436002521,
+        "core_enc_s": 1.925969,
+        "core_dec_s": 1.830417,
+        "rt": true
+      },
+      "v4K8": {
+        "bytes": 258782,
+        "frames": 125,
+        "frametest_ok": true,
+        "wall_enc_s": 3.094491497002309,
+        "wall_dec_s": 2.5272648859972833,
+        "core_enc_s": 1.772512,
+        "core_dec_s": 1.796304,
+        "rt": true
+      },
+      "v4K32": {
+        "bytes": 258073,
+        "frames": 32,
+        "frametest_ok": true,
+        "wall_enc_s": 2.6324758689879673,
+        "wall_dec_s": 2.752966097003082,
+        "core_enc_s": 1.810933,
+        "core_dec_s": 1.732846,
+        "rt": true
+      },
+      "v4K1000": {
+        "bytes": 257842,
+        "frames": 1,
+        "frametest_ok": true,
+        "wall_enc_s": 2.980039243993815,
+        "wall_dec_s": 3.5505022139986977,
+        "core_enc_s": 1.818938,
+        "core_dec_s": 1.762625,
+        "rt": true
+      },
+      "zstd_lib": {
+        "bytes": 266000,
+        "wall_enc_s": 0.13013520000095014,
+        "wall_dec_s": 0.033048325989511795,
+        "rt": true
+      },
+      "zstd_dict": {
+        "dict_nominal": 1024,
+        "dict_bytes": 1024,
+        "train_s": 0.3544664270011708,
+        "lib": {
+          "bytes": 269283,
+          "wall_enc_s": 0.06859128799987957,
+          "wall_dec_s": 0.03406149901275057,
+          "rt": true
+        },
+        "lib_total": 270307,
+        "dict": "37a430ec8a4f66151e10287d8134408710509db727f4492820e42981e884041604481df4740d2d737070381c0e0e070abb9d73cedd018400010202020202020202020202020202020202028203020202020202020202020202020282258220088220084208213e9420414242828444424242824442424282444242424282448204c96d922429a5940f010000000400000008000000d7c818b57858fe1ed62aa9725d7727a544fab46c3c308893507df06c7fe4142eac2fb50610abd3566a5c2d23d592d54b7815859fede96197f56cc5027da220aaef387fa2ae9f657d24b354ab8646813c8736014d52bbb298ffc8222e9ac626793048c01da07e2d420839df2809805534d0d3e8d439be82babbefa84dacbc4cffc9a3a1dc723d26883e4a269e79b1a31933111d94c4deb21c91c55a296b4d73e88dd978028b80dfc619ca6924b108dd3cc10990dbfa7c2ed82474770704f17409e981043cc82f55a5af6380535b6afd19b7abdaa0a44d27870b8d4828cdd7eba91eea8bc8f6b48a472b1afd1b9d8280b18b0d68975d9a9ac6ddec1ea9ff1344c2dd1b7a978e904244486d62f7ba12690e7c8e4445a5d8d7a0f983619f42e031a1d230a6cf22cf0f49b861837e030918c58c7a0d9f4d07e689b3c0c46dfbf94a76610f7655ed96a4a70664b3f08371b9bc9fa56fc38502a4a1684d7f7deab7549021a47e73b9a0eaa09a8943aaba32131793c56fdab24684753da3c9b706cae03e0b10db3c8d88ade6a90b6722d472bd41ab7add70926b24fd3d1fcdfd65c54a922fbc309d75877903f89f6028401da9da77d35e54a321d0ce0c9c1068301c15f8d9a45daa393fdf0f1bd73ae9a76399009f695cac3f6ae6c27b199bce24fc56b0c35f3bf3254f6f08d09ed6f1dba8fe3be0c9ac09bae4b3949d11c5511a9e15e029327ac8619a43b7ea519bfc13ee5241d917c4b8de14686d7051413dafaa497c9713bdb159e0fac5f8bbb79ee9acc260a53f58c56b47b83bd10e2db89b4550314f90d3f1210a70a6bcca25f82925ffff1f2bfc37c875df8edca49939e612c646590e1ff7074fdd816fa53cb287d8b7cf9018b4faa20eddd2eead7527248274d346dff0c5ba5b10c16c7639fb564ffb60d5752a7e44cd0d7d5091b937ffc55736d4ff7bd6c0b6327f4580e6338b375073dfffece4e2c91a6d7cea4cb2ebbf1b0a6d241dc7d05569db01fc96c767cae48a370809678462123b3fd5e3621c31fff960317deb33a34681864d146fe04df33264141eac23c0e25c81bdd19ed25068aeb50f1ef358bdc640bb4a45c1d138cdb75e7e865db1a796aadab79fb826e6f3cd12ce8ee3c84ce7954f40f7c977c54b50ab48ab070e5ba46084fc2653a41e2aae90705118120367b5170cdc994af8fae5b593e21e3aa80dfa5892f20d85dd2b6ac1d472a1d7c002f3880eb5"
+      },
+      "zstd_dict_candidates": {
+        "1024": {
+          "dict_nominal": 1024,
+          "dict_bytes": 1024,
+          "train_s": 0.3544664270011708,
+          "lib": {
+            "bytes": 269283,
+            "wall_enc_s": 0.06859128799987957,
+            "wall_dec_s": 0.03406149901275057,
+            "rt": true
+          },
+          "lib_total": 270307
+        },
+        "4096": {
+          "dict_nominal": 4096,
+          "dict_bytes": 4096,
+          "train_s": 0.8484028009988833,
+          "lib": {
+            "bytes": 266734,
+            "wall_enc_s": 0.035089152996079065,
+            "wall_dec_s": 0.016160834988113493,
+            "rt": true
+          },
+          "lib_total": 270830
+        }
+      }
+    }
+  },
+  "reps": 3,
+  "count": 1000,
+  "entries": {
+    "v0": {
+      "mode": 0,
+      "batch": 1
+    },
+    "v1": {
+      "mode": 1,
+      "batch": 1
+    },
+    "v2": {
+      "mode": 2,
+      "batch": 1
+    },
+    "v3": {
+      "mode": 3,
+      "batch": 1
+    },
+    "v4K1": {
+      "mode": 4,
+      "batch": 1
+    },
+    "v4K8": {
+      "mode": 4,
+      "batch": 8
+    },
+    "v4K32": {
+      "mode": 4,
+      "batch": 32
+    },
+    "v4K1000": {
+      "mode": 4,
+      "batch": 1000
+    }
+  },
+  "cli_study_100": {
+    "no_dict": {
+      "bytes": 1400,
+      "wall_enc_s": 32.18724205400213,
+      "wall_dec_s": 1.7557846949930536,
+      "rt": true
+    },
+    "with_dict": {
+      "bytes": 1800,
+      "wall_enc_s": 2.4625390139990486,
+      "wall_dec_s": 1.933297196010244,
+      "rt": true
+    },
+    "with_dict_bytes_incl_dict": 1935,
+    "dict_bytes": 135
+  },
+  "cli_full_1000_size1": {
+    "bytes": 14000,
+    "wall_enc_s": 495.4152,
+    "wall_dec_s": 25.6763,
+    "source": "bench.log, first full run, zstd -q -19 CLI per message"
+  }
+}

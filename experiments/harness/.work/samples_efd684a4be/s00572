@@ -1,0 +1,1 @@
+   argp_parse returns prematurely (but with a return value of 0).  If all

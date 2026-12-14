@@ -1,0 +1,7 @@
+pairs=11 batch=3 frame=512 profile=lz
+file             frames      base       opt      dB% base cyc/B opt cyc/B  speedup  rt
+telemetry.txt       346     89646     74442 -16.960%    28.587    20.685    1.382x  OK
+tele2.txt           730    293148    254013 -13.350%    43.591    34.470    1.265x  OK
+logs.txt           1369    561951    484145 -13.846%    32.350    27.723    1.167x  OK
+json.txt            755    228674    197281 -13.728%    27.061    23.593    1.147x  OK
+csv.txt            1570    473973    428820  -9.526%    38.888    36.029    1.079x  OK

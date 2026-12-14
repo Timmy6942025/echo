@@ -1,0 +1,375 @@
+--- cli_base.c	2026-11-29 18:32:36.349414056 +0000
++++ cli.c	2026-11-29 19:51:47.529240303 +0000
+@@ -1,3 +1,5 @@
++#define _GNU_SOURCE 1   /* O_CLOEXEC */
++
+ #include "echo.h"
+ #include "proto.h"
+ #include "session.h"
+@@ -10,26 +12,118 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <time.h>
++#include <fcntl.h>
++#include <unistd.h>
++#include <errno.h>
++#include <sys/stat.h>
++#include <sys/uio.h>
++
++/* CLI-overhead optimisations (all local to cli.c):
++ *  - read_file    : open/fstat/read instead of fopen+fseek+ftell+fread
++ *  - write_file   : open/write/close instead of fopen+fwrite+fclose
++ *  - write_file2  : writev(header, payload): no malloc+memcpy of whole output
++ *  - lazy init    : echo_init_tables() + echo_predictor_init() only on paths
++ *                   that actually use the entropy encoder (byte/lz/raw/numeric
++ *                   need neither)
++ *  - timing       : CLOCK_MONOTONIC vDSO read instead of clock()
++ *  - reporting    : integer-only formatting, one write(2) instead of fprintf
++ */
+ 
+ static uint8_t *read_file(const char *path, size_t *len) {
+-    FILE *f = fopen(path, "rb");
+-    if (!f) { perror("fopen"); exit(1); }
+-    fseek(f, 0, SEEK_END);
+-    long n = ftell(f);
+-    fseek(f, 0, SEEK_SET);
+-    uint8_t *buf = malloc(n ? (size_t)n : 1);
++    int fd = open(path, O_RDONLY | O_CLOEXEC);
++    if (fd < 0) { perror("open"); exit(1); }
++    struct stat st;
++    if (fstat(fd, &st) != 0) { perror("fstat"); exit(1); }
++    size_t n = (size_t)st.st_size;
++    uint8_t *buf = malloc(n ? n : 1);
+     if (!buf) abort();
+-    if (fread(buf, 1, (size_t)n, f) != (size_t)n) { perror("fread"); exit(1); }
+-    fclose(f);
+-    *len = (size_t)n;
++    size_t done = 0;
++    while (done < n) {
++        ssize_t r = read(fd, buf + done, n - done);
++        if (r <= 0) { perror("read"); exit(1); }
++        done += (size_t)r;
++    }
++    close(fd);
++    *len = n;
+     return buf;
+ }
+ 
+ static void write_file(const char *path, const uint8_t *buf, size_t len) {
+-    FILE *f = fopen(path, "wb");
+-    if (!f) { perror("fopen"); exit(1); }
+-    if (fwrite(buf, 1, len, f) != len) { perror("fwrite"); exit(1); }
+-    fclose(f);
++    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
++    if (fd < 0) { perror("open"); exit(1); }
++    size_t done = 0;
++    while (done < len) {
++        ssize_t w = write(fd, buf + done, len - done);
++        if (w <= 0) { perror("write"); exit(1); }
++        done += (size_t)w;
++    }
++    close(fd);
++}
++
++/* One syscall for an 8-byte header followed by the encoded payload. */
++static void write_file2(const char *path, const uint8_t *hdr, size_t hlen,
++                        const uint8_t *buf, size_t len) {
++    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
++    if (fd < 0) { perror("open"); exit(1); }
++    size_t want = hlen + len, off = 0;
++    while (off < want) {
++        struct iovec iov[2];
++        iov[0].iov_base = off < hlen ? (void *)(hdr + off) : (void *)hdr;
++        iov[0].iov_len  = off < hlen ? hlen - off : 0;
++        iov[1].iov_base = (void *)(buf + (off > hlen ? off - hlen : 0));
++        iov[1].iov_len  = off > hlen ? len - (off - hlen) : len;
++        ssize_t w = writev(fd, iov, 2);
++        if (w <= 0) { perror("writev"); exit(1); }
++        off += (size_t)w;
++    }
++    close(fd);
++}
++
++static uint64_t now_ns(void) {
++    struct timespec ts;
++    clock_gettime(CLOCK_MONOTONIC, &ts);
++    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
++}
++
++static void report_enc(size_t inlen, size_t outlen, uint64_t ns) {
++    uint64_t ratio_x1000 = inlen ? (uint64_t)outlen * 1000 / inlen : 0;
++    uint64_t t_x1000 = ns / 1000000ULL;                 /* ms * 1000 */
++    uint64_t mb_x100 = ns ? (uint64_t)inlen * 100000ULL / ns : 0;
++    char line[160];
++    int k = snprintf(line, sizeof(line),
++        "in=%zu enc=%zu ratio=%llu.%03llu time=%llu.%03llus (%llu.%02llu MB/s)\n",
++        inlen, outlen,
++        (unsigned long long)(ratio_x1000 / 1000), (unsigned long long)(ratio_x1000 % 1000),
++        (unsigned long long)(t_x1000 / 1000), (unsigned long long)(t_x1000 % 1000),
++        (unsigned long long)(mb_x100 / 100), (unsigned long long)(mb_x100 % 100));
++    if (k > 0) {
++        ssize_t ignored = write(2, line, (size_t)k);
++        (void)ignored;
++    }
++}
++
++static void report_dec(size_t outlen, uint64_t ns) {
++    uint64_t t_x1000 = ns / 1000000ULL;
++    uint64_t mb_x100 = ns ? (uint64_t)outlen * 100000ULL / ns : 0;
++    char line[128];
++    int k = snprintf(line, sizeof(line),
++        "out=%zu time=%llu.%03llus (%llu.%02llu MB/s)\n",
++        outlen,
++        (unsigned long long)(t_x1000 / 1000), (unsigned long long)(t_x1000 % 1000),
++        (unsigned long long)(mb_x100 / 100), (unsigned long long)(mb_x100 % 100));
++    if (k > 0) { ssize_t ignored = write(2, line, (size_t)k); (void)ignored; }
++}
++
++static void fmt_time(uint64_t ns, char *dst, size_t cap) {
++    uint64_t t = ns / 1000000ULL;
++    snprintf(dst, cap, "%llu.%03llu", (unsigned long long)(t / 1000),
++             (unsigned long long)(t % 1000));
++}
++
++static void fmt_ratio(size_t num, size_t den, char *dst, size_t cap) {
++    uint64_t r = den ? (uint64_t)num * 1000 / den : 0;
++    snprintf(dst, cap, "%llu.%03llu", (unsigned long long)(r / 1000),
++             (unsigned long long)(r % 1000));
+ }
+ 
+ /* 8-byte big-endian header: bits 60-63 = profile, bits 58-59 = lanes,
+@@ -45,8 +139,6 @@
+ }
+ 
+ int main(int argc, char **argv) {
+-    echo_init_tables();
+-
+     if (argc >= 4 && argc <= 5 && strcmp(argv[1], "enc") == 0) {
+         unsigned profile = 0, lanes = 1;
+         if (argc == 5) {
+@@ -64,17 +156,28 @@
+         }
+         size_t inlen;
+         uint8_t *in = read_file(argv[2], &inlen);
++        /* EchoPredictor init allocates ~5 MB of tables. byte/lz/raw/numeric
++         * never touch it, so bring it up only on paths that need echo_encode. */
+         EchoPredictor p;
+-        echo_predictor_init(&p);
+-        if (profile != ECHO_PROFILE_NUMERIC && profile != ECHO_PROFILE_RAW &&
+-            profile != ECHO_PROFILE_AUTO && profile != ECHO_PROFILE_BYTE &&
+-            profile != ECHO_PROFILE_LZ && profile != ECHO_PROFILE_LZS && profile != ECHO_PROFILE_AUTOFAST &&
+-            profile != ECHO_PROFILE_LZS &&
+-            echo_predictor_set_profile(&p, profile) != 0) {
+-            fprintf(stderr, "unknown profile %u\n", profile);
+-            return 1;
+-        }
+-        clock_t t0 = clock();
++        int pred_ready = 0;
++#define ENSURE_PRED() do {                                            \
++            if (!pred_ready) {                                        \
++                echo_init_tables();                                   \
++                echo_predictor_init(&p);                              \
++                /* Original code only applied set_profile to MAX/FAST/LITE;  \
++                 * AUTO/AUTOFAST fall back to the ECHO_DROP default mask. */ \
++                if (profile == ECHO_PROFILE_MAX ||                    \
++                    profile == ECHO_PROFILE_FAST ||                   \
++                    profile == ECHO_PROFILE_LITE) {                   \
++                    if (echo_predictor_set_profile(&p, profile) != 0) { \
++                        fprintf(stderr, "unknown profile %u\n", profile); \
++                        return 1;                                     \
++                    }                                                 \
++                }                                                     \
++                pred_ready = 1;                                       \
++            }                                                         \
++        } while (0)
++        uint64_t t0 = now_ns();
+         size_t enc_len = 0;
+         uint8_t *enc = NULL;
+         if (profile == ECHO_PROFILE_LZS) {
+@@ -191,6 +294,7 @@
+                     }
+                 }
+                 size_t l = 0;
++                ENSURE_PRED();
+                 uint8_t *c = echo_encode(in, inlen, &l, &p);
+                 enc = c; enc_len = l; profile = ECHO_PROFILE_MAX;
+                 size_t nl = 0; unsigned nlanes = 1;
+@@ -208,20 +312,17 @@
+         } else if (profile == ECHO_PROFILE_NUMERIC) {
+             enc = echo_encode_numeric_auto(in, inlen, &enc_len, &lanes);
+         } else {
++            ENSURE_PRED();
+             enc = echo_encode(in, inlen, &enc_len, &p);
+         }
+-        double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
+-        uint8_t *out = malloc(enc_len + 8);
+-        put_u64be(out, (uint64_t)inlen | ((uint64_t)(profile & 15) << 60) |
+-                      ((uint64_t)(lanes - 1) << 58));
+-        memcpy(out + 8, enc, enc_len);
+-        write_file(argv[3], out, enc_len + 8);
+-        fprintf(stderr, "in=%zu enc=%zu ratio=%.3f time=%.3fs (%.2f MB/s)\n",
+-                inlen, enc_len + 8,
+-                inlen ? (double)(enc_len + 8) / inlen : 0.0,
+-                secs, inlen && secs ? inlen / secs / 1e6 : 0.0);
+-        free(out); free(enc); free(in);
+-        echo_predictor_free(&p);
++        uint64_t ns = now_ns() - t0;
++        uint8_t hdr[8];
++        put_u64be(hdr, (uint64_t)inlen | ((uint64_t)(profile & 15) << 60) |
++                       ((uint64_t)(lanes - 1) << 58));
++        write_file2(argv[3], hdr, sizeof(hdr), enc, enc_len);
++        report_enc(inlen, enc_len + 8, ns);
++        free(enc); free(in);
++        if (pred_ready) echo_predictor_free(&p);
+         return 0;
+     }
+ 
+@@ -245,7 +346,7 @@
+         EchoStreamEncoder enc;
+         echo_stream_enc_init(&enc, prof, sync);
+         EchoBuf out; echo_buf_init(&out);
+-        clock_t t0 = clock();
++        uint64_t t0 = now_ns();
+         if (in.len == 0) {
+             echo_stream_encode(&enc, (const uint8_t *)"", 0, &out);
+         } else {
+@@ -255,11 +356,12 @@
+                 echo_stream_encode(&enc, in.data + off, m, &out);
+             }
+         }
+-        double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
++        char tbuf[24], rbuf[24];
++        fmt_time(now_ns() - t0, tbuf, sizeof(tbuf));
++        fmt_ratio(out.len, in.len, rbuf, sizeof(rbuf));
+         fwrite(out.data, 1, out.len, stdout);
+         fprintf(stderr, "stream: %zu bytes in %u frames -> %zu bytes "
+-                "(%.3f) time=%.3fs\n", in.len, enc.frames, out.len,
+-                in.len ? (double)out.len / in.len : 0.0, secs);
++                "(%s) time=%ss\n", in.len, enc.frames, out.len, rbuf, tbuf);
+         echo_buf_free(&in); echo_buf_free(&out);
+         echo_stream_enc_free(&enc);
+         return 0;
+@@ -280,7 +382,7 @@
+         EchoBuf out; echo_buf_init(&out);
+         size_t off = 0;
+         unsigned ok = 0, bad = 0;
+-        clock_t t0 = clock();
++        uint64_t t0 = now_ns();
+         while (off < in.len) {
+             size_t flen = 0;
+             EchoStatus st = echo_frame_length(in.data + off, in.len - off, prof, &flen);
+@@ -290,10 +392,11 @@
+             if (st == ECHO_OK) ok++; else bad++;
+             off += flen;
+         }
+-        double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
++        char tbuf[24];
++        fmt_time(now_ns() - t0, tbuf, sizeof(tbuf));
+         fwrite(out.data, 1, out.len, stdout);
+-        fprintf(stderr, "stream: %u frames ok, %u bad -> %zu bytes time=%.3fs\n",
+-                ok, bad, out.len, secs);
++        fprintf(stderr, "stream: %u frames ok, %u bad -> %zu bytes time=%ss\n",
++                ok, bad, out.len, tbuf);
+         echo_buf_free(&in); echo_buf_free(&out);
+         echo_stream_dec_free(&dec);
+         return 0;
+@@ -361,7 +464,7 @@
+         else
+             echo_session_enc_init(&s, ECHO_PROFILE_COMPACT, profile, sync, digest);
+         EchoBuf out; echo_buf_init(&out);
+-        clock_t t0 = clock();
++        uint64_t t0 = now_ns();
+         if (in.len == 0) {
+             echo_session_send(&s, 0, (const uint8_t *)"", 0, &out);
+         } else {
+@@ -374,12 +477,13 @@
+                 off += m;
+             }
+         }
+-        double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
++        char tbuf[24], rbuf[24];
++        fmt_time(now_ns() - t0, tbuf, sizeof(tbuf));
++        fmt_ratio(out.len, in.len, rbuf, sizeof(rbuf));
+         fwrite(out.data, 1, out.len, stdout);
+         fprintf(stderr, "session: %zu bytes in %u frames / %d streams -> %zu "
+-                "(%.3f) profile=%u time=%.3fs\n",
+-                in.len, s.frames, nstreams, out.len,
+-                in.len ? (double)out.len / in.len : 0.0, profile, secs);
++                "(%s) profile=%u time=%ss\n",
++                in.len, s.frames, nstreams, out.len, rbuf, profile, tbuf);
+         echo_buf_free(&in); echo_buf_free(&out); echo_session_enc_free(&s);
+         return 0;
+     }
+@@ -395,7 +499,7 @@
+         EchoBuf out; echo_buf_init(&out);
+         size_t off = 0;
+         unsigned ok = 0, bad = 0;
+-        clock_t t0 = clock();
++        uint64_t t0 = now_ns();
+         while (off < in.len) {
+             size_t flen = 0;
+             EchoStatus st = echo_session_frame_length(in.data + off, in.len - off, &flen);
+@@ -407,10 +511,11 @@
+             if (fs != ECHO_OK && fs != ECHO_ERR_WAIT) bad++;
+             off += flen;
+         }
+-        double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
++        char tbuf[24];
++        fmt_time(now_ns() - t0, tbuf, sizeof(tbuf));
+         fwrite(out.data, 1, out.len, stdout);
+-        fprintf(stderr, "session: %u frames ok, %u bad -> %zu bytes time=%.3fs\n",
+-                ok, bad, out.len, secs);
++        fprintf(stderr, "session: %u frames ok, %u bad -> %zu bytes time=%ss\n",
++                ok, bad, out.len, tbuf);
+         echo_buf_free(&in); echo_buf_free(&out); echo_session_dec_free(&s);
+         return 0;
+     }
+@@ -423,17 +528,9 @@
+         uint64_t orig = hdr & ((1ULL << 58) - 1);
+         unsigned profile = (unsigned)((hdr >> 60) & 15);
+         unsigned lanes = (unsigned)((hdr >> 58) & 3) + 1;
+-        EchoPredictor p;
+-        echo_predictor_init(&p);
+-        if (profile != ECHO_PROFILE_NUMERIC && profile != ECHO_PROFILE_RAW &&
+-            profile != ECHO_PROFILE_AUTO && profile != ECHO_PROFILE_BYTE &&
+-            profile != ECHO_PROFILE_LZ && profile != ECHO_PROFILE_LZS && profile != ECHO_PROFILE_AUTOFAST &&
+-            profile != ECHO_PROFILE_LZS &&
+-            echo_predictor_set_profile(&p, profile) != 0) {
+-            fprintf(stderr, "unknown profile %u\n", profile);
+-            return 1;
+-        }
+-        clock_t t0 = clock();
++        EchoPredictor p;   /* lazily initialised only for echo_decode() */
++        int pred_ready = 0;
++        uint64_t t0 = now_ns();
+         size_t outlen;
+         uint8_t *out;
+         if (profile == ECHO_PROFILE_LZ || profile == ECHO_PROFILE_LZS) {
+@@ -457,14 +554,23 @@
+         } else if (profile == ECHO_PROFILE_NUMERIC) {
+             out = echo_decode_numeric(in + 8, inlen - 8, &outlen, (size_t)orig, lanes);
+         } else {
++            echo_init_tables();
++            echo_predictor_init(&p);
++            if (profile == ECHO_PROFILE_MAX || profile == ECHO_PROFILE_FAST ||
++                profile == ECHO_PROFILE_LITE) {
++                if (echo_predictor_set_profile(&p, profile) != 0) {
++                    fprintf(stderr, "unknown profile %u\n", profile);
++                    return 1;
++                }
++            }
++            pred_ready = 1;
+             out = echo_decode(in + 8, inlen - 8, &outlen, &p, (size_t)orig);
+         }
+-        double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
++        uint64_t ns = now_ns() - t0;
+         write_file(argv[3], out, outlen);
+-        fprintf(stderr, "out=%zu time=%.3fs (%.2f MB/s)\n",
+-                outlen, secs, outlen && secs ? outlen / secs / 1e6 : 0.0);
++        report_dec(outlen, ns);
+         free(out); free(in);
+-        echo_predictor_free(&p);
++        if (pred_ready) echo_predictor_free(&p);
+         return 0;
+     }
+ 

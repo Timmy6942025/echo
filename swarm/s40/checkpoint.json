@@ -1,0 +1,3546 @@
+{
+ "reps": 5,
+ "done": [
+  "telemetry.txt",
+  "tele2.txt",
+  "logs.txt",
+  "json.txt",
+  "csv.txt",
+  "text.txt",
+  "source.txt",
+  "english.txt",
+  "binary.bin",
+  "random.bin"
+ ],
+ "checks": 2400,
+ "zstd": {
+  "telemetry.txt": {
+   "size": 32447,
+   "ms": 35.738195991143584,
+   "overhead_ms": 21.479618008015677,
+   "mbps": 12.448646717087408,
+   "raw": 177500
+  },
+  "tele2.txt": {
+   "size": 92554,
+   "ms": 41.47876799106598,
+   "overhead_ms": 21.479618008015677,
+   "mbps": 18.69254444898073,
+   "raw": 373835
+  },
+  "logs.txt": {
+   "size": 160964,
+   "ms": 61.51628799852915,
+   "overhead_ms": 21.479618008015677,
+   "mbps": 17.512345561359908,
+   "raw": 701136
+  },
+  "json.txt": {
+   "size": 63192,
+   "ms": 40.1870769856032,
+   "overhead_ms": 21.479618008015677,
+   "mbps": 20.670899263405364,
+   "raw": 386700
+  },
+  "csv.txt": {
+   "size": 324568,
+   "ms": 85.58826800435781,
+   "overhead_ms": 21.479618008015677,
+   "mbps": 12.54161489979707,
+   "raw": 804026
+  },
+  "text.txt": {
+   "size": 55353,
+   "ms": 34.33056198991835,
+   "overhead_ms": 21.479618008015677,
+   "mbps": 31.12611809399368,
+   "raw": 400000
+  },
+  "source.txt": {
+   "size": 72166,
+   "ms": 30.201677000150084,
+   "overhead_ms": 21.479618008015677,
+   "mbps": 34.39554814643439,
+   "raw": 300000
+  },
+  "english.txt": {
+   "size": 73896,
+   "ms": 30.135603999951854,
+   "overhead_ms": 21.479618008015677,
+   "mbps": 11.957736541674752,
+   "raw": 103506
+  },
+  "binary.bin": {
+   "size": 159028,
+   "ms": 63.97996802115813,
+   "overhead_ms": 21.479618008015677,
+   "mbps": 7.058765396219808,
+   "raw": 300000
+  },
+  "random.bin": {
+   "size": 200019,
+   "ms": 23.019508982542902,
+   "overhead_ms": 21.479618008015677,
+   "mbps": 129.87932477583595,
+   "raw": 200000
+  }
+ },
+ "results": {
+  "0-1-4": {
+   "telemetry.txt": {
+    "size": 38205,
+    "med_ms": 18.3341,
+    "min_ms": 5.8001,
+    "mbps": 9.681,
+    "min_mbps": 30.603
+   },
+   "tele2.txt": {
+    "size": 112732,
+    "med_ms": 52.0933,
+    "min_ms": 24.8073,
+    "mbps": 7.176,
+    "min_mbps": 15.07
+   },
+   "logs.txt": {
+    "size": 189916,
+    "med_ms": 207.9172,
+    "min_ms": 82.0917,
+    "mbps": 3.372,
+    "min_mbps": 8.541
+   },
+   "json.txt": {
+    "size": 80803,
+    "med_ms": 37.1285,
+    "min_ms": 13.5726,
+    "mbps": 10.415,
+    "min_mbps": 28.491
+   },
+   "csv.txt": {
+    "size": 351131,
+    "med_ms": 256.3275,
+    "min_ms": 154.5916,
+    "mbps": 3.137,
+    "min_mbps": 5.201
+   },
+   "text.txt": {
+    "size": 58653,
+    "med_ms": 58.6742,
+    "min_ms": 20.3701,
+    "mbps": 6.817,
+    "min_mbps": 19.637
+   },
+   "source.txt": {
+    "size": 74564,
+    "med_ms": 57.9249,
+    "min_ms": 32.123,
+    "mbps": 5.179,
+    "min_mbps": 9.339
+   },
+   "english.txt": {
+    "size": 72146,
+    "med_ms": 43.9999,
+    "min_ms": 39.263,
+    "mbps": 2.352,
+    "min_mbps": 2.636
+   },
+   "binary.bin": {
+    "size": 150365,
+    "med_ms": 126.4453,
+    "min_ms": 73.8286,
+    "mbps": 2.373,
+    "min_mbps": 4.063
+   },
+   "random.bin": {
+    "size": 201074,
+    "med_ms": 65.6143,
+    "min_ms": 48.4149,
+    "mbps": 3.048,
+    "min_mbps": 4.131
+   }
+  },
+  "0-1-16": {
+   "telemetry.txt": {
+    "size": 38040,
+    "med_ms": 18.5639,
+    "min_ms": 10.4289,
+    "mbps": 9.562,
+    "min_mbps": 17.02
+   },
+   "tele2.txt": {
+    "size": 110989,
+    "med_ms": 63.1349,
+    "min_ms": 38.5025,
+    "mbps": 5.921,
+    "min_mbps": 9.709
+   },
+   "logs.txt": {
+    "size": 188175,
+    "med_ms": 207.6738,
+    "min_ms": 83.3597,
+    "mbps": 3.376,
+    "min_mbps": 8.411
+   },
+   "json.txt": {
+    "size": 78606,
+    "med_ms": 55.6574,
+    "min_ms": 14.2307,
+    "mbps": 6.948,
+    "min_mbps": 27.174
+   },
+   "csv.txt": {
+    "size": 348568,
+    "med_ms": 173.2959,
+    "min_ms": 99.9287,
+    "mbps": 4.64,
+    "min_mbps": 8.046
+   },
+   "text.txt": {
+    "size": 57702,
+    "med_ms": 47.8968,
+    "min_ms": 25.6034,
+    "mbps": 8.351,
+    "min_mbps": 15.623
+   },
+   "source.txt": {
+    "size": 73125,
+    "med_ms": 36.633,
+    "min_ms": 22.2479,
+    "mbps": 8.189,
+    "min_mbps": 13.484
+   },
+   "english.txt": {
+    "size": 71839,
+    "med_ms": 70.4612,
+    "min_ms": 7.4167,
+    "mbps": 1.469,
+    "min_mbps": 13.956
+   },
+   "binary.bin": {
+    "size": 149831,
+    "med_ms": 112.3335,
+    "min_ms": 67.716,
+    "mbps": 2.671,
+    "min_mbps": 4.43
+   },
+   "random.bin": {
+    "size": 201074,
+    "med_ms": 79.5515,
+    "min_ms": 37.2451,
+    "mbps": 2.514,
+    "min_mbps": 5.37
+   }
+  },
+  "0-1-32": {
+   "telemetry.txt": {
+    "size": 38064,
+    "med_ms": 17.6458,
+    "min_ms": 7.2205,
+    "mbps": 10.059,
+    "min_mbps": 24.583
+   },
+   "tele2.txt": {
+    "size": 110874,
+    "med_ms": 58.2782,
+    "min_ms": 50.8343,
+    "mbps": 6.415,
+    "min_mbps": 7.354
+   },
+   "logs.txt": {
+    "size": 188038,
+    "med_ms": 177.5721,
+    "min_ms": 106.6141,
+    "mbps": 3.948,
+    "min_mbps": 6.576
+   },
+   "json.txt": {
+    "size": 78153,
+    "med_ms": 59.0737,
+    "min_ms": 14.383,
+    "mbps": 6.546,
+    "min_mbps": 26.886
+   },
+   "csv.txt": {
+    "size": 348568,
+    "med_ms": 166.4192,
+    "min_ms": 137.0548,
+    "mbps": 4.831,
+    "min_mbps": 5.866
+   },
+   "text.txt": {
+    "size": 57468,
+    "med_ms": 36.6836,
+    "min_ms": 19.3092,
+    "mbps": 10.904,
+    "min_mbps": 20.716
+   },
+   "source.txt": {
+    "size": 73021,
+    "med_ms": 78.8632,
+    "min_ms": 26.8762,
+    "mbps": 3.804,
+    "min_mbps": 11.162
+   },
+   "english.txt": {
+    "size": 71867,
+    "med_ms": 32.6053,
+    "min_ms": 7.8808,
+    "mbps": 3.175,
+    "min_mbps": 13.134
+   },
+   "binary.bin": {
+    "size": 149802,
+    "med_ms": 125.4067,
+    "min_ms": 69.0353,
+    "mbps": 2.392,
+    "min_mbps": 4.346
+   },
+   "random.bin": {
+    "size": 201074,
+    "med_ms": 65.4155,
+    "min_ms": 49.2715,
+    "mbps": 3.057,
+    "min_mbps": 4.059
+   }
+  },
+  "0-1-256": {
+   "telemetry.txt": {
+    "size": 38064,
+    "med_ms": 14.6639,
+    "min_ms": 12.0722,
+    "mbps": 12.105,
+    "min_mbps": 14.703
+   },
+   "tele2.txt": {
+    "size": 110867,
+    "med_ms": 73.5266,
+    "min_ms": 58.5536,
+    "mbps": 5.084,
+    "min_mbps": 6.384
+   },
+   "logs.txt": {
+    "size": 188035,
+    "med_ms": 189.1944,
+    "min_ms": 79.2742,
+    "mbps": 3.706,
+    "min_mbps": 8.844
+   },
+   "json.txt": {
+    "size": 78142,
+    "med_ms": 63.822,
+    "min_ms": 36.2364,
+    "mbps": 6.059,
+    "min_mbps": 10.672
+   },
+   "csv.txt": {
+    "size": 348568,
+    "med_ms": 246.0982,
+    "min_ms": 136.1577,
+    "mbps": 3.267,
+    "min_mbps": 5.905
+   },
+   "text.txt": {
+    "size": 57531,
+    "med_ms": 31.7569,
+    "min_ms": 28.0663,
+    "mbps": 12.596,
+    "min_mbps": 14.252
+   },
+   "source.txt": {
+    "size": 72903,
+    "med_ms": 80.1099,
+    "min_ms": 24.5974,
+    "mbps": 3.745,
+    "min_mbps": 12.196
+   },
+   "english.txt": {
+    "size": 71855,
+    "med_ms": 56.2841,
+    "min_ms": 17.1383,
+    "mbps": 1.839,
+    "min_mbps": 6.039
+   },
+   "binary.bin": {
+    "size": 149753,
+    "med_ms": 125.3673,
+    "min_ms": 54.9261,
+    "mbps": 2.393,
+    "min_mbps": 5.462
+   },
+   "random.bin": {
+    "size": 201074,
+    "med_ms": 79.4055,
+    "min_ms": 50.9308,
+    "mbps": 2.519,
+    "min_mbps": 3.927
+   }
+  },
+  "0-2-4": {
+   "telemetry.txt": {
+    "size": 36973,
+    "med_ms": 31.8481,
+    "min_ms": 18.5835,
+    "mbps": 5.573,
+    "min_mbps": 9.551
+   },
+   "tele2.txt": {
+    "size": 109585,
+    "med_ms": 75.6106,
+    "min_ms": 66.8091,
+    "mbps": 4.944,
+    "min_mbps": 5.596
+   },
+   "logs.txt": {
+    "size": 185156,
+    "med_ms": 200.9355,
+    "min_ms": 157.886,
+    "mbps": 3.489,
+    "min_mbps": 4.441
+   },
+   "json.txt": {
+    "size": 77494,
+    "med_ms": 88.886,
+    "min_ms": 57.9697,
+    "mbps": 4.351,
+    "min_mbps": 6.671
+   },
+   "csv.txt": {
+    "size": 347498,
+    "med_ms": 545.5398,
+    "min_ms": 211.8798,
+    "mbps": 1.474,
+    "min_mbps": 3.795
+   },
+   "text.txt": {
+    "size": 55785,
+    "med_ms": 53.5604,
+    "min_ms": 46.564,
+    "mbps": 7.468,
+    "min_mbps": 8.59
+   },
+   "source.txt": {
+    "size": 71407,
+    "med_ms": 98.3546,
+    "min_ms": 77.8793,
+    "mbps": 3.05,
+    "min_mbps": 3.852
+   },
+   "english.txt": {
+    "size": 71100,
+    "med_ms": 88.2175,
+    "min_ms": 48.5909,
+    "mbps": 1.173,
+    "min_mbps": 2.13
+   },
+   "binary.bin": {
+    "size": 148414,
+    "med_ms": 264.5062,
+    "min_ms": 174.8057,
+    "mbps": 1.134,
+    "min_mbps": 1.716
+   },
+   "random.bin": {
+    "size": 201075,
+    "med_ms": 87.2338,
+    "min_ms": 72.7921,
+    "mbps": 2.293,
+    "min_mbps": 2.748
+   }
+  },
+  "0-2-16": {
+   "telemetry.txt": {
+    "size": 36439,
+    "med_ms": 27.2812,
+    "min_ms": 20.8372,
+    "mbps": 6.506,
+    "min_mbps": 8.518
+   },
+   "tele2.txt": {
+    "size": 107726,
+    "med_ms": 122.1937,
+    "min_ms": 73.3409,
+    "mbps": 3.059,
+    "min_mbps": 5.097
+   },
+   "logs.txt": {
+    "size": 183032,
+    "med_ms": 212.3668,
+    "min_ms": 66.0608,
+    "mbps": 3.302,
+    "min_mbps": 10.613
+   },
+   "json.txt": {
+    "size": 75390,
+    "med_ms": 97.5869,
+    "min_ms": 81.9621,
+    "mbps": 3.963,
+    "min_mbps": 4.718
+   },
+   "csv.txt": {
+    "size": 344435,
+    "med_ms": 295.6056,
+    "min_ms": 243.4636,
+    "mbps": 2.72,
+    "min_mbps": 3.302
+   },
+   "text.txt": {
+    "size": 54806,
+    "med_ms": 77.468,
+    "min_ms": 59.4557,
+    "mbps": 5.163,
+    "min_mbps": 6.728
+   },
+   "source.txt": {
+    "size": 69377,
+    "med_ms": 84.542,
+    "min_ms": 48.6113,
+    "mbps": 3.549,
+    "min_mbps": 6.171
+   },
+   "english.txt": {
+    "size": 70642,
+    "med_ms": 114.4595,
+    "min_ms": 77.3228,
+    "mbps": 0.904,
+    "min_mbps": 1.339
+   },
+   "binary.bin": {
+    "size": 147759,
+    "med_ms": 354.0756,
+    "min_ms": 296.2148,
+    "mbps": 0.847,
+    "min_mbps": 1.013
+   },
+   "random.bin": {
+    "size": 201075,
+    "med_ms": 145.7252,
+    "min_ms": 86.7805,
+    "mbps": 1.372,
+    "min_mbps": 2.305
+   }
+  },
+  "0-2-32": {
+   "telemetry.txt": {
+    "size": 36392,
+    "med_ms": 25.6513,
+    "min_ms": 17.1765,
+    "mbps": 6.92,
+    "min_mbps": 10.334
+   },
+   "tele2.txt": {
+    "size": 107642,
+    "med_ms": 196.93,
+    "min_ms": 79.8999,
+    "mbps": 1.898,
+    "min_mbps": 4.679
+   },
+   "logs.txt": {
+    "size": 182879,
+    "med_ms": 298.9858,
+    "min_ms": 63.1141,
+    "mbps": 2.345,
+    "min_mbps": 11.109
+   },
+   "json.txt": {
+    "size": 74850,
+    "med_ms": 103.7728,
+    "min_ms": 75.6885,
+    "mbps": 3.726,
+    "min_mbps": 5.109
+   },
+   "csv.txt": {
+    "size": 344435,
+    "med_ms": 505.7591,
+    "min_ms": 364.6421,
+    "mbps": 1.59,
+    "min_mbps": 2.205
+   },
+   "text.txt": {
+    "size": 54524,
+    "med_ms": 80.3355,
+    "min_ms": 54.6589,
+    "mbps": 4.979,
+    "min_mbps": 7.318
+   },
+   "source.txt": {
+    "size": 69190,
+    "med_ms": 117.2804,
+    "min_ms": 31.4072,
+    "mbps": 2.558,
+    "min_mbps": 9.552
+   },
+   "english.txt": {
+    "size": 70701,
+    "med_ms": 123.905,
+    "min_ms": 45.5261,
+    "mbps": 0.835,
+    "min_mbps": 2.274
+   },
+   "binary.bin": {
+    "size": 147717,
+    "med_ms": 308.6925,
+    "min_ms": 113.3453,
+    "mbps": 0.972,
+    "min_mbps": 2.647
+   },
+   "random.bin": {
+    "size": 201075,
+    "med_ms": 155.6399,
+    "min_ms": 85.5609,
+    "mbps": 1.285,
+    "min_mbps": 2.338
+   }
+  },
+  "0-2-256": {
+   "telemetry.txt": {
+    "size": 36392,
+    "med_ms": 30.5009,
+    "min_ms": 21.1798,
+    "mbps": 5.819,
+    "min_mbps": 8.381
+   },
+   "tele2.txt": {
+    "size": 107633,
+    "med_ms": 227.2028,
+    "min_ms": 56.2698,
+    "mbps": 1.645,
+    "min_mbps": 6.644
+   },
+   "logs.txt": {
+    "size": 182885,
+    "med_ms": 302.7462,
+    "min_ms": 240.5233,
+    "mbps": 2.316,
+    "min_mbps": 2.915
+   },
+   "json.txt": {
+    "size": 74868,
+    "med_ms": 115.6785,
+    "min_ms": 24.9919,
+    "mbps": 3.343,
+    "min_mbps": 15.473
+   },
+   "csv.txt": {
+    "size": 344435,
+    "med_ms": 466.5281,
+    "min_ms": 267.8836,
+    "mbps": 1.723,
+    "min_mbps": 3.001
+   },
+   "text.txt": {
+    "size": 54249,
+    "med_ms": 131.4148,
+    "min_ms": 54.1455,
+    "mbps": 3.044,
+    "min_mbps": 7.387
+   },
+   "source.txt": {
+    "size": 68996,
+    "med_ms": 78.8051,
+    "min_ms": 22.9678,
+    "mbps": 3.807,
+    "min_mbps": 13.062
+   },
+   "english.txt": {
+    "size": 70688,
+    "med_ms": 141.117,
+    "min_ms": 42.299,
+    "mbps": 0.733,
+    "min_mbps": 2.447
+   },
+   "binary.bin": {
+    "size": 147666,
+    "med_ms": 284.847,
+    "min_ms": 96.7097,
+    "mbps": 1.053,
+    "min_mbps": 3.102
+   },
+   "random.bin": {
+    "size": 201075,
+    "med_ms": 152.3019,
+    "min_ms": 44.7316,
+    "mbps": 1.313,
+    "min_mbps": 4.471
+   }
+  },
+  "0-4-4": {
+   "telemetry.txt": {
+    "size": 36004,
+    "med_ms": 45.0214,
+    "min_ms": 21.1851,
+    "mbps": 3.943,
+    "min_mbps": 8.379
+   },
+   "tele2.txt": {
+    "size": 106394,
+    "med_ms": 109.9621,
+    "min_ms": 78.0828,
+    "mbps": 3.4,
+    "min_mbps": 4.788
+   },
+   "logs.txt": {
+    "size": 178970,
+    "med_ms": 264.2846,
+    "min_ms": 194.2847,
+    "mbps": 2.653,
+    "min_mbps": 3.609
+   },
+   "json.txt": {
+    "size": 74244,
+    "med_ms": 160.1614,
+    "min_ms": 68.8523,
+    "mbps": 2.414,
+    "min_mbps": 5.616
+   },
+   "csv.txt": {
+    "size": 345361,
+    "med_ms": 596.9257,
+    "min_ms": 562.5579,
+    "mbps": 1.347,
+    "min_mbps": 1.429
+   },
+   "text.txt": {
+    "size": 53949,
+    "med_ms": 98.4171,
+    "min_ms": 68.5098,
+    "mbps": 4.064,
+    "min_mbps": 5.839
+   },
+   "source.txt": {
+    "size": 69640,
+    "med_ms": 46.6987,
+    "min_ms": 40.019,
+    "mbps": 6.424,
+    "min_mbps": 7.496
+   },
+   "english.txt": {
+    "size": 70403,
+    "med_ms": 216.6944,
+    "min_ms": 127.4055,
+    "mbps": 0.478,
+    "min_mbps": 0.812
+   },
+   "binary.bin": {
+    "size": 147586,
+    "med_ms": 330.688,
+    "min_ms": 148.5223,
+    "mbps": 0.907,
+    "min_mbps": 2.02
+   },
+   "random.bin": {
+    "size": 201080,
+    "med_ms": 204.9992,
+    "min_ms": 95.815,
+    "mbps": 0.976,
+    "min_mbps": 2.087
+   }
+  },
+  "0-4-16": {
+   "telemetry.txt": {
+    "size": 35086,
+    "med_ms": 43.8848,
+    "min_ms": 26.5435,
+    "mbps": 4.045,
+    "min_mbps": 6.687
+   },
+   "tele2.txt": {
+    "size": 104706,
+    "med_ms": 140.7235,
+    "min_ms": 100.4309,
+    "mbps": 2.657,
+    "min_mbps": 3.722
+   },
+   "logs.txt": {
+    "size": 176060,
+    "med_ms": 384.6101,
+    "min_ms": 200.3117,
+    "mbps": 1.823,
+    "min_mbps": 3.5
+   },
+   "json.txt": {
+    "size": 72381,
+    "med_ms": 115.9987,
+    "min_ms": 79.0925,
+    "mbps": 3.334,
+    "min_mbps": 4.889
+   },
+   "csv.txt": {
+    "size": 340770,
+    "med_ms": 527.9706,
+    "min_ms": 462.1509,
+    "mbps": 1.523,
+    "min_mbps": 1.74
+   },
+   "text.txt": {
+    "size": 52616,
+    "med_ms": 115.9186,
+    "min_ms": 67.5188,
+    "mbps": 3.451,
+    "min_mbps": 5.924
+   },
+   "source.txt": {
+    "size": 67022,
+    "med_ms": 78.6107,
+    "min_ms": 24.5164,
+    "mbps": 3.816,
+    "min_mbps": 12.237
+   },
+   "english.txt": {
+    "size": 69805,
+    "med_ms": 177.1575,
+    "min_ms": 85.9417,
+    "mbps": 0.584,
+    "min_mbps": 1.204
+   },
+   "binary.bin": {
+    "size": 146669,
+    "med_ms": 221.8627,
+    "min_ms": 156.7232,
+    "mbps": 1.352,
+    "min_mbps": 1.914
+   },
+   "random.bin": {
+    "size": 201080,
+    "med_ms": 176.0487,
+    "min_ms": 107.319,
+    "mbps": 1.136,
+    "min_mbps": 1.864
+   }
+  },
+  "0-4-32": {
+   "telemetry.txt": {
+    "size": 35080,
+    "med_ms": 41.896,
+    "min_ms": 23.5757,
+    "mbps": 4.237,
+    "min_mbps": 7.529
+   },
+   "tele2.txt": {
+    "size": 104507,
+    "med_ms": 161.1932,
+    "min_ms": 100.6673,
+    "mbps": 2.319,
+    "min_mbps": 3.714
+   },
+   "logs.txt": {
+    "size": 175727,
+    "med_ms": 397.8597,
+    "min_ms": 131.2083,
+    "mbps": 1.762,
+    "min_mbps": 5.344
+   },
+   "json.txt": {
+    "size": 71806,
+    "med_ms": 165.1228,
+    "min_ms": 79.1048,
+    "mbps": 2.342,
+    "min_mbps": 4.888
+   },
+   "csv.txt": {
+    "size": 340770,
+    "med_ms": 634.0634,
+    "min_ms": 407.822,
+    "mbps": 1.268,
+    "min_mbps": 1.972
+   },
+   "text.txt": {
+    "size": 52430,
+    "med_ms": 90.9103,
+    "min_ms": 58.1361,
+    "mbps": 4.4,
+    "min_mbps": 6.88
+   },
+   "source.txt": {
+    "size": 66797,
+    "med_ms": 97.5083,
+    "min_ms": 26.0061,
+    "mbps": 3.077,
+    "min_mbps": 11.536
+   },
+   "english.txt": {
+    "size": 69812,
+    "med_ms": 180.6144,
+    "min_ms": 90.6927,
+    "mbps": 0.573,
+    "min_mbps": 1.141
+   },
+   "binary.bin": {
+    "size": 146622,
+    "med_ms": 235.4059,
+    "min_ms": 134.4601,
+    "mbps": 1.274,
+    "min_mbps": 2.231
+   },
+   "random.bin": {
+    "size": 201080,
+    "med_ms": 244.3223,
+    "min_ms": 85.7602,
+    "mbps": 0.819,
+    "min_mbps": 2.332
+   }
+  },
+  "0-4-256": {
+   "telemetry.txt": {
+    "size": 35080,
+    "med_ms": 38.6842,
+    "min_ms": 29.2892,
+    "mbps": 4.588,
+    "min_mbps": 6.06
+   },
+   "tele2.txt": {
+    "size": 104502,
+    "med_ms": 93.9777,
+    "min_ms": 45.3397,
+    "mbps": 3.978,
+    "min_mbps": 8.245
+   },
+   "logs.txt": {
+    "size": 175708,
+    "med_ms": 408.9109,
+    "min_ms": 178.3917,
+    "mbps": 1.715,
+    "min_mbps": 3.93
+   },
+   "json.txt": {
+    "size": 71823,
+    "med_ms": 72.9998,
+    "min_ms": 35.691,
+    "mbps": 5.297,
+    "min_mbps": 10.835
+   },
+   "csv.txt": {
+    "size": 340770,
+    "med_ms": 490.6573,
+    "min_ms": 285.3972,
+    "mbps": 1.639,
+    "min_mbps": 2.817
+   },
+   "text.txt": {
+    "size": 52129,
+    "med_ms": 59.1799,
+    "min_ms": 48.669,
+    "mbps": 6.759,
+    "min_mbps": 8.219
+   },
+   "source.txt": {
+    "size": 66568,
+    "med_ms": 127.8559,
+    "min_ms": 30.3145,
+    "mbps": 2.346,
+    "min_mbps": 9.896
+   },
+   "english.txt": {
+    "size": 69812,
+    "med_ms": 124.5037,
+    "min_ms": 25.8519,
+    "mbps": 0.831,
+    "min_mbps": 4.004
+   },
+   "binary.bin": {
+    "size": 146593,
+    "med_ms": 254.7493,
+    "min_ms": 144.419,
+    "mbps": 1.178,
+    "min_mbps": 2.077
+   },
+   "random.bin": {
+    "size": 201080,
+    "med_ms": 193.1557,
+    "min_ms": 78.9321,
+    "mbps": 1.035,
+    "min_mbps": 2.534
+   }
+  },
+  "0-8-4": {
+   "telemetry.txt": {
+    "size": 35550,
+    "med_ms": 51.1816,
+    "min_ms": 17.0076,
+    "mbps": 3.468,
+    "min_mbps": 10.437
+   },
+   "tele2.txt": {
+    "size": 104048,
+    "med_ms": 155.9687,
+    "min_ms": 58.7424,
+    "mbps": 2.397,
+    "min_mbps": 6.364
+   },
+   "logs.txt": {
+    "size": 173234,
+    "med_ms": 493.8248,
+    "min_ms": 270.4824,
+    "mbps": 1.42,
+    "min_mbps": 2.592
+   },
+   "json.txt": {
+    "size": 72049,
+    "med_ms": 79.3108,
+    "min_ms": 54.3549,
+    "mbps": 4.876,
+    "min_mbps": 7.114
+   },
+   "csv.txt": {
+    "size": 342646,
+    "med_ms": 549.339,
+    "min_ms": 220.1823,
+    "mbps": 1.464,
+    "min_mbps": 3.652
+   },
+   "text.txt": {
+    "size": 52894,
+    "med_ms": 79.1853,
+    "min_ms": 54.8154,
+    "mbps": 5.051,
+    "min_mbps": 7.297
+   },
+   "source.txt": {
+    "size": 68445,
+    "med_ms": 123.8357,
+    "min_ms": 37.7745,
+    "mbps": 2.423,
+    "min_mbps": 7.942
+   },
+   "english.txt": {
+    "size": 70145,
+    "med_ms": 163.8496,
+    "min_ms": 26.4158,
+    "mbps": 0.632,
+    "min_mbps": 3.918
+   },
+   "binary.bin": {
+    "size": 147101,
+    "med_ms": 283.5403,
+    "min_ms": 103.2566,
+    "mbps": 1.058,
+    "min_mbps": 2.905
+   },
+   "random.bin": {
+    "size": 201081,
+    "med_ms": 211.7653,
+    "min_ms": 105.8684,
+    "mbps": 0.944,
+    "min_mbps": 1.889
+   }
+  },
+  "0-8-16": {
+   "telemetry.txt": {
+    "size": 34265,
+    "med_ms": 41.7251,
+    "min_ms": 21.3109,
+    "mbps": 4.254,
+    "min_mbps": 8.329
+   },
+   "tele2.txt": {
+    "size": 102342,
+    "med_ms": 259.9348,
+    "min_ms": 107.017,
+    "mbps": 1.438,
+    "min_mbps": 3.493
+   },
+   "logs.txt": {
+    "size": 169486,
+    "med_ms": 589.0718,
+    "min_ms": 242.4864,
+    "mbps": 1.19,
+    "min_mbps": 2.891
+   },
+   "json.txt": {
+    "size": 70362,
+    "med_ms": 146.7875,
+    "min_ms": 66.7201,
+    "mbps": 2.634,
+    "min_mbps": 5.796
+   },
+   "csv.txt": {
+    "size": 336575,
+    "med_ms": 641.203,
+    "min_ms": 408.572,
+    "mbps": 1.254,
+    "min_mbps": 1.968
+   },
+   "text.txt": {
+    "size": 51255,
+    "med_ms": 86.9028,
+    "min_ms": 55.4909,
+    "mbps": 4.603,
+    "min_mbps": 7.208
+   },
+   "source.txt": {
+    "size": 65626,
+    "med_ms": 213.6925,
+    "min_ms": 69.3753,
+    "mbps": 1.404,
+    "min_mbps": 4.324
+   },
+   "english.txt": {
+    "size": 69439,
+    "med_ms": 194.2564,
+    "min_ms": 109.32,
+    "mbps": 0.533,
+    "min_mbps": 0.947
+   },
+   "binary.bin": {
+    "size": 146120,
+    "med_ms": 305.6851,
+    "min_ms": 104.5359,
+    "mbps": 0.981,
+    "min_mbps": 2.87
+   },
+   "random.bin": {
+    "size": 201081,
+    "med_ms": 210.7951,
+    "min_ms": 139.924,
+    "mbps": 0.949,
+    "min_mbps": 1.429
+   }
+  },
+  "0-8-32": {
+   "telemetry.txt": {
+    "size": 34142,
+    "med_ms": 65.7721,
+    "min_ms": 36.6274,
+    "mbps": 2.699,
+    "min_mbps": 4.846
+   },
+   "tele2.txt": {
+    "size": 102194,
+    "med_ms": 314.9786,
+    "min_ms": 112.4092,
+    "mbps": 1.187,
+    "min_mbps": 3.326
+   },
+   "logs.txt": {
+    "size": 169036,
+    "med_ms": 563.8427,
+    "min_ms": 249.1779,
+    "mbps": 1.243,
+    "min_mbps": 2.814
+   },
+   "json.txt": {
+    "size": 69682,
+    "med_ms": 269.1636,
+    "min_ms": 78.2251,
+    "mbps": 1.437,
+    "min_mbps": 4.943
+   },
+   "csv.txt": {
+    "size": 336575,
+    "med_ms": 1143.9839,
+    "min_ms": 352.5401,
+    "mbps": 0.703,
+    "min_mbps": 2.281
+   },
+   "text.txt": {
+    "size": 50871,
+    "med_ms": 106.4694,
+    "min_ms": 60.7553,
+    "mbps": 3.757,
+    "min_mbps": 6.584
+   },
+   "source.txt": {
+    "size": 65202,
+    "med_ms": 162.4408,
+    "min_ms": 98.345,
+    "mbps": 1.847,
+    "min_mbps": 3.05
+   },
+   "english.txt": {
+    "size": 69435,
+    "med_ms": 206.6442,
+    "min_ms": 133.4442,
+    "mbps": 0.501,
+    "min_mbps": 0.776
+   },
+   "binary.bin": {
+    "size": 146070,
+    "med_ms": 250.793,
+    "min_ms": 96.7613,
+    "mbps": 1.196,
+    "min_mbps": 3.1
+   },
+   "random.bin": {
+    "size": 201081,
+    "med_ms": 235.4141,
+    "min_ms": 99.7295,
+    "mbps": 0.85,
+    "min_mbps": 2.005
+   }
+  },
+  "0-8-256": {
+   "telemetry.txt": {
+    "size": 34141,
+    "med_ms": 30.4469,
+    "min_ms": 26.1632,
+    "mbps": 5.83,
+    "min_mbps": 6.784
+   },
+   "tele2.txt": {
+    "size": 102189,
+    "med_ms": 325.4496,
+    "min_ms": 109.0117,
+    "mbps": 1.149,
+    "min_mbps": 3.429
+   },
+   "logs.txt": {
+    "size": 169064,
+    "med_ms": 448.6365,
+    "min_ms": 230.7069,
+    "mbps": 1.563,
+    "min_mbps": 3.039
+   },
+   "json.txt": {
+    "size": 69721,
+    "med_ms": 171.2227,
+    "min_ms": 92.3395,
+    "mbps": 2.258,
+    "min_mbps": 4.188
+   },
+   "csv.txt": {
+    "size": 336575,
+    "med_ms": 534.9925,
+    "min_ms": 446.7746,
+    "mbps": 1.503,
+    "min_mbps": 1.8
+   },
+   "text.txt": {
+    "size": 50579,
+    "med_ms": 150.32,
+    "min_ms": 79.9484,
+    "mbps": 2.661,
+    "min_mbps": 5.003
+   },
+   "source.txt": {
+    "size": 64930,
+    "med_ms": 246.5206,
+    "min_ms": 141.5774,
+    "mbps": 1.217,
+    "min_mbps": 2.119
+   },
+   "english.txt": {
+    "size": 69434,
+    "med_ms": 187.9353,
+    "min_ms": 48.1477,
+    "mbps": 0.551,
+    "min_mbps": 2.15
+   },
+   "binary.bin": {
+    "size": 146042,
+    "med_ms": 318.5293,
+    "min_ms": 100.2202,
+    "mbps": 0.942,
+    "min_mbps": 2.993
+   },
+   "random.bin": {
+    "size": 201081,
+    "med_ms": 229.4221,
+    "min_ms": 192.4625,
+    "mbps": 0.872,
+    "min_mbps": 1.039
+   }
+  },
+  "1-1-4": {
+   "telemetry.txt": {
+    "size": 36974,
+    "med_ms": 26.2142,
+    "min_ms": 16.8261,
+    "mbps": 6.771,
+    "min_mbps": 10.549
+   },
+   "tele2.txt": {
+    "size": 105595,
+    "med_ms": 96.9256,
+    "min_ms": 27.3925,
+    "mbps": 3.857,
+    "min_mbps": 13.647
+   },
+   "logs.txt": {
+    "size": 178643,
+    "med_ms": 181.2854,
+    "min_ms": 151.506,
+    "mbps": 3.868,
+    "min_mbps": 4.628
+   },
+   "json.txt": {
+    "size": 72188,
+    "med_ms": 62.0147,
+    "min_ms": 35.0394,
+    "mbps": 6.236,
+    "min_mbps": 11.036
+   },
+   "csv.txt": {
+    "size": 345974,
+    "med_ms": 237.4942,
+    "min_ms": 82.5851,
+    "mbps": 3.385,
+    "min_mbps": 9.736
+   },
+   "text.txt": {
+    "size": 56172,
+    "med_ms": 39.7372,
+    "min_ms": 32.997,
+    "mbps": 10.066,
+    "min_mbps": 12.122
+   },
+   "source.txt": {
+    "size": 72073,
+    "med_ms": 59.0264,
+    "min_ms": 38.8999,
+    "mbps": 5.082,
+    "min_mbps": 7.712
+   },
+   "english.txt": {
+    "size": 71819,
+    "med_ms": 59.2723,
+    "min_ms": 10.258,
+    "mbps": 1.746,
+    "min_mbps": 10.09
+   },
+   "binary.bin": {
+    "size": 148643,
+    "med_ms": 81.9453,
+    "min_ms": 26.1609,
+    "mbps": 3.661,
+    "min_mbps": 11.468
+   },
+   "random.bin": {
+    "size": 201074,
+    "med_ms": 62.7121,
+    "min_ms": 18.1852,
+    "mbps": 3.189,
+    "min_mbps": 10.998
+   }
+  },
+  "1-1-16": {
+   "telemetry.txt": {
+    "size": 36508,
+    "med_ms": 21.7371,
+    "min_ms": 15.7689,
+    "mbps": 8.166,
+    "min_mbps": 11.256
+   },
+   "tele2.txt": {
+    "size": 104292,
+    "med_ms": 59.6303,
+    "min_ms": 28.6603,
+    "mbps": 6.269,
+    "min_mbps": 13.044
+   },
+   "logs.txt": {
+    "size": 177292,
+    "med_ms": 268.2266,
+    "min_ms": 167.2321,
+    "mbps": 2.614,
+    "min_mbps": 4.193
+   },
+   "json.txt": {
+    "size": 71915,
+    "med_ms": 80.4807,
+    "min_ms": 19.8885,
+    "mbps": 4.805,
+    "min_mbps": 19.443
+   },
+   "csv.txt": {
+    "size": 342629,
+    "med_ms": 177.9512,
+    "min_ms": 100.438,
+    "mbps": 4.518,
+    "min_mbps": 8.005
+   },
+   "text.txt": {
+    "size": 55439,
+    "med_ms": 50.7137,
+    "min_ms": 21.4812,
+    "mbps": 7.887,
+    "min_mbps": 18.621
+   },
+   "source.txt": {
+    "size": 70659,
+    "med_ms": 67.0581,
+    "min_ms": 36.5982,
+    "mbps": 4.474,
+    "min_mbps": 8.197
+   },
+   "english.txt": {
+    "size": 71485,
+    "med_ms": 73.2267,
+    "min_ms": 47.5089,
+    "mbps": 1.414,
+    "min_mbps": 2.179
+   },
+   "binary.bin": {
+    "size": 148168,
+    "med_ms": 76.9456,
+    "min_ms": 57.5748,
+    "mbps": 3.899,
+    "min_mbps": 5.211
+   },
+   "random.bin": {
+    "size": 201074,
+    "med_ms": 69.9986,
+    "min_ms": 56.3344,
+    "mbps": 2.857,
+    "min_mbps": 3.55
+   }
+  },
+  "1-1-32": {
+   "telemetry.txt": {
+    "size": 36529,
+    "med_ms": 13.4308,
+    "min_ms": 8.195,
+    "mbps": 13.216,
+    "min_mbps": 21.66
+   },
+   "tele2.txt": {
+    "size": 104224,
+    "med_ms": 69.9832,
+    "min_ms": 53.4689,
+    "mbps": 5.342,
+    "min_mbps": 6.992
+   },
+   "logs.txt": {
+    "size": 177027,
+    "med_ms": 313.6066,
+    "min_ms": 216.607,
+    "mbps": 2.236,
+    "min_mbps": 3.237
+   },
+   "json.txt": {
+    "size": 71547,
+    "med_ms": 91.8508,
+    "min_ms": 64.9706,
+    "mbps": 4.21,
+    "min_mbps": 5.952
+   },
+   "csv.txt": {
+    "size": 342629,
+    "med_ms": 243.8006,
+    "min_ms": 132.2786,
+    "mbps": 3.298,
+    "min_mbps": 6.078
+   },
+   "text.txt": {
+    "size": 55210,
+    "med_ms": 46.931,
+    "min_ms": 21.0709,
+    "mbps": 8.523,
+    "min_mbps": 18.983
+   },
+   "source.txt": {
+    "size": 70614,
+    "med_ms": 57.9308,
+    "min_ms": 40.8021,
+    "mbps": 5.179,
+    "min_mbps": 7.353
+   },
+   "english.txt": {
+    "size": 71500,
+    "med_ms": 61.3624,
+    "min_ms": 43.8092,
+    "mbps": 1.687,
+    "min_mbps": 2.363
+   },
+   "binary.bin": {
+    "size": 148123,
+    "med_ms": 183.4115,
+    "min_ms": 71.3238,
+    "mbps": 1.636,
+    "min_mbps": 4.206
+   },
+   "random.bin": {
+    "size": 201074,
+    "med_ms": 92.3128,
+    "min_ms": 51.4914,
+    "mbps": 2.167,
+    "min_mbps": 3.884
+   }
+  },
+  "1-1-256": {
+   "telemetry.txt": {
+    "size": 36529,
+    "med_ms": 20.3202,
+    "min_ms": 14.7102,
+    "mbps": 8.735,
+    "min_mbps": 12.066
+   },
+   "tele2.txt": {
+    "size": 104219,
+    "med_ms": 61.169,
+    "min_ms": 55.0658,
+    "mbps": 6.112,
+    "min_mbps": 6.789
+   },
+   "logs.txt": {
+    "size": 177009,
+    "med_ms": 272.7921,
+    "min_ms": 256.2791,
+    "mbps": 2.57,
+    "min_mbps": 2.736
+   },
+   "json.txt": {
+    "size": 71498,
+    "med_ms": 71.8862,
+    "min_ms": 65.6312,
+    "mbps": 5.379,
+    "min_mbps": 5.892
+   },
+   "csv.txt": {
+    "size": 342629,
+    "med_ms": 179.7494,
+    "min_ms": 146.7288,
+    "mbps": 4.473,
+    "min_mbps": 5.48
+   },
+   "text.txt": {
+    "size": 55070,
+    "med_ms": 43.0075,
+    "min_ms": 27.6979,
+    "mbps": 9.301,
+    "min_mbps": 14.442
+   },
+   "source.txt": {
+    "size": 70516,
+    "med_ms": 75.0989,
+    "min_ms": 40.203,
+    "mbps": 3.995,
+    "min_mbps": 7.462
+   },
+   "english.txt": {
+    "size": 71476,
+    "med_ms": 53.822,
+    "min_ms": 51.1398,
+    "mbps": 1.923,
+    "min_mbps": 2.024
+   },
+   "binary.bin": {
+    "size": 148092,
+    "med_ms": 107.7335,
+    "min_ms": 69.457,
+    "mbps": 2.785,
+    "min_mbps": 4.319
+   },
+   "random.bin": {
+    "size": 201074,
+    "med_ms": 64.6173,
+    "min_ms": 41.1528,
+    "mbps": 3.095,
+    "min_mbps": 4.86
+   }
+  },
+  "1-2-4": {
+   "telemetry.txt": {
+    "size": 35821,
+    "med_ms": 36.1009,
+    "min_ms": 23.4234,
+    "mbps": 4.917,
+    "min_mbps": 7.578
+   },
+   "tele2.txt": {
+    "size": 103165,
+    "med_ms": 210.951,
+    "min_ms": 84.7875,
+    "mbps": 1.772,
+    "min_mbps": 4.409
+   },
+   "logs.txt": {
+    "size": 173922,
+    "med_ms": 329.6734,
+    "min_ms": 239.9062,
+    "mbps": 2.127,
+    "min_mbps": 2.923
+   },
+   "json.txt": {
+    "size": 70829,
+    "med_ms": 142.0855,
+    "min_ms": 82.0774,
+    "mbps": 2.722,
+    "min_mbps": 4.711
+   },
+   "csv.txt": {
+    "size": 342429,
+    "med_ms": 520.4809,
+    "min_ms": 271.085,
+    "mbps": 1.545,
+    "min_mbps": 2.966
+   },
+   "text.txt": {
+    "size": 54579,
+    "med_ms": 59.2833,
+    "min_ms": 38.5357,
+    "mbps": 6.747,
+    "min_mbps": 10.38
+   },
+   "source.txt": {
+    "size": 70155,
+    "med_ms": 142.0262,
+    "min_ms": 80.4818,
+    "mbps": 2.112,
+    "min_mbps": 3.728
+   },
+   "english.txt": {
+    "size": 70860,
+    "med_ms": 118.4578,
+    "min_ms": 69.2916,
+    "mbps": 0.874,
+    "min_mbps": 1.494
+   },
+   "binary.bin": {
+    "size": 146976,
+    "med_ms": 193.6947,
+    "min_ms": 122.3709,
+    "mbps": 1.549,
+    "min_mbps": 2.452
+   },
+   "random.bin": {
+    "size": 201075,
+    "med_ms": 153.41,
+    "min_ms": 123.6363,
+    "mbps": 1.304,
+    "min_mbps": 1.618
+   }
+  },
+  "1-2-16": {
+   "telemetry.txt": {
+    "size": 35257,
+    "med_ms": 36.7329,
+    "min_ms": 12.9924,
+    "mbps": 4.832,
+    "min_mbps": 13.662
+   },
+   "tele2.txt": {
+    "size": 102039,
+    "med_ms": 140.0436,
+    "min_ms": 87.2112,
+    "mbps": 2.669,
+    "min_mbps": 4.287
+   },
+   "logs.txt": {
+    "size": 171600,
+    "med_ms": 317.114,
+    "min_ms": 303.3667,
+    "mbps": 2.211,
+    "min_mbps": 2.311
+   },
+   "json.txt": {
+    "size": 70439,
+    "med_ms": 148.7002,
+    "min_ms": 144.5961,
+    "mbps": 2.601,
+    "min_mbps": 2.674
+   },
+   "csv.txt": {
+    "size": 337906,
+    "med_ms": 461.3285,
+    "min_ms": 321.7524,
+    "mbps": 1.743,
+    "min_mbps": 2.499
+   },
+   "text.txt": {
+    "size": 53455,
+    "med_ms": 101.955,
+    "min_ms": 56.0077,
+    "mbps": 3.923,
+    "min_mbps": 7.142
+   },
+   "source.txt": {
+    "size": 67998,
+    "med_ms": 131.3625,
+    "min_ms": 108.5832,
+    "mbps": 2.284,
+    "min_mbps": 2.763
+   },
+   "english.txt": {
+    "size": 70418,
+    "med_ms": 107.3769,
+    "min_ms": 25.8383,
+    "mbps": 0.964,
+    "min_mbps": 4.006
+   },
+   "binary.bin": {
+    "size": 146346,
+    "med_ms": 318.6324,
+    "min_ms": 145.9603,
+    "mbps": 0.942,
+    "min_mbps": 2.055
+   },
+   "random.bin": {
+    "size": 201075,
+    "med_ms": 205.4945,
+    "min_ms": 75.23,
+    "mbps": 0.973,
+    "min_mbps": 2.659
+   }
+  },
+  "1-2-32": {
+   "telemetry.txt": {
+    "size": 35199,
+    "med_ms": 35.9408,
+    "min_ms": 25.4498,
+    "mbps": 4.939,
+    "min_mbps": 6.975
+   },
+   "tele2.txt": {
+    "size": 101948,
+    "med_ms": 187.7484,
+    "min_ms": 124.3663,
+    "mbps": 1.991,
+    "min_mbps": 3.006
+   },
+   "logs.txt": {
+    "size": 171320,
+    "med_ms": 431.2171,
+    "min_ms": 255.8239,
+    "mbps": 1.626,
+    "min_mbps": 2.741
+   },
+   "json.txt": {
+    "size": 70056,
+    "med_ms": 147.6857,
+    "min_ms": 103.225,
+    "mbps": 2.618,
+    "min_mbps": 3.746
+   },
+   "csv.txt": {
+    "size": 337906,
+    "med_ms": 511.7349,
+    "min_ms": 244.312,
+    "mbps": 1.571,
+    "min_mbps": 3.291
+   },
+   "text.txt": {
+    "size": 53160,
+    "med_ms": 59.7324,
+    "min_ms": 46.9151,
+    "mbps": 6.697,
+    "min_mbps": 8.526
+   },
+   "source.txt": {
+    "size": 67679,
+    "med_ms": 197.1582,
+    "min_ms": 89.1386,
+    "mbps": 1.522,
+    "min_mbps": 3.366
+   },
+   "english.txt": {
+    "size": 70450,
+    "med_ms": 112.4116,
+    "min_ms": 19.7704,
+    "mbps": 0.921,
+    "min_mbps": 5.235
+   },
+   "binary.bin": {
+    "size": 146316,
+    "med_ms": 192.8304,
+    "min_ms": 119.657,
+    "mbps": 1.556,
+    "min_mbps": 2.507
+   },
+   "random.bin": {
+    "size": 201075,
+    "med_ms": 149.1473,
+    "min_ms": 97.6802,
+    "mbps": 1.341,
+    "min_mbps": 2.047
+   }
+  },
+  "1-2-256": {
+   "telemetry.txt": {
+    "size": 35199,
+    "med_ms": 34.5399,
+    "min_ms": 24.7083,
+    "mbps": 5.139,
+    "min_mbps": 7.184
+   },
+   "tele2.txt": {
+    "size": 101942,
+    "med_ms": 276.8937,
+    "min_ms": 183.5626,
+    "mbps": 1.35,
+    "min_mbps": 2.037
+   },
+   "logs.txt": {
+    "size": 171295,
+    "med_ms": 403.6651,
+    "min_ms": 317.5634,
+    "mbps": 1.737,
+    "min_mbps": 2.208
+   },
+   "json.txt": {
+    "size": 70031,
+    "med_ms": 133.7095,
+    "min_ms": 65.3739,
+    "mbps": 2.892,
+    "min_mbps": 5.915
+   },
+   "csv.txt": {
+    "size": 337906,
+    "med_ms": 473.4896,
+    "min_ms": 228.4102,
+    "mbps": 1.698,
+    "min_mbps": 3.52
+   },
+   "text.txt": {
+    "size": 52773,
+    "med_ms": 65.9652,
+    "min_ms": 44.9806,
+    "mbps": 6.064,
+    "min_mbps": 8.893
+   },
+   "source.txt": {
+    "size": 67573,
+    "med_ms": 170.3808,
+    "min_ms": 78.8848,
+    "mbps": 1.761,
+    "min_mbps": 3.803
+   },
+   "english.txt": {
+    "size": 70445,
+    "med_ms": 172.2422,
+    "min_ms": 17.3939,
+    "mbps": 0.601,
+    "min_mbps": 5.951
+   },
+   "binary.bin": {
+    "size": 146276,
+    "med_ms": 340.0511,
+    "min_ms": 136.7596,
+    "mbps": 0.882,
+    "min_mbps": 2.194
+   },
+   "random.bin": {
+    "size": 201075,
+    "med_ms": 148.7881,
+    "min_ms": 119.1145,
+    "mbps": 1.344,
+    "min_mbps": 1.679
+   }
+  },
+  "1-4-4": {
+   "telemetry.txt": {
+    "size": 34701,
+    "med_ms": 39.7285,
+    "min_ms": 33.3876,
+    "mbps": 4.468,
+    "min_mbps": 5.316
+   },
+   "tele2.txt": {
+    "size": 100944,
+    "med_ms": 176.8514,
+    "min_ms": 54.0879,
+    "mbps": 2.114,
+    "min_mbps": 6.912
+   },
+   "logs.txt": {
+    "size": 167929,
+    "med_ms": 501.4131,
+    "min_ms": 276.5287,
+    "mbps": 1.398,
+    "min_mbps": 2.535
+   },
+   "json.txt": {
+    "size": 68240,
+    "med_ms": 112.2647,
+    "min_ms": 29.9091,
+    "mbps": 3.445,
+    "min_mbps": 12.929
+   },
+   "csv.txt": {
+    "size": 337687,
+    "med_ms": 583.7553,
+    "min_ms": 410.9134,
+    "mbps": 1.377,
+    "min_mbps": 1.957
+   },
+   "text.txt": {
+    "size": 52729,
+    "med_ms": 131.0883,
+    "min_ms": 44.8785,
+    "mbps": 3.051,
+    "min_mbps": 8.913
+   },
+   "source.txt": {
+    "size": 68107,
+    "med_ms": 123.4239,
+    "min_ms": 90.7653,
+    "mbps": 2.431,
+    "min_mbps": 3.305
+   },
+   "english.txt": {
+    "size": 70149,
+    "med_ms": 170.0548,
+    "min_ms": 44.5202,
+    "mbps": 0.609,
+    "min_mbps": 2.325
+   },
+   "binary.bin": {
+    "size": 145963,
+    "med_ms": 409.6048,
+    "min_ms": 226.3906,
+    "mbps": 0.732,
+    "min_mbps": 1.325
+   },
+   "random.bin": {
+    "size": 201080,
+    "med_ms": 177.5576,
+    "min_ms": 151.6898,
+    "mbps": 1.126,
+    "min_mbps": 1.318
+   }
+  },
+  "1-4-16": {
+   "telemetry.txt": {
+    "size": 34058,
+    "med_ms": 41.8626,
+    "min_ms": 35.2468,
+    "mbps": 4.24,
+    "min_mbps": 5.036
+   },
+   "tele2.txt": {
+    "size": 99764,
+    "med_ms": 303.3341,
+    "min_ms": 227.2942,
+    "mbps": 1.232,
+    "min_mbps": 1.645
+   },
+   "logs.txt": {
+    "size": 164894,
+    "med_ms": 597.8706,
+    "min_ms": 353.1953,
+    "mbps": 1.173,
+    "min_mbps": 1.985
+   },
+   "json.txt": {
+    "size": 67235,
+    "med_ms": 295.0353,
+    "min_ms": 39.1074,
+    "mbps": 1.311,
+    "min_mbps": 9.888
+   },
+   "csv.txt": {
+    "size": 331147,
+    "med_ms": 638.7546,
+    "min_ms": 529.0183,
+    "mbps": 1.259,
+    "min_mbps": 1.52
+   },
+   "text.txt": {
+    "size": 51186,
+    "med_ms": 118.6541,
+    "min_ms": 76.6123,
+    "mbps": 3.371,
+    "min_mbps": 5.221
+   },
+   "source.txt": {
+    "size": 65464,
+    "med_ms": 159.734,
+    "min_ms": 125.266,
+    "mbps": 1.878,
+    "min_mbps": 2.395
+   },
+   "english.txt": {
+    "size": 69532,
+    "med_ms": 91.9194,
+    "min_ms": 55.7738,
+    "mbps": 1.126,
+    "min_mbps": 1.856
+   },
+   "binary.bin": {
+    "size": 145159,
+    "med_ms": 572.5605,
+    "min_ms": 183.9102,
+    "mbps": 0.524,
+    "min_mbps": 1.631
+   },
+   "random.bin": {
+    "size": 201080,
+    "med_ms": 278.6644,
+    "min_ms": 95.6761,
+    "mbps": 0.718,
+    "min_mbps": 2.09
+   }
+  },
+  "1-4-32": {
+   "telemetry.txt": {
+    "size": 34026,
+    "med_ms": 41.751,
+    "min_ms": 32.1997,
+    "mbps": 4.251,
+    "min_mbps": 5.512
+   },
+   "tele2.txt": {
+    "size": 99625,
+    "med_ms": 347.6355,
+    "min_ms": 251.348,
+    "mbps": 1.075,
+    "min_mbps": 1.487
+   },
+   "logs.txt": {
+    "size": 164084,
+    "med_ms": 424.9173,
+    "min_ms": 172.6644,
+    "mbps": 1.65,
+    "min_mbps": 4.061
+   },
+   "json.txt": {
+    "size": 66541,
+    "med_ms": 197.8135,
+    "min_ms": 127.5302,
+    "mbps": 1.955,
+    "min_mbps": 3.032
+   },
+   "csv.txt": {
+    "size": 331147,
+    "med_ms": 790.9407,
+    "min_ms": 386.0077,
+    "mbps": 1.017,
+    "min_mbps": 2.083
+   },
+   "text.txt": {
+    "size": 51012,
+    "med_ms": 108.4452,
+    "min_ms": 68.8372,
+    "mbps": 3.688,
+    "min_mbps": 5.811
+   },
+   "source.txt": {
+    "size": 65175,
+    "med_ms": 130.5936,
+    "min_ms": 116.9957,
+    "mbps": 2.297,
+    "min_mbps": 2.564
+   },
+   "english.txt": {
+    "size": 69535,
+    "med_ms": 209.7006,
+    "min_ms": 63.9712,
+    "mbps": 0.494,
+    "min_mbps": 1.618
+   },
+   "binary.bin": {
+    "size": 145117,
+    "med_ms": 332.5519,
+    "min_ms": 159.8739,
+    "mbps": 0.902,
+    "min_mbps": 1.876
+   },
+   "random.bin": {
+    "size": 201080,
+    "med_ms": 160.1261,
+    "min_ms": 69.5229,
+    "mbps": 1.249,
+    "min_mbps": 2.877
+   }
+  },
+  "1-4-256": {
+   "telemetry.txt": {
+    "size": 34026,
+    "med_ms": 32.1314,
+    "min_ms": 28.2877,
+    "mbps": 5.524,
+    "min_mbps": 6.275
+   },
+   "tele2.txt": {
+    "size": 99609,
+    "med_ms": 339.667,
+    "min_ms": 230.9579,
+    "mbps": 1.101,
+    "min_mbps": 1.619
+   },
+   "logs.txt": {
+    "size": 164078,
+    "med_ms": 619.8394,
+    "min_ms": 106.3343,
+    "mbps": 1.131,
+    "min_mbps": 6.594
+   },
+   "json.txt": {
+    "size": 66503,
+    "med_ms": 234.123,
+    "min_ms": 129.4916,
+    "mbps": 1.652,
+    "min_mbps": 2.986
+   },
+   "csv.txt": {
+    "size": 331147,
+    "med_ms": 660.5373,
+    "min_ms": 355.869,
+    "mbps": 1.217,
+    "min_mbps": 2.259
+   },
+   "text.txt": {
+    "size": 50691,
+    "med_ms": 95.753,
+    "min_ms": 72.1624,
+    "mbps": 4.177,
+    "min_mbps": 5.543
+   },
+   "source.txt": {
+    "size": 64967,
+    "med_ms": 184.8893,
+    "min_ms": 106.6293,
+    "mbps": 1.623,
+    "min_mbps": 2.813
+   },
+   "english.txt": {
+    "size": 69531,
+    "med_ms": 87.6421,
+    "min_ms": 51.9471,
+    "mbps": 1.181,
+    "min_mbps": 1.993
+   },
+   "binary.bin": {
+    "size": 145079,
+    "med_ms": 391.2813,
+    "min_ms": 147.8542,
+    "mbps": 0.767,
+    "min_mbps": 2.029
+   },
+   "random.bin": {
+    "size": 201080,
+    "med_ms": 164.7509,
+    "min_ms": 132.6792,
+    "mbps": 1.214,
+    "min_mbps": 1.507
+   }
+  },
+  "1-8-4": {
+   "telemetry.txt": {
+    "size": 33663,
+    "med_ms": 43.3112,
+    "min_ms": 40.1187,
+    "mbps": 4.098,
+    "min_mbps": 4.424
+   },
+   "tele2.txt": {
+    "size": 99045,
+    "med_ms": 328.7653,
+    "min_ms": 189.9124,
+    "mbps": 1.137,
+    "min_mbps": 1.968
+   },
+   "logs.txt": {
+    "size": 162614,
+    "med_ms": 651.1202,
+    "min_ms": 151.1223,
+    "mbps": 1.077,
+    "min_mbps": 4.64
+   },
+   "json.txt": {
+    "size": 66402,
+    "med_ms": 198.815,
+    "min_ms": 37.0569,
+    "mbps": 1.945,
+    "min_mbps": 10.435
+   },
+   "csv.txt": {
+    "size": 331863,
+    "med_ms": 1088.3206,
+    "min_ms": 706.5717,
+    "mbps": 0.739,
+    "min_mbps": 1.138
+   },
+   "text.txt": {
+    "size": 51564,
+    "med_ms": 125.1912,
+    "min_ms": 64.3142,
+    "mbps": 3.195,
+    "min_mbps": 6.219
+   },
+   "source.txt": {
+    "size": 66901,
+    "med_ms": 167.0112,
+    "min_ms": 153.1077,
+    "mbps": 1.796,
+    "min_mbps": 1.959
+   },
+   "english.txt": {
+    "size": 69814,
+    "med_ms": 205.3922,
+    "min_ms": 35.5176,
+    "mbps": 0.504,
+    "min_mbps": 2.914
+   },
+   "binary.bin": {
+    "size": 145393,
+    "med_ms": 358.8403,
+    "min_ms": 277.001,
+    "mbps": 0.836,
+    "min_mbps": 1.083
+   },
+   "random.bin": {
+    "size": 201081,
+    "med_ms": 305.2548,
+    "min_ms": 200.6581,
+    "mbps": 0.655,
+    "min_mbps": 0.997
+   }
+  },
+  "1-8-16": {
+   "telemetry.txt": {
+    "size": 33006,
+    "med_ms": 56.7691,
+    "min_ms": 44.0023,
+    "mbps": 3.127,
+    "min_mbps": 4.034
+   },
+   "tele2.txt": {
+    "size": 97669,
+    "med_ms": 361.1286,
+    "min_ms": 194.5483,
+    "mbps": 1.035,
+    "min_mbps": 1.922
+   },
+   "logs.txt": {
+    "size": 159728,
+    "med_ms": 688.6741,
+    "min_ms": 537.8777,
+    "mbps": 1.018,
+    "min_mbps": 1.304
+   },
+   "json.txt": {
+    "size": 65625,
+    "med_ms": 260.9957,
+    "min_ms": 198.9862,
+    "mbps": 1.482,
+    "min_mbps": 1.943
+   },
+   "csv.txt": {
+    "size": 324256,
+    "med_ms": 1099.5522,
+    "min_ms": 737.2026,
+    "mbps": 0.731,
+    "min_mbps": 1.091
+   },
+   "text.txt": {
+    "size": 49869,
+    "med_ms": 144.4513,
+    "min_ms": 87.2014,
+    "mbps": 2.769,
+    "min_mbps": 4.587
+   },
+   "source.txt": {
+    "size": 64088,
+    "med_ms": 161.6925,
+    "min_ms": 78.5078,
+    "mbps": 1.855,
+    "min_mbps": 3.821
+   },
+   "english.txt": {
+    "size": 69145,
+    "med_ms": 142.6617,
+    "min_ms": 73.2245,
+    "mbps": 0.726,
+    "min_mbps": 1.414
+   },
+   "binary.bin": {
+    "size": 144465,
+    "med_ms": 495.133,
+    "min_ms": 129.9019,
+    "mbps": 0.606,
+    "min_mbps": 2.309
+   },
+   "random.bin": {
+    "size": 201081,
+    "med_ms": 262.102,
+    "min_ms": 147.36,
+    "mbps": 0.763,
+    "min_mbps": 1.357
+   }
+  },
+  "1-8-32": {
+   "telemetry.txt": {
+    "size": 32908,
+    "med_ms": 55.5576,
+    "min_ms": 33.0552,
+    "mbps": 3.195,
+    "min_mbps": 5.37
+   },
+   "tele2.txt": {
+    "size": 97519,
+    "med_ms": 226.2764,
+    "min_ms": 132.6676,
+    "mbps": 1.652,
+    "min_mbps": 2.818
+   },
+   "logs.txt": {
+    "size": 158505,
+    "med_ms": 536.9262,
+    "min_ms": 470.4203,
+    "mbps": 1.306,
+    "min_mbps": 1.49
+   },
+   "json.txt": {
+    "size": 64950,
+    "med_ms": 257.4679,
+    "min_ms": 115.9427,
+    "mbps": 1.502,
+    "min_mbps": 3.335
+   },
+   "csv.txt": {
+    "size": 324256,
+    "med_ms": 782.7738,
+    "min_ms": 407.255,
+    "mbps": 1.027,
+    "min_mbps": 1.974
+   },
+   "text.txt": {
+    "size": 49544,
+    "med_ms": 135.6239,
+    "min_ms": 80.7546,
+    "mbps": 2.949,
+    "min_mbps": 4.953
+   },
+   "source.txt": {
+    "size": 63670,
+    "med_ms": 188.8821,
+    "min_ms": 129.423,
+    "mbps": 1.588,
+    "min_mbps": 2.318
+   },
+   "english.txt": {
+    "size": 69111,
+    "med_ms": 191.5503,
+    "min_ms": 72.3308,
+    "mbps": 0.54,
+    "min_mbps": 1.431
+   },
+   "binary.bin": {
+    "size": 144406,
+    "med_ms": 491.2283,
+    "min_ms": 82.4115,
+    "mbps": 0.611,
+    "min_mbps": 3.64
+   },
+   "random.bin": {
+    "size": 201081,
+    "med_ms": 199.45,
+    "min_ms": 134.2128,
+    "mbps": 1.003,
+    "min_mbps": 1.49
+   }
+  },
+  "1-8-256": {
+   "telemetry.txt": {
+    "size": 32908,
+    "med_ms": 61.2546,
+    "min_ms": 36.4379,
+    "mbps": 2.898,
+    "min_mbps": 4.871
+   },
+   "tele2.txt": {
+    "size": 97536,
+    "med_ms": 337.2082,
+    "min_ms": 88.49,
+    "mbps": 1.109,
+    "min_mbps": 4.225
+   },
+   "logs.txt": {
+    "size": 158438,
+    "med_ms": 648.2584,
+    "min_ms": 375.8945,
+    "mbps": 1.082,
+    "min_mbps": 1.865
+   },
+   "json.txt": {
+    "size": 64911,
+    "med_ms": 229.6376,
+    "min_ms": 51.2988,
+    "mbps": 1.684,
+    "min_mbps": 7.538
+   },
+   "csv.txt": {
+    "size": 324256,
+    "med_ms": 1174.5738,
+    "min_ms": 667.0296,
+    "mbps": 0.685,
+    "min_mbps": 1.205
+   },
+   "text.txt": {
+    "size": 49262,
+    "med_ms": 132.2515,
+    "min_ms": 80.5409,
+    "mbps": 3.025,
+    "min_mbps": 4.966
+   },
+   "source.txt": {
+    "size": 63385,
+    "med_ms": 227.6532,
+    "min_ms": 198.1377,
+    "mbps": 1.318,
+    "min_mbps": 1.514
+   },
+   "english.txt": {
+    "size": 69109,
+    "med_ms": 123.8292,
+    "min_ms": 41.2041,
+    "mbps": 0.836,
+    "min_mbps": 2.512
+   },
+   "binary.bin": {
+    "size": 144381,
+    "med_ms": 386.4903,
+    "min_ms": 219.4301,
+    "mbps": 0.776,
+    "min_mbps": 1.367
+   },
+   "random.bin": {
+    "size": 201081,
+    "med_ms": 269.5873,
+    "min_ms": 197.5961,
+    "mbps": 0.742,
+    "min_mbps": 1.012
+   }
+  },
+  "2-1-4": {
+   "telemetry.txt": {
+    "size": 36666,
+    "med_ms": 19.4682,
+    "min_ms": 15.8561,
+    "mbps": 9.117,
+    "min_mbps": 11.194
+   },
+   "tele2.txt": {
+    "size": 103510,
+    "med_ms": 62.8516,
+    "min_ms": 25.5164,
+    "mbps": 5.948,
+    "min_mbps": 14.651
+   },
+   "logs.txt": {
+    "size": 178908,
+    "med_ms": 247.8259,
+    "min_ms": 191.2989,
+    "mbps": 2.829,
+    "min_mbps": 3.665
+   },
+   "json.txt": {
+    "size": 70742,
+    "med_ms": 68.274,
+    "min_ms": 21.3822,
+    "mbps": 5.664,
+    "min_mbps": 18.085
+   },
+   "csv.txt": {
+    "size": 341035,
+    "med_ms": 356.4368,
+    "min_ms": 162.9534,
+    "mbps": 2.256,
+    "min_mbps": 4.934
+   },
+   "text.txt": {
+    "size": 56177,
+    "med_ms": 60.2581,
+    "min_ms": 36.4997,
+    "mbps": 6.638,
+    "min_mbps": 10.959
+   },
+   "source.txt": {
+    "size": 72189,
+    "med_ms": 38.5479,
+    "min_ms": 36.8354,
+    "mbps": 7.783,
+    "min_mbps": 8.144
+   },
+   "english.txt": {
+    "size": 71778,
+    "med_ms": 34.8776,
+    "min_ms": 7.833,
+    "mbps": 2.968,
+    "min_mbps": 13.214
+   },
+   "binary.bin": {
+    "size": 148563,
+    "med_ms": 130.6793,
+    "min_ms": 96.9623,
+    "mbps": 2.296,
+    "min_mbps": 3.094
+   },
+   "random.bin": {
+    "size": 201074,
+    "med_ms": 65.4444,
+    "min_ms": 46.1216,
+    "mbps": 3.056,
+    "min_mbps": 4.336
+   }
+  },
+  "2-1-16": {
+   "telemetry.txt": {
+    "size": 36070,
+    "med_ms": 19.0788,
+    "min_ms": 15.588,
+    "mbps": 9.304,
+    "min_mbps": 11.387
+   },
+   "tele2.txt": {
+    "size": 102402,
+    "med_ms": 101.1704,
+    "min_ms": 31.3036,
+    "mbps": 3.695,
+    "min_mbps": 11.942
+   },
+   "logs.txt": {
+    "size": 177403,
+    "med_ms": 198.8204,
+    "min_ms": 141.9844,
+    "mbps": 3.526,
+    "min_mbps": 4.938
+   },
+   "json.txt": {
+    "size": 70427,
+    "med_ms": 50.1346,
+    "min_ms": 19.9706,
+    "mbps": 7.713,
+    "min_mbps": 19.363
+   },
+   "csv.txt": {
+    "size": 337395,
+    "med_ms": 283.3802,
+    "min_ms": 251.6125,
+    "mbps": 2.837,
+    "min_mbps": 3.195
+   },
+   "text.txt": {
+    "size": 55489,
+    "med_ms": 80.2004,
+    "min_ms": 31.1805,
+    "mbps": 4.988,
+    "min_mbps": 12.829
+   },
+   "source.txt": {
+    "size": 70716,
+    "med_ms": 97.9273,
+    "min_ms": 38.5013,
+    "mbps": 3.063,
+    "min_mbps": 7.792
+   },
+   "english.txt": {
+    "size": 71449,
+    "med_ms": 48.5842,
+    "min_ms": 8.9792,
+    "mbps": 2.13,
+    "min_mbps": 11.527
+   },
+   "binary.bin": {
+    "size": 148084,
+    "med_ms": 59.0919,
+    "min_ms": 33.194,
+    "mbps": 5.077,
+    "min_mbps": 9.038
+   },
+   "random.bin": {
+    "size": 201074,
+    "med_ms": 63.0141,
+    "min_ms": 45.0604,
+    "mbps": 3.174,
+    "min_mbps": 4.438
+   }
+  },
+  "2-1-32": {
+   "telemetry.txt": {
+    "size": 36095,
+    "med_ms": 27.5167,
+    "min_ms": 12.8472,
+    "mbps": 6.451,
+    "min_mbps": 13.816
+   },
+   "tele2.txt": {
+    "size": 102354,
+    "med_ms": 56.018,
+    "min_ms": 50.8112,
+    "mbps": 6.673,
+    "min_mbps": 7.357
+   },
+   "logs.txt": {
+    "size": 177114,
+    "med_ms": 130.1123,
+    "min_ms": 103.8797,
+    "mbps": 5.389,
+    "min_mbps": 6.75
+   },
+   "json.txt": {
+    "size": 70254,
+    "med_ms": 105.3145,
+    "min_ms": 38.3817,
+    "mbps": 3.672,
+    "min_mbps": 10.075
+   },
+   "csv.txt": {
+    "size": 337395,
+    "med_ms": 355.0715,
+    "min_ms": 220.8519,
+    "mbps": 2.264,
+    "min_mbps": 3.641
+   },
+   "text.txt": {
+    "size": 55379,
+    "med_ms": 51.8018,
+    "min_ms": 42.0943,
+    "mbps": 7.722,
+    "min_mbps": 9.502
+   },
+   "source.txt": {
+    "size": 70704,
+    "med_ms": 68.7132,
+    "min_ms": 36.0202,
+    "mbps": 4.366,
+    "min_mbps": 8.329
+   },
+   "english.txt": {
+    "size": 71464,
+    "med_ms": 40.4692,
+    "min_ms": 7.812,
+    "mbps": 2.558,
+    "min_mbps": 13.25
+   },
+   "binary.bin": {
+    "size": 148029,
+    "med_ms": 113.2594,
+    "min_ms": 94.6963,
+    "mbps": 2.649,
+    "min_mbps": 3.168
+   },
+   "random.bin": {
+    "size": 201074,
+    "med_ms": 58.2917,
+    "min_ms": 45.3276,
+    "mbps": 3.431,
+    "min_mbps": 4.412
+   }
+  },
+  "2-1-256": {
+   "telemetry.txt": {
+    "size": 36095,
+    "med_ms": 24.361,
+    "min_ms": 19.2656,
+    "mbps": 7.286,
+    "min_mbps": 9.213
+   },
+   "tele2.txt": {
+    "size": 102352,
+    "med_ms": 65.0328,
+    "min_ms": 55.5201,
+    "mbps": 5.748,
+    "min_mbps": 6.733
+   },
+   "logs.txt": {
+    "size": 177099,
+    "med_ms": 172.5476,
+    "min_ms": 135.8858,
+    "mbps": 4.063,
+    "min_mbps": 5.16
+   },
+   "json.txt": {
+    "size": 70215,
+    "med_ms": 74.1025,
+    "min_ms": 44.5091,
+    "mbps": 5.218,
+    "min_mbps": 8.688
+   },
+   "csv.txt": {
+    "size": 337395,
+    "med_ms": 429.455,
+    "min_ms": 179.7464,
+    "mbps": 1.872,
+    "min_mbps": 4.473
+   },
+   "text.txt": {
+    "size": 55232,
+    "med_ms": 57.918,
+    "min_ms": 29.5339,
+    "mbps": 6.906,
+    "min_mbps": 13.544
+   },
+   "source.txt": {
+    "size": 70599,
+    "med_ms": 84.4183,
+    "min_ms": 32.231,
+    "mbps": 3.554,
+    "min_mbps": 9.308
+   },
+   "english.txt": {
+    "size": 71455,
+    "med_ms": 48.1432,
+    "min_ms": 7.6841,
+    "mbps": 2.15,
+    "min_mbps": 13.47
+   },
+   "binary.bin": {
+    "size": 147996,
+    "med_ms": 105.4181,
+    "min_ms": 32.6076,
+    "mbps": 2.846,
+    "min_mbps": 9.2
+   },
+   "random.bin": {
+    "size": 201074,
+    "med_ms": 58.7757,
+    "min_ms": 54.848,
+    "mbps": 3.403,
+    "min_mbps": 3.646
+   }
+  },
+  "2-2-4": {
+   "telemetry.txt": {
+    "size": 35794,
+    "med_ms": 32.1304,
+    "min_ms": 22.31,
+    "mbps": 5.524,
+    "min_mbps": 7.956
+   },
+   "tele2.txt": {
+    "size": 101099,
+    "med_ms": 199.1989,
+    "min_ms": 87.071,
+    "mbps": 1.877,
+    "min_mbps": 4.293
+   },
+   "logs.txt": {
+    "size": 174496,
+    "med_ms": 220.0567,
+    "min_ms": 180.4818,
+    "mbps": 3.186,
+    "min_mbps": 3.885
+   },
+   "json.txt": {
+    "size": 69684,
+    "med_ms": 64.0006,
+    "min_ms": 21.7564,
+    "mbps": 6.042,
+    "min_mbps": 17.774
+   },
+   "csv.txt": {
+    "size": 337603,
+    "med_ms": 763.144,
+    "min_ms": 481.566,
+    "mbps": 1.054,
+    "min_mbps": 1.67
+   },
+   "text.txt": {
+    "size": 54481,
+    "med_ms": 85.7202,
+    "min_ms": 28.768,
+    "mbps": 4.666,
+    "min_mbps": 13.904
+   },
+   "source.txt": {
+    "size": 70250,
+    "med_ms": 83.2504,
+    "min_ms": 54.5167,
+    "mbps": 3.604,
+    "min_mbps": 5.503
+   },
+   "english.txt": {
+    "size": 70858,
+    "med_ms": 85.7109,
+    "min_ms": 21.7289,
+    "mbps": 1.208,
+    "min_mbps": 4.764
+   },
+   "binary.bin": {
+    "size": 146919,
+    "med_ms": 372.0508,
+    "min_ms": 124.219,
+    "mbps": 0.806,
+    "min_mbps": 2.415
+   },
+   "random.bin": {
+    "size": 201075,
+    "med_ms": 146.5723,
+    "min_ms": 52.9437,
+    "mbps": 1.365,
+    "min_mbps": 3.778
+   }
+  },
+  "2-2-16": {
+   "telemetry.txt": {
+    "size": 34914,
+    "med_ms": 38.3906,
+    "min_ms": 32.2606,
+    "mbps": 4.624,
+    "min_mbps": 5.502
+   },
+   "tele2.txt": {
+    "size": 99939,
+    "med_ms": 181.1297,
+    "min_ms": 129.1738,
+    "mbps": 2.064,
+    "min_mbps": 2.894
+   },
+   "logs.txt": {
+    "size": 171813,
+    "med_ms": 344.4749,
+    "min_ms": 147.5845,
+    "mbps": 2.035,
+    "min_mbps": 4.751
+   },
+   "json.txt": {
+    "size": 69102,
+    "med_ms": 173.0312,
+    "min_ms": 29.0332,
+    "mbps": 2.235,
+    "min_mbps": 13.319
+   },
+   "csv.txt": {
+    "size": 332978,
+    "med_ms": 822.4238,
+    "min_ms": 572.7393,
+    "mbps": 0.978,
+    "min_mbps": 1.404
+   },
+   "text.txt": {
+    "size": 53470,
+    "med_ms": 65.0108,
+    "min_ms": 52.5066,
+    "mbps": 6.153,
+    "min_mbps": 7.618
+   },
+   "source.txt": {
+    "size": 68070,
+    "med_ms": 64.01,
+    "min_ms": 39.3407,
+    "mbps": 4.687,
+    "min_mbps": 7.626
+   },
+   "english.txt": {
+    "size": 70408,
+    "med_ms": 110.2265,
+    "min_ms": 21.7805,
+    "mbps": 0.939,
+    "min_mbps": 4.752
+   },
+   "binary.bin": {
+    "size": 146320,
+    "med_ms": 230.5786,
+    "min_ms": 128.6539,
+    "mbps": 1.301,
+    "min_mbps": 2.332
+   },
+   "random.bin": {
+    "size": 201075,
+    "med_ms": 138.2334,
+    "min_ms": 112.1666,
+    "mbps": 1.447,
+    "min_mbps": 1.783
+   }
+  },
+  "2-2-32": {
+   "telemetry.txt": {
+    "size": 34867,
+    "med_ms": 34.7792,
+    "min_ms": 14.235,
+    "mbps": 5.104,
+    "min_mbps": 12.469
+   },
+   "tele2.txt": {
+    "size": 99870,
+    "med_ms": 238.9749,
+    "min_ms": 142.581,
+    "mbps": 1.564,
+    "min_mbps": 2.622
+   },
+   "logs.txt": {
+    "size": 171565,
+    "med_ms": 438.5722,
+    "min_ms": 91.4765,
+    "mbps": 1.599,
+    "min_mbps": 7.665
+   },
+   "json.txt": {
+    "size": 68704,
+    "med_ms": 176.3654,
+    "min_ms": 55.467,
+    "mbps": 2.193,
+    "min_mbps": 6.972
+   },
+   "csv.txt": {
+    "size": 332978,
+    "med_ms": 494.4153,
+    "min_ms": 440.1791,
+    "mbps": 1.626,
+    "min_mbps": 1.827
+   },
+   "text.txt": {
+    "size": 53186,
+    "med_ms": 107.1788,
+    "min_ms": 72.903,
+    "mbps": 3.732,
+    "min_mbps": 5.487
+   },
+   "source.txt": {
+    "size": 67764,
+    "med_ms": 83.166,
+    "min_ms": 48.3401,
+    "mbps": 3.607,
+    "min_mbps": 6.206
+   },
+   "english.txt": {
+    "size": 70434,
+    "med_ms": 96.6417,
+    "min_ms": 24.7129,
+    "mbps": 1.071,
+    "min_mbps": 4.188
+   },
+   "binary.bin": {
+    "size": 146259,
+    "med_ms": 390.0392,
+    "min_ms": 184.4117,
+    "mbps": 0.769,
+    "min_mbps": 1.627
+   },
+   "random.bin": {
+    "size": 201075,
+    "med_ms": 140.0119,
+    "min_ms": 120.1448,
+    "mbps": 1.428,
+    "min_mbps": 1.665
+   }
+  },
+  "2-2-256": {
+   "telemetry.txt": {
+    "size": 34867,
+    "med_ms": 29.2813,
+    "min_ms": 18.6471,
+    "mbps": 6.062,
+    "min_mbps": 9.519
+   },
+   "tele2.txt": {
+    "size": 99866,
+    "med_ms": 158.1986,
+    "min_ms": 140.8975,
+    "mbps": 2.363,
+    "min_mbps": 2.653
+   },
+   "logs.txt": {
+    "size": 171580,
+    "med_ms": 431.0778,
+    "min_ms": 129.6269,
+    "mbps": 1.626,
+    "min_mbps": 5.409
+   },
+   "json.txt": {
+    "size": 68683,
+    "med_ms": 128.2506,
+    "min_ms": 76.5719,
+    "mbps": 3.015,
+    "min_mbps": 5.05
+   },
+   "csv.txt": {
+    "size": 332978,
+    "med_ms": 534.3162,
+    "min_ms": 493.7879,
+    "mbps": 1.505,
+    "min_mbps": 1.628
+   },
+   "text.txt": {
+    "size": 52870,
+    "med_ms": 108.1669,
+    "min_ms": 50.4284,
+    "mbps": 3.698,
+    "min_mbps": 7.932
+   },
+   "source.txt": {
+    "size": 67668,
+    "med_ms": 83.2467,
+    "min_ms": 54.4634,
+    "mbps": 3.604,
+    "min_mbps": 5.508
+   },
+   "english.txt": {
+    "size": 70429,
+    "med_ms": 138.1609,
+    "min_ms": 38.1195,
+    "mbps": 0.749,
+    "min_mbps": 2.715
+   },
+   "binary.bin": {
+    "size": 146205,
+    "med_ms": 271.4076,
+    "min_ms": 73.7364,
+    "mbps": 1.105,
+    "min_mbps": 4.069
+   },
+   "random.bin": {
+    "size": 201075,
+    "med_ms": 147.7672,
+    "min_ms": 123.035,
+    "mbps": 1.353,
+    "min_mbps": 1.626
+   }
+  },
+  "2-4-4": {
+   "telemetry.txt": {
+    "size": 34862,
+    "med_ms": 36.808,
+    "min_ms": 23.0961,
+    "mbps": 4.822,
+    "min_mbps": 7.685
+   },
+   "tele2.txt": {
+    "size": 98679,
+    "med_ms": 215.7974,
+    "min_ms": 107.9244,
+    "mbps": 1.732,
+    "min_mbps": 3.464
+   },
+   "logs.txt": {
+    "size": 168250,
+    "med_ms": 424.4657,
+    "min_ms": 260.3413,
+    "mbps": 1.652,
+    "min_mbps": 2.693
+   },
+   "json.txt": {
+    "size": 67340,
+    "med_ms": 146.9094,
+    "min_ms": 27.766,
+    "mbps": 2.632,
+    "min_mbps": 13.927
+   },
+   "csv.txt": {
+    "size": 330874,
+    "med_ms": 901.8728,
+    "min_ms": 644.2439,
+    "mbps": 0.892,
+    "min_mbps": 1.248
+   },
+   "text.txt": {
+    "size": 52720,
+    "med_ms": 89.4194,
+    "min_ms": 45.8921,
+    "mbps": 4.473,
+    "min_mbps": 8.716
+   },
+   "source.txt": {
+    "size": 68145,
+    "med_ms": 130.3502,
+    "min_ms": 103.6168,
+    "mbps": 2.301,
+    "min_mbps": 2.895
+   },
+   "english.txt": {
+    "size": 70162,
+    "med_ms": 126.489,
+    "min_ms": 79.125,
+    "mbps": 0.818,
+    "min_mbps": 1.308
+   },
+   "binary.bin": {
+    "size": 145895,
+    "med_ms": 353.9159,
+    "min_ms": 155.9228,
+    "mbps": 0.848,
+    "min_mbps": 1.924
+   },
+   "random.bin": {
+    "size": 201080,
+    "med_ms": 188.565,
+    "min_ms": 157.8981,
+    "mbps": 1.061,
+    "min_mbps": 1.267
+   }
+  },
+  "2-4-16": {
+   "telemetry.txt": {
+    "size": 33886,
+    "med_ms": 54.162,
+    "min_ms": 37.563,
+    "mbps": 3.277,
+    "min_mbps": 4.725
+   },
+   "tele2.txt": {
+    "size": 97381,
+    "med_ms": 288.2126,
+    "min_ms": 114.657,
+    "mbps": 1.297,
+    "min_mbps": 3.26
+   },
+   "logs.txt": {
+    "size": 165088,
+    "med_ms": 512.4232,
+    "min_ms": 280.4995,
+    "mbps": 1.368,
+    "min_mbps": 2.5
+   },
+   "json.txt": {
+    "size": 66296,
+    "med_ms": 181.8756,
+    "min_ms": 37.2065,
+    "mbps": 2.126,
+    "min_mbps": 10.393
+   },
+   "csv.txt": {
+    "size": 324387,
+    "med_ms": 1009.4789,
+    "min_ms": 578.2209,
+    "mbps": 0.796,
+    "min_mbps": 1.391
+   },
+   "text.txt": {
+    "size": 51142,
+    "med_ms": 66.8162,
+    "min_ms": 38.4254,
+    "mbps": 5.987,
+    "min_mbps": 10.41
+   },
+   "source.txt": {
+    "size": 65485,
+    "med_ms": 169.257,
+    "min_ms": 148.4235,
+    "mbps": 1.772,
+    "min_mbps": 2.021
+   },
+   "english.txt": {
+    "size": 69566,
+    "med_ms": 133.123,
+    "min_ms": 33.6413,
+    "mbps": 0.778,
+    "min_mbps": 3.077
+   },
+   "binary.bin": {
+    "size": 145117,
+    "med_ms": 382.7451,
+    "min_ms": 154.465,
+    "mbps": 0.784,
+    "min_mbps": 1.942
+   },
+   "random.bin": {
+    "size": 201080,
+    "med_ms": 309.2578,
+    "min_ms": 152.91,
+    "mbps": 0.647,
+    "min_mbps": 1.308
+   }
+  },
+  "2-4-32": {
+   "telemetry.txt": {
+    "size": 33850,
+    "med_ms": 55.1247,
+    "min_ms": 36.4535,
+    "mbps": 3.22,
+    "min_mbps": 4.869
+   },
+   "tele2.txt": {
+    "size": 97263,
+    "med_ms": 243.2179,
+    "min_ms": 170.0793,
+    "mbps": 1.537,
+    "min_mbps": 2.198
+   },
+   "logs.txt": {
+    "size": 164221,
+    "med_ms": 346.5423,
+    "min_ms": 135.3616,
+    "mbps": 2.023,
+    "min_mbps": 5.18
+   },
+   "json.txt": {
+    "size": 65765,
+    "med_ms": 171.5975,
+    "min_ms": 131.9083,
+    "mbps": 2.254,
+    "min_mbps": 2.932
+   },
+   "csv.txt": {
+    "size": 324387,
+    "med_ms": 842.5929,
+    "min_ms": 686.6116,
+    "mbps": 0.954,
+    "min_mbps": 1.171
+   },
+   "text.txt": {
+    "size": 50988,
+    "med_ms": 87.893,
+    "min_ms": 68.7875,
+    "mbps": 4.551,
+    "min_mbps": 5.815
+   },
+   "source.txt": {
+    "size": 65195,
+    "med_ms": 215.2625,
+    "min_ms": 95.6156,
+    "mbps": 1.394,
+    "min_mbps": 3.138
+   },
+   "english.txt": {
+    "size": 69570,
+    "med_ms": 87.3908,
+    "min_ms": 41.5264,
+    "mbps": 1.184,
+    "min_mbps": 2.493
+   },
+   "binary.bin": {
+    "size": 145076,
+    "med_ms": 498.0789,
+    "min_ms": 215.1291,
+    "mbps": 0.602,
+    "min_mbps": 1.395
+   },
+   "random.bin": {
+    "size": 201080,
+    "med_ms": 167.4242,
+    "min_ms": 114.938,
+    "mbps": 1.195,
+    "min_mbps": 1.74
+   }
+  },
+  "2-4-256": {
+   "telemetry.txt": {
+    "size": 33850,
+    "med_ms": 52.0739,
+    "min_ms": 37.5973,
+    "mbps": 3.409,
+    "min_mbps": 4.721
+   },
+   "tele2.txt": {
+    "size": 97263,
+    "med_ms": 299.8041,
+    "min_ms": 116.4083,
+    "mbps": 1.247,
+    "min_mbps": 3.211
+   },
+   "logs.txt": {
+    "size": 164227,
+    "med_ms": 370.0236,
+    "min_ms": 206.6775,
+    "mbps": 1.895,
+    "min_mbps": 3.392
+   },
+   "json.txt": {
+    "size": 65719,
+    "med_ms": 152.6107,
+    "min_ms": 41.23,
+    "mbps": 2.534,
+    "min_mbps": 9.379
+   },
+   "csv.txt": {
+    "size": 324387,
+    "med_ms": 737.8201,
+    "min_ms": 385.5799,
+    "mbps": 1.09,
+    "min_mbps": 2.085
+   },
+   "text.txt": {
+    "size": 50701,
+    "med_ms": 102.147,
+    "min_ms": 89.1309,
+    "mbps": 3.916,
+    "min_mbps": 4.488
+   },
+   "source.txt": {
+    "size": 65014,
+    "med_ms": 159.6926,
+    "min_ms": 134.3907,
+    "mbps": 1.879,
+    "min_mbps": 2.232
+   },
+   "english.txt": {
+    "size": 69567,
+    "med_ms": 172.3362,
+    "min_ms": 59.4929,
+    "mbps": 0.601,
+    "min_mbps": 1.74
+   },
+   "binary.bin": {
+    "size": 145030,
+    "med_ms": 221.8679,
+    "min_ms": 176.6609,
+    "mbps": 1.352,
+    "min_mbps": 1.698
+   },
+   "random.bin": {
+    "size": 201080,
+    "med_ms": 177.5167,
+    "min_ms": 160.8248,
+    "mbps": 1.127,
+    "min_mbps": 1.244
+   }
+  },
+  "2-8-4": {
+   "telemetry.txt": {
+    "size": 33582,
+    "med_ms": 39.0425,
+    "min_ms": 35.2296,
+    "mbps": 4.546,
+    "min_mbps": 5.038
+   },
+   "tele2.txt": {
+    "size": 96473,
+    "med_ms": 300.5117,
+    "min_ms": 126.4531,
+    "mbps": 1.244,
+    "min_mbps": 2.956
+   },
+   "logs.txt": {
+    "size": 162702,
+    "med_ms": 575.6114,
+    "min_ms": 266.6611,
+    "mbps": 1.218,
+    "min_mbps": 2.629
+   },
+   "json.txt": {
+    "size": 65750,
+    "med_ms": 238.8276,
+    "min_ms": 115.5341,
+    "mbps": 1.619,
+    "min_mbps": 3.347
+   },
+   "csv.txt": {
+    "size": 324935,
+    "med_ms": 1131.1382,
+    "min_ms": 930.9189,
+    "mbps": 0.711,
+    "min_mbps": 0.864
+   },
+   "text.txt": {
+    "size": 51598,
+    "med_ms": 111.8479,
+    "min_ms": 70.2564,
+    "mbps": 3.576,
+    "min_mbps": 5.693
+   },
+   "source.txt": {
+    "size": 67005,
+    "med_ms": 210.003,
+    "min_ms": 110.6489,
+    "mbps": 1.429,
+    "min_mbps": 2.711
+   },
+   "english.txt": {
+    "size": 69854,
+    "med_ms": 156.1005,
+    "min_ms": 31.4974,
+    "mbps": 0.663,
+    "min_mbps": 3.286
+   },
+   "binary.bin": {
+    "size": 145286,
+    "med_ms": 305.18,
+    "min_ms": 190.0614,
+    "mbps": 0.983,
+    "min_mbps": 1.578
+   },
+   "random.bin": {
+    "size": 201081,
+    "med_ms": 220.2205,
+    "min_ms": 139.0503,
+    "mbps": 0.908,
+    "min_mbps": 1.438
+   }
+  },
+  "2-8-16": {
+   "telemetry.txt": {
+    "size": 32705,
+    "med_ms": 58.2012,
+    "min_ms": 45.9898,
+    "mbps": 3.05,
+    "min_mbps": 3.86
+   },
+   "tele2.txt": {
+    "size": 95215,
+    "med_ms": 400.1356,
+    "min_ms": 266.6849,
+    "mbps": 0.934,
+    "min_mbps": 1.402
+   },
+   "logs.txt": {
+    "size": 159755,
+    "med_ms": 460.3759,
+    "min_ms": 429.0969,
+    "mbps": 1.523,
+    "min_mbps": 1.634
+   },
+   "json.txt": {
+    "size": 64929,
+    "med_ms": 237.9759,
+    "min_ms": 138.9647,
+    "mbps": 1.625,
+    "min_mbps": 2.783
+   },
+   "csv.txt": {
+    "size": 316545,
+    "med_ms": 1092.5282,
+    "min_ms": 652.336,
+    "mbps": 0.736,
+    "min_mbps": 1.233
+   },
+   "text.txt": {
+    "size": 49883,
+    "med_ms": 130.981,
+    "min_ms": 89.9815,
+    "mbps": 3.054,
+    "min_mbps": 4.445
+   },
+   "source.txt": {
+    "size": 64111,
+    "med_ms": 226.3286,
+    "min_ms": 155.7264,
+    "mbps": 1.326,
+    "min_mbps": 1.926
+   },
+   "english.txt": {
+    "size": 69169,
+    "med_ms": 173.1445,
+    "min_ms": 149.8504,
+    "mbps": 0.598,
+    "min_mbps": 0.691
+   },
+   "binary.bin": {
+    "size": 144466,
+    "med_ms": 427.5039,
+    "min_ms": 261.795,
+    "mbps": 0.702,
+    "min_mbps": 1.146
+   },
+   "random.bin": {
+    "size": 201081,
+    "med_ms": 177.7533,
+    "min_ms": 136.4088,
+    "mbps": 1.125,
+    "min_mbps": 1.466
+   }
+  },
+  "2-8-32": {
+   "telemetry.txt": {
+    "size": 32612,
+    "med_ms": 59.0692,
+    "min_ms": 46.3729,
+    "mbps": 3.005,
+    "min_mbps": 3.828
+   },
+   "tele2.txt": {
+    "size": 95055,
+    "med_ms": 379.1035,
+    "min_ms": 319.1862,
+    "mbps": 0.986,
+    "min_mbps": 1.171
+   },
+   "logs.txt": {
+    "size": 158447,
+    "med_ms": 720.9163,
+    "min_ms": 370.4952,
+    "mbps": 0.973,
+    "min_mbps": 1.892
+   },
+   "json.txt": {
+    "size": 64276,
+    "med_ms": 214.2449,
+    "min_ms": 151.103,
+    "mbps": 1.805,
+    "min_mbps": 2.559
+   },
+   "csv.txt": {
+    "size": 316546,
+    "med_ms": 1144.4999,
+    "min_ms": 540.1241,
+    "mbps": 0.703,
+    "min_mbps": 1.489
+   },
+   "text.txt": {
+    "size": 49562,
+    "med_ms": 126.4453,
+    "min_ms": 104.6204,
+    "mbps": 3.163,
+    "min_mbps": 3.823
+   },
+   "source.txt": {
+    "size": 63742,
+    "med_ms": 254.0003,
+    "min_ms": 173.9766,
+    "mbps": 1.181,
+    "min_mbps": 1.724
+   },
+   "english.txt": {
+    "size": 69151,
+    "med_ms": 156.669,
+    "min_ms": 85.7516,
+    "mbps": 0.661,
+    "min_mbps": 1.207
+   },
+   "binary.bin": {
+    "size": 144421,
+    "med_ms": 364.8055,
+    "min_ms": 214.8493,
+    "mbps": 0.822,
+    "min_mbps": 1.396
+   },
+   "random.bin": {
+    "size": 201081,
+    "med_ms": 282.253,
+    "min_ms": 152.9489,
+    "mbps": 0.709,
+    "min_mbps": 1.308
+   }
+  },
+  "2-8-256": {
+   "telemetry.txt": {
+    "size": 32612,
+    "med_ms": 97.8738,
+    "min_ms": 36.3413,
+    "mbps": 1.814,
+    "min_mbps": 4.884
+   },
+   "tele2.txt": {
+    "size": 95048,
+    "med_ms": 319.9895,
+    "min_ms": 160.3573,
+    "mbps": 1.168,
+    "min_mbps": 2.331
+   },
+   "logs.txt": {
+    "size": 158397,
+    "med_ms": 735.4482,
+    "min_ms": 278.3775,
+    "mbps": 0.953,
+    "min_mbps": 2.519
+   },
+   "json.txt": {
+    "size": 64228,
+    "med_ms": 219.4978,
+    "min_ms": 46.7471,
+    "mbps": 1.762,
+    "min_mbps": 8.272
+   },
+   "csv.txt": {
+    "size": 316546,
+    "med_ms": 1156.2798,
+    "min_ms": 784.0361,
+    "mbps": 0.695,
+    "min_mbps": 1.025
+   },
+   "text.txt": {
+    "size": 49251,
+    "med_ms": 116.979,
+    "min_ms": 91.9191,
+    "mbps": 3.419,
+    "min_mbps": 4.352
+   },
+   "source.txt": {
+    "size": 63463,
+    "med_ms": 258.606,
+    "min_ms": 198.6892,
+    "mbps": 1.16,
+    "min_mbps": 1.51
+   },
+   "english.txt": {
+    "size": 69146,
+    "med_ms": 197.846,
+    "min_ms": 92.9859,
+    "mbps": 0.523,
+    "min_mbps": 1.113
+   },
+   "binary.bin": {
+    "size": 144387,
+    "med_ms": 444.0841,
+    "min_ms": 264.2934,
+    "mbps": 0.676,
+    "min_mbps": 1.135
+   },
+   "random.bin": {
+    "size": 201081,
+    "med_ms": 208.3739,
+    "min_ms": 194.5229,
+    "mbps": 0.96,
+    "min_mbps": 1.028
+   }
+  }
+ }
+}

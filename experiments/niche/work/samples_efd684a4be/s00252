@@ -1,0 +1,1 @@
+			     struct aliasent **__restrict __result) __THROW;

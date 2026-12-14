@@ -1,0 +1,5 @@
+pairs=9 batch=4 profile=lz (clock_gettime, load-noisy)
+telemetry.txt    177500->   32017  base   3.551 MB/s  opt   3.880 MB/s  ratio 1.093x  BYTE-IDENTICAL
+tele2.txt        373835->   96764  base   4.245 MB/s  opt   3.977 MB/s  ratio 0.937x  BYTE-IDENTICAL
+text.txt         400000->   70719  base   6.971 MB/s  opt   8.796 MB/s  ratio 1.262x  BYTE-IDENTICAL
+binary.bin       300000->  165788  base   3.253 MB/s  opt   3.789 MB/s  ratio 1.165x  BYTE-IDENTICAL

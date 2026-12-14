@@ -1,0 +1,1 @@
+#  define aio_cancel aio_cancel64

@@ -1,0 +1,43 @@
+--- /home/timmy/echo/proto.h	2026-11-28 00:38:13.099010718 +0000
++++ src/proto.h	2026-11-28 14:43:44.344060615 +0000
+@@ -66,6 +66,14 @@
+     uint32_t since_sync;
+     uint32_t sync_interval;   /* frames between SYNCs; 0 = never */
+     uint32_t frames;
++
++    /* Tiny-framing batching state (compact profile). batch==0 disables. */
++    size_t batch;
++    uint8_t *batch_buf;
++    size_t batch_len;
++    size_t batch_n;
++    size_t batch_mlen;
++    uint32_t pending_total;   /* messages accepted, including unflushed */
+ } EchoStreamEncoder;
+ 
+ typedef struct {
+@@ -78,6 +86,11 @@
+ 
+ void echo_stream_enc_init(EchoStreamEncoder *e, EchoProfile profile,
+                           uint32_t sync_interval);
++
++/* As above, but accept `batch` equal-length messages per frame. A batch of
++ * 1 is identical to encoding one message per frame. */
++void echo_stream_enc_init_tiny(EchoStreamEncoder *e, EchoProfile profile,
++                               uint32_t sync_interval, size_t batch);
+ void echo_stream_enc_free(EchoStreamEncoder *e);
+ 
+ /* Encode one message into a complete frame appended to `out`. */
+@@ -85,6 +98,13 @@
+                               const uint8_t *msg, size_t len,
+                               EchoBuf *out);
+ 
++/* Batch-aware encode: buffers equal-length messages and emits one frame
++ * every `batch` messages. `echo_stream_flush` emits a partial batch. */
++EchoStatus echo_stream_encode_batch(EchoStreamEncoder *e,
++                                    const uint8_t *msg, size_t len,
++                                    EchoBuf *out, size_t batch);
++EchoStatus echo_stream_flush(EchoStreamEncoder *e, EchoBuf *out);
++
+ void echo_stream_dec_init(EchoStreamDecoder *d, EchoProfile profile);
+ void echo_stream_dec_free(EchoStreamDecoder *d);
+ 

@@ -1,0 +1,7 @@
+pairs=11 batch=3 profile=default
+file                 raw      base      opt      dB% base cyc/B opt cyc/B  speedup  roundtrip
+telemetry.txt     177500     35199    45958  30.566%    32.431    31.451    1.031x  OK
+tele2.txt         373835    101948   134302  31.736%    17.625    11.533    1.528x  OK
+logs.txt          701136    171320   216513  26.379%    40.304    44.311    0.910x  OK
+json.txt          386700     70056    88385  26.163%    24.372    26.686    0.913x  OK
+csv.txt           804026    337906   543704  60.904%    63.843    57.356    1.113x  OK

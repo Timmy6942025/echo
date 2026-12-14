@@ -1,0 +1,10 @@
+generated IoT    msgs=  5000 raw=  193890 echo=  32328 zstd_indep=  258890 zstd+dict=  200715 (dict=16384) zstd+ref=  181244 zstd_whole=  30899  vs dict= 6.21x  vs ref= 5.61x  zstd_opt=  31404 vs whole= 0.96x  vs OPT= 0.97x
+telemetry.txt    msgs=  5000 raw=  177500 echo=  25484 zstd_indep=  242500 zstd+dict=  164249 (dict= 4096) zstd+ref=  152472 zstd_whole=  24134  vs dict= 6.45x  vs ref= 5.98x  zstd_opt=  26243 vs whole= 0.95x  vs OPT= 1.03x
+tele2.txt        msgs=  5000 raw=  311261 echo=  63827 zstd_indep=  356256 zstd+dict=  235081 (dict= 4096) zstd+ref=  229579 zstd_whole=  63395  vs dict= 3.68x  vs ref= 3.60x  zstd_opt=  67230 vs whole= 0.99x  vs OPT= 1.05x
+json.txt         msgs=  4000 raw=  386700 echo=  55785 zstd_indep=  398585 zstd+dict=  185290 (dict= 4096) zstd+ref=  189297 zstd_whole=  50896  vs dict= 3.32x  vs ref= 3.39x  zstd_opt=  53155 vs whole= 0.91x  vs OPT= 0.95x
+logs.txt         msgs=  5000 raw=  389648 echo=  84088 zstd_indep=  448857 zstd+dict=  251623 (dict= 4096) zstd+ref=  242443 zstd_whole=  71935  vs dict= 2.99x  vs ref= 2.88x  zstd_opt=  75709 vs whole= 0.86x  vs OPT= 0.90x
+
+FAIR baseline = zstd whole stream + trained dictionary, dict bytes counted.
+FAIR ratio (zstd_optimal / echo): min=0.90x max=1.05x
+Per-message zstd ratios in the table are NOT fair: they are dominated by zstd's
+per-frame overhead on tiny messages. See SPEC.md section 8.2.

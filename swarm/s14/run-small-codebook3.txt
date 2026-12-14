@@ -1,0 +1,4 @@
+pairs=9 batch=3 frame=512 profile=lz
+file             frames      base       opt      dB% base cyc/B opt cyc/B  speedup  rt
+binary.bin          585    374219    358648  -4.161%   108.777    97.308    1.118x  OK
+random.bin          390    372608    368943  -0.984%   132.809   124.246    1.069x  OK

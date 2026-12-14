@@ -1,0 +1,13 @@
+== telemetry.txt ==
+telemetry.txt    n=177500  enc=35771    cfg=0 | enc 18.61/19.05 MB/s  dec 101.07/104.32 MB/s | rt=1
+telemetry.txt    n=177500  enc=36958    cfg=0 | enc 19.92/20.58 MB/s  dec 83.72/89.92 MB/s | rt=1
+telemetry.txt    n=177500  enc=36415    cfg=0 | enc 20.08/20.65 MB/s  dec 90.77/95.10 MB/s | rt=1
+== text.txt ==
+text.txt         n=400000  enc=53797    cfg=0 | enc 23.68/24.67 MB/s  dec 86.24/88.35 MB/s | rt=1
+text.txt         n=400000  enc=70089    cfg=0 | enc 27.75/28.23 MB/s  dec 54.12/56.50 MB/s | rt=1
+text.txt         n=400000  enc=57428    cfg=0 | enc 32.57/34.02 MB/s  dec 80.20/83.88 MB/s | rt=1
+== binary.bin ==
+RT FAIL binary.bin: ok
+RT FAIL binary.bin: ok
+RT FAIL binary.bin: ok
+SWEEP_DONE

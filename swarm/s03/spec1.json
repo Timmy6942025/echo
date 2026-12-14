@@ -1,0 +1,758 @@
+[
+ {
+  "name": "o3_h0_b11_s1",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=0",
+   "-DHASHBITS=11",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o3_h0_b11_s2",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=0",
+   "-DHASHBITS=11",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o3_h0_b12_s1",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=0",
+   "-DHASHBITS=12",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o3_h0_b12_s2",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=0",
+   "-DHASHBITS=12",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o3_h0_b13_s1",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=0",
+   "-DHASHBITS=13",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o3_h0_b13_s2",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=0",
+   "-DHASHBITS=13",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o3_h2_b11_s1",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=2",
+   "-DHASHBITS=11",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o3_h2_b11_s2",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=2",
+   "-DHASHBITS=11",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o3_h2_b12_s1",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=2",
+   "-DHASHBITS=12",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o3_h2_b12_s2",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=2",
+   "-DHASHBITS=12",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o3_h2_b13_s1",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=2",
+   "-DHASHBITS=13",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o3_h2_b13_s2",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=2",
+   "-DHASHBITS=13",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o3_h3_b11_s1",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=3",
+   "-DHASHBITS=11",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o3_h3_b11_s2",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=3",
+   "-DHASHBITS=11",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o3_h3_b12_s1",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=3",
+   "-DHASHBITS=12",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o3_h3_b12_s2",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=3",
+   "-DHASHBITS=12",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o3_h3_b13_s1",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=3",
+   "-DHASHBITS=13",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o3_h3_b13_s2",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=3",
+   "-DHASH=3",
+   "-DHASHBITS=13",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o4_h0_b11_s1",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=0",
+   "-DHASHBITS=11",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o4_h0_b11_s2",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=0",
+   "-DHASHBITS=11",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o4_h0_b12_s1",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=0",
+   "-DHASHBITS=12",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o4_h0_b12_s2",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=0",
+   "-DHASHBITS=12",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o4_h0_b13_s1",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=0",
+   "-DHASHBITS=13",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o4_h0_b13_s2",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=0",
+   "-DHASHBITS=13",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o4_h2_b11_s1",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=2",
+   "-DHASHBITS=11",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o4_h2_b11_s2",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=2",
+   "-DHASHBITS=11",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o4_h2_b12_s1",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=2",
+   "-DHASHBITS=12",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o4_h2_b12_s2",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=2",
+   "-DHASHBITS=12",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o4_h2_b13_s1",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=2",
+   "-DHASHBITS=13",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o4_h2_b13_s2",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=2",
+   "-DHASHBITS=13",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o4_h3_b11_s1",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=3",
+   "-DHASHBITS=11",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o4_h3_b11_s2",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=3",
+   "-DHASHBITS=11",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o4_h3_b12_s1",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=3",
+   "-DHASHBITS=12",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o4_h3_b12_s2",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=3",
+   "-DHASHBITS=12",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o4_h3_b13_s1",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=3",
+   "-DHASHBITS=13",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o4_h3_b13_s2",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=4",
+   "-DHASH=3",
+   "-DHASHBITS=13",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o5_h0_b11_s1",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=0",
+   "-DHASHBITS=11",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o5_h0_b11_s2",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=0",
+   "-DHASHBITS=11",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o5_h0_b12_s1",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=0",
+   "-DHASHBITS=12",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o5_h0_b12_s2",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=0",
+   "-DHASHBITS=12",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o5_h0_b13_s1",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=0",
+   "-DHASHBITS=13",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o5_h0_b13_s2",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=0",
+   "-DHASHBITS=13",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o5_h2_b11_s1",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=2",
+   "-DHASHBITS=11",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o5_h2_b11_s2",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=2",
+   "-DHASHBITS=11",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o5_h2_b12_s1",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=2",
+   "-DHASHBITS=12",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o5_h2_b12_s2",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=2",
+   "-DHASHBITS=12",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o5_h2_b13_s1",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=2",
+   "-DHASHBITS=13",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o5_h2_b13_s2",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=2",
+   "-DHASHBITS=13",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o5_h3_b11_s1",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=3",
+   "-DHASHBITS=11",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o5_h3_b11_s2",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=3",
+   "-DHASHBITS=11",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o5_h3_b12_s1",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=3",
+   "-DHASHBITS=12",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o5_h3_b12_s2",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=3",
+   "-DHASHBITS=12",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o5_h3_b13_s1",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=3",
+   "-DHASHBITS=13",
+   "-DSEED=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ },
+ {
+  "name": "o5_h3_b13_s2",
+  "defs": [
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DORDER=5",
+   "-DHASH=3",
+   "-DHASHBITS=13",
+   "-DSEED=2",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=60"
+  ]
+ }
+]

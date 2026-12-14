@@ -1,0 +1,1 @@
+#define ARGP_HELP_BUG_ADDR	0x40 /* bug report address */

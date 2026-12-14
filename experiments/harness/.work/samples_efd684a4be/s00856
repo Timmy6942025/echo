@@ -1,0 +1,1 @@
+extern error_t argz_replace (char **__restrict __argz,

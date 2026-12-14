@@ -1,0 +1,41 @@
+ keysyms: Standard X key constants and conversion to/from keycodes.
+
+You can obtain the latest development versions of XCB util-keysyms
+using GIT from <https://gitlab.freedesktop.org/xorg/lib/libxcb-keysyms>.
+
+  For anonymous checkouts, use:
+
+    git clone --recursive https://gitlab.freedesktop.org/xorg/lib/libxcb-keysyms.git
+
+  For developers, use:
+
+    git clone --recursive git@gitlab.freedesktop.org:xorg/lib/libxcb-keysyms.git
+NetworkManager is a set of co-operative tools that make networking simple and
+straightforward. Whether WiFi, wired, mobile or Bluetooth, NetworkManager allows
+you to quickly move from one network to another.
+
+It has two components:
+
+1. A system level service which manages connections and reports network changes.
+2. A managment tool (cli, text or graphical desktop applet) which allows the
+   user to monitor and manipulate network connections. The included nmcli and
+   nmtui tools provide this functionality from the command line. Desktop
+   environments usually have built-in support for NetworkManager.
+
+
+system connections and security
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+In NetworkManager version 0.9 and onwards, network connections are stored as
+keyfiles in the /etc/NetworkManager/system-connections/ directory.
+When creating new wireless or wired connections, they are by default
+system-owned (i.e. available to everyone) and the secrets (e.g WPA-PSK or WEP
+key) are stored as plain text in the corresponding connection configuration
+file. The advantage of system connections is, that they can be active before a
+user has logged in and they are active across user sessions.
+Modifying or creating such system-owned connections requires admin privileges.
+To avoid prompts for the root/admin password, NetworkManager ships a PolicyKit
+configuration file which grants everyone in group "netdev" or "sudo" the
+privilege to modify a system connection without prior authentication. Adding a
+user to group sudo grants them root-like privileges though. If that is not
+wanted, you can choose to add them to group net

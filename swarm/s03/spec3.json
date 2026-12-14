@@ -1,0 +1,185 @@
+[
+ {
+  "name": "mix_s0_b11",
+  "defs": [
+   "-DORDER=3",
+   "-DHASH=1",
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DMIX=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=71",
+   "-DSEED=0",
+   "-DHASHBITS=11"
+  ]
+ },
+ {
+  "name": "mix_s0_b12",
+  "defs": [
+   "-DORDER=3",
+   "-DHASH=1",
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DMIX=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=71",
+   "-DSEED=0",
+   "-DHASHBITS=12"
+  ]
+ },
+ {
+  "name": "mix_s0_b13",
+  "defs": [
+   "-DORDER=3",
+   "-DHASH=1",
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DMIX=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=71",
+   "-DSEED=0",
+   "-DHASHBITS=13"
+  ]
+ },
+ {
+  "name": "mix_s1_b11",
+  "defs": [
+   "-DORDER=3",
+   "-DHASH=1",
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DMIX=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=71",
+   "-DSEED=1",
+   "-DHASHBITS=11"
+  ]
+ },
+ {
+  "name": "mix_s1_b12",
+  "defs": [
+   "-DORDER=3",
+   "-DHASH=1",
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DMIX=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=71",
+   "-DSEED=1",
+   "-DHASHBITS=12"
+  ]
+ },
+ {
+  "name": "mix_s1_b13",
+  "defs": [
+   "-DORDER=3",
+   "-DHASH=1",
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DMIX=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=71",
+   "-DSEED=1",
+   "-DHASHBITS=13"
+  ]
+ },
+ {
+  "name": "mix_s2_b11",
+  "defs": [
+   "-DORDER=3",
+   "-DHASH=1",
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DMIX=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=71",
+   "-DSEED=2",
+   "-DHASHBITS=11"
+  ]
+ },
+ {
+  "name": "mix_s2_b12",
+  "defs": [
+   "-DORDER=3",
+   "-DHASH=1",
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DMIX=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=71",
+   "-DSEED=2",
+   "-DHASHBITS=12"
+  ]
+ },
+ {
+  "name": "mix_s2_b13",
+  "defs": [
+   "-DORDER=3",
+   "-DHASH=1",
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DMIX=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=71",
+   "-DSEED=2",
+   "-DHASHBITS=13"
+  ]
+ },
+ {
+  "name": "mix_t2048",
+  "defs": [
+   "-DORDER=3",
+   "-DHASH=1",
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DMIX=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=71",
+   "-DSEED=0",
+   "-DHASHBITS=12",
+   "-DMAXTOT=2048"
+  ]
+ },
+ {
+  "name": "mix_t4096",
+  "defs": [
+   "-DORDER=3",
+   "-DHASH=1",
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DMIX=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=71",
+   "-DSEED=0",
+   "-DHASHBITS=12",
+   "-DMAXTOT=4096"
+  ]
+ },
+ {
+  "name": "mix_t16384",
+  "defs": [
+   "-DORDER=3",
+   "-DHASH=1",
+   "-DRECIP=1",
+   "-DSCANV=1",
+   "-DLAST=1",
+   "-DMIX=1",
+   "-DMAXTOT=8192",
+   "-DCFG_ID=71",
+   "-DSEED=0",
+   "-DHASHBITS=12",
+   "-DMAXTOT=16384"
+  ]
+ }
+]

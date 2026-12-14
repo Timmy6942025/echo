@@ -1,0 +1,86 @@
+{
+  "source.txt": {
+    "identity": "exact",
+    "delta": "exact",
+    "xordelta": "exact",
+    "plane2": "exact",
+    "plane4": "exact",
+    "plane8": "exact",
+    "bitplane": "exact",
+    "csv_colmajor": "inapplicable",
+    "elf_type": "inapplicable",
+    "elf_name": "inapplicable"
+  },
+  "text.txt": {
+    "identity": "exact",
+    "delta": "exact",
+    "xordelta": "exact",
+    "plane2": "exact",
+    "plane4": "exact",
+    "plane8": "exact",
+    "bitplane": "exact",
+    "csv_colmajor": "inapplicable",
+    "elf_type": "inapplicable",
+    "elf_name": "inapplicable"
+  },
+  "binary.bin": {
+    "identity": "exact",
+    "delta": "exact",
+    "xordelta": "exact",
+    "plane2": "exact",
+    "plane4": "exact",
+    "plane8": "exact",
+    "bitplane": "exact",
+    "csv_colmajor": "inapplicable",
+    "elf_type": "exact",
+    "elf_name": "exact"
+  },
+  "csv.txt": {
+    "identity": "exact",
+    "delta": "exact",
+    "xordelta": "exact",
+    "plane2": "exact",
+    "plane4": "exact",
+    "plane8": "exact",
+    "bitplane": "exact",
+    "csv_colmajor": "exact",
+    "elf_type": "inapplicable",
+    "elf_name": "inapplicable"
+  },
+  "english.txt": {
+    "identity": "exact",
+    "delta": "exact",
+    "xordelta": "exact",
+    "plane2": "exact",
+    "plane4": "exact",
+    "plane8": "exact",
+    "bitplane": "exact",
+    "csv_colmajor": "inapplicable",
+    "elf_type": "inapplicable",
+    "elf_name": "inapplicable"
+  },
+  "logs.txt": {
+    "identity": "exact",
+    "delta": "exact",
+    "xordelta": "exact",
+    "plane2": "exact",
+    "plane4": "exact",
+    "plane8": "exact",
+    "bitplane": "exact",
+    "csv_colmajor": "exact",
+    "elf_type": "inapplicable",
+    "elf_name": "inapplicable"
+  },
+  "json.txt": {
+    "identity": "exact",
+    "delta": "exact",
+    "xordelta": "exact",
+    "plane2": "exact",
+    "plane4": "exact",
+    "plane8": "exact",
+    "bitplane": "exact",
+    "csv_colmajor": "inapplicable",
+    "elf_type": "inapplicable",
+    "elf_name": "inapplicable"
+  }
+}

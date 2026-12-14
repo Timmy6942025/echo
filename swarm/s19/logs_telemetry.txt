@@ -1,0 +1,1 @@
+telemetry.txt    size=29753 mbps=20.72  z1=32443 (84.79)  z19=24130 (0.48)  evals=8319

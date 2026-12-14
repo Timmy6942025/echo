@@ -1,0 +1,1 @@
+    while ((entry = argz_next (argz, argz_len, entry)))

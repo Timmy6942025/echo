@@ -1,0 +1,7 @@
+baseline,hb=11,c=4,m=5,lazy=2,ctx=1,ins=4,hbytes=8,mm=2048,of=2,r=8,nr=0
+fixed_best,hb=11,c=4,m=5,lazy=2,ctx=1,ins=4,hbytes=8,mm=2048,of=3,r=8,nr=1
+auto_n4,hb=11,c=4,m=5,lazy=2,ctx=1,ins=4,hbytes=8,mm=2048,of=4,r=8,nr=0
+auto_n5,hb=11,c=4,m=5,lazy=2,ctx=1,ins=4,hbytes=8,mm=2048,of=4,r=8,nr=0
+auto_n3,hb=11,c=4,m=5,lazy=2,ctx=1,ins=4,hbytes=8,mm=2048,of=4,r=8,nr=0
+lzs_base,hb=15,c=2,m=4,lazy=1,ctx=1,ins=32,hbytes=4,mm=2048,of=0,r=4,nr=0
+lzs_auto,hb=15,c=2,m=4,lazy=1,ctx=1,ins=32,hbytes=4,mm=2048,of=4,r=4,nr=0

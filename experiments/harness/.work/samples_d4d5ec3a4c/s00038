@@ -1,0 +1,46 @@
+k/export/share, for Flatpak apps installed system-wide
+
+- The exports/share subdirectory of any extra installations configured in
+  /etc/flatpak/installations.d/ (see flatpak-installation(5) for details)
+
+If XDG_DATA_HOME is set to a non-default value, you might need to add
+$XDG_DATA_HOME/flatpak/exports/share to the search path yourself, or be
+careful with the order in which environment variables are set. Using the
+default is encouraged.
+
+On systems using GNOME's gdm display manager (the gdm3 Debian
+package), adding /usr/share/doc/flatpak/examples/etc/gdm3/flatpak.env
+to /etc/gdm3/env.d/ might be helpful. However, if you use other app
+frameworks that also need to amend the search path (such as Canonical's
+Snap), due to limitations in gdm's env.d mechanism, it will be necessary
+to construct a single search path that combines the search paths for
+Flatpak and the other app framework(s). environment.d(5) does not have
+these limitations, and is recommended.
+README for curl Debian package
+==============================
+
+Maintaining curl is not an easy task so it's important to have multiple people
+taking care of it. With that in mind, the Debian Curl Maintainers team was
+created to ease the maintenance burden. We also decided to keep the package
+under the Debian namespace on Salsa because of its importance. Nonetheless, if
+you would like to make changes to the package please try to reach us first
+before committing and uploading.
+
+ -- Carlos Henrique Lima Melara <charlesmelara@riseup.net>  Sun, 26 Nov 2023 22:54:15 -0300
+<!--
+SPDX-License-Identifier: GPL-2.0-or-later
+
+Copyright (C) 2008 Tambet Ingo <tambet@gmail.com>
+Copyright (C) 2008-2011 Dan Williams <dcbw@redhat.com>
+Copyright (C) 2011-2024 Aleksander Morgado <aleksander@aleksander.es>
+-->
+
+# ModemManager
+
+ModemManager provides a unified high level API for communicating with mobile
+broadband modems, regardless of the protocol used to communicate with the
+actual device (Generic AT, vendor-specific AT, QCDM, QMI, MBIM...).
+
+## Getting Started
+
+ModemManager uses the m

@@ -1,0 +1,1 @@
+extern void argz_delete (char **__restrict __argz,

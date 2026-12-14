@@ -1,0 +1,1 @@
+extern int getaliasent_r (struct aliasent *__restrict __result_buf,

@@ -1,0 +1,1 @@
+extern void aio_init (const struct aioinit *__init) __THROW __nonnull ((1));

@@ -1,0 +1,1 @@
+#   define aio_suspend aio_suspend64

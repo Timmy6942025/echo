@@ -1,0 +1,1 @@
+extern int getaliasbyname_r (const char *__restrict __name,

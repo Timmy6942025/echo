@@ -1,0 +1,1 @@
+1764000130.709 INFO  [db] req=8cc3e198 dur=735.2ms status=500 msg="slow query"

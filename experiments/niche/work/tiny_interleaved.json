@@ -1,0 +1,38 @@
+{
+  "n": 64,
+  "reps": 300,
+  "results": {
+    "echo:auto(base)": {
+      "median_us": 26924.379999400117,
+      "mean_us": 25959.00910324417,
+      "encoded_size": 72
+    },
+    "echo:auto(fixed)": {
+      "median_us": 15276.428006472997,
+      "mean_us": 15582.08118386877,
+      "encoded_size": 72
+    },
+    "echo:raw": {
+      "median_us": 14995.180499681737,
+      "mean_us": 15423.536646655217,
+      "encoded_size": 72
+    },
+    "zstd -1": {
+      "median_us": 20457.335500395857,
+      "mean_us": 21016.659043477073,
+      "encoded_size": 77
+    },
+    "zstd -19": {
+      "median_us": 20173.865494143683,
+      "mean_us": 20255.05334599681,
+      "encoded_size": 77
+    }
+  },
+  "roundtrip": {
+    "echo:auto(base)": true,
+    "echo:auto(fixed)": true,
+    "echo:raw": true,
+    "zstd -1": true,
+    "zstd -19": true
+  }
+}

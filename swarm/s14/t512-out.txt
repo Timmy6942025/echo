@@ -1,0 +1,1 @@
+/home/timmy/echo/swarm/s14/t512.bin      512 ->      218  enc    9.960 MB/s (   0.051 ms)  OK

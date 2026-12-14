@@ -1,0 +1,1066 @@
+ts=1764000001,sensor-019,pm25=783,hum=23.72,co2=654,pressure=92.45,seq=0
+ts=1764000003,sensor-010,hum=15.07,temp=71.36,rssi=-107,vbat=5.46,seq=1
+ts=1764000008 sensor-034 ERR timeout code=503 attempt=4
+ts=1764000009,sensor-030,pm25=553,rssi=-61,seq=3
+ts=1764000012 sensor-009 EVT link_up rssi=-75 retry=3
+ts=1764000017,sensor-015,pm25=489,rssi=-76,co2=478,seq=5
+ts=1764000019,sensor-005,hum=7.11,rssi=-105,temp=82.23,seq=6
+ts=1764000021,sensor-028,pressure=60.80,hum=11.17,temp=77.39,rssi=-42,seq=7
+ts=1764000026,sensor-018,vbat=87.77,hum=25.69,seq=8
+ts=1764000027,sensor-039,temp=18.01,rssi=-103,pm25=1133,seq=9
+ts=1764000032 gateway heartbeat uptime=32 clients=36
+ts=1764000033,sensor-018,vbat=27.53,temp=80.61,seq=11
+ts=1764000036 sensor-009 EVT link_up rssi=-61 retry=3
+ts=1764000039,sensor-019,rssi=-57,co2=481,temp=16.54,seq=13
+ts=1764000041 sensor-036 ERR timeout code=503 attempt=2
+ts=1764000045,sensor-028,pm25=1103,rssi=-62,vbat=13.36,pressure=76.15,seq=15
+ts=1764000047,sensor-018,pm25=900,hum=46.45,seq=16
+ts=1764000048,sensor-033,vbat=58.57,hum=86.84,seq=17
+ts=1764000051 sensor-006 EVT link_up rssi=-81 retry=2
+ts=1764000055 gateway heartbeat uptime=55 clients=35
+ts=1764000058,sensor-035,pm25=1154,vbat=50.27,temp=9.91,hum=63.97,seq=20
+ts=1764000063,sensor-002,hum=7.86,pm25=1192,seq=21
+ts=1764000064,sensor-029,co2=1111,hum=35.24,pressure=16.03,rssi=-110,seq=22
+ts=1764000066,sensor-028,vbat=42.79,pressure=47.98,seq=23
+ts=1764000068 gateway heartbeat uptime=68 clients=17
+ts=1764000069 sensor-025 EVT link_up rssi=-49 retry=0
+ts=1764000073 sensor-000 EVT link_up rssi=-84 retry=1
+ts=1764000077 sensor-023 EVT link_up rssi=-41 retry=2
+ts=1764000078,sensor-007,temp=81.33,vbat=38.08,seq=28
+ts=1764000080,sensor-009,temp=97.44,pm25=395,seq=29
+ts=1764000081,sensor-034,rssi=-56,vbat=61.24,seq=30
+ts=1764000083,sensor-025,vbat=19.63,temp=55.25,co2=1011,seq=31
+ts=1764000084,sensor-012,rssi=-76,hum=23.92,seq=32
+ts=1764000089,sensor-030,rssi=-59,hum=19.81,seq=33
+ts=1764000093 gateway heartbeat uptime=93 clients=40
+ts=1764000097,sensor-038,temp=55.93,pm25=622,vbat=61.82,seq=35
+ts=1764000101,sensor-011,temp=81.21,pressure=62.80,pm25=1133,vbat=6.45,seq=36
+ts=1764000103,sensor-033,pm25=1046,co2=463,seq=37
+ts=1764000107 gateway heartbeat uptime=107 clients=27
+ts=1764000108,sensor-012,temp=87.63,pm25=801,pressure=24.58,seq=39
+ts=1764000112,sensor-007,pressure=33.27,co2=545,rssi=-87,hum=76.45,seq=40
+ts=1764000116,sensor-019,hum=97.24,rssi=-97,pm25=710,pressure=11.84,seq=41
+ts=1764000118 gateway heartbeat uptime=118 clients=4
+ts=1764000121 sensor-011 ERR timeout code=500 attempt=2
+ts=1764000126,sensor-007,pressure=44.71,temp=12.73,rssi=-97,seq=44
+ts=1764000127,sensor-012,pressure=70.01,hum=85.29,vbat=33.09,seq=45
+ts=1764000131,sensor-026,rssi=-74,pm25=388,hum=51.42,seq=46
+ts=1764000133,sensor-015,hum=27.05,rssi=-55,seq=47
+ts=1764000138,sensor-037,vbat=9.63,pressure=93.12,rssi=-87,seq=48
+ts=1764000140 sensor-014 EVT link_up rssi=-43 retry=0
+ts=1764000145,sensor-004,rssi=-44,pm25=444,hum=7.94,pressure=50.15,seq=50
+ts=1764000150 sensor-027 EVT link_up rssi=-94 retry=0
+ts=1764000152,sensor-009,temp=50.23,pressure=38.61,seq=52
+ts=1764000157 sensor-024 ERR timeout code=503 attempt=2
+ts=1764000159,sensor-028,co2=877,pm25=673,vbat=11.72,seq=54
+ts=1764000160 sensor-032 EVT link_up rssi=-97 retry=0
+ts=1764000165 sensor-010 ERR timeout code=408 attempt=4
+ts=1764000166,sensor-031,pm25=1091,vbat=79.93,pressure=24.38,seq=57
+ts=1764000167 sensor-003 EVT link_up rssi=-98 retry=2
+ts=1764000169,sensor-030,pm25=562,pressure=86.50,seq=59
+ts=1764000172 sensor-009 ERR timeout code=408 attempt=4
+ts=1764000173 sensor-029 ERR timeout code=500 attempt=3
+ts=1764000177,sensor-039,vbat=13.94,pm25=847,hum=68.10,seq=62
+ts=1764000178,sensor-023,pm25=771,pressure=58.50,temp=52.00,rssi=-85,seq=63
+ts=1764000180,sensor-035,pm25=827,pressure=65.48,hum=58.64,temp=84.58,seq=64
+ts=1764000182,sensor-002,hum=89.09,vbat=70.62,pressure=82.06,seq=65
+ts=1764000186 sensor-014 EVT link_up rssi=-71 retry=1
+ts=1764000188,sensor-032,co2=462,hum=30.53,pm25=932,seq=67
+ts=1764000192,sensor-038,temp=65.79,hum=89.58,rssi=-80,seq=68
+ts=1764000197,sensor-009,pm25=437,hum=57.14,co2=438,pressure=47.53,seq=69
+ts=1764000198,sensor-002,vbat=23.61,hum=31.20,seq=70
+ts=1764000201,sensor-014,rssi=-51,temp=87.70,pressure=16.49,co2=716,seq=71
+ts=1764000202,sensor-013,temp=68.64,rssi=-55,pm25=794,seq=72
+ts=1764000207 sensor-014 EVT link_up rssi=-83 retry=2
+ts=1764000210,sensor-024,pressure=79.78,pm25=619,rssi=-94,temp=27.22,seq=74
+ts=1764000212,sensor-001,rssi=-57,pm25=591,hum=19.65,seq=75
+ts=1764000215 sensor-018 EVT link_up rssi=-70 retry=2
+ts=1764000220,sensor-038,pressure=19.72,temp=93.37,seq=77
+ts=1764000224,sensor-014,pm25=398,temp=79.17,seq=78
+ts=1764000225 gateway heartbeat uptime=225 clients=31
+ts=1764000228,sensor-030,temp=66.92,pressure=78.50,co2=1046,pm25=597,seq=80
+ts=1764000233 sensor-002 EVT link_up rssi=-57 retry=3
+ts=1764000236 sensor-000 ERR timeout code=503 attempt=4
+ts=1764000240,sensor-012,temp=16.80,pm25=734,rssi=-97,pressure=51.00,seq=83
+ts=1764000245,sensor-000,rssi=-79,vbat=81.71,pm25=1103,hum=56.55,seq=84
+ts=1764000250,sensor-002,pressure=14.92,co2=1025,pm25=1135,temp=63.55,seq=85
+ts=1764000254,sensor-017,co2=805,pm25=585,temp=86.38,seq=86
+ts=1764000258,sensor-032,co2=561,hum=99.32,seq=87
+ts=1764000261 sensor-000 EVT link_up rssi=-65 retry=3
+ts=1764000266 sensor-037 EVT link_up rssi=-78 retry=2
+ts=1764000269,sensor-017,pressure=79.21,hum=18.80,rssi=-82,seq=90
+ts=1764000270,sensor-029,vbat=84.57,co2=1110,seq=91
+ts=1764000273 sensor-020 ERR timeout code=503 attempt=4
+ts=1764000277,sensor-013,co2=398,rssi=-95,pressure=29.71,hum=56.72,seq=93
+ts=1764000282,sensor-002,hum=5.22,temp=73.97,pm25=697,co2=577,seq=94
+ts=1764000286,sensor-027,rssi=-56,temp=8.22,vbat=87.68,seq=95
+ts=1764000290,sensor-024,vbat=77.66,hum=88.29,seq=96
+ts=1764000292,sensor-005,temp=69.97,hum=69.18,co2=655,seq=97
+ts=1764000294,sensor-011,rssi=-76,temp=34.03,pm25=670,seq=98
+ts=1764000296,sensor-039,vbat=72.81,rssi=-43,seq=99
+ts=1764000299,sensor-026,pressure=2.55,pm25=714,hum=94.56,rssi=-90,seq=100
+ts=1764000300 sensor-014 ERR timeout code=504 attempt=1
+ts=1764000302 sensor-039 EVT link_up rssi=-57 retry=3
+ts=1764000304,sensor-006,pressure=24.06,vbat=73.30,temp=4.04,rssi=-43,seq=103
+ts=1764000309,sensor-019,hum=15.07,pm25=745,temp=26.64,vbat=8.12,seq=104
+ts=1764000314,sensor-038,pressure=32.01,temp=26.10,seq=105
+ts=1764000317 sensor-003 EVT link_up rssi=-41 retry=0
+ts=1764000321,sensor-036,co2=1157,rssi=-40,temp=98.40,seq=107
+ts=1764000324,sensor-037,temp=27.19,vbat=48.00,seq=108
+ts=1764000327,sensor-030,pressure=49.86,vbat=29.82,rssi=-101,seq=109
+ts=1764000328 sensor-005 ERR timeout code=500 attempt=4
+ts=1764000332,sensor-009,rssi=-62,pressure=85.03,co2=1080,vbat=53.27,seq=111
+ts=1764000334,sensor-000,hum=21.10,rssi=-67,pressure=4.28,seq=112
+ts=1764000335,sensor-010,hum=30.88,pm25=1080,rssi=-44,co2=1119,seq=113
+ts=1764000338,sensor-037,rssi=-52,co2=731,hum=51.18,vbat=48.52,seq=114
+ts=1764000342,sensor-002,pressure=95.61,co2=1041,rssi=-55,temp=78.41,seq=115
+ts=1764000346,sensor-027,temp=39.92,pm25=919,seq=116
+ts=1764000350,sensor-028,vbat=72.85,hum=21.03,pressure=61.62,pm25=535,seq=117
+ts=1764000355,sensor-031,rssi=-48,pm25=1021,hum=54.87,co2=482,seq=118
+ts=1764000359 sensor-029 EVT link_up rssi=-90 retry=0
+ts=1764000364,sensor-020,pressure=82.08,co2=920,seq=120
+ts=1764000367 sensor-000 EVT link_up rssi=-107 retry=0
+ts=1764000369,sensor-002,pm25=1072,hum=23.45,seq=122
+ts=1764000374,sensor-012,pressure=94.81,vbat=53.94,seq=123
+ts=1764000378,sensor-030,vbat=92.66,pm25=850,seq=124
+ts=1764000383 sensor-000 EVT link_up rssi=-43 retry=1
+ts=1764000387,sensor-014,hum=45.82,pm25=879,temp=1.20,seq=126
+ts=1764000389,sensor-018,rssi=-73,pm25=738,pressure=5.62,seq=127
+ts=1764000392,sensor-025,rssi=-84,temp=18.11,co2=924,seq=128
+ts=1764000397,sensor-021,vbat=22.17,pm25=554,rssi=-81,seq=129
+ts=1764000398,sensor-002,co2=963,pm25=1126,hum=94.76,seq=130
+ts=1764000401,sensor-019,pressure=41.11,rssi=-74,seq=131
+ts=1764000403 sensor-012 EVT link_up rssi=-60 retry=0
+ts=1764000406 sensor-036 EVT link_up rssi=-40 retry=0
+ts=1764000411,sensor-029,vbat=55.21,rssi=-98,co2=776,temp=16.29,seq=134
+ts=1764000415,sensor-012,rssi=-95,temp=58.77,seq=135
+ts=1764000416,sensor-016,rssi=-53,vbat=30.59,temp=32.24,seq=136
+ts=1764000420 sensor-024 EVT link_up rssi=-59 retry=2
+ts=1764000425,sensor-031,vbat=88.46,co2=700,seq=138
+ts=1764000427,sensor-010,rssi=-48,vbat=56.87,temp=97.58,seq=139
+ts=1764000432,sensor-001,vbat=35.48,hum=2.43,seq=140
+ts=1764000435,sensor-007,hum=9.73,co2=940,pm25=816,pressure=23.20,seq=141
+ts=1764000440,sensor-019,hum=89.63,pm25=937,rssi=-49,seq=142
+ts=1764000442 sensor-018 EVT link_up rssi=-94 retry=2
+ts=1764000446 sensor-011 EVT link_up rssi=-61 retry=0
+ts=1764000448,sensor-020,hum=32.79,co2=724,pressure=74.65,vbat=72.92,seq=145
+ts=1764000451 sensor-039 EVT link_up rssi=-84 retry=1
+ts=1764000452,sensor-020,co2=503,hum=80.69,seq=147
+ts=1764000456,sensor-036,pm25=651,pressure=51.45,seq=148
+ts=1764000459,sensor-016,vbat=15.54,hum=4.84,seq=149
+ts=1764000461,sensor-036,rssi=-68,pressure=29.47,seq=150
+ts=1764000464,sensor-027,co2=757,pressure=59.99,rssi=-73,vbat=35.61,seq=151
+ts=1764000469,sensor-021,pm25=400,rssi=-45,vbat=18.87,co2=799,seq=152
+ts=1764000471,sensor-002,vbat=1.22,hum=33.66,temp=83.37,seq=153
+ts=1764000473,sensor-039,pressure=67.48,rssi=-74,seq=154
+ts=1764000474,sensor-032,vbat=81.02,temp=56.28,seq=155
+ts=1764000475,sensor-018,hum=0.68,pressure=25.23,seq=156
+ts=1764000479,sensor-003,temp=73.60,pm25=1035,vbat=66.32,co2=509,seq=157
+ts=1764000480,sensor-022,hum=91.90,pm25=645,temp=92.31,seq=158
+ts=1764000481,sensor-000,co2=393,pressure=97.39,vbat=7.12,pm25=400,seq=159
+ts=1764000485,sensor-039,temp=17.17,pm25=590,pressure=49.10,vbat=79.22,seq=160
+ts=1764000488,sensor-009,rssi=-86,co2=650,seq=161
+ts=1764000491 sensor-023 ERR timeout code=500 attempt=1
+ts=1764000493,sensor-036,pressure=19.45,vbat=29.73,pm25=1170,co2=890,seq=163
+ts=1764000495,sensor-018,pm25=571,temp=69.55,pressure=73.24,seq=164
+ts=1764000498,sensor-017,vbat=29.06,pm25=1143,rssi=-75,seq=165
+ts=1764000500,sensor-014,rssi=-93,pressure=32.75,co2=1181,seq=166
+ts=1764000503,sensor-015,pressure=63.99,co2=958,rssi=-110,seq=167
+ts=1764000505 sensor-022 EVT link_up rssi=-51 retry=0
+ts=1764000506,sensor-016,hum=99.60,pressure=89.01,seq=169
+ts=1764000511,sensor-014,pm25=826,rssi=-91,seq=170
+ts=1764000512,sensor-018,vbat=29.30,pm25=852,pressure=29.22,seq=171
+ts=1764000515,sensor-028,temp=61.82,co2=462,pressure=34.35,hum=62.76,seq=172
+ts=1764000519,sensor-038,rssi=-46,temp=53.50,hum=80.27,co2=571,seq=173
+ts=1764000521,sensor-028,co2=1146,pm25=569,pressure=14.74,vbat=73.02,seq=174
+ts=1764000525 sensor-026 EVT link_up rssi=-55 retry=2
+ts=1764000528,sensor-028,vbat=26.83,rssi=-89,co2=569,seq=176
+ts=1764000531,sensor-010,co2=383,pm25=765,hum=71.48,seq=177
+ts=1764000532 sensor-016 EVT link_up rssi=-78 retry=2
+ts=1764000537 sensor-008 EVT link_up rssi=-102 retry=2
+ts=1764000538,sensor-025,hum=28.37,pm25=478,seq=180
+ts=1764000542,sensor-007,co2=425,pressure=17.85,rssi=-50,temp=11.42,seq=181
+ts=1764000543 sensor-014 EVT link_up rssi=-81 retry=1
+ts=1764000546,sensor-000,hum=93.18,temp=81.88,co2=894,seq=183
+ts=1764000547 sensor-038 EVT link_up rssi=-40 retry=2
+ts=1764000548,sensor-032,temp=20.55,rssi=-79,hum=20.21,pm25=647,seq=185
+ts=1764000551 sensor-024 EVT link_up rssi=-98 retry=3
+ts=1764000556,sensor-007,rssi=-42,temp=72.66,co2=1088,vbat=3.48,seq=187
+ts=1764000560,sensor-027,pressure=66.94,vbat=49.23,seq=188
+ts=1764000564,sensor-013,rssi=-50,hum=85.05,vbat=59.18,pm25=483,seq=189
+ts=1764000568,sensor-013,rssi=-110,co2=1079,temp=38.25,seq=190
+ts=1764000573 sensor-005 ERR timeout code=503 attempt=2
+ts=1764000576,sensor-039,co2=711,hum=60.03,seq=192
+ts=1764000580,sensor-017,hum=2.77,pressure=81.43,seq=193
+ts=1764000581,sensor-005,pressure=49.73,pm25=508,vbat=97.97,hum=70.59,seq=194
+ts=1764000584,sensor-020,temp=32.24,pressure=24.23,seq=195
+ts=1764000585 sensor-023 ERR timeout code=504 attempt=2
+ts=1764000588,sensor-020,hum=76.66,rssi=-103,vbat=42.06,co2=505,seq=197
+ts=1764000593 sensor-032 ERR timeout code=408 attempt=4
+ts=1764000595 sensor-034 ERR timeout code=500 attempt=1
+ts=1764000600,sensor-001,hum=56.39,rssi=-43,seq=200
+ts=1764000603 sensor-018 ERR timeout code=500 attempt=4
+ts=1764000608 sensor-006 EVT link_up rssi=-85 retry=2
+ts=1764000611 sensor-007 EVT link_up rssi=-108 retry=3
+ts=1764000614,sensor-004,temp=63.91,rssi=-99,hum=25.29,pm25=940,seq=204
+ts=1764000617 gateway heartbeat uptime=617 clients=20
+ts=1764000619,sensor-025,pressure=10.64,rssi=-54,vbat=13.78,temp=69.46,seq=206
+ts=1764000623,sensor-033,vbat=8.15,pm25=837,hum=32.08,seq=207
+ts=1764000625,sensor-031,vbat=21.59,pressure=49.76,temp=23.03,rssi=-46,seq=208
+ts=1764000626,sensor-015,rssi=-60,vbat=1.91,hum=96.88,seq=209
+ts=1764000628,sensor-023,vbat=40.25,pm25=929,temp=67.44,seq=210
+ts=1764000631 sensor-009 ERR timeout code=408 attempt=4
+ts=1764000634,sensor-002,hum=49.38,pressure=50.17,seq=212
+ts=1764000638,sensor-039,pm25=1099,temp=45.87,vbat=6.16,co2=768,seq=213
+ts=1764000640,sensor-037,pressure=90.73,pm25=577,rssi=-48,hum=66.73,seq=214
+ts=1764000645 sensor-036 EVT link_up rssi=-87 retry=1
+ts=1764000648 sensor-036 EVT link_up rssi=-63 retry=0
+ts=1764000650 sensor-018 ERR timeout code=408 attempt=3
+ts=1764000651 gateway heartbeat uptime=651 clients=20
+ts=1764000654,sensor-028,hum=94.39,temp=29.55,vbat=28.95,pressure=76.99,seq=219
+ts=1764000658 sensor-024 ERR timeout code=408 attempt=4
+ts=1764000663,sensor-028,co2=783,pressure=16.00,pm25=543,vbat=53.76,seq=221
+ts=1764000666,sensor-008,rssi=-48,vbat=25.75,hum=64.13,seq=222
+ts=1764000670,sensor-000,vbat=87.62,pressure=10.47,co2=1189,rssi=-100,seq=223
+ts=1764000672,sensor-030,pressure=93.72,hum=83.98,rssi=-54,co2=384,seq=224
+ts=1764000675,sensor-006,pm25=715,co2=879,pressure=54.32,temp=30.51,seq=225
+ts=1764000676,sensor-017,co2=1097,temp=14.24,vbat=62.74,seq=226
+ts=1764000681 sensor-011 ERR timeout code=500 attempt=2
+ts=1764000684,sensor-010,pm25=923,hum=77.76,co2=788,vbat=44.85,seq=228
+ts=1764000686,sensor-009,hum=27.79,vbat=98.52,pressure=91.03,rssi=-53,seq=229
+ts=1764000688,sensor-010,co2=898,temp=74.78,seq=230
+ts=1764000692,sensor-016,hum=24.43,pressure=15.47,temp=2.96,seq=231
+ts=1764000697,sensor-031,rssi=-44,hum=48.60,temp=17.43,seq=232
+ts=1764000700,sensor-007,hum=31.85,co2=416,seq=233
+ts=1764000703,sensor-013,co2=523,pm25=488,seq=234
+ts=1764000706 sensor-032 ERR timeout code=504 attempt=4
+ts=1764000709 sensor-039 EVT link_up rssi=-94 retry=0
+ts=1764000711,sensor-024,vbat=43.75,rssi=-91,co2=706,seq=237
+ts=1764000712,sensor-037,pressure=55.15,pm25=531,hum=43.96,co2=1008,seq=238
+ts=1764000714,sensor-011,pm25=735,rssi=-41,hum=14.06,seq=239
+ts=1764000718,sensor-019,co2=742,temp=30.60,seq=240
+ts=1764000723,sensor-029,pressure=24.83,pm25=699,hum=38.06,vbat=34.13,seq=241
+ts=1764000725,sensor-009,temp=0.73,pressure=5.26,seq=242
+ts=1764000728 sensor-001 EVT link_up rssi=-89 retry=2
+ts=1764000733 sensor-008 EVT link_up rssi=-103 retry=2
+ts=1764000738,sensor-033,hum=98.20,pressure=90.34,co2=899,seq=245
+ts=1764000742,sensor-000,vbat=54.29,temp=73.53,hum=39.73,seq=246
+ts=1764000746 sensor-006 EVT link_up rssi=-52 retry=1
+ts=1764000748 sensor-013 EVT link_up rssi=-105 retry=3
+ts=1764000749 sensor-024 EVT link_up rssi=-78 retry=0
+ts=1764000751 sensor-019 ERR timeout code=503 attempt=2
+ts=1764000756,sensor-012,pm25=387,pressure=62.08,vbat=92.01,rssi=-61,seq=251
+ts=1764000757,sensor-001,temp=63.00,pm25=1135,pressure=32.33,seq=252
+ts=1764000760 sensor-028 ERR timeout code=503 attempt=1
+ts=1764000763 sensor-009 EVT link_up rssi=-46 retry=1
+ts=1764000766,sensor-035,hum=30.55,vbat=65.86,pressure=23.04,seq=255
+ts=1764000769,sensor-017,hum=58.28,pm25=1018,pressure=46.06,vbat=82.67,seq=256
+ts=1764000773 gateway heartbeat uptime=773 clients=11
+ts=1764000775 sensor-001 EVT link_up rssi=-47 retry=0
+ts=1764000779,sensor-014,pm25=486,pressure=76.39,seq=259
+ts=1764000784,sensor-036,co2=708,vbat=10.79,seq=260
+ts=1764000786 sensor-037 EVT link_up rssi=-88 retry=1
+ts=1764000790,sensor-006,pm25=791,hum=71.25,co2=579,seq=262
+ts=1764000793 sensor-026 ERR timeout code=504 attempt=2
+ts=1764000797,sensor-025,rssi=-63,pm25=537,seq=264
+ts=1764000800,sensor-037,rssi=-78,co2=867,vbat=86.72,pressure=93.91,seq=265
+ts=1764000804,sensor-006,co2=1181,temp=41.50,seq=266
+ts=1764000807,sensor-016,co2=758,vbat=53.69,seq=267
+ts=1764000811,sensor-029,co2=1043,rssi=-70,seq=268
+ts=1764000812,sensor-007,hum=14.88,co2=733,seq=269
+ts=1764000813 sensor-037 ERR timeout code=408 attempt=3
+ts=1764000817 sensor-036 EVT link_up rssi=-75 retry=0
+ts=1764000821 sensor-029 EVT link_up rssi=-87 retry=3
+ts=1764000823,sensor-035,pm25=452,rssi=-53,seq=273
+ts=1764000826,sensor-036,rssi=-75,hum=32.21,seq=274
+ts=1764000829,sensor-020,pressure=82.14,temp=83.90,pm25=549,seq=275
+ts=1764000833,sensor-021,rssi=-91,hum=17.12,co2=400,seq=276
+ts=1764000835,sensor-017,pm25=742,vbat=17.75,co2=968,seq=277
+ts=1764000840,sensor-039,temp=67.80,pm25=475,hum=87.76,vbat=9.39,seq=278
+ts=1764000845,sensor-022,hum=1.64,pm25=735,seq=279
+ts=1764000848,sensor-039,pm25=406,hum=80.88,vbat=97.90,co2=684,seq=280
+ts=1764000852,sensor-001,pm25=1142,rssi=-58,seq=281
+ts=1764000857 gateway heartbeat uptime=857 clients=39
+ts=1764000862,sensor-000,vbat=99.53,pressure=31.81,seq=283
+ts=1764000864,sensor-004,rssi=-72,temp=3.48,seq=284
+ts=1764000867,sensor-018,temp=71.17,hum=74.37,pressure=68.89,seq=285
+ts=1764000870,sensor-005,rssi=-94,vbat=11.14,pressure=59.54,hum=5.77,seq=286
+ts=1764000872,sensor-020,pm25=556,rssi=-45,seq=287
+ts=1764000876,sensor-016,co2=965,rssi=-75,vbat=8.37,seq=288
+ts=1764000880,sensor-006,rssi=-97,pm25=965,hum=26.24,seq=289
+ts=1764000882 sensor-020 EVT link_up rssi=-90 retry=0
+ts=1764000885,sensor-002,hum=86.27,vbat=97.31,pm25=849,pressure=1.93,seq=291
+ts=1764000888,sensor-018,pm25=751,vbat=95.35,pressure=81.55,seq=292
+ts=1764000889,sensor-012,temp=90.69,co2=534,rssi=-44,pm25=974,seq=293
+ts=1764000891,sensor-034,co2=483,temp=10.77,hum=77.79,vbat=96.59,seq=294
+ts=1764000893,sensor-025,pm25=959,pressure=20.95,rssi=-42,temp=22.45,seq=295
+ts=1764000897,sensor-025,vbat=91.84,pressure=75.67,seq=296
+ts=1764000900 gateway heartbeat uptime=900 clients=0
+ts=1764000902,sensor-015,vbat=8.71,hum=80.76,seq=298
+ts=1764000904,sensor-016,pm25=1120,temp=30.52,seq=299
+ts=1764000908,sensor-025,hum=26.59,vbat=57.79,seq=300
+ts=1764000911,sensor-009,temp=37.81,rssi=-58,pressure=28.57,seq=301
+ts=1764000912,sensor-010,pressure=49.53,rssi=-109,vbat=11.26,pm25=825,seq=302
+ts=1764000917,sensor-028,pm25=418,temp=68.80,rssi=-62,seq=303
+ts=1764000919,sensor-019,hum=56.51,rssi=-50,temp=45.05,seq=304
+ts=1764000921,sensor-019,pressure=63.09,vbat=61.96,temp=97.01,hum=5.72,seq=305
+ts=1764000926,sensor-032,pressure=61.06,temp=61.77,vbat=51.97,hum=61.19,seq=306
+ts=1764000930,sensor-005,vbat=27.53,temp=72.81,pressure=2.16,pm25=998,seq=307
+ts=1764000931,sensor-021,temp=43.96,pressure=52.67,seq=308
+ts=1764000935,sensor-006,pm25=592,hum=75.88,seq=309
+ts=1764000937 sensor-010 ERR timeout code=503 attempt=5
+ts=1764000939,sensor-007,pressure=70.31,hum=68.73,co2=418,vbat=55.61,seq=311
+ts=1764000942,sensor-000,hum=72.12,rssi=-44,seq=312
+ts=1764000943,sensor-015,co2=1104,hum=67.20,vbat=74.40,temp=76.96,seq=313
+ts=1764000948,sensor-002,pressure=66.04,co2=700,seq=314
+ts=1764000950,sensor-026,pressure=14.52,hum=57.21,seq=315
+ts=1764000954,sensor-039,hum=38.46,rssi=-86,co2=591,seq=316
+ts=1764000956 sensor-030 EVT link_up rssi=-98 retry=3
+ts=1764000957,sensor-002,vbat=59.29,temp=23.18,hum=24.23,rssi=-41,seq=318
+ts=1764000958,sensor-018,hum=18.11,pm25=961,vbat=78.94,seq=319
+ts=1764000960,sensor-010,vbat=16.42,pressure=68.24,temp=4.78,co2=727,seq=320
+ts=1764000965,sensor-006,rssi=-67,hum=83.05,vbat=80.36,seq=321
+ts=1764000970 sensor-016 EVT link_up rssi=-101 retry=2
+ts=1764000971,sensor-033,hum=83.90,co2=868,seq=323
+ts=1764000976,sensor-028,co2=638,pressure=98.25,seq=324
+ts=1764000981,sensor-024,vbat=49.37,rssi=-110,pm25=500,hum=66.82,seq=325
+ts=1764000984,sensor-010,temp=24.11,pm25=563,seq=326
+ts=1764000987,sensor-012,temp=80.41,rssi=-49,pressure=13.53,vbat=43.97,seq=327
+ts=1764000991 sensor-013 EVT link_up rssi=-44 retry=1
+ts=1764000994,sensor-020,temp=52.42,pressure=58.95,seq=329
+ts=1764000995 sensor-016 EVT link_up rssi=-86 retry=2
+ts=1764000997,sensor-007,vbat=19.79,co2=696,seq=331
+ts=1764000998,sensor-013,vbat=44.95,rssi=-61,hum=56.39,temp=34.23,seq=332
+ts=1764001001,sensor-010,hum=21.48,rssi=-103,seq=333
+ts=1764001006,sensor-007,pressure=46.93,hum=2.74,seq=334
+ts=1764001007,sensor-032,co2=928,rssi=-81,temp=64.55,pressure=50.94,seq=335
+ts=1764001011,sensor-001,temp=46.97,rssi=-40,co2=969,seq=336
+ts=1764001016,sensor-002,hum=55.15,pm25=409,pressure=40.48,rssi=-106,seq=337
+ts=1764001020 sensor-010 EVT link_up rssi=-92 retry=3
+ts=1764001023,sensor-028,vbat=15.59,pressure=55.44,seq=339
+ts=1764001025,sensor-014,co2=560,pm25=640,hum=6.01,temp=33.90,seq=340
+ts=1764001029,sensor-028,pm25=1039,pressure=79.07,rssi=-81,co2=1200,seq=341
+ts=1764001031,sensor-007,rssi=-72,vbat=56.62,hum=81.92,seq=342
+ts=1764001036,sensor-027,vbat=21.05,hum=11.59,seq=343
+ts=1764001041,sensor-000,pm25=726,pressure=33.30,seq=344
+ts=1764001042,sensor-017,vbat=8.41,pressure=48.96,seq=345
+ts=1764001046 sensor-023 EVT link_up rssi=-101 retry=2
+ts=1764001048 gateway heartbeat uptime=1048 clients=16
+ts=1764001051,sensor-024,pressure=37.51,vbat=20.27,seq=348
+ts=1764001052,sensor-029,hum=43.22,pm25=738,temp=6.89,seq=349
+ts=1764001054,sensor-030,co2=596,pm25=804,temp=91.84,seq=350
+ts=1764001055,sensor-033,rssi=-55,temp=4.25,seq=351
+ts=1764001056,sensor-005,rssi=-87,pressure=30.67,pm25=382,seq=352
+ts=1764001057,sensor-025,hum=61.55,vbat=55.92,co2=1039,rssi=-95,seq=353
+ts=1764001060,sensor-026,vbat=7.96,rssi=-100,temp=25.79,seq=354
+ts=1764001064,sensor-023,pm25=1134,rssi=-99,seq=355
+ts=1764001065,sensor-028,temp=5.67,rssi=-84,seq=356
+ts=1764001066 sensor-023 EVT link_up rssi=-76 retry=0
+ts=1764001068,sensor-011,pm25=406,vbat=42.20,co2=1030,seq=358
+ts=1764001073,sensor-039,pressure=52.09,rssi=-55,co2=1012,hum=33.66,seq=359
+ts=1764001075,sensor-020,pm25=790,temp=25.78,seq=360
+ts=1764001080,sensor-032,pressure=48.17,hum=14.08,co2=774,pm25=1138,seq=361
+ts=1764001084 sensor-012 ERR timeout code=500 attempt=3
+ts=1764001088,sensor-039,pressure=27.17,pm25=703,vbat=89.38,seq=363
+ts=1764001089,sensor-020,pm25=476,rssi=-41,temp=99.44,pressure=60.19,seq=364
+ts=1764001091,sensor-009,vbat=83.16,rssi=-110,pm25=778,seq=365
+ts=1764001092,sensor-011,pm25=880,pressure=67.81,seq=366
+ts=1764001094,sensor-005,vbat=79.41,pm25=752,seq=367
+ts=1764001098,sensor-036,pressure=54.70,co2=1158,seq=368
+ts=1764001103,sensor-003,pm25=653,pressure=72.83,rssi=-92,seq=369
+ts=1764001106,sensor-039,hum=44.46,pressure=93.39,seq=370
+ts=1764001111,sensor-026,vbat=90.01,pressure=7.28,seq=371
+ts=1764001114,sensor-014,vbat=94.76,pressure=74.85,seq=372
+ts=1764001115 sensor-030 ERR timeout code=503 attempt=3
+ts=1764001118 sensor-019 EVT link_up rssi=-54 retry=2
+ts=1764001122 sensor-004 ERR timeout code=504 attempt=3
+ts=1764001126,sensor-015,rssi=-90,hum=32.52,co2=543,seq=376
+ts=1764001131,sensor-035,rssi=-44,vbat=87.57,seq=377
+ts=1764001136,sensor-027,pressure=39.10,rssi=-51,co2=654,hum=51.11,seq=378
+ts=1764001137,sensor-016,pressure=55.30,hum=1.02,seq=379
+ts=1764001139,sensor-019,hum=63.38,pressure=68.59,seq=380
+ts=1764001142,sensor-034,vbat=85.99,rssi=-67,seq=381
+ts=1764001144 sensor-027 EVT link_up rssi=-47 retry=3
+ts=1764001147,sensor-028,pm25=700,hum=22.43,seq=383
+ts=1764001150,sensor-023,rssi=-99,pm25=478,pressure=93.00,vbat=74.44,seq=384
+ts=1764001151 sensor-000 EVT link_up rssi=-55 retry=1
+ts=1764001152 sensor-017 ERR timeout code=500 attempt=5
+ts=1764001157,sensor-015,hum=2.06,co2=649,seq=387
+ts=1764001162,sensor-004,rssi=-55,hum=75.36,co2=991,temp=86.34,seq=388
+ts=1764001164 sensor-022 ERR timeout code=504 attempt=1
+ts=1764001167,sensor-015,pressure=68.16,co2=506,temp=62.77,pm25=1142,seq=390
+ts=1764001169 sensor-024 ERR timeout code=504 attempt=5
+ts=1764001171 sensor-018 EVT link_up rssi=-98 retry=1
+ts=1764001174,sensor-017,temp=39.65,co2=654,pressure=48.19,seq=393
+ts=1764001175,sensor-025,vbat=32.14,temp=97.49,pressure=6.57,hum=24.91,seq=394
+ts=1764001176,sensor-038,temp=38.73,vbat=61.29,pm25=1027,pressure=15.45,seq=395
+ts=1764001181,sensor-014,rssi=-65,co2=936,pressure=4.32,hum=64.86,seq=396
+ts=1764001184,sensor-034,hum=18.21,pm25=1191,seq=397
+ts=1764001189,sensor-024,rssi=-56,vbat=21.57,pressure=77.88,co2=893,seq=398
+ts=1764001191 sensor-011 EVT link_up rssi=-55 retry=1
+ts=1764001195,sensor-025,temp=25.39,rssi=-48,seq=400
+ts=1764001196,sensor-000,rssi=-52,co2=1183,seq=401
+ts=1764001200,sensor-036,co2=473,pressure=69.33,vbat=47.60,temp=41.59,seq=402
+ts=1764001202,sensor-013,hum=20.84,pressure=44.84,seq=403
+ts=1764001207,sensor-028,hum=71.91,co2=966,rssi=-95,seq=404
+ts=1764001210,sensor-001,pm25=788,vbat=0.24,rssi=-102,pressure=53.55,seq=405
+ts=1764001212,sensor-001,pressure=22.01,co2=860,seq=406
+ts=1764001214,sensor-021,pressure=78.08,pm25=1162,temp=85.61,co2=599,seq=407
+ts=1764001219,sensor-011,hum=97.29,rssi=-103,seq=408
+ts=1764001223 sensor-033 EVT link_up rssi=-83 retry=0
+ts=1764001224,sensor-003,temp=74.32,rssi=-58,hum=52.03,seq=410
+ts=1764001225,sensor-017,pm25=391,hum=16.82,seq=411
+ts=1764001230 sensor-039 ERR timeout code=504 attempt=4
+ts=1764001234,sensor-008,temp=63.87,pm25=620,rssi=-77,seq=413
+ts=1764001235 gateway heartbeat uptime=1235 clients=28
+ts=1764001237 sensor-013 ERR timeout code=500 attempt=1
+ts=1764001238 sensor-001 EVT link_up rssi=-75 retry=3
+ts=1764001242,sensor-023,hum=73.94,rssi=-67,seq=417
+ts=1764001247,sensor-038,vbat=93.76,pressure=39.08,seq=418
+ts=1764001249,sensor-021,hum=77.26,vbat=58.60,rssi=-102,seq=419
+ts=1764001252,sensor-028,hum=19.42,rssi=-62,temp=19.14,seq=420
+ts=1764001253 sensor-038 EVT link_up rssi=-60 retry=2
+ts=1764001254,sensor-022,temp=40.91,rssi=-65,seq=422
+ts=1764001256,sensor-034,pm25=408,pressure=83.57,hum=26.51,seq=423
+ts=1764001261,sensor-004,pm25=414,co2=617,seq=424
+ts=1764001263,sensor-032,temp=74.51,rssi=-78,pm25=501,vbat=85.17,seq=425
+ts=1764001265 sensor-034 EVT link_up rssi=-68 retry=1
+ts=1764001269,sensor-006,hum=38.80,pm25=609,vbat=63.22,co2=1189,seq=427
+ts=1764001270,sensor-035,rssi=-94,temp=34.34,seq=428
+ts=1764001274 sensor-025 ERR timeout code=503 attempt=3
+ts=1764001275,sensor-038,rssi=-44,hum=26.40,seq=430
+ts=1764001279 sensor-012 ERR timeout code=500 attempt=5
+ts=1764001281 sensor-002 EVT link_up rssi=-54 retry=0
+ts=1764001285,sensor-013,rssi=-58,pressure=5.47,hum=68.85,seq=433
+ts=1764001290,sensor-039,temp=42.58,co2=1132,vbat=60.30,pm25=481,seq=434
+ts=1764001294 gateway heartbeat uptime=1294 clients=9
+ts=1764001299,sensor-012,pm25=593,pressure=83.47,seq=436
+ts=1764001304 sensor-020 EVT link_up rssi=-67 retry=1
+ts=1764001305,sensor-004,co2=486,pm25=569,seq=438
+ts=1764001310 sensor-002 EVT link_up rssi=-43 retry=0
+ts=1764001314,sensor-021,hum=76.00,pressure=49.40,seq=440
+ts=1764001316,sensor-030,rssi=-70,temp=83.46,vbat=3.67,seq=441
+ts=1764001320 sensor-027 EVT link_up rssi=-67 retry=1
+ts=1764001323,sensor-000,pressure=31.85,co2=726,seq=443
+ts=1764001326 sensor-036 EVT link_up rssi=-82 retry=2
+ts=1764001328 sensor-038 ERR timeout code=504 attempt=3
+ts=1764001330,sensor-008,pressure=8.54,vbat=49.23,pm25=759,temp=82.32,seq=446
+ts=1764001335,sensor-030,rssi=-61,pm25=482,seq=447
+ts=1764001337 sensor-010 EVT link_up rssi=-66 retry=2
+ts=1764001338,sensor-005,vbat=49.67,pm25=667,pressure=75.61,seq=449
+ts=1764001339,sensor-025,pressure=83.36,co2=727,hum=28.28,rssi=-83,seq=450
+ts=1764001342,sensor-037,co2=1108,vbat=63.11,seq=451
+ts=1764001345,sensor-032,hum=38.82,pressure=72.83,vbat=47.01,co2=562,seq=452
+ts=1764001348 sensor-002 ERR timeout code=504 attempt=5
+ts=1764001349,sensor-034,temp=60.94,hum=69.37,vbat=34.78,seq=454
+ts=1764001351 sensor-013 EVT link_up rssi=-110 retry=0
+ts=1764001353,sensor-035,co2=902,pressure=17.90,hum=93.80,vbat=5.60,seq=456
+ts=1764001354 sensor-033 ERR timeout code=500 attempt=5
+ts=1764001356 sensor-008 ERR timeout code=500 attempt=3
+ts=1764001359 sensor-039 ERR timeout code=504 attempt=5
+ts=1764001363,sensor-021,hum=83.16,vbat=19.02,pressure=81.87,seq=460
+ts=1764001366,sensor-023,hum=59.63,temp=10.91,rssi=-106,seq=461
+ts=1764001369,sensor-011,co2=751,pressure=25.79,seq=462
+ts=1764001370 sensor-033 ERR timeout code=504 attempt=4
+ts=1764001371,sensor-025,co2=486,temp=31.91,seq=464
+ts=1764001376,sensor-020,vbat=57.09,pm25=833,temp=2.18,seq=465
+ts=1764001379,sensor-000,pm25=603,vbat=64.56,rssi=-94,seq=466
+ts=1764001380,sensor-037,co2=1138,pressure=74.89,seq=467
+ts=1764001381,sensor-021,co2=954,pressure=86.60,vbat=47.00,seq=468
+ts=1764001383 sensor-005 EVT link_up rssi=-74 retry=2
+ts=1764001385,sensor-008,vbat=13.97,temp=86.05,pressure=69.46,seq=470
+ts=1764001389,sensor-034,co2=554,pm25=831,rssi=-89,pressure=88.68,seq=471
+ts=1764001394,sensor-036,pressure=55.87,pm25=1062,hum=95.29,seq=472
+ts=1764001395,sensor-027,vbat=88.26,pm25=432,rssi=-86,seq=473
+ts=1764001399,sensor-020,co2=1191,rssi=-88,pressure=71.25,seq=474
+ts=1764001404,sensor-022,rssi=-107,hum=68.31,vbat=39.96,pressure=14.04,seq=475
+ts=1764001407,sensor-020,vbat=29.16,hum=50.61,seq=476
+ts=1764001410,sensor-007,temp=14.13,rssi=-50,pressure=23.66,seq=477
+ts=1764001414,sensor-029,rssi=-100,vbat=80.30,seq=478
+ts=1764001419,sensor-013,rssi=-48,temp=61.06,seq=479
+ts=1764001423,sensor-002,pm25=466,temp=78.64,seq=480
+ts=1764001427,sensor-007,vbat=16.46,hum=50.69,rssi=-83,seq=481
+ts=1764001430,sensor-008,pm25=701,co2=881,rssi=-101,pressure=70.77,seq=482
+ts=1764001433,sensor-028,pm25=691,co2=997,seq=483
+ts=1764001436 sensor-032 EVT link_up rssi=-108 retry=0
+ts=1764001440,sensor-028,pressure=11.28,vbat=37.40,seq=485
+ts=1764001445 sensor-004 ERR timeout code=504 attempt=1
+ts=1764001446,sensor-004,vbat=50.90,co2=909,hum=8.09,rssi=-44,seq=487
+ts=1764001447 gateway heartbeat uptime=1447 clients=19
+ts=1764001451,sensor-021,temp=46.38,rssi=-90,vbat=57.53,co2=579,seq=489
+ts=1764001453,sensor-011,vbat=43.33,co2=819,pm25=1083,pressure=93.20,seq=490
+ts=1764001454,sensor-006,hum=75.88,rssi=-89,temp=97.32,seq=491
+ts=1764001457,sensor-015,pm25=1192,co2=413,vbat=76.10,pressure=55.64,seq=492
+ts=1764001462 sensor-018 EVT link_up rssi=-100 retry=2
+ts=1764001467 gateway heartbeat uptime=1467 clients=18
+ts=1764001470,sensor-033,temp=17.84,co2=1154,pm25=678,seq=495
+ts=1764001474 sensor-036 EVT link_up rssi=-88 retry=3
+ts=1764001476,sensor-021,pressure=7.50,hum=40.15,temp=62.07,vbat=27.60,seq=497
+ts=1764001480 sensor-010 EVT link_up rssi=-91 retry=0
+ts=1764001483,sensor-024,co2=1041,pm25=494,temp=25.43,vbat=59.58,seq=499
+ts=1764001488,sensor-037,vbat=33.46,pressure=89.64,hum=50.47,temp=43.53,seq=500
+ts=1764001493,sensor-005,pm25=555,rssi=-52,co2=1153,seq=501
+ts=1764001494,sensor-039,pressure=3.24,hum=49.84,rssi=-92,seq=502
+ts=1764001498,sensor-034,pressure=52.49,hum=55.81,vbat=2.87,temp=64.84,seq=503
+ts=1764001500 gateway heartbeat uptime=1500 clients=1
+ts=1764001502 sensor-019 EVT link_up rssi=-54 retry=3
+ts=1764001504 sensor-039 EVT link_up rssi=-110 retry=3
+ts=1764001506 sensor-011 EVT link_up rssi=-77 retry=0
+ts=1764001511,sensor-012,rssi=-73,vbat=21.87,pm25=1066,seq=508
+ts=1764001516,sensor-020,rssi=-53,hum=86.51,co2=680,seq=509
+ts=1764001517,sensor-009,pm25=769,hum=91.60,vbat=16.67,temp=30.02,seq=510
+ts=1764001521,sensor-015,co2=398,rssi=-79,temp=16.82,pm25=408,seq=511
+ts=1764001526,sensor-026,rssi=-103,vbat=17.82,pm25=1030,seq=512
+ts=1764001529 sensor-015 ERR timeout code=500 attempt=1
+ts=1764001531 gateway heartbeat uptime=1531 clients=28
+ts=1764001532 gateway heartbeat uptime=1532 clients=8
+ts=1764001533,sensor-029,pressure=64.01,pm25=1066,seq=516
+ts=1764001534,sensor-011,rssi=-69,pm25=1028,seq=517
+ts=1764001538,sensor-025,rssi=-98,pressure=49.82,pm25=794,temp=98.86,seq=518
+ts=1764001539,sensor-016,hum=21.62,co2=407,vbat=45.58,pressure=30.11,seq=519
+ts=1764001544,sensor-026,pm25=880,vbat=63.45,temp=52.71,seq=520
+ts=1764001549,sensor-023,vbat=73.70,rssi=-62,pressure=67.80,temp=23.42,seq=521
+ts=1764001552,sensor-015,hum=48.45,temp=32.94,co2=538,vbat=27.39,seq=522
+ts=1764001553 sensor-034 EVT link_up rssi=-74 retry=2
+ts=1764001558,sensor-009,vbat=80.76,pm25=550,temp=87.13,pressure=85.42,seq=524
+ts=1764001559 sensor-024 EVT link_up rssi=-69 retry=3
+ts=1764001562 sensor-010 EVT link_up rssi=-80 retry=1
+ts=1764001567,sensor-010,temp=11.82,co2=1161,hum=33.89,vbat=40.19,seq=527
+ts=1764001568 sensor-005 ERR timeout code=500 attempt=4
+ts=1764001573,sensor-005,co2=1191,rssi=-96,pressure=37.02,seq=529
+ts=1764001578,sensor-030,vbat=37.93,hum=77.35,rssi=-94,co2=872,seq=530
+ts=1764001582,sensor-003,hum=44.61,pm25=700,seq=531
+ts=1764001587,sensor-031,rssi=-76,pm25=501,temp=36.61,co2=1192,seq=532
+ts=1764001588,sensor-027,co2=645,pressure=97.72,temp=40.58,seq=533
+ts=1764001591,sensor-004,pm25=645,co2=914,rssi=-73,seq=534
+ts=1764001592,sensor-022,pm25=1050,hum=27.08,rssi=-85,seq=535
+ts=1764001597,sensor-010,co2=428,pm25=491,seq=536
+ts=1764001600 sensor-025 EVT link_up rssi=-85 retry=3
+ts=1764001602,sensor-018,hum=90.50,pm25=640,seq=538
+ts=1764001606,sensor-016,vbat=82.58,hum=52.57,rssi=-43,temp=7.66,seq=539
+ts=1764001608 sensor-034 EVT link_up rssi=-96 retry=3
+ts=1764001611,sensor-006,hum=32.09,vbat=76.72,seq=541
+ts=1764001616,sensor-036,vbat=0.08,temp=58.14,pressure=60.86,seq=542
+ts=1764001621,sensor-039,pressure=36.94,hum=9.39,temp=91.15,seq=543
+ts=1764001624,sensor-002,vbat=39.92,hum=78.60,seq=544
+ts=1764001629,sensor-039,pm25=829,rssi=-108,seq=545
+ts=1764001630,sensor-032,vbat=67.60,rssi=-60,co2=774,seq=546
+ts=1764001635,sensor-029,vbat=21.77,rssi=-41,pressure=56.73,co2=1111,seq=547
+ts=1764001638,sensor-028,temp=15.39,pressure=7.80,co2=772,pm25=869,seq=548
+ts=1764001639,sensor-033,vbat=94.83,temp=57.38,seq=549
+ts=1764001644,sensor-023,temp=13.49,co2=1156,pm25=1116,seq=550
+ts=1764001649,sensor-001,vbat=90.98,pm25=841,pressure=23.83,hum=46.58,seq=551
+ts=1764001654,sensor-017,rssi=-97,hum=14.25,seq=552
+ts=1764001656,sensor-038,temp=79.85,rssi=-57,pressure=39.65,pm25=621,seq=553
+ts=1764001661 sensor-013 EVT link_up rssi=-75 retry=1
+ts=1764001666,sensor-017,hum=17.75,co2=917,temp=98.81,rssi=-40,seq=555
+ts=1764001671,sensor-035,vbat=39.07,rssi=-60,seq=556
+ts=1764001673,sensor-037,temp=35.18,vbat=50.47,seq=557
+ts=1764001674,sensor-022,rssi=-92,pressure=21.07,hum=3.78,temp=7.16,seq=558
+ts=1764001678 sensor-000 ERR timeout code=504 attempt=4
+ts=1764001682,sensor-001,rssi=-58,pm25=990,seq=560
+ts=1764001686 sensor-015 ERR timeout code=500 attempt=5
+ts=1764001687,sensor-025,temp=70.77,pressure=25.02,co2=815,seq=562
+ts=1764001689 sensor-009 EVT link_up rssi=-106 retry=3
+ts=1764001690,sensor-031,temp=98.96,hum=81.75,seq=564
+ts=1764001694 sensor-004 EVT link_up rssi=-68 retry=0
+ts=1764001699,sensor-025,vbat=20.96,pm25=1090,temp=98.45,seq=566
+ts=1764001701,sensor-023,pressure=43.04,co2=729,seq=567
+ts=1764001705,sensor-004,hum=36.81,pressure=87.19,temp=67.69,seq=568
+ts=1764001709 sensor-027 EVT link_up rssi=-88 retry=2
+ts=1764001714,sensor-012,pressure=52.60,pm25=1112,temp=92.56,seq=570
+ts=1764001719 gateway heartbeat uptime=1719 clients=17
+ts=1764001724,sensor-005,vbat=91.50,pm25=969,pressure=53.48,seq=572
+ts=1764001725,sensor-022,pressure=11.54,temp=50.67,hum=95.61,pm25=1066,seq=573
+ts=1764001730 sensor-012 ERR timeout code=504 attempt=5
+ts=1764001732 sensor-023 EVT link_up rssi=-58 retry=2
+ts=1764001733,sensor-003,temp=16.78,co2=685,hum=17.67,pm25=1009,seq=576
+ts=1764001737,sensor-031,rssi=-79,pm25=1168,seq=577
+ts=1764001738,sensor-017,rssi=-96,vbat=33.28,co2=662,pressure=26.76,seq=578
+ts=1764001741,sensor-030,rssi=-97,pressure=29.14,pm25=576,hum=49.40,seq=579
+ts=1764001745 sensor-000 EVT link_up rssi=-84 retry=0
+ts=1764001748,sensor-014,rssi=-93,temp=21.48,vbat=97.61,pressure=75.72,seq=581
+ts=1764001752,sensor-005,pm25=933,vbat=13.92,rssi=-82,seq=582
+ts=1764001753 sensor-014 ERR timeout code=504 attempt=4
+ts=1764001758 sensor-003 ERR timeout code=408 attempt=2
+ts=1764001763,sensor-027,co2=1167,pm25=750,hum=32.98,seq=585
+ts=1764001767,sensor-007,pm25=1148,temp=9.13,hum=36.82,seq=586
+ts=1764001772 sensor-009 EVT link_up rssi=-86 retry=0
+ts=1764001775,sensor-014,temp=33.13,rssi=-73,pressure=10.78,seq=588
+ts=1764001780,sensor-010,co2=1016,vbat=83.51,rssi=-102,temp=15.74,seq=589
+ts=1764001781 sensor-014 ERR timeout code=504 attempt=5
+ts=1764001782,sensor-036,pm25=651,rssi=-104,temp=74.05,pressure=5.08,seq=591
+ts=1764001784,sensor-022,hum=14.36,rssi=-80,seq=592
+ts=1764001786,sensor-007,pm25=1195,rssi=-46,seq=593
+ts=1764001790,sensor-032,co2=445,temp=2.01,pressure=6.01,seq=594
+ts=1764001791,sensor-020,pressure=73.51,temp=40.49,seq=595
+ts=1764001796,sensor-029,temp=63.53,vbat=3.36,pm25=491,rssi=-98,seq=596
+ts=1764001797,sensor-039,co2=691,vbat=10.01,seq=597
+ts=1764001799,sensor-030,temp=33.49,pressure=58.24,hum=75.59,pm25=577,seq=598
+ts=1764001804,sensor-009,pressure=51.92,vbat=19.87,seq=599
+ts=1764001805 sensor-014 ERR timeout code=408 attempt=4
+ts=1764001809 sensor-036 EVT link_up rssi=-73 retry=3
+ts=1764001814,sensor-019,hum=33.14,pm25=811,vbat=58.82,seq=602
+ts=1764001817,sensor-001,hum=36.15,rssi=-62,vbat=87.51,seq=603
+ts=1764001818 sensor-009 ERR timeout code=504 attempt=2
+ts=1764001822,sensor-022,temp=90.26,rssi=-63,pm25=393,seq=605
+ts=1764001824,sensor-029,rssi=-59,vbat=58.38,pm25=491,seq=606
+ts=1764001827,sensor-034,temp=32.85,pm25=415,rssi=-77,seq=607
+ts=1764001830,sensor-039,temp=26.97,rssi=-56,vbat=34.41,seq=608
+ts=1764001833,sensor-017,hum=87.29,co2=729,seq=609
+ts=1764001838 sensor-015 EVT link_up rssi=-90 retry=2
+ts=1764001840,sensor-020,rssi=-81,vbat=91.32,hum=32.39,co2=503,seq=611
+ts=1764001843,sensor-036,temp=80.18,co2=880,seq=612
+ts=1764001848,sensor-025,vbat=75.81,rssi=-49,temp=15.75,co2=851,seq=613
+ts=1764001851,sensor-034,vbat=45.87,rssi=-50,co2=428,seq=614
+ts=1764001856 sensor-033 EVT link_up rssi=-97 retry=0
+ts=1764001858,sensor-017,rssi=-105,vbat=42.54,hum=6.26,seq=616
+ts=1764001863 sensor-004 EVT link_up rssi=-60 retry=0
+ts=1764001865,sensor-035,pm25=747,rssi=-76,vbat=55.01,co2=609,seq=618
+ts=1764001870,sensor-010,vbat=92.16,hum=95.35,rssi=-84,seq=619
+ts=1764001871,sensor-009,co2=766,pressure=93.66,seq=620
+ts=1764001872,sensor-013,temp=77.71,rssi=-62,hum=23.79,pm25=749,seq=621
+ts=1764001875,sensor-013,pm25=517,rssi=-80,vbat=11.50,seq=622
+ts=1764001880,sensor-022,hum=81.97,vbat=40.85,co2=385,seq=623
+ts=1764001883 sensor-013 EVT link_up rssi=-47 retry=2
+ts=1764001886 sensor-021 EVT link_up rssi=-54 retry=3
+ts=1764001891,sensor-010,temp=90.53,co2=538,seq=626
+ts=1764001895,sensor-024,temp=71.93,hum=97.38,seq=627
+ts=1764001898,sensor-004,hum=92.40,vbat=91.12,seq=628
+ts=1764001902,sensor-010,hum=51.86,vbat=7.98,pm25=812,seq=629
+ts=1764001904,sensor-033,pm25=1036,rssi=-77,seq=630
+ts=1764001906,sensor-012,rssi=-56,vbat=69.98,temp=98.65,seq=631
+ts=1764001911,sensor-016,vbat=24.93,temp=93.63,hum=53.12,pressure=44.02,seq=632
+ts=1764001913,sensor-004,pm25=675,pressure=95.28,vbat=35.65,seq=633
+ts=1764001918 sensor-008 ERR timeout code=408 attempt=3
+ts=1764001923 sensor-017 ERR timeout code=504 attempt=3
+ts=1764001926,sensor-028,co2=466,vbat=74.99,temp=64.81,seq=636
+ts=1764001927,sensor-025,pm25=630,vbat=20.73,seq=637
+ts=1764001932,sensor-012,pressure=83.92,vbat=94.90,seq=638
+ts=1764001933,sensor-033,temp=90.03,hum=3.83,pressure=71.00,co2=1066,seq=639
+ts=1764001936 gateway heartbeat uptime=1936 clients=34
+ts=1764001940,sensor-006,vbat=47.44,co2=477,pm25=519,seq=641
+ts=1764001941,sensor-021,co2=896,hum=10.92,pressure=44.64,pm25=597,seq=642
+ts=1764001943,sensor-037,temp=56.67,vbat=65.06,pm25=1103,co2=504,seq=643
+ts=1764001948 sensor-025 EVT link_up rssi=-89 retry=1
+ts=1764001953,sensor-028,temp=95.80,co2=532,pressure=96.88,seq=645
+ts=1764001955,sensor-026,co2=468,temp=82.45,pm25=495,seq=646
+ts=1764001960,sensor-032,pm25=455,vbat=53.47,co2=518,seq=647
+ts=1764001963,sensor-033,vbat=10.31,temp=88.35,seq=648
+ts=1764001966 sensor-031 EVT link_up rssi=-109 retry=1
+ts=1764001970 sensor-018 EVT link_up rssi=-73 retry=0
+ts=1764001974,sensor-037,pressure=60.31,hum=77.29,seq=651
+ts=1764001977 sensor-029 EVT link_up rssi=-87 retry=1
+ts=1764001978,sensor-001,pressure=40.61,pm25=541,rssi=-73,seq=653
+ts=1764001979 sensor-032 ERR timeout code=504 attempt=2
+ts=1764001981,sensor-000,hum=68.15,vbat=97.79,seq=655
+ts=1764001982,sensor-027,pressure=68.32,temp=73.95,co2=976,seq=656
+ts=1764001983,sensor-001,temp=99.10,vbat=42.74,seq=657
+ts=1764001985,sensor-003,pm25=466,hum=16.58,co2=942,rssi=-96,seq=658
+ts=1764001989,sensor-011,co2=1138,hum=25.42,seq=659
+ts=1764001991,sensor-039,vbat=7.65,hum=32.15,temp=85.19,seq=660
+ts=1764001996,sensor-037,vbat=84.53,co2=876,pressure=35.24,seq=661
+ts=1764001998 sensor-010 ERR timeout code=408 attempt=2
+ts=1764001999,sensor-035,temp=4.08,pm25=657,vbat=60.28,seq=663
+ts=1764002003,sensor-008,rssi=-107,pressure=24.98,temp=42.70,vbat=13.96,seq=664
+ts=1764002006 sensor-001 EVT link_up rssi=-94 retry=1
+ts=1764002007 sensor-014 EVT link_up rssi=-70 retry=1
+ts=1764002011 sensor-038 EVT link_up rssi=-78 retry=3
+ts=1764002016 sensor-022 EVT link_up rssi=-106 retry=2
+ts=1764002017,sensor-029,rssi=-68,co2=870,pm25=760,seq=669
+ts=1764002019,sensor-012,pm25=478,co2=428,rssi=-41,seq=670
+ts=1764002024,sensor-013,hum=7.19,pm25=963,rssi=-81,seq=671
+ts=1764002028 sensor-017 EVT link_up rssi=-43 retry=3
+ts=1764002029,sensor-029,co2=648,hum=8.71,seq=673
+ts=1764002030,sensor-001,hum=23.84,rssi=-94,temp=91.19,seq=674
+ts=1764002034,sensor-004,vbat=82.24,hum=50.13,seq=675
+ts=1764002038 sensor-019 EVT link_up rssi=-84 retry=2
+ts=1764002041,sensor-010,temp=3.39,vbat=23.92,pm25=532,seq=677
+ts=1764002046,sensor-024,rssi=-75,pressure=85.85,pm25=400,seq=678
+ts=1764002048 sensor-009 ERR timeout code=500 attempt=1
+ts=1764002049,sensor-025,hum=22.21,pressure=66.60,pm25=1161,rssi=-46,seq=680
+ts=1764002053 sensor-018 EVT link_up rssi=-61 retry=1
+ts=1764002056,sensor-029,vbat=64.56,co2=625,rssi=-105,temp=82.52,seq=682
+ts=1764002061,sensor-013,vbat=59.79,pm25=600,seq=683
+ts=1764002065,sensor-016,co2=380,pm25=1100,rssi=-106,seq=684
+ts=1764002066 sensor-027 ERR timeout code=503 attempt=2
+ts=1764002068,sensor-010,co2=1110,vbat=88.69,rssi=-74,seq=686
+ts=1764002070,sensor-016,pm25=772,hum=39.64,co2=1120,seq=687
+ts=1764002074 sensor-016 ERR timeout code=503 attempt=5
+ts=1764002075,sensor-014,pressure=42.40,rssi=-82,pm25=1015,seq=689
+ts=1764002080,sensor-032,rssi=-98,hum=22.84,co2=954,pressure=42.77,seq=690
+ts=1764002084,sensor-015,pressure=72.39,pm25=1035,hum=94.76,temp=48.72,seq=691
+ts=1764002086,sensor-011,pressure=98.22,pm25=582,co2=392,temp=55.06,seq=692
+ts=1764002090,sensor-027,pm25=1164,temp=94.28,hum=61.54,rssi=-64,seq=693
+ts=1764002093,sensor-029,pm25=597,rssi=-68,seq=694
+ts=1764002096,sensor-023,pressure=40.50,vbat=77.32,hum=78.56,seq=695
+ts=1764002098,sensor-030,hum=53.99,pm25=737,pressure=76.29,co2=865,seq=696
+ts=1764002102,sensor-027,pressure=74.96,rssi=-58,seq=697
+ts=1764002106,sensor-011,temp=12.02,hum=12.81,co2=1142,seq=698
+ts=1764002108,sensor-006,pm25=1034,temp=84.84,pressure=62.74,vbat=38.83,seq=699
+ts=1764002111 sensor-000 EVT link_up rssi=-81 retry=0
+ts=1764002116 sensor-009 EVT link_up rssi=-102 retry=3
+ts=1764002117,sensor-024,rssi=-40,vbat=23.46,pressure=54.34,seq=702
+ts=1764002119,sensor-010,pressure=36.76,hum=6.90,seq=703
+ts=1764002120,sensor-001,pressure=6.15,rssi=-94,temp=45.28,seq=704
+ts=1764002124,sensor-004,rssi=-104,vbat=94.22,pm25=656,seq=705
+ts=1764002129,sensor-034,temp=69.10,hum=51.74,seq=706
+ts=1764002133,sensor-037,hum=10.75,co2=1063,seq=707
+ts=1764002138,sensor-022,hum=9.73,pm25=1164,seq=708
+ts=1764002141,sensor-023,hum=31.85,rssi=-69,co2=1117,pm25=858,seq=709
+ts=1764002143 sensor-034 ERR timeout code=504 attempt=4
+ts=1764002145,sensor-039,hum=29.56,rssi=-105,vbat=53.33,pm25=1025,seq=711
+ts=1764002150,sensor-023,vbat=57.09,pressure=2.66,seq=712
+ts=1764002155,sensor-023,co2=927,hum=21.18,temp=6.33,seq=713
+ts=1764002157,sensor-009,pressure=20.52,vbat=47.28,rssi=-59,seq=714
+ts=1764002160,sensor-017,vbat=22.13,co2=564,seq=715
+ts=1764002161,sensor-002,rssi=-107,co2=1148,seq=716
+ts=1764002165,sensor-035,temp=93.41,vbat=14.32,seq=717
+ts=1764002167,sensor-037,vbat=63.24,rssi=-55,co2=1029,hum=66.29,seq=718
+ts=1764002172,sensor-011,pm25=681,vbat=63.65,seq=719
+ts=1764002175,sensor-011,co2=568,pressure=32.36,pm25=1138,seq=720
+ts=1764002179 gateway heartbeat uptime=2179 clients=40
+ts=1764002181 gateway heartbeat uptime=2181 clients=20
+ts=1764002184,sensor-029,vbat=96.84,hum=83.65,seq=723
+ts=1764002185,sensor-006,hum=39.54,pressure=47.28,co2=383,vbat=52.88,seq=724
+ts=1764002190,sensor-011,rssi=-98,co2=905,vbat=14.28,hum=1.06,seq=725
+ts=1764002193 sensor-005 EVT link_up rssi=-100 retry=2
+ts=1764002196 sensor-022 ERR timeout code=503 attempt=5
+ts=1764002197 sensor-030 EVT link_up rssi=-108 retry=1
+ts=1764002198,sensor-018,hum=12.05,co2=749,temp=58.20,seq=729
+ts=1764002203,sensor-000,pm25=1007,rssi=-107,co2=1126,seq=730
+ts=1764002207,sensor-009,vbat=81.89,temp=32.18,co2=739,rssi=-79,seq=731
+ts=1764002209,sensor-006,vbat=11.03,temp=41.78,rssi=-107,seq=732
+ts=1764002214,sensor-017,pm25=1148,pressure=75.32,hum=58.97,seq=733
+ts=1764002219,sensor-037,co2=817,pm25=705,vbat=13.91,seq=734
+ts=1764002220,sensor-004,co2=681,pressure=0.06,temp=55.15,rssi=-94,seq=735
+ts=1764002221 sensor-038 EVT link_up rssi=-73 retry=2
+ts=1764002225,sensor-015,rssi=-48,pressure=65.79,pm25=391,seq=737
+ts=1764002229,sensor-032,pressure=60.03,rssi=-50,co2=497,seq=738
+ts=1764002232,sensor-019,vbat=79.00,rssi=-61,temp=43.49,seq=739
+ts=1764002236,sensor-006,rssi=-103,pm25=666,temp=35.56,seq=740
+ts=1764002241,sensor-009,pm25=654,co2=622,rssi=-52,seq=741
+ts=1764002242,sensor-023,pm25=896,vbat=75.79,temp=31.82,rssi=-91,seq=742
+ts=1764002246,sensor-005,co2=696,rssi=-43,temp=73.63,seq=743
+ts=1764002249,sensor-010,rssi=-72,pressure=13.45,seq=744
+ts=1764002252,sensor-012,hum=55.60,pressure=98.82,seq=745
+ts=1764002253,sensor-005,rssi=-96,vbat=67.26,seq=746
+ts=1764002254,sensor-038,pm25=432,pressure=14.95,vbat=62.93,seq=747
+ts=1764002258,sensor-016,pressure=92.03,rssi=-93,pm25=1148,seq=748
+ts=1764002261,sensor-012,hum=90.27,pressure=17.07,seq=749
+ts=1764002264,sensor-004,rssi=-96,pm25=641,pressure=20.44,seq=750
+ts=1764002269,sensor-006,vbat=55.57,rssi=-48,pm25=1124,pressure=7.10,seq=751
+ts=1764002273 sensor-025 EVT link_up rssi=-103 retry=3
+ts=1764002276,sensor-015,pm25=1004,hum=57.18,co2=410,seq=753
+ts=1764002280,sensor-008,rssi=-73,pressure=21.59,seq=754
+ts=1764002282,sensor-033,co2=808,vbat=65.80,rssi=-68,hum=54.17,seq=755
+ts=1764002285,sensor-031,co2=791,pressure=83.93,temp=69.26,seq=756
+ts=1764002289,sensor-002,hum=30.68,co2=711,rssi=-54,seq=757
+ts=1764002294 sensor-029 ERR timeout code=504 attempt=1
+ts=1764002296,sensor-028,temp=66.39,hum=40.70,pm25=464,vbat=75.67,seq=759
+ts=1764002301,sensor-039,hum=19.00,vbat=82.20,temp=70.24,pm25=895,seq=760
+ts=1764002302,sensor-000,temp=8.97,co2=837,seq=761
+ts=1764002306,sensor-006,temp=32.57,co2=747,seq=762
+ts=1764002308,sensor-001,co2=427,pressure=25.24,seq=763
+ts=1764002309,sensor-006,hum=97.66,co2=1066,pm25=485,seq=764
+ts=1764002310 gateway heartbeat uptime=2310 clients=33
+ts=1764002313,sensor-017,hum=74.82,vbat=11.91,pm25=1151,seq=766
+ts=1764002315 sensor-023 ERR timeout code=500 attempt=2
+ts=1764002318 sensor-000 ERR timeout code=504 attempt=5
+ts=1764002320,sensor-016,co2=483,hum=78.03,seq=769
+ts=1764002325 sensor-024 EVT link_up rssi=-54 retry=1
+ts=1764002329 gateway heartbeat uptime=2329 clients=22
+ts=1764002333,sensor-016,pressure=10.61,co2=1071,pm25=585,temp=88.13,seq=772
+ts=1764002335,sensor-030,temp=54.60,co2=651,pm25=988,rssi=-72,seq=773
+ts=1764002337 sensor-032 ERR timeout code=500 attempt=1
+ts=1764002342,sensor-017,pressure=9.41,rssi=-72,seq=775
+ts=1764002344,sensor-038,temp=44.88,pressure=83.59,rssi=-107,seq=776
+ts=1764002347,sensor-027,hum=68.12,co2=1191,seq=777
+ts=1764002352 sensor-037 EVT link_up rssi=-43 retry=2
+ts=1764002355,sensor-027,rssi=-67,pressure=31.62,hum=29.55,seq=779
+ts=1764002358,sensor-012,co2=1006,temp=36.33,seq=780
+ts=1764002363 sensor-000 EVT link_up rssi=-89 retry=3
+ts=1764002365,sensor-011,temp=74.73,vbat=14.71,rssi=-51,pressure=64.31,seq=782
+ts=1764002366 sensor-035 ERR timeout code=503 attempt=4
+ts=1764002367,sensor-026,vbat=58.63,hum=93.12,seq=784
+ts=1764002369,sensor-034,pressure=76.80,vbat=61.19,co2=761,hum=66.37,seq=785
+ts=1764002372 sensor-000 ERR timeout code=503 attempt=4
+ts=1764002373 sensor-026 EVT link_up rssi=-108 retry=3
+ts=1764002374,sensor-032,co2=1190,pm25=585,pressure=45.52,rssi=-101,seq=788
+ts=1764002377,sensor-023,hum=68.57,pressure=12.66,pm25=895,seq=789
+ts=1764002380,sensor-007,pm25=998,rssi=-46,seq=790
+ts=1764002384,sensor-002,vbat=24.42,hum=11.39,rssi=-84,pm25=463,seq=791
+ts=1764002386,sensor-006,pressure=42.40,co2=932,hum=59.79,vbat=7.68,seq=792
+ts=1764002387,sensor-004,co2=756,temp=12.04,rssi=-89,seq=793
+ts=1764002391,sensor-027,temp=0.12,vbat=15.00,co2=741,seq=794
+ts=1764002393,sensor-006,vbat=14.94,pressure=61.28,rssi=-88,seq=795
+ts=1764002398,sensor-018,pressure=96.76,vbat=79.76,co2=973,hum=9.47,seq=796
+ts=1764002401,sensor-018,pressure=12.59,hum=55.90,pm25=929,co2=663,seq=797
+ts=1764002406,sensor-030,rssi=-96,hum=32.03,seq=798
+ts=1764002410,sensor-009,rssi=-109,temp=55.87,co2=943,seq=799
+ts=1764002412,sensor-038,temp=49.41,pm25=502,seq=800
+ts=1764002415 sensor-001 EVT link_up rssi=-108 retry=3
+ts=1764002418,sensor-020,hum=67.73,vbat=51.83,pressure=48.21,temp=54.06,seq=802
+ts=1764002422,sensor-019,co2=401,rssi=-52,pm25=482,seq=803
+ts=1764002426,sensor-024,hum=23.40,co2=1138,seq=804
+ts=1764002431 gateway heartbeat uptime=2431 clients=5
+ts=1764002436,sensor-018,hum=1.21,rssi=-53,seq=806
+ts=1764002441 sensor-012 ERR timeout code=408 attempt=1
+ts=1764002444,sensor-017,vbat=40.21,co2=795,pressure=39.28,hum=16.14,seq=808
+ts=1764002445,sensor-002,vbat=8.73,rssi=-98,seq=809
+ts=1764002449,sensor-013,vbat=66.75,temp=38.28,hum=0.12,pressure=96.57,seq=810
+ts=1764002453,sensor-006,rssi=-83,co2=633,seq=811
+ts=1764002455,sensor-037,hum=51.99,pm25=957,vbat=81.82,seq=812
+ts=1764002456,sensor-024,vbat=41.86,co2=875,seq=813
+ts=1764002460,sensor-012,co2=861,pressure=89.64,seq=814
+ts=1764002462,sensor-000,pm25=1071,rssi=-98,vbat=18.74,pressure=99.17,seq=815
+ts=1764002463,sensor-017,co2=1026,pressure=90.79,seq=816
+ts=1764002464,sensor-005,co2=1166,pressure=55.23,hum=69.43,seq=817
+ts=1764002469,sensor-025,co2=985,rssi=-60,hum=5.28,seq=818
+ts=1764002471,sensor-032,vbat=72.75,pm25=662,temp=64.85,rssi=-66,seq=819
+ts=1764002474 sensor-026 EVT link_up rssi=-56 retry=0
+ts=1764002476 gateway heartbeat uptime=2476 clients=8
+ts=1764002481,sensor-017,vbat=81.95,co2=646,pm25=508,seq=822
+ts=1764002485 sensor-002 EVT link_up rssi=-85 retry=2
+ts=1764002488,sensor-037,pressure=46.12,temp=18.92,seq=824
+ts=1764002491,sensor-014,pressure=37.09,hum=7.14,pm25=1124,temp=2.00,seq=825
+ts=1764002496,sensor-023,pressure=37.03,hum=45.16,temp=79.15,pm25=1115,seq=826
+ts=1764002500,sensor-023,hum=50.40,temp=81.14,seq=827
+ts=1764002504,sensor-035,pm25=953,vbat=47.79,rssi=-44,seq=828
+ts=1764002507 sensor-026 EVT link_up rssi=-42 retry=3
+ts=1764002512,sensor-031,vbat=98.75,pressure=74.30,co2=487,temp=5.95,seq=830
+ts=1764002514,sensor-020,vbat=9.47,hum=49.35,co2=958,seq=831
+ts=1764002516,sensor-030,pm25=677,temp=23.59,seq=832
+ts=1764002521,sensor-011,rssi=-51,pressure=92.74,pm25=841,temp=56.32,seq=833
+ts=1764002525,sensor-022,hum=46.71,co2=864,seq=834
+ts=1764002529,sensor-033,rssi=-70,co2=996,vbat=75.54,seq=835
+ts=1764002534 gateway heartbeat uptime=2534 clients=24
+ts=1764002538 sensor-029 EVT link_up rssi=-53 retry=2
+ts=1764002539 gateway heartbeat uptime=2539 clients=2
+ts=1764002541,sensor-019,co2=962,pressure=37.29,rssi=-48,hum=68.10,seq=839
+ts=1764002544,sensor-037,pm25=661,hum=48.86,temp=28.91,vbat=97.41,seq=840
+ts=1764002548,sensor-019,temp=60.40,pm25=788,vbat=25.19,seq=841
+ts=1764002552,sensor-006,co2=473,hum=47.69,seq=842
+ts=1764002553 sensor-018 EVT link_up rssi=-92 retry=1
+ts=1764002558,sensor-018,temp=70.03,co2=472,pm25=414,seq=844
+ts=1764002562,sensor-009,co2=694,hum=17.55,pm25=1129,seq=845
+ts=1764002567 sensor-031 EVT link_up rssi=-70 retry=3
+ts=1764002570 sensor-012 EVT link_up rssi=-95 retry=1
+ts=1764002575,sensor-025,co2=658,pm25=1023,vbat=32.40,temp=14.73,seq=848
+ts=1764002580,sensor-001,vbat=75.81,rssi=-88,seq=849
+ts=1764002581,sensor-032,co2=943,pm25=488,seq=850
+ts=1764002586,sensor-026,pm25=1059,rssi=-60,seq=851
+ts=1764002589 sensor-009 ERR timeout code=500 attempt=4
+ts=1764002591,sensor-031,rssi=-96,temp=71.72,co2=603,seq=853
+ts=1764002595,sensor-022,pm25=664,hum=14.51,vbat=28.82,pressure=97.08,seq=854
+ts=1764002596,sensor-011,co2=687,pm25=457,rssi=-47,seq=855
+ts=1764002597,sensor-004,temp=56.62,rssi=-40,hum=63.16,vbat=28.70,seq=856
+ts=1764002598,sensor-010,temp=90.70,rssi=-108,seq=857
+ts=1764002599,sensor-033,pm25=815,temp=56.93,co2=384,seq=858
+ts=1764002604,sensor-026,pressure=26.27,rssi=-63,seq=859
+ts=1764002609,sensor-026,vbat=87.11,co2=1097,hum=34.56,seq=860
+ts=1764002610,sensor-004,temp=63.67,hum=35.48,co2=1159,seq=861
+ts=1764002612,sensor-000,rssi=-106,temp=84.88,seq=862
+ts=1764002613 gateway heartbeat uptime=2613 clients=29
+ts=1764002615,sensor-024,co2=1055,pressure=26.38,rssi=-85,hum=99.93,seq=864
+ts=1764002618,sensor-031,rssi=-62,pm25=917,seq=865
+ts=1764002621 sensor-008 EVT link_up rssi=-51 retry=1
+ts=1764002626 sensor-006 EVT link_up rssi=-81 retry=1
+ts=1764002627 sensor-030 EVT link_up rssi=-99 retry=0
+ts=1764002631 sensor-012 EVT link_up rssi=-49 retry=1
+ts=1764002633,sensor-019,temp=24.82,vbat=78.10,seq=870
+ts=1764002638,sensor-005,pm25=402,pressure=36.28,rssi=-60,vbat=58.59,seq=871
+ts=1764002641,sensor-014,pm25=956,temp=1.63,seq=872
+ts=1764002645,sensor-000,pm25=1023,co2=1103,rssi=-65,seq=873
+ts=1764002646,sensor-038,vbat=52.76,pressure=71.21,rssi=-88,hum=8.82,seq=874
+ts=1764002649,sensor-011,vbat=55.30,hum=11.16,seq=875
+ts=1764002653 sensor-001 ERR timeout code=504 attempt=3
+ts=1764002658,sensor-032,pressure=46.87,temp=4.29,co2=498,vbat=29.05,seq=877
+ts=1764002661 sensor-010 EVT link_up rssi=-72 retry=0
+ts=1764002664,sensor-004,pressure=26.86,pm25=550,seq=879
+ts=1764002668,sensor-027,vbat=86.70,temp=4.46,co2=607,pressure=30.16,seq=880
+ts=1764002669,sensor-015,pm25=1151,rssi=-62,hum=49.35,seq=881
+ts=1764002674 sensor-021 ERR timeout code=503 attempt=4
+ts=1764002677,sensor-039,vbat=50.09,rssi=-106,seq=883
+ts=1764002682 sensor-001 ERR timeout code=500 attempt=1
+ts=1764002687,sensor-033,rssi=-68,vbat=15.92,seq=885
+ts=1764002690,sensor-015,pm25=765,temp=23.54,hum=85.40,seq=886
+ts=1764002692 sensor-033 EVT link_up rssi=-91 retry=2
+ts=1764002696 sensor-020 EVT link_up rssi=-89 retry=2
+ts=1764002697,sensor-034,rssi=-102,temp=15.06,pm25=956,pressure=96.72,seq=889
+ts=1764002698,sensor-002,rssi=-69,co2=917,hum=71.22,seq=890
+ts=1764002702,sensor-014,temp=71.31,vbat=47.61,pressure=99.24,co2=613,seq=891
+ts=1764002704 sensor-029 EVT link_up rssi=-90 retry=3
+ts=1764002706,sensor-017,pm25=1138,pressure=11.55,seq=893
+ts=1764002707,sensor-006,temp=0.92,rssi=-91,vbat=60.41,hum=92.62,seq=894
+ts=1764002712 sensor-037 EVT link_up rssi=-103 retry=1
+ts=1764002715,sensor-028,pm25=451,pressure=5.75,seq=896
+ts=1764002718 sensor-000 EVT link_up rssi=-79 retry=1
+ts=1764002721,sensor-024,vbat=28.59,temp=5.40,rssi=-78,pressure=21.84,seq=898
+ts=1764002724,sensor-002,co2=953,vbat=33.83,hum=80.29,rssi=-84,seq=899
+ts=1764002727 sensor-032 EVT link_up rssi=-64 retry=2
+ts=1764002732,sensor-013,co2=817,vbat=60.41,pm25=552,temp=99.85,seq=901
+ts=1764002733,sensor-029,co2=584,pm25=1013,pressure=81.37,temp=48.70,seq=902
+ts=1764002735,sensor-017,co2=400,temp=85.75,seq=903
+ts=1764002737,sensor-021,hum=50.20,rssi=-106,pm25=404,seq=904
+ts=1764002740 sensor-005 ERR timeout code=504 attempt=5
+ts=1764002745,sensor-013,hum=24.90,temp=49.86,rssi=-72,seq=906
+ts=1764002750,sensor-030,vbat=41.03,rssi=-109,seq=907
+ts=1764002753,sensor-039,co2=883,pressure=51.19,pm25=792,hum=86.21,seq=908
+ts=1764002754,sensor-026,co2=731,rssi=-103,temp=97.18,hum=59.81,seq=909
+ts=1764002757 gateway heartbeat uptime=2757 clients=10
+ts=1764002762 sensor-034 EVT link_up rssi=-42 retry=0
+ts=1764002766,sensor-020,rssi=-70,hum=5.89,seq=912
+ts=1764002770,sensor-031,co2=839,temp=42.15,pm25=991,seq=913
+ts=1764002771,sensor-000,temp=34.45,rssi=-41,seq=914
+ts=1764002774,sensor-030,co2=588,pressure=16.37,vbat=74.78,seq=915
+ts=1764002775,sensor-008,hum=57.86,pressure=55.15,seq=916
+ts=1764002776,sensor-008,vbat=21.03,pressure=54.08,pm25=1013,seq=917
+ts=1764002780 sensor-015 ERR timeout code=503 attempt=5
+ts=1764002781,sensor-023,pressure=68.53,pm25=932,seq=919
+ts=1764002783,sensor-039,temp=50.85,co2=938,vbat=85.61,seq=920
+ts=1764002787 sensor-001 EVT link_up rssi=-100 retry=1
+ts=1764002789,sensor-025,pm25=989,vbat=50.73,hum=88.38,seq=922
+ts=1764002792,sensor-018,vbat=68.64,temp=3.02,seq=923
+ts=1764002795,sensor-001,pressure=33.48,pm25=935,vbat=31.25,temp=22.80,seq=924
+ts=1764002800 sensor-000 EVT link_up rssi=-60 retry=2
+ts=1764002805,sensor-008,vbat=94.23,hum=70.60,pressure=21.05,co2=381,seq=926
+ts=1764002806 sensor-007 EVT link_up rssi=-63 retry=3
+ts=1764002808 sensor-026 EVT link_up rssi=-80 retry=1
+ts=1764002813,sensor-023,pm25=984,rssi=-78,pressure=92.41,co2=1170,seq=929
+ts=1764002818,sensor-019,rssi=-64,co2=430,temp=64.05,seq=930
+ts=1764002820,sensor-005,rssi=-84,temp=28.43,hum=40.27,vbat=91.56,seq=931
+ts=1764002822,sensor-017,rssi=-66,pm25=884,seq=932
+ts=1764002824,sensor-017,temp=85.51,vbat=22.14,seq=933
+ts=1764002825,sensor-039,pm25=663,pressure=30.62,seq=934
+ts=1764002830 sensor-019 ERR timeout code=408 attempt=1
+ts=1764002834,sensor-030,hum=99.01,co2=645,temp=62.23,seq=936
+ts=1764002837 gateway heartbeat uptime=2837 clients=14
+ts=1764002839 gateway heartbeat uptime=2839 clients=8
+ts=1764002844,sensor-036,pm25=1119,pressure=75.10,rssi=-66,temp=37.95,seq=939
+ts=1764002847,sensor-037,pressure=32.08,vbat=37.36,seq=940
+ts=1764002852,sensor-009,temp=16.80,hum=88.19,co2=547,rssi=-92,seq=941
+ts=1764002856,sensor-037,hum=50.44,temp=61.68,seq=942
+ts=1764002859,sensor-033,rssi=-110,pm25=690,co2=504,seq=943
+ts=1764002864,sensor-036,hum=96.74,temp=45.25,rssi=-61,seq=944
+ts=1764002869 sensor-005 EVT link_up rssi=-80 retry=0
+ts=1764002870,sensor-003,co2=1193,pressure=89.86,seq=946
+ts=1764002871,sensor-031,vbat=88.49,hum=2.43,temp=79.51,seq=947
+ts=1764002876 sensor-025 EVT link_up rssi=-64 retry=0
+ts=1764002879 sensor-028 EVT link_up rssi=-60 retry=2
+ts=1764002881,sensor-006,temp=75.31,co2=1183,seq=950
+ts=1764002884 sensor-004 EVT link_up rssi=-71 retry=2
+ts=1764002885,sensor-031,vbat=42.39,hum=40.30,rssi=-41,seq=952
+ts=1764002887,sensor-038,temp=10.31,hum=19.72,pm25=1005,pressure=5.41,seq=953
+ts=1764002892,sensor-019,rssi=-93,vbat=27.05,seq=954
+ts=1764002893,sensor-001,vbat=85.21,rssi=-63,hum=51.74,co2=900,seq=955
+ts=1764002894 sensor-039 EVT link_up rssi=-64 retry=1
+ts=1764002899 sensor-021 EVT link_up rssi=-45 retry=1
+ts=1764002901 sensor-038 EVT link_up rssi=-109 retry=2
+ts=1764002904 sensor-032 ERR timeout code=408 attempt=4
+ts=1764002909,sensor-004,temp=53.44,vbat=96.34,seq=960
+ts=1764002914 sensor-001 EVT link_up rssi=-58 retry=1
+ts=1764002916,sensor-021,vbat=44.73,hum=18.11,pm25=701,rssi=-48,seq=962
+ts=1764002918,sensor-028,rssi=-99,hum=1.72,pm25=1099,temp=41.87,seq=963
+ts=1764002923,sensor-019,temp=51.14,pressure=41.78,vbat=52.76,rssi=-81,seq=964
+ts=1764002926,sensor-023,co2=401,hum=16.05,vbat=61.58,seq=965
+ts=1764002930,sensor-025,pm25=833,hum=83.14,pressure=33.84,seq=966
+ts=1764002935,sensor-010,co2=391,pressure=62.96,temp=49.77,seq=967
+ts=1764002937,sensor-021,hum=67.69,vbat=78.54,pm25=561,seq=968
+ts=1764002940,sensor-031,temp=92.77,vbat=42.75,hum=91.80,pressure=63.63,seq=969
+ts=1764002944 sensor-009 ERR timeout code=500 attempt=3
+ts=1764002946,sensor-011,co2=604,temp=90.08,seq=971
+ts=1764002947,sensor-026,hum=17.31,vbat=45.57,rssi=-63,temp=32.89,seq=972
+ts=1764002949 gateway heartbeat uptime=2949 clients=40
+ts=1764002951 sensor-027 ERR timeout code=503 attempt=3
+ts=1764002954 sensor-015 ERR timeout code=504 attempt=4
+ts=1764002956,sensor-026,pressure=46.89,rssi=-54,temp=2.50,co2=412,seq=976
+ts=1764002960,sensor-023,co2=841,rssi=-72,temp=19.40,seq=977
+ts=1764002963,sensor-031,co2=932,temp=49.85,pressure=34.91,seq=978
+ts=1764002966,sensor-000,pressure=73.47,temp=87.87,seq=979
+ts=1764002970 sensor-024 EVT link_up rssi=-96 retry=1
+ts=1764002972,sensor-004,hum=95.56,co2=597,pm25=431,seq=981
+ts=1764002973,sensor-006,pressure=82.29,pm25=390,seq=982
+ts=1764002974,sensor-006,vbat=51.49,rssi=-53,co2=393,pressure=97.94,seq=983
+ts=1764002977,sensor-004,rssi=-58,pm25=1009,temp=10.56,seq=984
+ts=1764002979,sensor-007,pressure=7.78,pm25=485,seq=985
+ts=1764002983,sensor-000,vbat=52.79,temp=43.99,pm25=752,rssi=-109,seq=986
+ts=1764002984,sensor-014,vbat=53.01,rssi=-80,temp=18.62,hum=99.49,seq=987
+ts=1764002985,sensor-036,rssi=-70,vbat=62.11,seq=988
+ts=1764002987 sensor-000 ERR timeout code=500 attempt=1
+ts=1764002989,sensor-009,hum=99.18,vbat=20.54,pm25=909,co2=872,seq=990
+ts=1764002992,sensor-026,temp=79.53,co2=692,rssi=-97,pm25=634,seq=991
+ts=1764002994,sensor-028,rssi=-50,vbat=26.49,temp=30.20,pm25=797,seq=992
+ts=1764002997,sensor-034,pm25=817,pressure=52.70,seq=993
+ts=1764002998,sensor-010,temp=51.37,hum=65.87,vbat=99.90,seq=994
+ts=1764003002,sensor-034,pressure=56.78,pm25=731,hum=9.24,vbat=38.87,seq=995
+ts=1764003005 sensor-008 EVT link_up rssi=-44 retry=2
+ts=1764003009 sensor-020 EVT link_up rssi=-73 retry=3
+ts=1764003010 sensor-021 EVT link_up rssi=-69 retry=0
+ts=1764003015,sensor-031,vbat=94.08,pm25=482,hum=91.68,seq=999
+ts=1764003016,sensor-000,hum=37.21,rssi=-77,vbat=43.04,seq=1000
+ts=1764003020,sensor-027,rssi=-93,vbat=62.75,hum=24.44,pm25=818,seq=1001
+ts=1764003021,sensor-011,pm25=732,vbat=22.37,hum=62.13,pressure=20.24,seq=1002
+ts=1764003023,sensor-024,co2=1120,vbat=32.08,pressure=14.34,seq=1003
+ts=1764003027,sensor-027,pm25=427,pressure=18.21,temp=29.88,hum=65.10,seq=1004
+ts=1764003031 sensor-012 ERR timeout code=408 attempt=4
+ts=1764003036,sensor-039,rssi=-93,pressure=66.12,hum=62.53,seq=1006
+ts=1764003039,sensor-021,temp=22.66,rssi=-78,pm25=1119,seq=1007
+ts=1764003044,sensor-004,temp=18.70,pm25=783,pressure=66.64,seq=1008
+ts=1764003046,sensor-038,temp=48.15,pressure=82.65,seq=1009
+ts=1764003047,sensor-019,temp=87.06,pm25=546,vbat=89.03,seq=1010
+ts=1764003051 sensor-001 ERR timeout code=500 attempt=2
+ts=1764003053,sensor-016,pm25=1009,co2=387,seq=1012
+ts=1764003057,sensor-038,hum=48.09,rssi=-93,seq=1013
+ts=1764003061,sensor-034,rssi=-54,temp=40.66,seq=1014
+ts=1764003063 sensor-013 EVT link_up rssi=-69 retry=3
+ts=1764003064,sensor-026,temp=28.15,co2=551,seq=1016
+ts=1764003065,sensor-037,pressure=84.40,pm25=845,seq=1017
+ts=1764003066,sensor-026,pressure=98.20,co2=645,pm25=770,seq=1018
+ts=1764003068,sensor-022,rssi=-46,temp=15.11,seq=1019
+ts=1764003073,sensor-039,pressure=69.40,hum=31.81,temp=93.26,seq=1020
+ts=1764003075,sensor-017,vbat=8.69,hum=86.93,seq=1021
+ts=1764003077,sensor-021,co2=1054,rssi=-64,temp=73.25,hum=19.48,seq=1022
+ts=1764003080,sensor-035,rssi=-108,vbat=66.21,temp=16.25,seq=1023
+ts=1764003082,sensor-013,rssi=-90,vbat=46.46,co2=793,hum=53.19,seq=1024
+ts=1764003083,sensor-023,temp=7.40,pm25=552,seq=1025
+ts=1764003084,sensor-020,temp=96.73,vbat=10.60,rssi=-105,seq=1026
+ts=1764003086 sensor-031 EVT link_up rssi=-110 retry=2
+ts=1764003091,sensor-014,hum=89.41,co2=1023,seq=1028
+ts=1764003093,sensor-036,temp=49.11,rssi=-94,seq=1029
+ts=1764003095,sensor-004,hum=62.98,vbat=80.21,pm25=1112,seq=1030
+ts=1764003096,sensor-010,hum=91.48,rssi=-44,temp=27.37,seq=1031
+ts=1764003097,sensor-028,rssi=-67,temp=77.04,seq=1032
+ts=1764003100,sensor-015,temp=89.63,pm25=1076,seq=1033
+ts=1764003105 sensor-025 ERR timeout code=500 attempt=2
+ts=1764003109 gateway heartbeat uptime=3109 clients=15
+ts=1764003110,sensor-012,rssi=-56,co2=563,hum=32.61,seq=1036
+ts=1764003113,sensor-020,pm25=1104,pressure=48.88,seq=1037
+ts=1764003115,sensor-034,hum=70.08,vbat=73.90,pressure=82.75,co2=402,seq=1038
+ts=1764003119,sensor-030,temp=51.08,co2=935,rssi=-100,seq=1039
+ts=1764003123 sensor-015 EVT link_up rssi=-79 retry=0
+ts=1764003124,sensor-015,vbat=34.35,rssi=-101,seq=1041
+ts=1764003125 sensor-020 EVT link_up rssi=-64 retry=2
+ts=1764003129,sensor-019,co2=692,pressure=31.10,pm25=904,seq=1043
+ts=1764003130 gateway heartbeat uptime=3130 clients=21
+ts=1764003131,sensor-012,pressure=25.23,pm25=822,temp=60.18,seq=1045
+ts=1764003135,sensor-036,vbat=99.88,rssi=-41,pm25=1009,hum=47.34,seq=1046
+ts=1764003136,sensor-025,temp=46.07,vbat=47.94,seq=1047
+ts=1764003137,sensor-011,pressure=5.68,co2=788,hum=31.09,seq=1048
+ts=1764003139,sensor-035,temp=6.22,vbat=37.86,pressure=63.52,seq=1049
+ts=1764003141 sensor-014 EVT link_up rssi=-97 retry=1
+ts=1764003142 sensor-025 ERR timeout code=503 attempt=4
+ts=1764003147,sensor-028,temp=35.82,co2=494,pressure=12.59,hum=25.33,seq=1052
+ts=1764003150,sensor-022,vbat=94.09,pressure=96.93,hum=47.76,seq=1053
+ts=1764003154,sensor-032,vbat=1.29,temp=21.49,seq=1054
+ts=1764003159,sensor-000,rssi=-56,pm25=405,seq=1055
+ts=1764003163,sensor-020,pm25=899,hum=13.72,rssi=-71,seq=1056
+ts=1764003167,sensor-015,pressure=53.31,co2=542,pm25=1134,seq=1057
+ts=1764003171,sensor-007,vbat=73.00,temp=99.84,rssi=-41,seq=1058
+ts=1764003176,sensor-003,hum=92.10,temp=46.17,rssi=-104,seq=1059
+ts=1764003180 sensor-034 EVT link_up rssi=-88 retry=3
+ts=1764003183,sensor-037,vbat=70.56,rssi=-99,pm25=433,co2=789,seq=1061
+ts=1764003188,sensor-021,hum=93.02,vbat=95.52,co2=1042,seq=1062
+ts=1764003190 sensor-034 EVT link_up rssi=-108 retry=2
+ts=1764003192,sensor-019,rssi=-54,co2=975,seq=1064
+ts=1764003196 gateway heartbeat uptime

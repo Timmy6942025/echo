@@ -1,0 +1,12 @@
+mix_s0_b11         42824 B  e= 10.72 d= 10.07 MB/s  o3/h11/t8192/recip/i1
+mix_s0_b12         31490 B  e= 11.90 d= 11.61 MB/s  o3/h12/t8192/recip/i1
+mix_s0_b13         31490 B  e= 10.99 d= 10.73 MB/s  o3/h13/t8192/recip/i1
+mix_s1_b11         31938 B  e= 11.12 d= 10.81 MB/s  o3/h11/t8192/recip/i1
+mix_s1_b12         31324 B  e= 11.81 d= 11.43 MB/s  o3/h12/t8192/recip/i1
+mix_s1_b13         31324 B  e= 12.02 d= 11.58 MB/s  o3/h13/t8192/recip/i1
+mix_s2_b11         42824 B  e= 11.46 d= 10.79 MB/s  o3/h11/t8192/recip/i1
+mix_s2_b12         31490 B  e= 12.69 d= 12.33 MB/s  o3/h12/t8192/recip/i1
+mix_s2_b13         31490 B  e= 12.05 d= 11.45 MB/s  o3/h13/t8192/recip/i1
+mix_t2048          32888 B  e= 12.96 d= 12.64 MB/s  o3/h12/t2048/recip/i1
+mix_t4096          31692 B  e= 12.27 d= 12.52 MB/s  o3/h12/t4096/recip/i1
+mix_t16384         31490 B  e= 12.23 d= 11.95 MB/s  o3/h12/t16384/recip/i1

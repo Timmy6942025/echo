@@ -1,0 +1,29 @@
+{
+  "inputs": 53,
+  "builds": [
+    "O0",
+    "O2",
+    "O3",
+    "Ofast"
+  ],
+  "profiles": [
+    "max",
+    "fast",
+    "lite",
+    "numeric",
+    "raw",
+    "auto",
+    "byte",
+    "lz",
+    "lzs",
+    "autofast",
+    "plz"
+  ],
+  "combos": 2332,
+  "encode_runs": 4664,
+  "decode_enabled": false,
+  "cross_process_failures": 0,
+  "cross_build_failures": 0,
+  "decode_failures": 0,
+  "elapsed_sec": 2254.9
+}

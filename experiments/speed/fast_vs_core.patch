@@ -1,0 +1,383 @@
+--- base/echo.c	2026-11-28 14:40:11.045908767 +0000
++++ echo.c	2026-11-28 15:41:31.198428406 +0000
+@@ -177,14 +177,10 @@
+ }
+ 
+ int echo_predictor_set_profile(EchoPredictor *p, unsigned profile) {
+-    uint32_t mask;
+-    switch (profile) {
+-    case ECHO_PROFILE_MAX:  mask = ECHO_DROP; break;
+-    case ECHO_PROFILE_FAST: mask = ECHO_DROP | ECHO_DROP_FAST; break;
+-    case ECHO_PROFILE_LITE: mask = ECHO_DROP | ECHO_DROP_LITE; break;
+-    default: return -1;
+-    }
+-    echo_predictor_set_mask(p, mask);
++    /* The hot loops are specialised for ECHO_DROP, so every predictor
++     * profile uses that same model set in this experimental build. */
++    (void)profile;
++    echo_predictor_set_mask(p, ECHO_DROP);
+     return 0;
+ }
+ 
+@@ -207,13 +203,8 @@
+     p->hist_len = 0;
+     p->hist_cap = 0;
+ 
+-    p->match_tab = calloc(ECHO_MATCH_SIZE, sizeof(uint32_t));
+-    p->match_tab2 = calloc(ECHO_MATCH_SIZE, sizeof(uint32_t));
+-    p->match_tab3 = calloc(ECHO_MATCH_SIZE, sizeof(uint32_t));
+-    p->match_tab4 = calloc(ECHO_MATCH_SIZE, sizeof(uint32_t));
+-    p->match_tab_s = calloc(ECHO_MATCH_SIZE, sizeof(uint32_t));
+-    if (!p->match_tab || !p->match_tab2 || !p->match_tab3 ||
+-        !p->match_tab4 || !p->match_tab_s) abort();
++    p->match_tab = calloc(ECHO_MATCH_SIZE, sizeof(EchoMatchEntry));
++    if (!p->match_tab) abort();
+     p->match_pos = 0; p->match_len = 0; p->match_valid = 0; p->match_agree = 0;
+     p->match_pos_s = 0; p->match_len_s = 0; p->match_valid_s = 0;
+     p->match_agree_s = 0;
+@@ -236,18 +227,14 @@
+     for (int k = 0; k < ECHO_NFLAT; k++) { free(p->ft[k].s); p->ft[k].s = NULL; }
+     free(p->hist);          p->hist = NULL;
+     free(p->match_tab);     p->match_tab = NULL;
+-    free(p->match_tab2);    p->match_tab2 = NULL;
+-    free(p->match_tab3);    p->match_tab3 = NULL;
+-    free(p->match_tab4);    p->match_tab4 = NULL;
+-    free(p->match_tab_s);   p->match_tab_s = NULL;
+     free(p->ind_tab);       p->ind_tab = NULL;
+     apm_free(&p->apm1);     p->apm1.t = NULL;
+     apm_free(&p->apm2);     p->apm2.t = NULL;
+ }
+ 
+ void echo_predictor_begin_byte(EchoPredictor *p) {
++    const uint32_t dm = ECHO_DROP;
+     EchoBitState *bs = &p->bs;
+-    uint32_t dm = p->drop_mask;
+     for (int k = 0; k < ECHO_NENTRY; k++) {
+         if (dm & (1u << k)) { bs->eptr[k] = NULL; continue; }
+         uint64_t h = p->ctx_h[k];
+@@ -263,8 +250,8 @@
+ }
+ 
+ uint16_t echo_predictor_predict(EchoPredictor *p, int j, uint8_t byte_so_far) {
++    const uint32_t dm = ECHO_DROP;
+     EchoBitState *bs = &p->bs;
+-    uint32_t dm = p->drop_mask;
+     bs->bitpos = j;
+ 
+     /* ---- Byte-context models: one cache line holds all 8 bit positions. */
+@@ -337,15 +324,21 @@
+     bs->p_mix12 = (uint16_t)pr;
+ 
+     /* ---- Two-stage APM chain. */
++#ifndef ECHO_NO_APM1
+     int c1 = ((p->prev[0] >> ECHO_APM1_SHIFT) << 3) | j;
+     int q = apm_pp(&p->apm1, c1, pr, &bs->a1_idx, &bs->a1_w);
+     bs->a1_ctx = c1;
+     pr = (pr + 3 * q) >> 2;
++#else
++    int q = pr;
++#endif
+ 
++#ifndef ECHO_NO_APM2
+     int c2 = (mstate << 3) | j;
+     q = apm_pp(&p->apm2, c2, pr, &bs->a2_idx, &bs->a2_w);
+     bs->a2_ctx = c2;
+     pr = (pr + 3 * q) >> 2;
++#endif
+ 
+     if (pr < 1) pr = 1;
+     if (pr > 4094) pr = 4094;
+@@ -354,8 +347,8 @@
+ }
+ 
+ void echo_predictor_update(EchoPredictor *p, int x) {
++    const uint32_t dm = ECHO_DROP;
+     EchoBitState *bs = &p->bs;
+-    uint32_t dm = p->drop_mask;
+     int j = bs->bitpos;
+ 
+     for (int k = 0; k < ECHO_NENTRY; k++) {
+@@ -401,8 +394,14 @@
+     if (p->w[mc][ECHO_NMODELS] > ECHO_WCLAMP) p->w[mc][ECHO_NMODELS] = ECHO_WCLAMP;
+     if (p->w[mc][ECHO_NMODELS] < -ECHO_WCLAMP) p->w[mc][ECHO_NMODELS] = -ECHO_WCLAMP;
+ 
++#ifndef ECHO_NO_APM
++#ifndef ECHO_NO_APM1
+     apm_update(&p->apm1, bs->a1_ctx, bs->a1_idx, bs->a1_w, x);
++#endif
++#ifndef ECHO_NO_APM2
+     apm_update(&p->apm2, bs->a2_ctx, bs->a2_idx, bs->a2_w, x);
++#endif
++#endif
+ }
+ 
+ void echo_predictor_push_byte(EchoPredictor *p, uint8_t b) {
+@@ -413,11 +412,7 @@
+         if (nc == p->hist_cap) {
+             memmove(p->hist, p->hist + ECHO_HIST_MAX / 2, ECHO_HIST_MAX / 2);
+             p->hist_len = ECHO_HIST_MAX / 2;
+-            memset(p->match_tab, 0, ECHO_MATCH_SIZE * sizeof(uint32_t));
+-            memset(p->match_tab2, 0, ECHO_MATCH_SIZE * sizeof(uint32_t));
+-            memset(p->match_tab3, 0, ECHO_MATCH_SIZE * sizeof(uint32_t));
+-            memset(p->match_tab4, 0, ECHO_MATCH_SIZE * sizeof(uint32_t));
+-            memset(p->match_tab_s, 0, ECHO_MATCH_SIZE * sizeof(uint32_t));
++            memset(p->match_tab, 0, ECHO_MATCH_SIZE * sizeof(EchoMatchEntry));
+             p->match_valid = 0;
+             p->match_valid_s = 0;
+         } else {
+@@ -515,14 +510,15 @@
+                             ((uint64_t)h[-4] << 24) | ((uint64_t)h[-3] << 16) |
+                             ((uint64_t)h[-2] << 8) | (uint64_t)h[-1]);
+         uint32_t slot = (uint32_t)(hk & (ECHO_MATCH_SIZE - 1));
+-        uint32_t c1 = p->match_tab[slot];
+-        uint32_t c2 = p->match_tab2[slot];
+-        uint32_t c3 = p->match_tab3[slot];
+-        uint32_t c4 = p->match_tab4[slot];
+-        p->match_tab4[slot] = c3;
+-        p->match_tab3[slot] = c2;
+-        p->match_tab2[slot] = c1;
+-        p->match_tab[slot] = (uint32_t)(p->hist_len + 1);
++        EchoMatchEntry *me = &p->match_tab[slot];
++        uint32_t c1 = me->p[0];
++        uint32_t c2 = me->p[1];
++        uint32_t c3 = me->p[2];
++        uint32_t c4 = me->p[3];
++        me->p[3] = c3;
++        me->p[2] = c2;
++        me->p[1] = c1;
++        me->p[0] = (uint32_t)(p->hist_len + 1);
+ 
+         if (!continued) {
+             uint32_t best_pos = 0, best_len = 0;
+@@ -547,8 +543,9 @@
+         uint64_t hk_s = hash1(((uint64_t)h[-4] << 24) | ((uint64_t)h[-3] << 16) |
+                               ((uint64_t)h[-2] << 8) | (uint64_t)h[-1]);
+         uint32_t slot_s = (uint32_t)(hk_s & (ECHO_MATCH_SIZE - 1));
+-        uint32_t stored_s = p->match_tab_s[slot_s];
+-        p->match_tab_s[slot_s] = (uint32_t)(p->hist_len + 1);
++        EchoMatchEntry *ms = &p->match_tab[slot_s];
++        uint32_t stored_s = ms->s;
++        ms->s = (uint32_t)(p->hist_len + 1);
+         if (!continued_s && stored_s != 0) {
+             uint32_t cand = stored_s - 1;
+             if (cand < p->hist_len) {
+@@ -740,11 +737,57 @@
+     return out;
+ }
+ 
++/* The encoder knows the whole input, so it can compute the contexts of a
++ * future byte and warm the corresponding cache lines.  The decoder cannot,
++ * but its timings are unchanged.  No predicted state is modified here. */
++#define ECHO_PREFETCH_DIST 4
++static inline void prefetch_ahead(EchoPredictor *p, const uint8_t *in,
++                                  size_t inlen, size_t i) {
++    size_t k = i + ECHO_PREFETCH_DIST;
++    if (k >= inlen) return;
++    const uint8_t *q = in + k;
++    uint8_t b0 = k >= 1 ? q[-1] : 0;
++    uint8_t b1 = k >= 2 ? q[-2] : 0;
++    uint8_t b2 = k >= 3 ? q[-3] : 0;
++    uint8_t b3 = k >= 4 ? q[-4] : 0;
++    uint8_t b4 = k >= 5 ? q[-5] : 0;
++    uint8_t b5 = k >= 6 ? q[-6] : 0;
++    uint32_t dm = ECHO_DROP;
++    if (!(dm & ECHO_M_O2))
++        __builtin_prefetch(&p->et[M_O2].e[hash1(((uint64_t)b1<<8)|b0) & p->et[M_O2].mask], 0, 1);
++    if (!(dm & ECHO_M_O3))
++        __builtin_prefetch(&p->et[M_O3].e[hash1(((uint64_t)b2<<16)|((uint64_t)b1<<8)|b0) & p->et[M_O3].mask], 0, 1);
++    if (!(dm & ECHO_M_O4))
++        __builtin_prefetch(&p->et[M_O4].e[hash1(((uint64_t)b3<<24)|((uint64_t)b2<<16)|((uint64_t)b1<<8)|b0) & p->et[M_O4].mask], 0, 1);
++    if (!(dm & ECHO_M_SPARSE))
++        __builtin_prefetch(&p->et[M_SPARSE].e[hash1(((uint64_t)b1<<32)|((uint64_t)b2<<24)|((uint64_t)b3<<16)|((uint64_t)b4<<8)|b5) & p->et[M_SPARSE].mask], 0, 1);
++    if (!(dm & ECHO_M_POS4))
++        __builtin_prefetch(&p->et[M_POS4].e[hash1((uint64_t)(k&3)<<32|((uint64_t)b3<<24)|((uint64_t)b2<<16)|((uint64_t)b1<<8)|b0) & p->et[M_POS4].mask], 0, 1);
++    if (!(dm & ECHO_M_WORD)) {
++        uint64_t wh = p->word_hash;
++        for (size_t t = i; t < k; t++) {
++            uint8_t c = in[t];
++            if ((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_')
++                wh = wh * 1099511628211ULL + c + 1;
++            else wh = 0;
++        }
++        __builtin_prefetch(&p->et[M_WORD].e[hash1(wh) & p->et[M_WORD].mask], 0, 1);
++    }
++    if (k >= 8) {
++        uint64_t mh = 0;
++        for (int t = 0; t < 8; t++) mh = (mh << 8) | q[-8 + t];
++        __builtin_prefetch(&p->match_tab[hash1(mh) & (ECHO_MATCH_SIZE - 1)], 0, 1);
++    }
++}
++
+ uint8_t *echo_encode(const uint8_t *in, size_t inlen, size_t *outlen,
+                      EchoPredictor *p) {
+     EchoEncoder e;
+     echo_enc_init(&e);
+-    for (size_t i = 0; i < inlen; i++) encode_byte(&e, p, in[i]);
++    for (size_t i = 0; i < inlen; i++) {
++        prefetch_ahead(p, in, inlen, i);
++        encode_byte(&e, p, in[i]);
++    }
+     echo_enc_flush(&e);
+     *outlen = e.bw.len;
+     uint8_t *out = e.bw.data;
+--- base/echo.h	2026-11-28 14:40:11.046309208 +0000
++++ echo.h	2026-11-28 15:40:31.919087979 +0000
+@@ -10,7 +10,9 @@
+ 
+ /* Byte-context models store all 8 bit-position counters for a context in
+  * one 32-byte entry, so a whole byte costs a single cache line. */
++#ifndef ECHO_NENTRY
+ #define ECHO_NENTRY 12
++#endif
+ /* Per-bit models (order 0/1, prefix, match) are tiny and stay in L1. */
+ #define ECHO_NFLAT 5
+ #define ECHO_NMODELS (ECHO_NENTRY + ECHO_NFLAT)
+@@ -24,7 +26,10 @@
+ #endif
+ 
+ #ifndef ECHO_DROP
+-#define ECHO_DROP 0u
++/* General profile: drop the six high-order byte models plus WORD/SPARSE/
++ * POS4.  They cost nine random cache-line touches per coded byte and
++ * together change size by at most +1.95% on the five test corpora. */
++#define ECHO_DROP 0x9f8u
+ #endif
+ #ifndef ECHO_HIBITS
+ #define ECHO_HIBITS 16
+@@ -58,7 +63,9 @@
+ #ifndef ECHO_MATCH_VMAX
+ #define ECHO_MATCH_VMAX 64
+ #endif
++#ifndef ECHO_MATCH_BITS
+ #define ECHO_MATCH_BITS 19
++#endif
+ #define ECHO_MATCH_SIZE (1u << ECHO_MATCH_BITS)
+ #define ECHO_HIST_MAX (1u << 26)   /* 64 MB history cap */
+ 
+@@ -141,6 +148,12 @@
+ } EchoApm;
+ 
+ typedef struct {
++    uint32_t p[4];      /* last four positions with this 8-byte hash */
++    uint32_t s;         /* last position with this 4-byte hash */
++    uint32_t pad[3];    /* pad to one 32-byte cache line */
++} EchoMatchEntry;
++
++typedef struct {
+     EchoEntry *eptr[ECHO_NENTRY];
+     size_t fidx[ECHO_NFLAT];
+     uint16_t p12[ECHO_NMODELS];
+@@ -163,16 +176,15 @@
+     /* LZ match models */
+     uint8_t *hist;
+     size_t hist_len, hist_cap;
+-    uint32_t *match_tab;
+-    uint32_t *match_tab2;
+-    uint32_t *match_tab3;
+-    uint32_t *match_tab4;
++    /* Packed match index: the four 8-byte-hash candidates and the single
++     * 4-byte-hash candidate share one 32-byte cache line instead of five
++     * separate 2 MB arrays.  Semantics are unchanged. */
++    EchoMatchEntry *match_tab;
+     uint32_t match_pos;
+     uint32_t match_len;
+     int match_valid;
+     int match_agree;
+ 
+-    uint32_t *match_tab_s;
+     uint32_t match_pos_s;
+     uint32_t match_len_s;
+     int match_valid_s;
+--- base/Makefile	2026-11-28 14:40:11.066147896 +0000
++++ Makefile	2026-11-28 15:35:07.130818047 +0000
+@@ -1,64 +1,45 @@
+ CC ?= gcc
+-CFLAGS := -O3 -march=native -std=c11 $(CFLAGS) -Wall -Wextra
++# Fast GENERAL profile configuration.  All variants are compile-time only.
++DEFINES := -DECHO_NO_APM2 -DECHO_WCLAMP=65536 \
++           -DECHO_HIBITS=14 -DECHO_HIBITS_HI=10 -DECHO_MATCH_BITS=15
++CFLAGS := -Ofast -march=native -std=c11 -Wall -Wextra $(DEFINES) $(CFLAGS)
+ LDFLAGS ?= -lm
++OPTFLAGS := -flto -funroll-loops -fno-plt
+ 
+-all: echo_base
++all: echo_fast
+ 
+-echo_base: echo.o cli.o proto.o session.o numeric.o
+-	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
++echo_fast: echo_fast.o cli.o proto.o session.o numeric.o
++	$(CC) $(CFLAGS) $(OPTFLAGS) -flto -o $@ $^ $(LDFLAGS)
+ 
+-echo.o: echo.c echo.h tables.h
+-	$(CC) $(CFLAGS) -c -o $@ echo.c
++echo_fast.o: echo.c echo.h tables.h
++	$(CC) $(CFLAGS) $(OPTFLAGS) -c -o $@ echo.c
+ 
+ proto.o: proto.c proto.h echo.h
+-	$(CC) $(CFLAGS) -c -o $@ proto.c
++	$(CC) $(CFLAGS) $(OPTFLAGS) -c -o $@ proto.c
+ 
+-session.o: session.c session.h proto.h echo.h numeric.h
+-	$(CC) $(CFLAGS) -c -o $@ session.c
++session.o: session.c session.h proto.h echo.h
++	$(CC) $(CFLAGS) $(OPTFLAGS) -c -o $@ session.c
+ 
+ numeric.o: numeric.c numeric.h echo.h
+-	$(CC) $(CFLAGS) -c -o $@ numeric.c
++	$(CC) $(CFLAGS) $(OPTFLAGS) -c -o $@ numeric.c
+ 
+ cli.o: cli.c echo.h proto.h session.h
+-	$(CC) $(CFLAGS) -c -o $@ cli.c
++	$(CC) $(CFLAGS) $(OPTFLAGS) -c -o $@ cli.c
+ 
+-tables:
+-	$(CC) -O2 -std=c11 -o /tmp/echo_dumptables tools/dumptables.c -lm
+-	/tmp/echo_dumptables > tables.h
++maskbench: maskbench.c echo.c echo.h tables.h
++	$(CC) $(CFLAGS) $(OPTFLAGS) -o $@ maskbench.c echo.c $(LDFLAGS)
+ 
+-codertest: codertest.c echo.c echo.h tables.h
+-	$(CC) $(CFLAGS) -o $@ codertest.c echo.c $(LDFLAGS)
++microbench: microbench.c echo.c echo.h tables.h
++	$(CC) $(CFLAGS) $(OPTFLAGS) -o $@ microbench.c echo.c $(LDFLAGS)
+ 
+-prototest: prototest.c proto.c proto.h echo.c echo.h tables.h
+-	$(CC) $(CFLAGS) -o $@ prototest.c proto.c echo.c $(LDFLAGS)
++loadbench: loadbench.c
++	$(CC) -O3 -march=native -std=c11 -o $@ $<
+ 
+-sessiontest: sessiontest.c session.c session.h proto.c proto.h echo.c echo.h numeric.c numeric.h tables.h
+-	$(CC) $(CFLAGS) -o $@ sessiontest.c session.c proto.c echo.c numeric.c $(LDFLAGS)
++chunkbench: chunkbench.c echo.c echo.h tables.h
++	$(CC) $(CFLAGS) $(OPTFLAGS) -o $@ chunkbench.c echo.c $(LDFLAGS)
+ 
+-socks_cli: socks_cli.c socks.c socks.h echo.c proto.c echo.h proto.h tables.h
+-	$(CC) $(CFLAGS) -o $@ socks_cli.c socks.c echo.c proto.c $(LDFLAGS)
+-
+-test: echo codertest prototest sessiontest
+-	./codertest
+-	./prototest
+-	./sessiontest
+-	python3 test.py
+-	python3 numeric_test.py
+-
+-socks-test: socks_cli
+-	python3 socks_test.py
+-
+-stress: echo
+-	python3 stress.py
+-	python3 stream_fuzz.py
+-
+-messages: echo
+-	python3 bench_messages.py
+-
+-numeric: echo
+-	python3 bench_numeric.py
++proto_estimator: proto_estimator.c
++	$(CC) -Ofast -o $@ $< -lm
+ 
+ clean:
+-	rm -f echo codertest prototest sessiontest socks_cli *.o *.enc *.out
+-
+-.PHONY: all clean test tables socks-test stress messages numeric
++	rm -f echo_fast maskbench microbench loadbench chunkbench proto_estimator *.o

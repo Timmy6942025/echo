@@ -1,0 +1,57 @@
+--- a/echo.c
++++ b/echo.c
+@@ -41,7 +41,7 @@
+ 
+ enum {
+     M_O2 = 0, M_O3, M_O4, M_O5, M_O6, M_O7, M_O8, M_O10, M_WORD, M_SPARSE,
+-    M_IND, M_POS4,
++    M_IND, M_POS4, M_RUN,
+     M_O0, M_O1, M_PREFIX, M_MATCH_A, M_MATCH_B
+ };
+ 
+@@ -217,11 +217,13 @@
+     p->match_agree_s = 0;
+ 
+     p->word_hash = 0;
++    p->run_zero = 0;
+     p->ind_tab = calloc(65536, 1);
+     if (!p->ind_tab) abort();
+     p->ind_pred = 0;
+ 
+-    apm_init(&p->apm1, 2048 >> ECHO_APM1_SHIFT);
++    /* APM1 context also carries the low bit of the absolute position. */
++    apm_init(&p->apm1, 4096 >> ECHO_APM1_SHIFT);
+     apm_init(&p->apm2, 64);
+ 
+     memset(&p->bs, 0, sizeof(p->bs));
+@@ -315,7 +317,9 @@
+     uint32_t ml = p->match_valid ? p->match_len : 0;
+     int mstate = ml >= 16 ? 3 : (ml >= 8 ? 2 : (ml > 0 ? 1 : 0));
+     bs->mstate = mstate;
+-    int mctx = (j << 2) | mstate;
++    uint8_t pv = p->prev[0];
++    int cls = pv == 0 ? 0 : (pv < 16 ? 1 : (pv < 128 ? 2 : 3));
++    int mctx = ((cls << 2) | (p->pos & 3)) << 5 | (j << 2) | mstate;
+     bs->mix_ctx = mctx;
+ 
+     int64_t acc = (int64_t)p->w[mctx][ECHO_NMODELS] * 256;   /* bias */
+@@ -334,7 +338,8 @@
+     bs->p_mix12 = (uint16_t)pr;
+ 
+     /* ---- Two-stage APM chain. */
+-    int c1 = ((p->prev[0] >> ECHO_APM1_SHIFT) << 3) | j;
++    int c1 = ((p->prev[0] >> ECHO_APM1_SHIFT) << 4) |
++             ((p->pos & 1) << 3) | j;
+     int q = apm_pp(&p->apm1, c1, pr, &bs->a1_idx, &bs->a1_w);
+     bs->a1_ctx = c1;
+     pr = (pr + 3 * q) >> 2;
+@@ -473,6 +478,9 @@
+                              ((uint64_t)p->prev[3] << 24) |
+                              ((uint64_t)p->prev[2] << 16) |
+                              ((uint64_t)p->prev[1] << 8) | p->prev[0]);
++    if (b == 0) { if (p->run_zero < 15) p->run_zero++; }
++    else p->run_zero = 0;
++    p->ctx_h[M_RUN] = hash1(p->run_zero);
+     p->ctx_h[M_WORD] = hash1(p->word_hash);
+     p->ctx_h[M_SPARSE] = hash1(((uint64_t)p->prev[1] << 32) |
+                                ((uint64_t)p->prev[2] << 24) |

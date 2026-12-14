@@ -1,0 +1,64 @@
+--- variants/v0_base/echo.h	2026-11-28 14:43:06.068323118 +0000
++++ variants/v10_h15_3m16/echo.h	2026-11-28 15:07:58.225916661 +0000
+@@ -53,12 +53,12 @@
+ #define ECHO_MATCH_MARGIN 0
+ #endif
+ #ifndef ECHO_MATCH_CANDS
+-#define ECHO_MATCH_CANDS 4
++#define ECHO_MATCH_CANDS 3
+ #endif
+ #ifndef ECHO_MATCH_VMAX
+ #define ECHO_MATCH_VMAX 64
+ #endif
+-#define ECHO_MATCH_BITS 19
++#define ECHO_MATCH_BITS 16
+ #define ECHO_MATCH_SIZE (1u << ECHO_MATCH_BITS)
+ #define ECHO_HIST_MAX (1u << 26)   /* 64 MB history cap */
+ 
+--- variants/v0_base/echo.c	2026-11-28 14:43:06.069592978 +0000
++++ variants/v10_h15_3m16/echo.c	2026-11-28 15:07:58.228803617 +0000
+@@ -210,10 +210,9 @@
+     p->match_tab = calloc(ECHO_MATCH_SIZE, sizeof(uint32_t));
+     p->match_tab2 = calloc(ECHO_MATCH_SIZE, sizeof(uint32_t));
+     p->match_tab3 = calloc(ECHO_MATCH_SIZE, sizeof(uint32_t));
+-    p->match_tab4 = calloc(ECHO_MATCH_SIZE, sizeof(uint32_t));
+     p->match_tab_s = calloc(ECHO_MATCH_SIZE, sizeof(uint32_t));
+     if (!p->match_tab || !p->match_tab2 || !p->match_tab3 ||
+-        !p->match_tab4 || !p->match_tab_s) abort();
++        !p->match_tab_s) abort();
+     p->match_pos = 0; p->match_len = 0; p->match_valid = 0; p->match_agree = 0;
+     p->match_pos_s = 0; p->match_len_s = 0; p->match_valid_s = 0;
+     p->match_agree_s = 0;
+@@ -238,7 +237,6 @@
+     free(p->match_tab);     p->match_tab = NULL;
+     free(p->match_tab2);    p->match_tab2 = NULL;
+     free(p->match_tab3);    p->match_tab3 = NULL;
+-    free(p->match_tab4);    p->match_tab4 = NULL;
+     free(p->match_tab_s);   p->match_tab_s = NULL;
+     free(p->ind_tab);       p->ind_tab = NULL;
+     apm_free(&p->apm1);     p->apm1.t = NULL;
+@@ -416,7 +414,6 @@
+             memset(p->match_tab, 0, ECHO_MATCH_SIZE * sizeof(uint32_t));
+             memset(p->match_tab2, 0, ECHO_MATCH_SIZE * sizeof(uint32_t));
+             memset(p->match_tab3, 0, ECHO_MATCH_SIZE * sizeof(uint32_t));
+-            memset(p->match_tab4, 0, ECHO_MATCH_SIZE * sizeof(uint32_t));
+             memset(p->match_tab_s, 0, ECHO_MATCH_SIZE * sizeof(uint32_t));
+             p->match_valid = 0;
+             p->match_valid_s = 0;
+@@ -518,15 +515,13 @@
+         uint32_t c1 = p->match_tab[slot];
+         uint32_t c2 = p->match_tab2[slot];
+         uint32_t c3 = p->match_tab3[slot];
+-        uint32_t c4 = p->match_tab4[slot];
+-        p->match_tab4[slot] = c3;
+         p->match_tab3[slot] = c2;
+         p->match_tab2[slot] = c1;
+         p->match_tab[slot] = (uint32_t)(p->hist_len + 1);
+ 
+         if (!continued) {
+             uint32_t best_pos = 0, best_len = 0;
+-            uint32_t cands[4] = { c1, c2, c3, c4 };
++            uint32_t cands[3] = { c1, c2, c3 };
+             for (int t = 0; t < ECHO_MATCH_CANDS; t++) {
+                 if (cands[t] == 0) continue;
+                 uint32_t cand = cands[t] - 1;

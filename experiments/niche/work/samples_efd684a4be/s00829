@@ -1,0 +1,1 @@
+/* Append STR to the argz vector in ARGZ & ARGZ_LEN.  */

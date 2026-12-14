@@ -1,0 +1,53 @@
+--- src/echo.c	2026-11-28 14:42:45.122184792 +0000
++++ src_imp/echo.c	2026-11-28 14:49:15.621836745 +0000
+@@ -245,6 +245,50 @@
+     apm_free(&p->apm2);     p->apm2.t = NULL;
+ }
+ 
++/* Experiment only: in-place equivalent of free()+init()+set_profile().
++ * All allocations are unchanged; every learned counter is restored to the
++ * exact value produced by calloc/ramp init. */
++void echo_predictor_soft_reset(EchoPredictor *p) {
++    uint32_t dm = p->drop_mask;
++    for (int k = 0; k < ECHO_NENTRY; k++)
++        memset(p->et[k].e, 0, ((size_t)p->et[k].mask + 1) * sizeof(EchoEntry));
++    for (int k = 0; k < ECHO_NFLAT; k++)
++        memset(p->ft[k].s, 0, ((size_t)p->ft[k].mask + 1) * sizeof(EchoSlot));
++    memset(p->w, 0, sizeof(p->w));
++    memset(p->prev, 0, sizeof(p->prev));
++    p->pos = 0;
++    p->hist8 = 0;
++    memset(p->ctx_h, 0, sizeof(p->ctx_h));
++    free(p->hist); p->hist = NULL; p->hist_len = 0; p->hist_cap = 0;
++    size_t mtsz = ECHO_MATCH_SIZE * sizeof(uint32_t);
++    memset(p->match_tab, 0, mtsz);
++    memset(p->match_tab2, 0, mtsz);
++    memset(p->match_tab3, 0, mtsz);
++    memset(p->match_tab4, 0, mtsz);
++    memset(p->match_tab_s, 0, mtsz);
++    p->match_pos = 0; p->match_len = 0; p->match_valid = 0; p->match_agree = 0;
++    p->match_pos_s = 0; p->match_len_s = 0; p->match_valid_s = 0;
++    p->match_agree_s = 0;
++    p->word_hash = 0;
++    memset(p->ind_tab, 0, 65536);
++    p->ind_pred = 0;
++    for (int c = 0; c < p->apm1.nctx; c++)
++        for (int i = 0; i < ECHO_APM_KNOTS; i++) {
++            int v = i * 128;
++            if (v > 4095) v = 4095;
++            p->apm1.t[c * ECHO_APM_KNOTS + i] = (uint16_t)v;
++        }
++    for (int c = 0; c < p->apm2.nctx; c++)
++        for (int i = 0; i < ECHO_APM_KNOTS; i++) {
++            int v = i * 128;
++            if (v > 4095) v = 4095;
++            p->apm2.t[c * ECHO_APM_KNOTS + i] = (uint16_t)v;
++        }
++    memset(&p->bs, 0, sizeof(p->bs));
++    p->stream_digest = 0xcbf29ce484222325ULL;
++    echo_predictor_set_mask(p, dm);
++}
++
+ void echo_predictor_begin_byte(EchoPredictor *p) {
+     EchoBitState *bs = &p->bs;
+     uint32_t dm = p->drop_mask;

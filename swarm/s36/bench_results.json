@@ -1,0 +1,746 @@
+{
+  "source.txt": {
+    "orig": 300000,
+    "sha256": "d2653236dc07a50c3f3e80643b377c5c8969ac0bdea2cbb35bcbb5a64833f65b",
+    "modes": {
+      "lz": {
+        "baseline": 78613,
+        "rows": [
+          {
+            "transform": "plane2",
+            "echo_size": 122527,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 122537,
+            "baseline": 78613,
+            "saved_vs_baseline": -43924,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane4",
+            "echo_size": 159447,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 159457,
+            "baseline": 78613,
+            "saved_vs_baseline": -80844,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane8",
+            "echo_size": 183944,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 183954,
+            "baseline": 78613,
+            "saved_vs_baseline": -105341,
+            "roundtrip_exact": true
+          }
+        ]
+      },
+      "byte": {
+        "baseline": 150126,
+        "rows": [
+          {
+            "transform": "plane2",
+            "echo_size": 190798,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 190808,
+            "baseline": 150126,
+            "saved_vs_baseline": -40682,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane4",
+            "echo_size": 226249,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 226259,
+            "baseline": 150126,
+            "saved_vs_baseline": -76133,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane8",
+            "echo_size": 246556,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 246566,
+            "baseline": 150126,
+            "saved_vs_baseline": -96440,
+            "roundtrip_exact": true
+          }
+        ]
+      }
+    }
+  },
+  "text.txt": {
+    "orig": 400000,
+    "sha256": "47e433b9afda4d4bf00cf0fde4c493e197ec9ae6cb8ae4914df037c5e017bf7e",
+    "modes": {
+      "lz": {
+        "baseline": 70727,
+        "rows": [
+          {
+            "transform": "plane2",
+            "echo_size": 112120,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 112130,
+            "baseline": 70727,
+            "saved_vs_baseline": -41403,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane4",
+            "echo_size": 143428,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 143438,
+            "baseline": 70727,
+            "saved_vs_baseline": -72711,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane8",
+            "echo_size": 165922,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 165932,
+            "baseline": 70727,
+            "saved_vs_baseline": -95205,
+            "roundtrip_exact": true
+          }
+        ]
+      },
+      "byte": {
+        "baseline": 196114,
+        "rows": [
+          {
+            "transform": "plane2",
+            "echo_size": 248864,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 248874,
+            "baseline": 196114,
+            "saved_vs_baseline": -52760,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane4",
+            "echo_size": 282790,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 282800,
+            "baseline": 196114,
+            "saved_vs_baseline": -86686,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane8",
+            "echo_size": 303729,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 303739,
+            "baseline": 196114,
+            "saved_vs_baseline": -107625,
+            "roundtrip_exact": true
+          }
+        ]
+      }
+    }
+  },
+  "binary.bin": {
+    "orig": 300000,
+    "sha256": "e25f73bcc111adb30d3199a18ba91a9d5e94ed1f6f058e6c61e50167121b7a19",
+    "modes": {
+      "lz": {
+        "baseline": 165796,
+        "rows": [
+          {
+            "transform": "plane2",
+            "echo_size": 174713,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 174723,
+            "baseline": 165796,
+            "saved_vs_baseline": -8927,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane4",
+            "echo_size": 182102,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 182112,
+            "baseline": 165796,
+            "saved_vs_baseline": -16316,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane8",
+            "echo_size": 205933,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 205943,
+            "baseline": 165796,
+            "saved_vs_baseline": -40147,
+            "roundtrip_exact": true
+          }
+        ]
+      },
+      "byte": {
+        "baseline": 235071,
+        "rows": [
+          {
+            "transform": "plane2",
+            "echo_size": 238788,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 238798,
+            "baseline": 235071,
+            "saved_vs_baseline": -3727,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane4",
+            "echo_size": 230610,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 230620,
+            "baseline": 235071,
+            "saved_vs_baseline": 4451,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane8",
+            "echo_size": 246801,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 246811,
+            "baseline": 235071,
+            "saved_vs_baseline": -11740,
+            "roundtrip_exact": true
+          }
+        ]
+      }
+    }
+  },
+  "csv.txt": {
+    "orig": 804026,
+    "sha256": "2d947d62299092672f1f8d3bc24421546f4f1ba0eb81edfae114081593a2523b",
+    "modes": {
+      "lz": {
+        "baseline": 323090,
+        "rows": [
+          {
+            "transform": "csv",
+            "echo_size": 294971,
+            "meta_size": 16,
+            "container_overhead": 9,
+            "archive_size": 294996,
+            "baseline": 323090,
+            "saved_vs_baseline": 28094,
+            "roundtrip_exact": false
+          },
+          {
+            "transform": "plane2",
+            "echo_size": 321615,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 321625,
+            "baseline": 323090,
+            "saved_vs_baseline": 1465,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane4",
+            "echo_size": 327444,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 327454,
+            "baseline": 323090,
+            "saved_vs_baseline": -4364,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane8",
+            "echo_size": 342009,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 342019,
+            "baseline": 323090,
+            "saved_vs_baseline": -18929,
+            "roundtrip_exact": true
+          }
+        ]
+      },
+      "byte": {
+        "baseline": 294342,
+        "rows": [
+          {
+            "transform": "csv",
+            "echo_size": 291918,
+            "meta_size": 16,
+            "container_overhead": 9,
+            "archive_size": 291943,
+            "baseline": 294342,
+            "saved_vs_baseline": 2399,
+            "roundtrip_exact": false
+          },
+          {
+            "transform": "plane2",
+            "echo_size": 292509,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 292519,
+            "baseline": 294342,
+            "saved_vs_baseline": 1823,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane4",
+            "echo_size": 305734,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 305744,
+            "baseline": 294342,
+            "saved_vs_baseline": -11402,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane8",
+            "echo_size": 332488,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 332498,
+            "baseline": 294342,
+            "saved_vs_baseline": -38156,
+            "roundtrip_exact": true
+          }
+        ]
+      }
+    }
+  },
+  "english.txt": {
+    "orig": 103506,
+    "sha256": "e3564d4f7f1926fe471a64e89aab74f27190d6579e626f0f8b65738bedc0071a",
+    "modes": {
+      "lz": {
+        "baseline": 78120,
+        "rows": [
+          {
+            "transform": "plane2",
+            "echo_size": 86306,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 86316,
+            "baseline": 78120,
+            "saved_vs_baseline": -8196,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane4",
+            "echo_size": 88721,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 88731,
+            "baseline": 78120,
+            "saved_vs_baseline": -10611,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane8",
+            "echo_size": 89691,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 89701,
+            "baseline": 78120,
+            "saved_vs_baseline": -11581,
+            "roundtrip_exact": true
+          }
+        ]
+      },
+      "byte": {
+        "baseline": 89396,
+        "rows": [
+          {
+            "transform": "plane2",
+            "echo_size": 96225,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 96235,
+            "baseline": 89396,
+            "saved_vs_baseline": -6839,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane4",
+            "echo_size": 99467,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 99477,
+            "baseline": 89396,
+            "saved_vs_baseline": -10081,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane8",
+            "echo_size": 100623,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 100633,
+            "baseline": 89396,
+            "saved_vs_baseline": -11237,
+            "roundtrip_exact": true
+          }
+        ]
+      }
+    }
+  },
+  "json.txt": {
+    "orig": 386700,
+    "sha256": "879f7460400e7499d09c4f877dfecce5349874e0e9db53e001abd75b9cc60800",
+    "modes": {
+      "lz": {
+        "baseline": 64145,
+        "rows": [
+          {
+            "transform": "plane2",
+            "echo_size": 71954,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 71964,
+            "baseline": 64145,
+            "saved_vs_baseline": -7819,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane4",
+            "echo_size": 80682,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 80692,
+            "baseline": 64145,
+            "saved_vs_baseline": -16547,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane8",
+            "echo_size": 110885,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 110895,
+            "baseline": 64145,
+            "saved_vs_baseline": -46750,
+            "roundtrip_exact": true
+          }
+        ]
+      },
+      "byte": {
+        "baseline": 90534,
+        "rows": [
+          {
+            "transform": "plane2",
+            "echo_size": 87292,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 87302,
+            "baseline": 90534,
+            "saved_vs_baseline": 3232,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane4",
+            "echo_size": 93806,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 93816,
+            "baseline": 90534,
+            "saved_vs_baseline": -3282,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane8",
+            "echo_size": 101751,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 101761,
+            "baseline": 90534,
+            "saved_vs_baseline": -11227,
+            "roundtrip_exact": true
+          }
+        ]
+      }
+    }
+  },
+  "logs.txt": {
+    "orig": 701136,
+    "sha256": "3b600042d469804f27328787c6a46d2d2e9b280ed929a5d16eb461f4676e0586",
+    "modes": {
+      "lz": {
+        "baseline": 158069,
+        "rows": [
+          {
+            "transform": "plane2",
+            "echo_size": 191641,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 191651,
+            "baseline": 158069,
+            "saved_vs_baseline": -33582,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane4",
+            "echo_size": 272745,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 272755,
+            "baseline": 158069,
+            "saved_vs_baseline": -114686,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane8",
+            "echo_size": 339417,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 339427,
+            "baseline": 158069,
+            "saved_vs_baseline": -181358,
+            "roundtrip_exact": true
+          }
+        ]
+      },
+      "byte": {
+        "baseline": 204530,
+        "rows": [
+          {
+            "transform": "plane2",
+            "echo_size": 218204,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 218214,
+            "baseline": 204530,
+            "saved_vs_baseline": -13684,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane4",
+            "echo_size": 234464,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 234474,
+            "baseline": 204530,
+            "saved_vs_baseline": -29944,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane8",
+            "echo_size": 258381,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 258391,
+            "baseline": 204530,
+            "saved_vs_baseline": -53861,
+            "roundtrip_exact": true
+          }
+        ]
+      }
+    }
+  },
+  "numeric.bin": {
+    "orig": 1068890,
+    "sha256": "00be05c5617217908b4a0e559b577e0c6c762572c44f92337fa0cf8cd21f749e",
+    "modes": {
+      "lz": {
+        "baseline": 236102,
+        "rows": [
+          {
+            "transform": "csv",
+            "echo_size": 285005,
+            "meta_size": 16,
+            "container_overhead": 9,
+            "archive_size": 285030,
+            "baseline": 236102,
+            "saved_vs_baseline": -48928,
+            "roundtrip_exact": false
+          },
+          {
+            "transform": "plane2",
+            "echo_size": 197616,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 197626,
+            "baseline": 236102,
+            "saved_vs_baseline": 38476,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane4",
+            "echo_size": 222231,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 222241,
+            "baseline": 236102,
+            "saved_vs_baseline": 13861,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane8",
+            "echo_size": 255687,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 255697,
+            "baseline": 236102,
+            "saved_vs_baseline": -19595,
+            "roundtrip_exact": true
+          }
+        ]
+      },
+      "byte": {
+        "baseline": 381051,
+        "rows": [
+          {
+            "transform": "csv",
+            "echo_size": 361668,
+            "meta_size": 16,
+            "container_overhead": 9,
+            "archive_size": 361693,
+            "baseline": 381051,
+            "saved_vs_baseline": 19358,
+            "roundtrip_exact": false
+          },
+          {
+            "transform": "plane2",
+            "echo_size": 410806,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 410816,
+            "baseline": 381051,
+            "saved_vs_baseline": -29765,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane4",
+            "echo_size": 412622,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 412632,
+            "baseline": 381051,
+            "saved_vs_baseline": -31581,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane8",
+            "echo_size": 426539,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 426549,
+            "baseline": 381051,
+            "saved_vs_baseline": -45498,
+            "roundtrip_exact": true
+          }
+        ]
+      }
+    }
+  },
+  "telemetry.txt": {
+    "orig": 177500,
+    "sha256": "720252bb22e484b56ed4487a16e08e2371c0334e8033d5e642c59189c1441314",
+    "modes": {
+      "lz": {
+        "baseline": 32025,
+        "rows": [
+          {
+            "transform": "csv",
+            "echo_size": 24835,
+            "meta_size": 16,
+            "container_overhead": 9,
+            "archive_size": 24860,
+            "baseline": 32025,
+            "saved_vs_baseline": 7165,
+            "roundtrip_exact": false
+          },
+          {
+            "transform": "plane2",
+            "echo_size": 32553,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 32563,
+            "baseline": 32025,
+            "saved_vs_baseline": -538,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane4",
+            "echo_size": 34546,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 34556,
+            "baseline": 32025,
+            "saved_vs_baseline": -2531,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane8",
+            "echo_size": 35400,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 35410,
+            "baseline": 32025,
+            "saved_vs_baseline": -3385,
+            "roundtrip_exact": true
+          }
+        ]
+      },
+      "byte": {
+        "baseline": 31708,
+        "rows": [
+          {
+            "transform": "csv",
+            "echo_size": 31294,
+            "meta_size": 16,
+            "container_overhead": 9,
+            "archive_size": 31319,
+            "baseline": 31708,
+            "saved_vs_baseline": 389,
+            "roundtrip_exact": false
+          },
+          {
+            "transform": "plane2",
+            "echo_size": 33051,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 33061,
+            "baseline": 31708,
+            "saved_vs_baseline": -1353,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane4",
+            "echo_size": 34340,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 34350,
+            "baseline": 31708,
+            "saved_vs_baseline": -2642,
+            "roundtrip_exact": true
+          },
+          {
+            "transform": "plane8",
+            "echo_size": 38130,
+            "meta_size": 1,
+            "container_overhead": 9,
+            "archive_size": 38140,
+            "baseline": 31708,
+            "saved_vs_baseline": -6432,
+            "roundtrip_exact": true
+          }
+        ]
+      }
+    }
+  }
+}

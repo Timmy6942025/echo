@@ -1,0 +1,11 @@
+# profile=lz hb=11 c=4 m=5 lazy=2 reps=8 ins=4 hb8=8 of=2 reps=7
+telemetry.txt          raw=  177500 clen=   32017 ratio=0.18038 ms=  34.857 mbps=   5.092 OK
+tele2.txt              raw=  373835 clen=   96764 ratio=0.25884 ms=  37.374 mbps=  10.003 OK
+logs.txt               raw=  701136 clen=  158061 ratio=0.22544 ms=  73.354 mbps=   9.558 OK
+json.txt               raw=  386700 clen=   64137 ratio=0.16586 ms=  60.146 mbps=   6.429 OK
+csv.txt                raw=  804026 clen=  323082 ratio=0.40183 ms=  87.878 mbps=   9.149 OK
+text.txt               raw=  400000 clen=   70719 ratio=0.17680 ms=  15.739 mbps=  25.414 OK
+source.txt             raw=  300000 clen=   78605 ratio=0.26202 ms=  37.040 mbps=   8.099 OK
+english.txt            raw=  103506 clen=   78112 ratio=0.75466 ms=  22.788 mbps=   4.542 OK
+binary.bin             raw=  300000 clen=  165788 ratio=0.55263 ms=  26.187 mbps=  11.456 OK
+random.bin             raw=  200000 clen=  200582 ratio=1.00291 ms=  24.375 mbps=   8.205 OK

@@ -1,0 +1,61 @@
+### BASE: hb=11 c=4 m=5 lazy=2 r=8 ins=4 hbytes=8 ofexact=2
+base                                       /home/timmy/echo/tele2.txt   373835 ->    96764  enc    16.49 MB/s ( 22.674 ms)  dec   118.43 MB/s  OK
+### ofExact
+ofexact=0                                  /home/timmy/echo/tele2.txt   373835 ->    96426  enc    16.73 MB/s ( 22.342 ms)  dec   119.80 MB/s  OK
+ofexact=1                                  /home/timmy/echo/tele2.txt   373835 ->    97006  enc    16.14 MB/s ( 23.163 ms)  dec   112.39 MB/s  OK
+ofexact=2                                  /home/timmy/echo/tele2.txt   373835 ->    96764  enc    15.95 MB/s ( 23.431 ms)  dec   111.80 MB/s  OK
+ofexact=3                                  /home/timmy/echo/tele2.txt   373835 ->    96413  enc    16.00 MB/s ( 23.369 ms)  dec    92.53 MB/s  OK
+### nearRep
+nearrep=0                                  /home/timmy/echo/tele2.txt   373835 ->    96764  enc    16.21 MB/s ( 23.062 ms)  dec   106.90 MB/s  OK
+nearrep=1                                  /home/timmy/echo/tele2.txt   373835 ->    96893  enc    15.71 MB/s ( 23.789 ms)  dec   120.62 MB/s  OK
+### litCtx
+ctx=0                                      params hb=11 c=4 m=5 lazy=2 r=8 ctx=0 ins=4 hbytes=8 mm=2048 ofexact=2 iters=1
+ctx=1                                      /home/timmy/echo/tele2.txt   373835 ->    96764  enc    16.00 MB/s ( 23.369 ms)  dec   104.96 MB/s  OK
+### hashBits
+hb=9                                       /home/timmy/echo/tele2.txt   373835 ->   102321  enc    17.85 MB/s ( 20.945 ms)  dec   114.01 MB/s  OK
+hb=10                                      /home/timmy/echo/tele2.txt   373835 ->    98842  enc    17.59 MB/s ( 21.248 ms)  dec   117.84 MB/s  OK
+hb=11                                      /home/timmy/echo/tele2.txt   373835 ->    96764  enc    15.71 MB/s ( 23.791 ms)  dec   110.08 MB/s  OK
+hb=12                                      /home/timmy/echo/tele2.txt   373835 ->    96008  enc    13.35 MB/s ( 28.011 ms)  dec   111.93 MB/s  OK
+hb=13                                      /home/timmy/echo/tele2.txt   373835 ->    95469  enc    10.29 MB/s ( 36.347 ms)  dec    96.50 MB/s  OK
+hb=14                                      /home/timmy/echo/tele2.txt   373835 ->    95157  enc     8.96 MB/s ( 41.746 ms)  dec   102.60 MB/s  OK
+### candidates
+c=2                                        /home/timmy/echo/tele2.txt   373835 ->    99161  enc    19.11 MB/s ( 19.560 ms)  dec   120.72 MB/s  OK
+c=3                                        /home/timmy/echo/tele2.txt   373835 ->    97843  enc    17.69 MB/s ( 21.136 ms)  dec   108.51 MB/s  OK
+c=4                                        /home/timmy/echo/tele2.txt   373835 ->    96764  enc    15.77 MB/s ( 23.699 ms)  dec   118.74 MB/s  OK
+c=6                                        /home/timmy/echo/tele2.txt   373835 ->    96053  enc    12.04 MB/s ( 31.059 ms)  dec   117.52 MB/s  OK
+c=8                                        /home/timmy/echo/tele2.txt   373835 ->    95415  enc    10.02 MB/s ( 37.305 ms)  dec   109.53 MB/s  OK
+### minMatch
+m=3                                        /home/timmy/echo/tele2.txt   373835 ->    97193  enc    15.60 MB/s ( 23.959 ms)  dec   109.25 MB/s  OK
+m=4                                        /home/timmy/echo/tele2.txt   373835 ->    97193  enc    15.65 MB/s ( 23.891 ms)  dec   108.20 MB/s  OK
+m=5                                        /home/timmy/echo/tele2.txt   373835 ->    96764  enc    16.03 MB/s ( 23.318 ms)  dec   116.50 MB/s  OK
+m=6                                        /home/timmy/echo/tele2.txt   373835 ->    97274  enc    16.04 MB/s ( 23.304 ms)  dec   112.24 MB/s  OK
+m=7                                        /home/timmy/echo/tele2.txt   373835 ->    98116  enc    16.04 MB/s ( 23.302 ms)  dec   120.91 MB/s  OK
+m=8                                        /home/timmy/echo/tele2.txt   373835 ->    98229  enc    15.80 MB/s ( 23.667 ms)  dec   114.60 MB/s  OK
+### lazy
+lazy=0                                     /home/timmy/echo/tele2.txt   373835 ->    97849  enc    21.53 MB/s ( 17.364 ms)  dec   114.32 MB/s  OK
+lazy=1                                     /home/timmy/echo/tele2.txt   373835 ->    97909  enc    16.06 MB/s ( 23.282 ms)  dec   116.09 MB/s  OK
+lazy=2                                     /home/timmy/echo/tele2.txt   373835 ->    96764  enc    16.39 MB/s ( 22.812 ms)  dec   113.32 MB/s  OK
+lazy=3                                     /home/timmy/echo/tele2.txt   373835 ->    98287  enc    19.55 MB/s ( 19.119 ms)  dec   102.78 MB/s  OK
+### reps
+r=2                                        /home/timmy/echo/tele2.txt   373835 ->    97172  enc    18.35 MB/s ( 20.372 ms)  dec   114.04 MB/s  OK
+r=4                                        /home/timmy/echo/tele2.txt   373835 ->    96902  enc    17.59 MB/s ( 21.256 ms)  dec   119.03 MB/s  OK
+r=8                                        /home/timmy/echo/tele2.txt   373835 ->    96764  enc    16.31 MB/s ( 22.919 ms)  dec   112.87 MB/s  OK
+r=12                                       /home/timmy/echo/tele2.txt   373835 ->    96698  enc    14.59 MB/s ( 25.630 ms)  dec   120.83 MB/s  OK
+r=16                                       /home/timmy/echo/tele2.txt   373835 ->    96700  enc    12.98 MB/s ( 28.795 ms)  dec   117.14 MB/s  OK
+### insLimit
+ins=0                                      /home/timmy/echo/tele2.txt   373835 ->   101106  enc    16.14 MB/s ( 23.156 ms)  dec   107.43 MB/s  OK
+ins=2                                      /home/timmy/echo/tele2.txt   373835 ->    98537  enc    15.55 MB/s ( 24.043 ms)  dec   107.18 MB/s  OK
+ins=4                                      /home/timmy/echo/tele2.txt   373835 ->    96764  enc    16.33 MB/s ( 22.889 ms)  dec   111.43 MB/s  OK
+ins=8                                      /home/timmy/echo/tele2.txt   373835 ->    98037  enc    15.92 MB/s ( 23.482 ms)  dec   114.39 MB/s  OK
+ins=16                                     /home/timmy/echo/tele2.txt   373835 ->    98344  enc    14.95 MB/s ( 25.007 ms)  dec   107.33 MB/s  OK
+ins=32                                     /home/timmy/echo/tele2.txt   373835 ->    98443  enc    14.60 MB/s ( 25.605 ms)  dec   120.39 MB/s  OK
+### hashBytes
+hbytes=4                                   /home/timmy/echo/tele2.txt   373835 ->    97691  enc    15.27 MB/s ( 24.478 ms)  dec   100.91 MB/s  OK
+hbytes=8                                   /home/timmy/echo/tele2.txt   373835 ->    96764  enc    16.41 MB/s ( 22.776 ms)  dec   122.45 MB/s  OK
+### maxMatch
+mm=256                                     /home/timmy/echo/tele2.txt   373835 ->    96764  enc    15.70 MB/s ( 23.818 ms)  dec   122.38 MB/s  OK
+mm=512                                     /home/timmy/echo/tele2.txt   373835 ->    96764  enc    15.94 MB/s ( 23.452 ms)  dec   122.69 MB/s  OK
+mm=1024                                    /home/timmy/echo/tele2.txt   373835 ->    96764  enc    15.31 MB/s ( 24.419 ms)  dec   120.11 MB/s  OK
+mm=2048                                    /home/timmy/echo/tele2.txt   373835 ->    96764  enc    16.24 MB/s ( 23.017 ms)  dec   116.69 MB/s  OK
+mm=4096                                    /home/timmy/echo/tele2.txt   373835 ->    96764  enc    15.38 MB/s ( 24.312 ms)  dec   116.61 MB/s  OK
+mm=8192                                    /home/timmy/echo/tele2.txt   373835 ->    96764  enc    15.97 MB/s ( 23.415 ms)  dec   120.58 MB/s  OK

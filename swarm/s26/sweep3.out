@@ -1,0 +1,67 @@
+##### hz_o0 #####
+--- cfg0: default
+telemetry.txt    n=177500  enc=35311    cfg=0 | enc 14.02/14.39 MB/s  dec 97.73/100.79 MB/s | rt=1
+text.txt         n=400000  enc=52838    cfg=0 | enc 22.69/26.85 MB/s  dec 124.22/126.54 MB/s | rt=1
+binary.bin       n=300000  enc=145074   cfg=0 | enc 5.57/6.31 MB/s  dec 27.71/28.76 MB/s | rt=1
+--- cfg1: hb=11,c=4,m=5,lazy=2,r=8,ins=4,hb8=8,of=2
+telemetry.txt    n=177500  enc=32100    cfg=0 | enc 16.83/17.60 MB/s  dec 101.24/102.10 MB/s | rt=1
+text.txt         n=400000  enc=69837    cfg=0 | enc 25.24/25.85 MB/s  dec 64.68/64.93 MB/s | rt=1
+binary.bin       n=300000  enc=163485   cfg=0 | enc 10.11/10.19 MB/s  dec 20.49/20.57 MB/s | rt=1
+--- cfg2: hb=12,c=4,m=4,lazy=1,r=4,ins=8,hb8=4,of=0
+telemetry.txt    n=177500  enc=34826    cfg=0 | enc 19.83/20.68 MB/s  dec 111.86/116.16 MB/s | rt=1
+text.txt         n=400000  enc=53613    cfg=0 | enc 30.47/31.16 MB/s  dec 111.51/112.01 MB/s | rt=1
+binary.bin       n=300000  enc=146958   cfg=0 | enc 9.09/9.57 MB/s  dec 26.29/26.34 MB/s | rt=1
+--- cfg3: hb=13,c=3,m=4,lazy=1,r=4,ins=16,hb8=4,of=0
+telemetry.txt    n=177500  enc=34636    cfg=0 | enc 14.87/15.64 MB/s  dec 101.40/103.52 MB/s | rt=1
+text.txt         n=400000  enc=52959    cfg=0 | enc 30.86/32.98 MB/s  dec 120.07/122.41 MB/s | rt=1
+binary.bin       n=300000  enc=145898   cfg=0 | enc 9.68/9.71 MB/s  dec 27.11/27.20 MB/s | rt=1
+--- cfg4: hb=14,c=2,m=3,lazy=1,r=4,ins=16,hb8=4,of=0
+telemetry.txt    n=177500  enc=35419    cfg=0 | enc 18.99/20.71 MB/s  dec 116.21/117.10 MB/s | rt=1
+text.txt         n=400000  enc=53366    cfg=0 | enc 29.86/31.98 MB/s  dec 105.98/119.67 MB/s | rt=1
+binary.bin       n=300000  enc=145863   cfg=0 | enc 9.35/9.69 MB/s  dec 27.96/28.23 MB/s | rt=1
+--- cfg5: hb=12,c=4,m=4,lazy=2,r=8,ins=8,hb8=4,of=0
+telemetry.txt    n=177500  enc=33783    cfg=0 | enc 14.66/15.03 MB/s  dec 97.85/99.70 MB/s | rt=1
+text.txt         n=400000  enc=53493    cfg=0 | enc 27.27/29.87 MB/s  dec 109.49/118.02 MB/s | rt=1
+binary.bin       n=300000  enc=146587   cfg=0 | enc 9.35/9.73 MB/s  dec 26.80/27.06 MB/s | rt=1
+--- cfg6: hb=11,c=4,m=4,lazy=1,r=8,ins=4,hb8=4,of=0
+telemetry.txt    n=177500  enc=34351    cfg=0 | enc 19.15/19.46 MB/s  dec 110.04/112.77 MB/s | rt=1
+text.txt         n=400000  enc=62392    cfg=0 | enc 28.26/28.96 MB/s  dec 92.75/93.81 MB/s | rt=1
+binary.bin       n=300000  enc=149835   cfg=0 | enc 10.63/10.89 MB/s  dec 25.26/25.31 MB/s | rt=1
+--- cfg7: hb=12,c=4,m=3,lazy=1,r=4,ins=8,hb8=4,of=2
+telemetry.txt    n=177500  enc=33792    cfg=0 | enc 19.46/20.07 MB/s  dec 111.24/112.81 MB/s | rt=1
+text.txt         n=400000  enc=53836    cfg=0 | enc 29.65/31.94 MB/s  dec 113.45/117.17 MB/s | rt=1
+binary.bin       n=300000  enc=147163   cfg=0 | enc 9.87/10.34 MB/s  dec 26.37/26.73 MB/s | rt=1
+##### hz_o1 #####
+--- cfg0: default
+telemetry.txt    n=177500  enc=35771    cfg=0 | enc 16.69/18.11 MB/s  dec 109.97/115.23 MB/s | rt=1
+text.txt         n=400000  enc=53797    cfg=0 | enc 27.03/28.66 MB/s  dec 113.35/115.62 MB/s | rt=1
+binary.bin       n=300000  enc=141739   cfg=0 | enc 5.86/6.22 MB/s  dec 21.38/23.08 MB/s | rt=1
+--- cfg1: hb=11,c=4,m=5,lazy=2,r=8,ins=4,hb8=8,of=2
+telemetry.txt    n=177500  enc=32881    cfg=0 | enc 17.34/17.84 MB/s  dec 98.29/99.89 MB/s | rt=1
+text.txt         n=400000  enc=66425    cfg=0 | enc 24.73/25.03 MB/s  dec 54.61/56.42 MB/s | rt=1
+binary.bin       n=300000  enc=146466   cfg=0 | enc 8.90/9.06 MB/s  dec 14.27/14.69 MB/s | rt=1
+--- cfg2: hb=12,c=4,m=4,lazy=1,r=4,ins=8,hb8=4,of=0
+telemetry.txt    n=177500  enc=35340    cfg=0 | enc 18.66/19.62 MB/s  dec 107.04/112.43 MB/s | rt=1
+text.txt         n=400000  enc=54632    cfg=0 | enc 29.84/30.97 MB/s  dec 102.56/108.35 MB/s | rt=1
+binary.bin       n=300000  enc=141730   cfg=0 | enc 9.29/9.36 MB/s  dec 19.17/19.87 MB/s | rt=1
+--- cfg3: hb=13,c=3,m=4,lazy=1,r=4,ins=16,hb8=4,of=0
+telemetry.txt    n=177500  enc=35105    cfg=0 | enc 18.75/19.77 MB/s  dec 116.21/116.85 MB/s | rt=1
+text.txt         n=400000  enc=54001    cfg=0 | enc 30.27/32.00 MB/s  dec 109.44/111.77 MB/s | rt=1
+binary.bin       n=300000  enc=141424   cfg=0 | enc 7.90/8.23 MB/s  dec 20.03/20.41 MB/s | rt=1
+--- cfg4: hb=14,c=2,m=3,lazy=1,r=4,ins=16,hb8=4,of=0
+telemetry.txt    n=177500  enc=35891    cfg=0 | enc 18.58/19.49 MB/s  dec 108.79/112.26 MB/s | rt=1
+text.txt         n=400000  enc=54321    cfg=0 | enc 26.99/31.38 MB/s  dec 106.15/113.73 MB/s | rt=1
+binary.bin       n=300000  enc=141833   cfg=0 | enc 7.63/7.77 MB/s  dec 19.43/20.62 MB/s | rt=1
+--- cfg5: hb=12,c=4,m=4,lazy=2,r=8,ins=8,hb8=4,of=0
+telemetry.txt    n=177500  enc=34416    cfg=0 | enc 16.46/17.09 MB/s  dec 105.74/106.66 MB/s | rt=1
+text.txt         n=400000  enc=54537    cfg=0 | enc 27.77/29.13 MB/s  dec 101.60/103.46 MB/s | rt=1
+binary.bin       n=300000  enc=141426   cfg=0 | enc 8.87/9.19 MB/s  dec 19.76/20.15 MB/s | rt=1
+--- cfg6: hb=11,c=4,m=4,lazy=1,r=8,ins=4,hb8=4,of=0
+telemetry.txt    n=177500  enc=34911    cfg=0 | enc 19.46/20.42 MB/s  dec 104.83/107.77 MB/s | rt=1
+text.txt         n=400000  enc=63161    cfg=0 | enc 28.77/29.63 MB/s  dec 83.98/90.72 MB/s | rt=1
+binary.bin       n=300000  enc=143068   cfg=0 | enc 9.94/10.18 MB/s  dec 19.87/20.22 MB/s | rt=1
+--- cfg7: hb=12,c=4,m=3,lazy=1,r=4,ins=8,hb8=4,of=2
+telemetry.txt    n=177500  enc=34306    cfg=0 | enc 18.26/19.13 MB/s  dec 108.35/110.81 MB/s | rt=1
+text.txt         n=400000  enc=54857    cfg=0 | enc 28.97/30.70 MB/s  dec 98.82/104.67 MB/s | rt=1
+binary.bin       n=300000  enc=141936   cfg=0 | enc 9.46/9.93 MB/s  dec 20.25/20.77 MB/s | rt=1
+SWEEP3_DONE

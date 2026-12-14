@@ -1,0 +1,11 @@
+--- byte-exact compressed-output comparison (lzs) ---
+IDENTICAL  telemetry.txt.lzs
+IDENTICAL  tele2.txt.lzs
+IDENTICAL  logs.txt.lzs
+IDENTICAL  json.txt.lzs
+IDENTICAL  csv.txt.lzs
+IDENTICAL  text.txt.lzs
+IDENTICAL  source.txt.lzs
+IDENTICAL  english.txt.lzs
+IDENTICAL  binary.bin.lzs
+IDENTICAL  random.bin.lzs

@@ -1,0 +1,41 @@
+eson build system. Meson is likely available as a
+package from your Linux distribution, but if not please refer to the [Meson
+project](https://mesonbuild.com/Quick-guide.html) for installation instructions. Once you have Meson installed you'll
+probably want to install [libmbim](https://gitlab.freedesktop.org/mobile-broadband/libmbim) and [libqmi](https://gitlab.freedesktop.org/mobile-broadband/libqmi) which most modems require.
+
+After dependencies are installed you can build ModemManager with:
+
+    $ meson setup build --prefix=/usr --buildtype=release
+    $ ninja -C build
+
+And after a successful build, install with:
+
+    $ sudo ninja -C build install
+
+## Using
+
+ModemManager is a system daemon and is not meant to be used directly from
+the command line. However, since it provides a DBus API, it is possible to use
+'dbus-send' commands or the new 'mmcli' command line interface to control it
+from the terminal. The devices are queried from udev and automatically updated
+based on hardware events, although a manual re-scan can also be requested to
+look for RS232 modems.
+
+## Implementation
+
+ModemManager is a DBus system bus activated service (meaning it's started
+automatically when a request arrives). It is written in C, using glib and gio.
+Several GInterfaces specify different features that the modems support,
+including the generic MMIfaceModem3gpp and MMIfaceModemCdma which provide basic
+operations for 3GPP (GSM, UMTS, LTE) or CDMA (CDMA1x, EV-DO) modems. If a given
+feature is not available in the modem, the specific interface will not be
+exported in DBus.
+
+## Plugins
+
+Plugins are loaded on startup, and must implement the MMPlugin interface. It
+consists of a couple of methods which tell the daemon whether the plugin
+supports a port and to create custom MMBroadbandModem implementations. It most
+likely makes sense to derive custom modem implementations from one of the
+generic classes and just add (or override) operations which are not standard.
+There are multiple fully working plugins in the plugins/ directory that can be

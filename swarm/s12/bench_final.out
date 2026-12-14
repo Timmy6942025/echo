@@ -1,0 +1,19 @@
+corpus               raw      echo   ratio profile    echo CPU  zstd CPU    echo B    zstd B RT
+-----------------------------------------------------------------------------------------------
+telemetry.txt     177500     32025   0.180 lz          0.02131   0.01142     32025     32447 OK
+tele2.txt         373835     96772   0.259 autofast    0.03548   0.01664     96772     92554 OK
+logs.txt          701136    158069   0.225 lz          0.05768   0.02802    158069    160964 OK
+json.txt          386700     64145   0.166 lz          0.03263   0.01922     64145     63192 OK
+csv.txt           804026    294342   0.366 byte        0.06821   0.03301    294342    324568 OK
+text.txt          400000     70727   0.177 lz          0.02125   0.01529     70727     55353 OK
+source.txt        300000     67687   0.226 lzs         0.03034   0.01299     67687     72166 OK
+english.txt       103506    103514   1.000 auto        0.00530   0.00853    103514     73896 OK
+binary.bin        300000    165796   0.553 lz          0.03146   0.01465    165796    159028 OK
+random.bin        200000    200008   1.000 autofast    0.00677   0.00946    200008    200019 OK
+
+wrote /home/timmy/echo/swarm/s12/results.json
+
+Both smaller AND faster than zstd -1 (CPU time): 1 case(s)
+  random.bin     echo=200008 B / 0.006774 CPU-s (0.016557 wall-s)   zstd=200019 B / 0.009456 CPU-s (0.025317 wall-s)   -11 B (0.01%), 1.40x faster
+
+Round trips: 10/10 echo OK, 10/10 zstd OK

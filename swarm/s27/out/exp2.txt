@@ -1,0 +1,33 @@
+binary.bin n=300000
+  id   lz=  165788 lzs=  146316 best=  146316
+  d1   lz=  200319 lzs=  178638 best=  178638
+  d2   lz=  214027 lzs=  195166 best=  195166
+  d3   lz=  225623 lzs=  208550 best=  208550
+  d4   lz=  219274 lzs=  206774 best=  206774
+  d8   lz=  224358 lzs=  208051 best=  208051
+  x1   lz=  198710 lzs=  177965 best=  177965
+  x2   lz=  212758 lzs=  194389 best=  194389
+  x4   lz=  218697 lzs=  204465 best=  204465
+  dd2  lz=  237620 lzs=  223240 best=  223240
+num_staircase.bin n=400000
+  id   lz=   24608 lzs=   47921 best=   24608
+  d1   lz=   24753 lzs=   44546 best=   24753
+  d2   lz=   10366 lzs=   13145 best=   10366
+  d3   lz=   27307 lzs=   28967 best=   27307
+  d4   lz=   12169 lzs=   17672 best=   12169
+  d8   lz=   12207 lzs=   21782 best=   12207
+  x1   lz=   26024 lzs=   65726 best=   26024
+  x2   lz=   15383 lzs=   19013 best=   15383
+  x4   lz=   17785 lzs=   22554 best=   17785
+  dd2  lz=   12172 lzs=   17674 best=   12172
+telemetry.txt n=177500
+  id   lz=   32017 lzs=   35199 best=   32017
+  d1   lz=   37499 lzs=   33079 best=   33079
+  d2   lz=   42142 lzs=   34412 best=   34412
+  d3   lz=   46500 lzs=   37626 best=   37626
+  d4   lz=   50999 lzs=   36892 best=   36892
+  d8   lz=   52041 lzs=   53393 best=   52041
+  x1   lz=   37472 lzs=   32913 best=   32913
+  x2   lz=   42216 lzs=   34341 best=   34341
+  x4   lz=   50620 lzs=   37080 best=   37080
+  dd2  lz=   54237 lzs=   37854 best=   37854

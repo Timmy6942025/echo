@@ -1,0 +1,48 @@
+/new) including your OS, flatpak version, and the steps to reproduce
+* Add your favorite application to [Flathub](https://flathub.org) by writing a flatpak-builder manifest and [submitting it](https://github.com/flathub/flathub/wiki/App-Submission)
+* Improve the [Flatpak support](https://github.com/flatpak/flatpak/wiki/Distribution) in your favorite Linux distribution
+
+# Hacking
+See [CONTRIBUTING.md](CONTRIBUTING.md)
+
+# Related Projects
+
+Here are some notable projects in the Flatpak ecosystem:
+* [Flatseal](https://github.com/tchx84/flatseal): An app for managing permissions of Flatpak apps without using the CLI
+* [Flat-manager](https://github.com/flatpak/flat-manager): A tool for managing Flatpak repositories
+Flatpak in Debian
+=================
+
+Flathub
+-------
+
+Flathub is a reference app-store for Flatpak apps. It is not enabled by
+default in Debian, in order to keep the Debian distribution self-contained
+and entirely Free Software. See https://flatpak.org/setup/Debian/ for
+more information on how to add Flathub as a source of apps and runtimes.
+
+As a convenience for Debian users, a copy of the .flatpakrepo file for
+Flathub is available in /usr/share/doc/flatpak/examples/ and can be
+enabled with:
+
+    sudo flatpak remote-add --if-not-exists flathub \
+        /usr/share/doc/flatpak/examples/flathub.flatpakrepo
+
+Note that Flathub includes both Free Software and non-Free apps.
+
+Adding Flatpak apps to search paths
+-----------------------------------
+
+This is mostly done automatically on systems that implement
+environment.d(5), and in particular systems that use systemd. It is also
+done automatically on systems that source /etc/profile.d.
+
+On systems that do not implement environment.d(5) or source
+/etc/profile.d, you will need to amend the XDG_DATA_DIRS environment
+variable so that desktop environments will find Flatpak apps. Add the
+following paths:
+
+- $XDG_DATA_HOME/flatpak/exports/share, for Flatpak apps installed in the
+  user's home directory (the default for $XDG_DATA_HOME is ~/.local/share)
+
+- /var/lib/flatpa

@@ -1,0 +1,1 @@
+extern struct aliasent *getaliasent (void) __THROW;

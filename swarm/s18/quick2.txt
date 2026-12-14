@@ -1,0 +1,6 @@
+fb config: o3/h12/t8192/recip/i1   threads: 4   reps: 15 (median)
+file                raw single_enc   par_enc4   spdup single_dec   par_dec4   spdup sizecost
+telemetry.txt  raw=177500 single=31700 par=33937 cost=+7.06%  roundtrip OK
+tele2.txt      raw=373835 single=110204 par=114716 cost=+4.09%  roundtrip OK
+text.txt       raw=400000 single=196106 par=202819 cost=+3.42%  roundtrip OK
+binary.bin     raw=300000 single=235063 par=236197 cost=+0.48%  roundtrip OK

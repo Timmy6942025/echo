@@ -1,0 +1,7 @@
+{
+  "text.txt":   {"xz -9e": 42316, "zstd -22 --ultra --long=27": 44158},
+  "source.txt": {"xz -9e": 54500, "zstd -22 --ultra --long=27": 56109},
+  "english.txt":{"xz -9e": 65540, "zstd -22 --ultra --long=27": 66305},
+  "binary.bin": {"xz -9e": 110968, "zstd -22 --ultra --long=27": 128174},
+  "random.bin": {"xz -9e": 200080, "zstd -22 --ultra --long=27": 200019}
+}

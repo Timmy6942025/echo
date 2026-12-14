@@ -1,0 +1,86 @@
+{
+  "english.txt": {
+    "base_rss": 9568,
+    "lean_rss": 8796,
+    "z1_rss": 2820,
+    "z19_rss": 4852,
+    "base_size": 66120,
+    "lean_size": 66314,
+    "rt": [
+      true,
+      true
+    ]
+  },
+  "binary.bin": {
+    "base_rss": 9952,
+    "lean_rss": 9184,
+    "z1_rss": 3332,
+    "z19_rss": 11976,
+    "base_size": 124350,
+    "lean_size": 124655,
+    "rt": [
+      true,
+      true
+    ]
+  },
+  "source.txt": {
+    "base_rss": 9888,
+    "lean_rss": 9168,
+    "z1_rss": 3332,
+    "z19_rss": 11848,
+    "base_size": 56234,
+    "lean_size": 56482,
+    "rt": [
+      true,
+      true
+    ]
+  },
+  "segments.bin": {
+    "base_rss": 10720,
+    "lean_rss": 9952,
+    "z1_rss": 3528,
+    "z19_rss": 12360,
+    "base_size": 348902,
+    "lean_size": 348864,
+    "rt": [
+      true,
+      true
+    ]
+  },
+  "random.bin": {
+    "base_rss": 10072,
+    "lean_rss": 9312,
+    "z1_rss": 3016,
+    "z19_rss": 7624,
+    "base_size": 201429,
+    "lean_size": 201429,
+    "rt": [
+      true,
+      true
+    ]
+  },
+  "numeric.bin": {
+    "base_rss": 10464,
+    "lean_rss": 9696,
+    "z1_rss": 5320,
+    "z19_rss": 38472,
+    "base_size": 100224,
+    "lean_size": 102208,
+    "rt": [
+      true,
+      true
+    ]
+  },
+  "telemetry.txt": {
+    "base_rss": 7840,
+    "lean_rss": 7136,
+    "z1_rss": 2948,
+    "z19_rss": 7496,
+    "base_size": 14341,
+    "lean_size": 14340,
+    "rt": [
+      true,
+      true
+    ]
+  }
+}

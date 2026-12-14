@@ -1,0 +1,1 @@
+      return __entry >= __argz + __argz_len ? (char *) NULL : (char *) __entry;

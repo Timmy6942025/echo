@@ -1,0 +1,12 @@
+pairs=25 batch=5 profile=lz
+file                 raw      base      opt      dB% base cyc/B opt cyc/B  speedup  roundtrip
+telemetry.txt     177500     32017    32460   1.384%    16.987    15.699    1.082x  OK
+tele2.txt         373835     96764    97408   0.666%    20.842    17.862    1.167x  OK
+logs.txt          701136    158061   159695   1.034%    20.544    16.944    1.212x  OK
+json.txt          386700     64137    65075   1.462%     7.051     6.873    1.026x  OK
+pairs=15 batch=3 profile=lz
+file                 raw      base      opt      dB% base cyc/B opt cyc/B  speedup  roundtrip
+csv.txt           804026    323082   325930   0.882%    31.765    34.064    0.932x  OK
+text.txt          400000     70719    70602  -0.165%    16.344    15.605    1.047x  OK
+source.txt        300000     78605    78632   0.034%    22.161    22.393    0.990x  OK
+english.txt       103506     78112    77984  -0.164%    44.710    44.151    1.013x  OK

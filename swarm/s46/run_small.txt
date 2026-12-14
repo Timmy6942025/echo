@@ -1,0 +1,122 @@
+CONFIG corpus=../../telemetry.txt raw_bytes=8192 frame_len=512 frames=16 seeds=1
+ENCODE variant=esp1_crc32 sync=0 wire=1255 framing=177 payload=1078 nsync=0 frame_min=231 frame_max=60
+LOSS variant=esp1_crc32 sync=0 loss=0.000 delivered=8192 delivered_frames=0 rt_fail=0
+LOSS variant=esp1_crc32 sync=0 loss=0.010 delivered=8192 delivered_frames=0 rt_fail=0
+LOSS variant=esp1_crc32 sync=0 loss=0.020 delivered=8192 delivered_frames=0 rt_fail=0
+LOSS variant=esp1_crc32 sync=0 loss=0.050 delivered=512 delivered_frames=0 rt_fail=0
+ENCODE variant=esp1_crc32 sync=5 wire=1935 framing=180 payload=1755 nsync=3 frame_min=231 frame_max=235
+LOSS variant=esp1_crc32 sync=5 loss=0.000 delivered=8192 delivered_frames=0 rt_fail=0
+LOSS variant=esp1_crc32 sync=5 loss=0.010 delivered=8192 delivered_frames=0 rt_fail=0
+LOSS variant=esp1_crc32 sync=5 loss=0.020 delivered=8192 delivered_frames=0 rt_fail=0
+LOSS variant=esp1_crc32 sync=5 loss=0.050 delivered=6144 delivered_frames=0 rt_fail=0
+ENCODE variant=esp1_crc32 sync=10 wire=1533 framing=178 payload=1355 nsync=1 frame_min=231 frame_max=71
+LOSS variant=esp1_crc32 sync=10 loss=0.000 delivered=8192 delivered_frames=0 rt_fail=0
+LOSS variant=esp1_crc32 sync=10 loss=0.010 delivered=8192 delivered_frames=0 rt_fail=0
+LOSS variant=esp1_crc32 sync=10 loss=0.020 delivered=8192 delivered_frames=0 rt_fail=0
+LOSS variant=esp1_crc32 sync=10 loss=0.050 delivered=3584 delivered_frames=0 rt_fail=0
+ENCODE variant=esp1_crc32 sync=20 wire=1255 framing=177 payload=1078 nsync=0 frame_min=231 frame_max=60
+LOSS variant=esp1_crc32 sync=20 loss=0.000 delivered=8192 delivered_frames=0 rt_fail=0
+LOSS variant=esp1_crc32 sync=20 loss=0.010 delivered=8192 delivered_frames=0 rt_fail=0
+LOSS variant=esp1_crc32 sync=20 loss=0.020 delivered=8192 delivered_frames=0 rt_fail=0
+LOSS variant=esp1_crc32 sync=20 loss=0.050 delivered=512 delivered_frames=0 rt_fail=0
+ENCODE variant=esp1_crc32 sync=50 wire=1255 framing=177 payload=1078 nsync=0 frame_min=231 frame_max=60
+LOSS variant=esp1_crc32 sync=50 loss=0.000 delivered=8192 delivered_frames=0 rt_fail=0
+LOSS variant=esp1_crc32 sync=50 loss=0.010 delivered=8192 delivered_frames=0 rt_fail=0
+LOSS variant=esp1_crc32 sync=50 loss=0.020 delivered=8192 delivered_frames=0 rt_fail=0
+LOSS variant=esp1_crc32 sync=50 loss=0.050 delivered=512 delivered_frames=0 rt_fail=0
+ENCODE variant=esp1_crc32 sync=100 wire=1255 framing=177 payload=1078 nsync=0 frame_min=231 frame_max=60
+LOSS variant=esp1_crc32 sync=100 loss=0.000 delivered=8192 delivered_frames=0 rt_fail=0
+LOSS variant=esp1_crc32 sync=100 loss=0.010 delivered=8192 delivered_frames=0 rt_fail=0
+LOSS variant=esp1_crc32 sync=100 loss=0.020 delivered=8192 delivered_frames=0 rt_fail=0
+LOSS variant=esp1_crc32 sync=100 loss=0.050 delivered=512 delivered_frames=0 rt_fail=0
+ENCODE variant=esp1_crc32 sync=1000000 wire=1255 framing=177 payload=1078 nsync=0 frame_min=231 frame_max=60
+LOSS variant=esp1_crc32 sync=1000000 loss=0.000 delivered=8192 delivered_frames=0 rt_fail=0
+LOSS variant=esp1_crc32 sync=1000000 loss=0.010 delivered=8192 delivered_frames=0 rt_fail=0
+LOSS variant=esp1_crc32 sync=1000000 loss=0.020 delivered=8192 delivered_frames=0 rt_fail=0
+LOSS variant=esp1_crc32 sync=1000000 loss=0.050 delivered=512 delivered_frames=0 rt_fail=0
+ENCODE variant=crc16 sync=0 wire=1223 framing=145 payload=1078 nsync=0
+LOSS variant=crc16 sync=0 loss=0.000 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc16 sync=0 loss=0.010 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc16 sync=0 loss=0.020 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc16 sync=0 loss=0.050 delivered=0 delivered_frames=0 rt_fail=0
+ENCODE variant=crc16 sync=5 wire=1903 framing=148 payload=1755 nsync=3
+LOSS variant=crc16 sync=5 loss=0.000 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc16 sync=5 loss=0.010 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc16 sync=5 loss=0.020 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc16 sync=5 loss=0.050 delivered=0 delivered_frames=0 rt_fail=0
+ENCODE variant=crc16 sync=10 wire=1501 framing=146 payload=1355 nsync=1
+LOSS variant=crc16 sync=10 loss=0.000 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc16 sync=10 loss=0.010 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc16 sync=10 loss=0.020 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc16 sync=10 loss=0.050 delivered=0 delivered_frames=0 rt_fail=0
+ENCODE variant=crc16 sync=20 wire=1223 framing=145 payload=1078 nsync=0
+LOSS variant=crc16 sync=20 loss=0.000 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc16 sync=20 loss=0.010 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc16 sync=20 loss=0.020 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc16 sync=20 loss=0.050 delivered=0 delivered_frames=0 rt_fail=0
+ENCODE variant=crc16 sync=50 wire=1223 framing=145 payload=1078 nsync=0
+LOSS variant=crc16 sync=50 loss=0.000 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc16 sync=50 loss=0.010 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc16 sync=50 loss=0.020 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc16 sync=50 loss=0.050 delivered=0 delivered_frames=0 rt_fail=0
+ENCODE variant=crc16 sync=100 wire=1223 framing=145 payload=1078 nsync=0
+LOSS variant=crc16 sync=100 loss=0.000 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc16 sync=100 loss=0.010 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc16 sync=100 loss=0.020 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc16 sync=100 loss=0.050 delivered=0 delivered_frames=0 rt_fail=0
+ENCODE variant=crc16 sync=1000000 wire=1223 framing=145 payload=1078 nsync=0
+LOSS variant=crc16 sync=1000000 loss=0.000 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc16 sync=1000000 loss=0.010 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc16 sync=1000000 loss=0.020 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc16 sync=1000000 loss=0.050 delivered=0 delivered_frames=0 rt_fail=0
+ENCODE variant=crc8 sync=0 wire=1207 framing=129 payload=1078 nsync=0
+LOSS variant=crc8 sync=0 loss=0.000 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc8 sync=0 loss=0.010 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc8 sync=0 loss=0.020 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc8 sync=0 loss=0.050 delivered=0 delivered_frames=0 rt_fail=0
+ENCODE variant=crc8 sync=5 wire=1887 framing=132 payload=1755 nsync=3
+LOSS variant=crc8 sync=5 loss=0.000 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc8 sync=5 loss=0.010 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc8 sync=5 loss=0.020 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc8 sync=5 loss=0.050 delivered=0 delivered_frames=0 rt_fail=0
+ENCODE variant=crc8 sync=10 wire=1485 framing=130 payload=1355 nsync=1
+LOSS variant=crc8 sync=10 loss=0.000 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc8 sync=10 loss=0.010 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc8 sync=10 loss=0.020 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc8 sync=10 loss=0.050 delivered=0 delivered_frames=0 rt_fail=0
+ENCODE variant=crc8 sync=20 wire=1207 framing=129 payload=1078 nsync=0
+LOSS variant=crc8 sync=20 loss=0.000 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc8 sync=20 loss=0.010 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc8 sync=20 loss=0.020 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc8 sync=20 loss=0.050 delivered=0 delivered_frames=0 rt_fail=0
+ENCODE variant=crc8 sync=50 wire=1207 framing=129 payload=1078 nsync=0
+LOSS variant=crc8 sync=50 loss=0.000 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc8 sync=50 loss=0.010 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc8 sync=50 loss=0.020 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc8 sync=50 loss=0.050 delivered=0 delivered_frames=0 rt_fail=0
+ENCODE variant=crc8 sync=100 wire=1207 framing=129 payload=1078 nsync=0
+LOSS variant=crc8 sync=100 loss=0.000 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc8 sync=100 loss=0.010 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc8 sync=100 loss=0.020 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc8 sync=100 loss=0.050 delivered=0 delivered_frames=0 rt_fail=0
+ENCODE variant=crc8 sync=1000000 wire=1207 framing=129 payload=1078 nsync=0
+LOSS variant=crc8 sync=1000000 loss=0.000 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc8 sync=1000000 loss=0.010 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc8 sync=1000000 loss=0.020 delivered=0 delivered_frames=0 rt_fail=0
+LOSS variant=crc8 sync=1000000 loss=0.050 delivered=0 delivered_frames=0 rt_fail=0
+EQUIV my_crc32_vs_core=PASS my_wire=1255 core_wire=1255
+ENCODE variant=esp2_digest0 sync=0 wire=1351 framing=18446744073709544775 payload=8192
+REPAIR variant=esp2_digest0 loss=0.000 delivered=8192 delivered_pct=100.000 retrans_bytes=0 nack_frames=0 rt_fail_runs=0
+REPAIR variant=esp2_digest0 loss=0.010 delivered=8192 delivered_pct=100.000 retrans_bytes=0 nack_frames=0 rt_fail_runs=0
+REPAIR variant=esp2_digest0 loss=0.020 delivered=8192 delivered_pct=100.000 retrans_bytes=0 nack_frames=0 rt_fail_runs=0
+REPAIR variant=esp2_digest0 loss=0.050 delivered=8192 delivered_pct=100.000 retrans_bytes=121 nack_frames=1 rt_fail_runs=0
+ENCODE variant=esp2_digest20 sync=0 wire=1359 framing=18446744073709544783 payload=8192
+REPAIR variant=esp2_digest20 loss=0.000 delivered=8192 delivered_pct=100.000 retrans_bytes=0 nack_frames=0 rt_fail_runs=0
+REPAIR variant=esp2_digest20 loss=0.010 delivered=8192 delivered_pct=100.000 retrans_bytes=0 nack_frames=0 rt_fail_runs=0
+REPAIR variant=esp2_digest20 loss=0.020 delivered=8192 delivered_pct=100.000 retrans_bytes=0 nack_frames=0 rt_fail_runs=0
+REPAIR variant=esp2_digest20 loss=0.050 delivered=8192 delivered_pct=100.000 retrans_bytes=121 nack_frames=1 rt_fail_runs=0
+ENCODE variant=esp2_digest50 sync=0 wire=1359 framing=18446744073709544783 payload=8192
+REPAIR variant=esp2_digest50 loss=0.000 delivered=8192 delivered_pct=100.000 retrans_bytes=0 nack_frames=0 rt_fail_runs=0
+REPAIR variant=esp2_digest50 loss=0.010 delivered=8192 delivered_pct=100.000 retrans_bytes=0 nack_frames=0 rt_fail_runs=0
+REPAIR variant=esp2_digest50 loss=0.020 delivered=8192 delivered_pct=100.000 retrans_bytes=0 nack_frames=0 rt_fail_runs=0
+REPAIR variant=esp2_digest50 loss=0.050 delivered=8192 delivered_pct=100.000 retrans_bytes=121 nack_frames=1 rt_fail_runs=0

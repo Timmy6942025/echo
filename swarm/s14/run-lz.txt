@@ -1,0 +1,12 @@
+pairs=15 batch=3 profile=lz
+file                 raw      base      opt      dB% base cyc/B opt cyc/B  speedup  roundtrip
+/home/timmy/echo/telemetry.txt    177500     32017    34948   9.155%    14.008    11.011    1.272x  OK
+/home/timmy/echo/tele2.txt    373835     96764   101764   5.167%     9.609    10.944    0.878x  OK
+/home/timmy/echo/logs.txt    701136    158061   164136   3.843%     8.966     9.483    0.945x  OK
+/home/timmy/echo/json.txt    386700     64137    69771   8.784%    10.293     9.925    1.037x  OK
+/home/timmy/echo/csv.txt    804026    323082   332323   2.860%    20.941    21.351    0.981x  OK
+/home/timmy/echo/text.txt    400000     70719    71102   0.542%     8.525     8.696    0.980x  OK
+/home/timmy/echo/source.txt    300000     78605    79305   0.891%    11.874    11.045    1.075x  OK
+/home/timmy/echo/english.txt    103506     78112    78071 23615762077157864.000%    19.552    19.565    0.999x  OK
+/home/timmy/echo/binary.bin    300000    165788   167546   1.060%    20.766    19.601    1.059x  OK
+/home/timmy/echo/random.bin    200000    200582   200620   0.019%    18.490    20.514    0.901x  OK

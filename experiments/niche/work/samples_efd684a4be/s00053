@@ -1,0 +1,1 @@
+  int aio_lio_opcode;		/* Operation to be performed.  */

@@ -1,0 +1,7 @@
+random.bin           base=   50.6 MB/s  new=   70.5 MB/s  ratio=1.391
+num_staircase.bin    base=   71.2 MB/s  new=   68.9 MB/s  ratio=0.969
+english.txt          base=   30.2 MB/s  new=   29.5 MB/s  ratio=0.980
+binary.bin           base=   26.7 MB/s  new=   27.8 MB/s  ratio=1.032
+numeric.bin          base=   28.0 MB/s  new=   27.9 MB/s  ratio=1.000
+bitstream.bin        base=   17.6 MB/s  new=   18.0 MB/s  ratio=1.021
+segments.bin         base=   35.0 MB/s  new=   41.7 MB/s  ratio=1.193

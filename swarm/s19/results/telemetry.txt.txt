@@ -1,0 +1,18 @@
+corpus=telemetry.txt
+raw=177500
+best_size=29753
+best_mbps=21.248
+best_cfg=hb=10 c=1 mm=3 lazy=2 reps=8 litCtx=1 ins=64 hb8=8 maxm=2048 of=3 nr=0
+s1_evals=6144
+s2_evals=1152
+s3_evals=62
+s4_evals=961
+total_evals=8319
+rejects=0
+rt_fails=577
+zstd1_size=32443
+zstd1_mbps=104.166
+zstd19_size=24130
+zstd19_mbps=0.520
+speed_min=10.0
+rt_all_ok=1

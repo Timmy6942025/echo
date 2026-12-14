@@ -1,1 +1,1 @@
-/home/timmy/echo/echo.c
+/home/timmy/echo/src/echo.c

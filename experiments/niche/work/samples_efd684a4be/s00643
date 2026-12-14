@@ -1,0 +1,1 @@
+#define ARGP_HELP_EXIT_ERR	0x100 /* Call exit(1) instead of returning.  */

@@ -1,0 +1,4 @@
+telemetry.txt    177500 ->    32017  enc   11.194 MB/s (  15.857 ms)  OK
+tele2.txt        373835 ->    96764  enc    8.562 MB/s (  43.664 ms)  OK
+text.txt         400000 ->    70719  enc   16.603 MB/s (  24.092 ms)  OK
+binary.bin       300000 ->   165788  enc    8.618 MB/s (  34.809 ms)  OK

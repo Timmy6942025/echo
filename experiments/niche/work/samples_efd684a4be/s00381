@@ -1,0 +1,1 @@
+   into EINVAL (if the call to argp_parse is such that errors are propagated

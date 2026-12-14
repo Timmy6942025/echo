@@ -1,0 +1,224 @@
+--- src/proto.c	2026-11-28 14:42:45.122614455 +0000
++++ src_imp/proto.c	2026-11-28 15:34:27.763287754 +0000
+@@ -130,8 +130,7 @@
+     int sync = 0;
+     if (e->sync_interval && e->since_sync >= e->sync_interval) sync = 1;
+     if (sync) {
+-        echo_predictor_free(&e->pred);
+-        echo_predictor_init(&e->pred);
++        echo_predictor_soft_reset(&e->pred);   /* experiment: in-place reset */
+         e->since_sync = 0;
+     }
+ 
+@@ -179,85 +178,173 @@
+     d->seq = 0;
+     d->lost = 0;
+     d->frames = 0;
++    d->pending = NULL;
++    d->pending_len = d->pending_cap = 0;
++    d->pending_seq = 0;
++    d->pending_valid = 0;
+ }
+ 
+ void echo_stream_dec_free(EchoStreamDecoder *d) {
++    free(d->pending);
++    d->pending = NULL;
+     echo_predictor_free(&d->pred);
+ }
+ 
+-EchoStatus echo_stream_decode(EchoStreamDecoder *d,
+-                              const uint8_t *frame, size_t len,
+-                              EchoBuf *out, size_t *consumed) {
+-    size_t pos = 0;
+-    int flags = 0;
+-    uint16_t seq = 0;
++#define ECHO_REORDER_WINDOW 8u
+ 
+-    if (d->profile == ECHO_PROFILE_ROBUST) {
++typedef struct {
++    int flags;
++    uint16_t seq;
++    size_t pos;
++    uint64_t plen, clen;
++    size_t total;
++} ParsedFrame;
++
++static EchoStatus parse_frame(const uint8_t *frame, size_t len,
++                              EchoProfile profile, ParsedFrame *h) {
++    size_t pos = 0;
++    h->flags = 0;
++    h->seq = 0;
++    if (profile == ECHO_PROFILE_ROBUST) {
+         if (len < 4) return ECHO_ERR_TRUNCATED;
+         if (frame[0] != ECHO_MAGIC) return ECHO_ERR_MAGIC;
+-        int ver = frame[1] >> 4;
+-        if (ver != ECHO_VERSION) return ECHO_ERR_VERSION;
+-        flags = frame[1] & 0x0F;
+-        seq = (uint16_t)((frame[2] << 8) | frame[3]);
++        if ((frame[1] >> 4) != ECHO_VERSION) return ECHO_ERR_VERSION;
++        h->flags = frame[1] & 0x0F;
++        h->seq = (uint16_t)((frame[2] << 8) | frame[3]);
+         pos = 4;
+     }
+-
+-    uint64_t plen = 0, clen = 0;
+     size_t used = 0;
+-    if (get_varint(frame + pos, len - pos, &plen, &used)) return ECHO_ERR_TRUNCATED;
++    if (get_varint(frame + pos, len - pos, &h->plen, &used)) return ECHO_ERR_TRUNCATED;
+     pos += used;
+-    if (get_varint(frame + pos, len - pos, &clen, &used)) return ECHO_ERR_TRUNCATED;
++    if (get_varint(frame + pos, len - pos, &h->clen, &used)) return ECHO_ERR_TRUNCATED;
+     pos += used;
++    if (h->plen > ECHO_MAX_MSG || h->clen > ECHO_MAX_MSG) return ECHO_ERR_RANGE;
++    size_t crc_len = (h->flags & ECHO_FLAG_CRC) ? 4 : 0;
++    h->total = pos + (size_t)h->clen + crc_len;
++    if (len < h->total) return ECHO_ERR_TRUNCATED;
++    h->pos = pos;
++    return ECHO_OK;
++}
++
++static void clear_pending(EchoStreamDecoder *d) {
++    free(d->pending);
++    d->pending = NULL;
++    d->pending_len = d->pending_cap = 0;
++    d->pending_valid = 0;
++}
+ 
+-    if (plen > ECHO_MAX_MSG || clen > ECHO_MAX_MSG) return ECHO_ERR_RANGE;
+-    size_t crc_len = (flags & ECHO_FLAG_CRC) ? 4 : 0;
+-    size_t total = pos + (size_t)clen + crc_len;
+-    if (len < total) return ECHO_ERR_TRUNCATED;
+-    if (consumed) *consumed = total;
+-
+-    /* A SYNC frame re-establishes a shared model from scratch. */
+-    if (flags & ECHO_FLAG_SYNC) {
+-        echo_predictor_free(&d->pred);
+-        echo_predictor_init(&d->pred);
++/* Decode a frame whose sequence number is exactly the one expected. */
++static EchoStatus decode_ready(EchoStreamDecoder *d, const uint8_t *frame,
++                               const ParsedFrame *h, EchoBuf *out) {
++    if (h->flags & ECHO_FLAG_SYNC) {
++        echo_predictor_soft_reset(&d->pred);   /* experiment: in-place reset */
+         d->lost = 0;
+-        d->seq = seq;
++        d->seq = h->seq;
+     }
+-
+     if (d->lost) return ECHO_ERR_DESYNC;
+-
+-    if (d->profile == ECHO_PROFILE_ROBUST && seq != d->seq) {
++    if (d->profile == ECHO_PROFILE_ROBUST && h->seq != d->seq) {
+         d->lost = 1;
+         return ECHO_ERR_DESYNC;
+     }
+ 
+     size_t outlen = 0;
+-    uint8_t *plain = echo_decode(frame + pos, (size_t)clen, &outlen, &d->pred,
+-                                 (size_t)plen);
++    uint8_t *plain = echo_decode(frame + h->pos, (size_t)h->clen, &outlen,
++                                 &d->pred, (size_t)h->plen);
+     if (!plain) return ECHO_ERR_RANGE;
+-
+-    if (crc_len) {
+-        const uint8_t *t = frame + pos + clen;
++    if (h->flags & ECHO_FLAG_CRC) {
++        const uint8_t *t = frame + h->pos + h->clen;
+         uint32_t want = ((uint32_t)t[0] << 24) | ((uint32_t)t[1] << 16) |
+                         ((uint32_t)t[2] << 8) | (uint32_t)t[3];
+-        uint32_t got = echo_crc32c(plain, outlen);
+-        if (want != got) {
++        if (echo_crc32c(plain, outlen) != want) {
+             free(plain);
+             d->lost = 1;
+             return ECHO_ERR_CRC;
+         }
+     }
+-
+     if (echo_buf_append(out, plain, outlen) != 0) {
+         free(plain);
+         return ECHO_ERR_RANGE;
+     }
+     free(plain);
+-
+     d->seq++;
+     d->frames++;
+     return ECHO_OK;
+ }
+ 
++EchoStatus echo_stream_flush(EchoStreamDecoder *d, EchoBuf *out) {
++    if (!d->pending_valid || d->pending_seq != d->seq) return ECHO_ERR_WAIT;
++    ParsedFrame h;
++    EchoStatus st = parse_frame(d->pending, d->pending_len, d->profile, &h);
++    if (st != ECHO_OK) { clear_pending(d); d->lost = 1; return st; }
++    st = decode_ready(d, d->pending, &h, out);
++    clear_pending(d);
++    return st;
++}
++
++void echo_stream_timeout(EchoStreamDecoder *d) {
++    if (d->pending_valid) { clear_pending(d); d->lost = 1; }
++}
++
++EchoStatus echo_stream_decode(EchoStreamDecoder *d,
++                              const uint8_t *frame, size_t len,
++                              EchoBuf *out, size_t *consumed) {
++    ParsedFrame h;
++    EchoStatus st = parse_frame(frame, len, d->profile, &h);
++    if (st != ECHO_OK) return st;
++    if (consumed) *consumed = h.total;
++
++    if (d->profile == ECHO_PROFILE_ROBUST) {
++        if (h.seq == (uint16_t)(d->seq - 1)) return ECHO_ERR_SEQ_OLD;
++        if (h.flags & ECHO_FLAG_SYNC) {
++            uint16_t ahead = (uint16_t)(h.seq - d->seq);
++            /* Experiment: a slightly reordered SYNC is buffered like any
++             * other frame; only a large gap starts a new generation now. */
++            if (h.seq != d->seq && ahead >= ECHO_REORDER_WINDOW) {
++                clear_pending(d);
++                return decode_ready(d, frame, &h, out);
++            }
++            if (h.seq != d->seq && !d->lost) {
++                if (d->pending_valid && d->pending_seq == h.seq) return ECHO_ERR_SEQ_OLD;
++                if (d->pending_valid) clear_pending(d);
++                if (d->pending_cap < h.total) {
++                    free(d->pending);
++                    d->pending_cap = h.total;
++                    d->pending = malloc(d->pending_cap);
++                    if (!d->pending) abort();
++                }
++                memcpy(d->pending, frame, h.total);
++                d->pending_len = h.total;
++                d->pending_seq = h.seq;
++                d->pending_valid = 1;
++                return ECHO_ERR_WAIT;
++            }
++            /* An in-order SYNC keeps the buffer: a frame from the new model
++             * generation may have arrived just before the SYNC itself. */
++            if (h.seq != d->seq || d->lost) clear_pending(d);
++            return decode_ready(d, frame, &h, out);
++        }
++        if (d->lost) return ECHO_ERR_DESYNC;
++        if (h.seq != d->seq) {
++            uint16_t delta = (uint16_t)(h.seq - d->seq);
++            if (delta >= ECHO_REORDER_WINDOW) { d->lost = 1; return ECHO_ERR_DESYNC; }
++            if (d->pending_valid && d->pending_seq == h.seq) return ECHO_ERR_SEQ_OLD;
++            if (d->pending_valid) clear_pending(d);
++            if (d->pending_cap < h.total) {
++                free(d->pending);
++                d->pending_cap = h.total;
++                d->pending = malloc(d->pending_cap);
++                if (!d->pending) abort();
++            }
++            memcpy(d->pending, frame, h.total);
++            d->pending_len = h.total;
++            d->pending_seq = h.seq;
++            d->pending_valid = 1;
++            return ECHO_ERR_WAIT;
++        }
++    }
++    return decode_ready(d, frame, &h, out);
++}
++
+ /* ------------------------------------------------------------------ */
+ /* Frame length probing (for stream transports)                        */
+ /* ------------------------------------------------------------------ */

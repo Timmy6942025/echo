@@ -1,0 +1,1 @@
+#define ARMAG	"!<arch>\n"	/* String that begins an archive file.  */

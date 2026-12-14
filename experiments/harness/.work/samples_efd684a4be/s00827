@@ -1,0 +1,1 @@
+			    const char *__restrict __buf, size_t __buf_len)

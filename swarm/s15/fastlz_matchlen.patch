@@ -1,0 +1,101 @@
+--- base/fastlz.c	2026-11-29 18:38:45.524380140 +0000
++++ fastlz.c	2026-11-29 20:51:47.765228034 +0000
+@@ -14,6 +14,9 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
++#if defined(__aarch64__) && defined(__ARM_NEON)
++#include <arm_neon.h>
++#endif
+ #ifdef FLZ_STATS
+ #include <time.h>
+ #endif
+@@ -365,8 +368,55 @@
+     uint64_t nseq;
+ } Freqs;
+ 
++/* Return the number of equal bytes at a/b, at most max.
++ *
++ * Exact-first-mismatch design: the compressed stream is bit-for-bit
++ * identical to the reference.  Keep the reference's single 64-bit compare
++ * as the short-match fast path (most candidates mismatch within 8 bytes),
++ * then use 128-bit NEON loads for longer matches:
++ *   - length class >= 32: two 128-bit loads per step, one horizontal test;
++ *   - length class 16..31: one 128-bit load;
++ *   - tail: 64-bit compare then scalar bytes.
++ */
+ static inline int match_len(const uint8_t *a, const uint8_t *b, int max) {
+     int i = 0;
++    /* Short-match path -- byte-identical to the reference's first step. */
++    if (i + 8 <= max) {
++        uint64_t x = ld64(a + i) ^ ld64(b + i);
++        if (x) return i + (__builtin_ctzll(x) >> 3);
++        i += 8;
++    }
++#if defined(__aarch64__) && defined(__ARM_NEON)
++    /* Long-match path: 32 bytes per step (two 128-bit vectors). */
++    while (i + 32 <= max) {
++        uint8x16_t d0 = veorq_u8(vld1q_u8(a + i), vld1q_u8(b + i));
++        uint8x16_t d1 = veorq_u8(vld1q_u8(a + i + 16), vld1q_u8(b + i + 16));
++        if (vmaxvq_u8(vorrq_u8(d0, d1))) {
++            if (vmaxvq_u8(d0)) {
++                uint64_t lo = vgetq_lane_u64(vreinterpretq_u64_u8(d0), 0);
++                if (lo) return i + (__builtin_ctzll(lo) >> 3);
++                uint64_t hi = vgetq_lane_u64(vreinterpretq_u64_u8(d0), 1);
++                return i + 8 + (__builtin_ctzll(hi) >> 3);
++            }
++            uint64_t lo = vgetq_lane_u64(vreinterpretq_u64_u8(d1), 0);
++            if (lo) return i + 16 + (__builtin_ctzll(lo) >> 3);
++            uint64_t hi = vgetq_lane_u64(vreinterpretq_u64_u8(d1), 1);
++            return i + 24 + (__builtin_ctzll(hi) >> 3);
++        }
++        i += 32;
++    }
++    /* 16-byte length class. */
++    while (i + 16 <= max) {
++        uint8x16_t d = veorq_u8(vld1q_u8(a + i), vld1q_u8(b + i));
++        if (vmaxvq_u8(d)) {
++            uint64_t lo = vgetq_lane_u64(vreinterpretq_u64_u8(d), 0);
++            if (lo) return i + (__builtin_ctzll(lo) >> 3);
++            uint64_t hi = vgetq_lane_u64(vreinterpretq_u64_u8(d), 1);
++            return i + 8 + (__builtin_ctzll(hi) >> 3);
++        }
++        i += 16;
++    }
++#endif
+     while (i + 8 <= max) {
+         uint64_t x = ld64(a + i) ^ ld64(b + i);
+         if (x) return i + (__builtin_ctzll(x) >> 3);
+@@ -412,6 +462,9 @@
+         if (d == 0 || d > pos) continue;
+         if (ld32(s + pos - d) != probe) continue;
+         int lim = max; if ((uint32_t)lim > d) lim = (int)d;
++        /* Exact early-exit: a candidate capped at or below best cannot win. */
++        if (lim <= best) continue;
++        if (best >= 8 && ld64(s + pos) != ld64(s + pos - d)) continue;
+         int l = match_len(s + pos, s + pos - d, lim);
+         if (l > best) { best = l; *off = d; *repIdx = r; }
+     }
+@@ -438,6 +491,9 @@
+         if (__builtin_expect(d == 0 || d > pos, 0)) continue;
+         if (ld32(s + pos - d) != probe) continue;
+         int lim = max; if ((uint32_t)lim > d) lim = (int)d;
++        /* Exact early-exit: below 8 matches cannot beat/tie best >= 8. */
++        if (lim <= best) continue;
++        if (best >= 8 && ld64(s + pos) != ld64(s + pos - d)) continue;
+         int l = match_len(s + pos, s + pos - d, lim);
+         if (l > best) { best = l; bestOff = d; bestRep = r; }
+     }
+@@ -457,6 +513,12 @@
+             uint32_t d = (uint32_t)(pos - q);
+             if (ld32(s + q) != probe) continue;
+             int lim = max; if ((uint32_t)lim > d) lim = (int)d;
++            /* Exact early-exit: skip candidates that cannot beat best, and
++             * ties only matter when a shorter rep offset is preferred. */
++            if (lim <= best) {
++                if (lim < best || bestRep < 0 || d >= bestOff) continue;
++            }
++            if (best >= 8 && ld64(s + pos) != ld64(s + q)) continue;
+             int l = match_len(s + pos, s + q, lim);
+             if (l > best || (l == best && l > 0 && bestRep >= 0 && d < bestOff)) {
+                 best = l; bestOff = d; bestRep = -1;

@@ -1,0 +1,1 @@
+    char ar_date[12];		/* File date, decimal seconds since Epoch.  */

@@ -1,0 +1,13 @@
+# zstd -1 in-process baseline (RT-pinned core 3, 3-repeat median)
+telemetry.txt  /home/timmy/echo/telemetry.txt level=1 size=32443 enc=122.04 MB/s (1.454 ms) dec=310.40 MB/s
+tele2.txt      /home/timmy/echo/tele2.txt level=1 size=92550 enc=66.39 MB/s (5.631 ms) dec=253.40 MB/s
+text.txt       /home/timmy/echo/text.txt level=1 size=55349 enc=158.16 MB/s (2.529 ms) dec=541.58 MB/s
+binary.bin     /home/timmy/echo/binary.bin level=1 size=159024 enc=63.96 MB/s (4.690 ms) dec=241.33 MB/s
+random.bin     /home/timmy/echo/random.bin level=1 size=200015 enc=322.36 MB/s (0.620 ms) dec=1871.28 MB/s
+
+# FastLZ primary config hb=11,c=4,m=5,lazy=2,r=8,ins=4,hbytes=8,ofexact=2
+telemetry.txt  /home/timmy/echo/telemetry.txt   177500 ->    32017  enc    17.78 MB/s (  9.983 ms)  dec   134.14 MB/s  OK
+tele2.txt      /home/timmy/echo/tele2.txt   373835 ->    96764  enc    16.66 MB/s ( 22.433 ms)  dec   120.87 MB/s  OK
+text.txt       /home/timmy/echo/text.txt   400000 ->    70719  enc    32.18 MB/s ( 12.429 ms)  dec   244.32 MB/s  OK
+binary.bin     /home/timmy/echo/binary.bin   300000 ->   165788  enc    14.42 MB/s ( 20.803 ms)  dec   127.08 MB/s  OK
+random.bin     /home/timmy/echo/random.bin   200000 ->   200582  enc    12.34 MB/s ( 16.214 ms)  dec   158.08 MB/s  OK

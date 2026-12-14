@@ -1,0 +1,436 @@
+{
+  "f_o0": {
+    "telemetry.txt": {
+      "raw": 177500,
+      "compressed": 99598,
+      "config": "o0/h12/t8192/recip/i1",
+      "enc_ns_mean": 7307974,
+      "enc_ns_best": 7267401,
+      "dec_ns_mean": 9346173,
+      "dec_ns_best": 9322550,
+      "enc_MBps": 24.288537425009995,
+      "dec_MBps": 18.99173062600061,
+      "rt": true
+    },
+    "tele2.txt": {
+      "raw": 373835,
+      "compressed": 227346,
+      "config": "o0/h12/t8192/recip/i1",
+      "enc_ns_mean": 16230052,
+      "enc_ns_best": 16229361,
+      "dec_ns_mean": 20154556,
+      "dec_ns_best": 20015792,
+      "enc_MBps": 23.03350599246386,
+      "dec_MBps": 18.548411584953794,
+      "rt": true
+    },
+    "text.txt": {
+      "raw": 400000,
+      "compressed": 253042,
+      "config": "o0/h12/t8192/recip/i1",
+      "enc_ns_mean": 18985887,
+      "enc_ns_best": 18946375,
+      "dec_ns_mean": 24069757,
+      "dec_ns_best": 24022628,
+      "enc_MBps": 21.068280876210842,
+      "dec_MBps": 16.61836469724227,
+      "rt": true
+    },
+    "binary.bin": {
+      "raw": 300000,
+      "compressed": 236982,
+      "config": "o0/h12/t8192/recip/i1",
+      "enc_ns_mean": 15300986,
+      "enc_ns_best": 15209500,
+      "dec_ns_mean": 19808331,
+      "dec_ns_best": 19715202,
+      "enc_MBps": 19.606579602124988,
+      "dec_MBps": 15.145142717980631,
+      "rt": true
+    },
+    "random.bin": {
+      "raw": 200000,
+      "compressed": 200448,
+      "config": "o0/h12/t8192/recip/i1",
+      "enc_ns_mean": 12667984,
+      "enc_ns_best": 12663262,
+      "dec_ns_mean": 16992589,
+      "dec_ns_best": 16978207,
+      "enc_MBps": 15.787831749708557,
+      "dec_MBps": 11.769836838871345,
+      "rt": true
+    }
+  },
+  "f_o1": {
+    "telemetry.txt": {
+      "raw": 177500,
+      "compressed": 42109,
+      "config": "o1/h12/t8192/recip/i1",
+      "enc_ns_mean": 7682743,
+      "enc_ns_best": 7629750,
+      "dec_ns_mean": 9387314,
+      "dec_ns_best": 9368864,
+      "enc_MBps": 23.103727405693515,
+      "dec_MBps": 18.908497148385578,
+      "rt": true
+    },
+    "tele2.txt": {
+      "raw": 373835,
+      "compressed": 128196,
+      "config": "o1/h12/t8192/recip/i1",
+      "enc_ns_mean": 19522882,
+      "enc_ns_best": 19511815,
+      "dec_ns_mean": 24983545,
+      "dec_ns_best": 24943212,
+      "enc_MBps": 19.148556037986605,
+      "dec_MBps": 14.963248810366984,
+      "rt": true
+    },
+    "text.txt": {
+      "raw": 400000,
+      "compressed": 195006,
+      "config": "o1/h12/t8192/recip/i1",
+      "enc_ns_mean": 24259095,
+      "enc_ns_best": 24179312,
+      "dec_ns_mean": 30172180,
+      "dec_ns_best": 30138298,
+      "enc_MBps": 16.488661262920154,
+      "dec_MBps": 13.257245581857193,
+      "rt": true
+    },
+    "binary.bin": {
+      "raw": 300000,
+      "compressed": 191890,
+      "config": "o1/h12/t8192/recip/i1",
+      "enc_ns_mean": 21434884,
+      "enc_ns_best": 21087023,
+      "dec_ns_mean": 26621223,
+      "dec_ns_best": 26445292,
+      "enc_MBps": 13.995877001247125,
+      "dec_MBps": 11.269204273597799,
+      "rt": true
+    },
+    "random.bin": {
+      "raw": 200000,
+      "compressed": 203756,
+      "config": "o1/h12/t8192/recip/i1",
+      "enc_ns_mean": 20880173,
+      "enc_ns_best": 20506881,
+      "dec_ns_mean": 28149253,
+      "dec_ns_best": 27697689,
+      "enc_MBps": 9.57846469950225,
+      "dec_MBps": 7.104984277913165,
+      "rt": true
+    }
+  },
+  "f_o2": {
+    "telemetry.txt": {
+      "raw": 177500,
+      "compressed": 57320,
+      "config": "o2/h12/t8192/recip/i1",
+      "enc_ns_mean": 10578255,
+      "enc_ns_best": 10219746,
+      "dec_ns_mean": 11262990,
+      "dec_ns_best": 11113627,
+      "enc_MBps": 16.779705159310303,
+      "dec_MBps": 15.75958071524524,
+      "rt": true
+    },
+    "tele2.txt": {
+      "raw": 373835,
+      "compressed": 170603,
+      "config": "o2/h12/t8192/recip/i1",
+      "enc_ns_mean": 31003092,
+      "enc_ns_best": 30107650,
+      "dec_ns_mean": 35777700,
+      "dec_ns_best": 34948664,
+      "enc_MBps": 12.05799086104057,
+      "dec_MBps": 10.448827062667528,
+      "rt": true
+    },
+    "text.txt": {
+      "raw": 400000,
+      "compressed": 247322,
+      "config": "o2/h12/t8192/recip/i1",
+      "enc_ns_mean": 43764187,
+      "enc_ns_best": 43602461,
+      "dec_ns_mean": 109866770,
+      "dec_ns_best": 49524651,
+      "enc_MBps": 9.13989331048238,
+      "dec_MBps": 3.640773274758146,
+      "rt": true
+    },
+    "binary.bin": {
+      "raw": 300000,
+      "compressed": 238110,
+      "config": "o2/h12/t8192/recip/i1",
+      "enc_ns_mean": 138051763,
+      "enc_ns_best": 72530380,
+      "dec_ns_mean": 172081651,
+      "dec_ns_best": 86147522,
+      "enc_MBps": 2.173097927043496,
+      "dec_MBps": 1.7433584479033153,
+      "rt": true
+    },
+    "random.bin": {
+      "raw": 200000,
+      "compressed": 200008,
+      "config": "o2/h12/t8192/recip/i1",
+      "enc_ns_mean": 163932091,
+      "enc_ns_best": 141784194,
+      "dec_ns_mean": 163170331,
+      "dec_ns_best": 143322347,
+      "enc_MBps": 1.2200173790255626,
+      "dec_MBps": 1.2257130249983987,
+      "rt": true
+    }
+  },
+  "f_o2s1": {
+    "telemetry.txt": {
+      "raw": 177500,
+      "compressed": 33303,
+      "config": "o2/h12/t8192/recip/i1",
+      "enc_ns_mean": 14100361,
+      "enc_ns_best": 14013177,
+      "dec_ns_mean": 15106500,
+      "dec_ns_best": 14967964,
+      "enc_MBps": 12.588330185305184,
+      "dec_MBps": 11.749908979578327,
+      "rt": true
+    },
+    "tele2.txt": {
+      "raw": 373835,
+      "compressed": 111037,
+      "config": "o2/h12/t8192/recip/i1",
+      "enc_ns_mean": 43278838,
+      "enc_ns_best": 42666338,
+      "dec_ns_mean": 49104512,
+      "dec_ns_best": 48092311,
+      "enc_MBps": 8.637824333453686,
+      "dec_MBps": 7.613047860041863,
+      "rt": true
+    },
+    "text.txt": {
+      "raw": 400000,
+      "compressed": 192023,
+      "config": "o2/h12/t8192/recip/i1",
+      "enc_ns_mean": 64574447,
+      "enc_ns_best": 62833573,
+      "dec_ns_mean": 76409931,
+      "dec_ns_best": 74980469,
+      "enc_MBps": 6.194400704662636,
+      "dec_MBps": 5.234921622949771,
+      "rt": true
+    },
+    "binary.bin": {
+      "raw": 300000,
+      "compressed": 196798,
+      "config": "o2/h12/t8192/recip/i1",
+      "enc_ns_mean": 117735269,
+      "enc_ns_best": 114813739,
+      "dec_ns_mean": 149828531,
+      "dec_ns_best": 131981574,
+      "enc_MBps": 2.5480894769094213,
+      "dec_MBps": 2.00228886980144,
+      "rt": true
+    },
+    "random.bin": {
+      "raw": 200000,
+      "compressed": 202115,
+      "config": "o2/h12/t8192/recip/i1",
+      "enc_ns_mean": 219110406,
+      "enc_ns_best": 183243485,
+      "dec_ns_mean": 200864667,
+      "dec_ns_best": 190839587,
+      "enc_MBps": 0.9127818420454207,
+      "dec_MBps": 0.9956952757649508,
+      "rt": true
+    }
+  },
+  "f_o3": {
+    "telemetry.txt": {
+      "raw": 177500,
+      "compressed": 31700,
+      "config": "o3/h12/t8192/recip/i1",
+      "enc_ns_mean": 8769258,
+      "enc_ns_best": 8616889,
+      "dec_ns_mean": 9637504,
+      "dec_ns_best": 9505141,
+      "enc_MBps": 20.24116521603082,
+      "dec_MBps": 18.41763178515931,
+      "rt": true
+    },
+    "tele2.txt": {
+      "raw": 373835,
+      "compressed": 110204,
+      "config": "o3/h12/t8192/recip/i1",
+      "enc_ns_mean": 25446281,
+      "enc_ns_best": 25328505,
+      "dec_ns_mean": 30161149,
+      "dec_ns_best": 30071372,
+      "enc_MBps": 14.691144847453346,
+      "dec_MBps": 12.394587487366612,
+      "rt": true
+    },
+    "text.txt": {
+      "raw": 400000,
+      "compressed": 196106,
+      "config": "o3/h12/t8192/recip/i1",
+      "enc_ns_mean": 43069495,
+      "enc_ns_best": 42773523,
+      "dec_ns_mean": 52046912,
+      "dec_ns_best": 50979267,
+      "enc_MBps": 9.287315767226897,
+      "dec_MBps": 7.685374302321721,
+      "rt": true
+    },
+    "binary.bin": {
+      "raw": 300000,
+      "compressed": 235063,
+      "config": "o3/h12/t8192/recip/i1",
+      "enc_ns_mean": 88016801,
+      "enc_ns_best": 86589925,
+      "dec_ns_mean": 102850753,
+      "dec_ns_best": 98568432,
+      "enc_MBps": 3.408440168144716,
+      "dec_MBps": 2.916847871789524,
+      "rt": true
+    },
+    "random.bin": {
+      "raw": 200000,
+      "compressed": 200009,
+      "config": "o3/h12/t8192/recip/i1",
+      "enc_ns_mean": 177251912,
+      "enc_ns_best": 168716313,
+      "dec_ns_mean": 163028953,
+      "dec_ns_best": 159262319,
+      "enc_MBps": 1.1283376170294852,
+      "dec_MBps": 1.2267759580103543,
+      "rt": true
+    }
+  },
+  "f_o3s1": {
+    "telemetry.txt": {
+      "raw": 177500,
+      "compressed": 31429,
+      "config": "o3/h12/t8192/recip/i1",
+      "enc_ns_mean": 11263582,
+      "enc_ns_best": 10741445,
+      "dec_ns_mean": 11685375,
+      "dec_ns_best": 11511031,
+      "enc_MBps": 15.758752411089118,
+      "dec_MBps": 15.18992758041569,
+      "rt": true
+    },
+    "tele2.txt": {
+      "raw": 373835,
+      "compressed": 103776,
+      "config": "o3/h12/t8192/recip/i1",
+      "enc_ns_mean": 30955826,
+      "enc_ns_best": 30422961,
+      "dec_ns_mean": 35510306,
+      "dec_ns_best": 35326031,
+      "enc_MBps": 12.076402031720944,
+      "dec_MBps": 10.527507141166286,
+      "rt": true
+    },
+    "text.txt": {
+      "raw": 400000,
+      "compressed": 181541,
+      "config": "o3/h12/t8192/recip/i1",
+      "enc_ns_mean": 56495731,
+      "enc_ns_best": 55696356,
+      "dec_ns_mean": 66569089,
+      "dec_ns_best": 64371892,
+      "enc_MBps": 7.0801809786300485,
+      "dec_MBps": 6.008794862732762,
+      "rt": true
+    },
+    "binary.bin": {
+      "raw": 300000,
+      "compressed": 196948,
+      "config": "o3/h12/t8192/recip/i1",
+      "enc_ns_mean": 117446708,
+      "enc_ns_best": 113470989,
+      "dec_ns_mean": 135284654,
+      "dec_ns_best": 130806582,
+      "enc_MBps": 2.554350012092293,
+      "dec_MBps": 2.217546418827371,
+      "rt": true
+    },
+    "random.bin": {
+      "raw": 200000,
+      "compressed": 202113,
+      "config": "o3/h12/t8192/recip/i1",
+      "enc_ns_mean": 196372450,
+      "enc_ns_best": 182651265,
+      "dec_ns_mean": 200352261,
+      "dec_ns_best": 183229613,
+      "enc_MBps": 1.018472805121085,
+      "dec_MBps": 0.9982417917409976,
+      "rt": true
+    }
+  },
+  "f_o3h13": {
+    "telemetry.txt": {
+      "raw": 177500,
+      "compressed": 31700,
+      "config": "o3/h13/t8192/recip/i1",
+      "enc_ns_mean": 9889946,
+      "enc_ns_best": 9760397,
+      "dec_ns_mean": 11043880,
+      "dec_ns_best": 10724093,
+      "enc_MBps": 17.947519632564223,
+      "dec_MBps": 16.0722499701192,
+      "rt": true
+    },
+    "tele2.txt": {
+      "raw": 373835,
+      "compressed": 108306,
+      "config": "o3/h13/t8192/recip/i1",
+      "enc_ns_mean": 28640532,
+      "enc_ns_best": 28260702,
+      "dec_ns_mean": 33506934,
+      "dec_ns_best": 33217807,
+      "enc_MBps": 13.052655586146235,
+      "dec_MBps": 11.156944410371894,
+      "rt": true
+    },
+    "text.txt": {
+      "raw": 400000,
+      "compressed": 185654,
+      "config": "o3/h13/t8192/recip/i1",
+      "enc_ns_mean": 50783243,
+      "enc_ns_best": 49653037,
+      "dec_ns_mean": 61165684,
+      "dec_ns_best": 58970864,
+      "enc_MBps": 7.876613945273246,
+      "dec_MBps": 6.5396145982770335,
+      "rt": true
+    },
+    "binary.bin": {
+      "raw": 300000,
+      "compressed": 226177,
+      "config": "o3/h13/t8192/recip/i1",
+      "enc_ns_mean": 93932588,
+      "enc_ns_best": 90382613,
+      "dec_ns_mean": 114737348,
+      "dec_ns_best": 108043628,
+      "enc_MBps": 3.1937797774719034,
+      "dec_MBps": 2.6146673705583643,
+      "rt": true
+    },
+    "random.bin": {
+      "raw": 200000,
+      "compressed": 200008,
+      "config": "o3/h13/t8192/recip/i1",
+      "enc_ns_mean": 202953429,
+      "enc_ns_best": 193223229,
+      "dec_ns_mean": 219884919,
+      "dec_ns_best": 205496067,
+      "enc_MBps": 0.985447750183122,
+      "dec_MBps": 0.9095666992969172,
+      "rt": true
+    }
+  }
+}

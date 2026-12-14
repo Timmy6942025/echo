@@ -1,0 +1,1 @@
+#define ARGP_HELP_LONG_ONLY	0x80 /* modify output appropriately to

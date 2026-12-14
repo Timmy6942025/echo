@@ -1,0 +1,1 @@
+extern error_t argp_err_exit_status;

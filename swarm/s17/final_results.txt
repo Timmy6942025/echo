@@ -1,0 +1,13 @@
+START Sun 29 Nov 21:17:59 GMT 2026 load=21.08 19.60 19.30
+PATCH_LINES 556
+BUILT 21:18:16
+VERIFY telemetry.txt
+telemetry.txt n=177500  enc=31700   cfg=o3/h12/t8192/recip/i1 e_min=18006085 e_med=32816738 d_min=31640101 d_med=40758235 rt=1
+rc=0
+VERIFY tele2.txt
+tele2.txt    n=373835  enc=110204  cfg=o3/h12/t8192/recip/i1 e_min=65072870 e_med=86500718 d_min=104317805 d_med=131761668 rt=1
+rc=0
+VERIFY binary.bin
+binary.bin   n=300000  enc=235063  cfg=o3/h12/t8192/recip/i1 e_min=351038562 e_med=431721578 d_min=362982521 d_med=559004030 rt=1
+rc=0
+END Sun 29 Nov 21:18:33 GMT 2026

@@ -1,0 +1,10 @@
+fb config: o3/h12/t8192/recip/i1   threads: 4   reps: 15 (median)
+file                raw single_enc   par_enc4   spdup single_dec   par_dec4   spdup sizecost
+telemetry.txt    177500    50.444ms    72.384ms   0.70x    71.953ms   159.210ms   0.45x  +7.057%
+      sizes: single=31700 par=33937  roundtrip OK (fnv=3c97e64ee7e28044)
+tele2.txt        373835   186.784ms   229.347ms   0.81x   330.952ms   343.546ms   0.96x  +4.094%
+      sizes: single=110204 par=114716  roundtrip OK (fnv=8f07df2a90df0c66)
+text.txt         400000   530.734ms   187.265ms   2.83x   393.260ms   331.022ms   1.19x  +3.423%
+      sizes: single=196106 par=202819  roundtrip OK (fnv=faebf3f22a6c5d76)
+binary.bin       300000   481.696ms   270.613ms   1.78x   499.850ms   382.873ms   1.31x  +0.482%
+      sizes: single=235063 par=236197  roundtrip OK (fnv=c1e57c86c6fef3f4)
