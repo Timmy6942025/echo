@@ -6425,6 +6425,9 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    zstd-class result does not fully scale: block independence and the
    shallow fast parse cost more on 100 MB.  Single-stream at 100 MB not
    measured (encode cost); PPM auto is 24,283,695 (-9.9%) at 1.2 MB/s.
+   Larger blocks at 100 MB (elzaf:8192, 2026-12-14): 28,816,401 B at
+   22.6 / 73.3 MB/s (1T/4T) - +6.9% vs zstd instead of +11.3% at 2 MB,
+   and 13 blocks keep 4-thread parallelism.  Encode 1693 s.
 
 8. APM unaligned-store UB fixed (2026-12-14): apm_update_two stored 32-bit
    NEON lanes into uint16-aligned APM rows (deliberate unaligned store;
