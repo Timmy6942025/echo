@@ -45,7 +45,7 @@ opt-in only.
 | CM decode (auto/max) | 0.3-0.7 MB/s | 34-104 MB/s |
 | parallel decode (4 threads, pturbo) | **1,093 MB/s** | 388 MB/s |
 | parallel CM decode (blocki, 4 threads) | 2.21x at +1.2% size | - |
-| elza decode (single stream, enwik8 8 MB) | **24.1 MB/s at 2,363,346 B** | 84.7 MB/s at 2,365,824 B (zstd -19) |
+| elza decode (single stream, enwik8 8 MB) | **24.1 MB/s at 2,363,346 B** [1] | 84.7 MB/s at 2,365,824 B (zstd -19) |
 | elza decode (`elzai:1024`, 4 threads, 8 MB) | **67.7 MB/s at 2,566,125 B** (3.16x scaling; re-measured 2026-12-14 after copy vectorization, was 59.5) | - |
 | elza encode (`elzai`, 4 threads, 2 MB blocks, 8 MB) | 0.037 MB/s | 1.3 MB/s (zstd -19) |
 | elza encode (`elzaf`, fast variant) | **0.215 MB/s at +1.4% size** | 1.3 MB/s (zstd -19) |
@@ -56,10 +56,15 @@ The ratio/speed surface on enwik8 8 MB (one file, all measured):
 |---|---|---|---|
 | auto (PPM) | 2,115,606 B | 0.22 MB/s | 1.2 MB/s |
 | max (CM) | 2,428,477 B | 0.2-0.4 MB/s | 0.4 MB/s |
-| elza, single stream | **2,363,346 B** | 0.01 MB/s | 24.1 MB/s |
+| elza, single stream | **2,363,346 B** | 0.01 MB/s | 24.1 MB/s [1] |
 | `elzai:2048`, 4 threads | 2,488,066 B | 0.037 MB/s | **54.6 MB/s** |
 | `elzaf:2048`, 4 threads | 2,523,564 B | 0.215 MB/s | 51.2 MB/s |
 | zstd -19 | 2,365,824 B | 1.3 MB/s | 84.7 MB/s |
+
+[1] This row predates the 2026-12-14 branchless range step.  In the
+shipped LTO+PGO binary `elzai:1024` decoding 1 MB enwik8 measures 25.7
+MB/s (21.0 before the change, +22%); the 8 MB single-stream rows have
+not been re-measured.
 
 elza is a large-input coder: on text below ~1 MB PPM (`auto`) is both
 smaller and faster to encode, so `auto` stays the small-file path and

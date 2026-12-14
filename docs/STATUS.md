@@ -100,7 +100,9 @@ Open items being worked:
   -14.8% Ir (PGO; -9.25% source, output byte-identical) INTEGRATED, and
   a new coder `elza` (LZ77 + LZMA-style binary CM) ships as blocki
   codec 3 (`elzai:KB`, no id or header change): enwik8 8 MB 2,363,346 B
-  at 24.1 MB/s single-thread (zstd -19: 2,365,824 at 84.7), 59.5 MB/s
+  at 24.1 MB/s single-thread (zstd -19: 2,365,824 at 84.7; the shipped
+  binary now measures 25.7 MB/s at 1 MB blocks after the branchless
+  step), 67.7 MB/s
   at 1 MB blocks / 4 threads.  This meets the >=10 MB/s at <= zstd -22
   size target that the CM/PPM frontier could not.  Encode is slow
   (0.01-0.07 MB/s, DP parse) - documented.  Full numbers in SPEC.md;
