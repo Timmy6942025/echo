@@ -6588,7 +6588,9 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    (0.7%) have their source in the chain indexed by the preceding 4 bytes,
    so elza's parse does not extend backward and ROLZ would need its own
    parse - an open architecture question, not a measured win.
-   Correction to item 20: its 78,452 match count is a sum over encode
-   passes; the final-pass count is 25,190 (rank probe), i.e. 14.8 bits per
-   normal match.  Item 20's percentage split is from the final pass and
-   stands.
+   Correction to item 20: its token counts (61,873 lit / 1,984 rep /
+   78,452 match) are sums over encode passes.  Authoritative final-pass
+   counts: 22,627 literals (8.6% of bytes), 749 rep matches (17,958 B,
+   24.0 B avg), 25,190 normal matches (221,559 B, 8.8 B avg) - matches
+   cover 91.4% of bytes, and a normal match costs 14.8 bits.  Item 20's
+   percentage split is from the final pass and stands.
