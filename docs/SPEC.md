@@ -6438,3 +6438,11 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    gate 200/200 streams identical across 10 profiles.  Note: ASAN
    cannot run on this host at all (shadow reservation fails even for a
    trivial program), so fuzz hardening uses UBSAN plus valgrind.
+
+9. Small-input check (2026-12-14): elza is a LARGE-input coder.  Text
+   slices vs auto: 1 KB 462 vs 388 (+19%), 4 KB 1,333 vs 1,171 (+13.8%),
+   16 KB 4,470 vs 4,318 (+3.5%), 64 KB 14,215 vs 13,700 (+3.8%),
+   256 KB 39,614 vs 38,488 (+2.9%).  Binary: 4 KB +4.6%, 64 KB +0.6%,
+   but 1 MB 119,559 vs 122,246 (-2.2%) - elza wins once the model warms.
+   The cold-start model is why PPM stays the small-file coder; `elzai`
+   remains explicit opt-in and is documented for larger inputs.
