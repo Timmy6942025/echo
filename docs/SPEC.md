@@ -6490,3 +6490,16 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    re-code the LAST block with zfast - the grid is unchanged and only
    the payload length moves.  Verified ONE-BYTE-OK; tests/test.py now
    round-trips elzai on 1..24 B inputs so the edge stays covered.
+
+15. elza decode profile (2026-12-14, line-level cachegrind on an
+   unstripped non-PGO build, 1 MB enwik8, elzai:1): 119.0M Ir total;
+   elza_decode 110.0M (92.4%), decode_len 8.7M.  The cost inside
+   elza_decode is flat: range-coder renormalisation 25.0M (21%),
+   dec_bit ~47M over ~11M binary decisions (~4.3 Ir/decision), literal
+   tree 13M, match copy 4.3M.  Two output-preserving probes, both
+   REJECTED: `restrict` on the probability pointer 119,033,534 Ir (no
+   change - gcc already keeps range/code in registers); chunked match
+   copy (16/8-byte blocks when dist allows) 119,033,534 -> 118,702,565
+   (-0.28% - matches are mostly short, not worth the code).  elza
+   decode is at its floor like PPM; the remaining lever is the model,
+   not the coder.
