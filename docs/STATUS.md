@@ -5,7 +5,9 @@ enwik8 8 MB auto 2,115,606 B), `make test` 0 failures (220 checks, coder
 tests 400,000 cases) on the current PGO build. Earlier on 2026-12-13:
 Tear 10/10,
 SOCKS5 20/20, session fuzz 45/45, header fuzz 1333 cases / 0 crashes,
-valgrind clean on the header path.
+valgrind clean on the header path. Tear re-run 2026-12-14: 9/10 +
+1 FlakyFailure (seed 2728704584501899245, verdict says it does not
+reproduce on replay).
 
 enwik9 (1 GB) roundtrip on the shipped binary: PASS - e9.enc decodes to
 exactly enwik9 (1,000,000,000 B; 840.4 s, 1.19 MB/s after the PPM decode

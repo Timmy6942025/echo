@@ -6503,3 +6503,21 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    (-0.28% - matches are mostly short, not worth the code).  elza
    decode is at its floor like PPM; the remaining lever is the model,
    not the coder.
+
+16. elza model-parameter sweep (2026-12-14, 256 KB enwik8, depth 512,
+   2 DP iterations, elzabench): lc=5 baseline 79,887 B; lc=3 79,919,
+   lc=4 79,830, lc=6 80,064, lc=7 80,253, lc=8 80,536; pb=0 79,849,
+   pb=2 79,932.  All within +-0.1% - the defaults (lc=5, pb=1) are
+   already at the optimum, so no v2 stream variant is justified for
+   parameter changes.  Hash table on 8 MB (elzaf settings): HASHBITS
+   20/22/24 = 2,421,653 / 2,421,241 / 2,421,155 (-0.02% for 16x the
+   table); on 32 MB: 9,389,642 / 9,386,555 / 9,386,290 (-0.04%).
+   Match-finder capacity is not the large-data limit either.
+
+17. PPM encode profile (2026-12-14, line-level cachegrind, 1 MB
+   enwik8): 1,158.9M Ir (1,105 Ir/byte) - ppm_encode_byte 600.6M
+   (51.8%), update_byte 264.2M (22.8%), push_hash 127.9M (11.0%),
+   ppm_enc_range 67.4M (5.8%), ctx_at 25.6M (2.2%).  Same flat shape as
+   decode: no single hotspot, the model work dominates.  PPM encode is
+   at its floor too; the existing PGO training already covers the ppm
+   profile.
