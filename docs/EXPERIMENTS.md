@@ -109,6 +109,28 @@ All decode-lab numbers come from A/B builds in /home/timmy/tmpbuild/elza2
 (`decbench.c`/`elzabench.c`, best of 20 decodes); the stream size is
 printed by the same harness and is identical between A/B variants.
 
+## 2026-12-14: multi-state (K-best) elza DP, not integrated
+
+Implemented in the lab (`tmpbuild/elza2/elza_k.c`): each position keeps the
+K cheapest distinct (rep[4], state) entries instead of one, with slot
+records for backtracking.  K=1 reproduces the shipped stream exactly on
+all test files, so the refactor is behaviour-preserving.
+
+| config | 256 KB enwik8 | 1 MB enwik8 | text 400 KB | book1 | mozilla 256 KB |
+|---|---|---|---|---|---|
+| K=1, 2 passes (shipped) | 79,829 | 306,479 | 42,889 | 264,684 | 113,742 |
+| K=2, 2 passes | 79,744 | 306,137 | 42,829 | 264,637 | 113,608 |
+| K=4, 2 passes | 79,719 | 305,970 | 42,797 | 264,598 | 113,497 |
+| K=1, 4 passes | 79,659 | 305,398 | 42,810 | 264,241 | - |
+| K=2, 4 passes | 79,586 | - | 42,740 | 264,210 | - |
+
+K gives a real but small gain (0.1-0.2% at 2 passes) and composes with
+passes, but it loses to one extra pass at equal encode time on most
+files and it costs K x the backpointer records (K=2: +6 MiB per 1 MB
+block, +48 MiB per 8 MB block), which would cut CLI worker parallelism.
+The pass knob is memory-free, so K is not integrated.  The design lives
+in the subagent report for a future offline max-ratio profile.
+
 ## Failed directions worth remembering
 
 - CM literal coder inside elza: no gain, 2-4x slower (SPEC 19).
