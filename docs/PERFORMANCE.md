@@ -50,9 +50,26 @@ opt-in only.
 | elza encode (`elzai`, 4 threads, 2 MB blocks, 8 MB) | 0.037 MB/s | 1.3 MB/s (zstd -19) |
 | elza encode (`elzaf`, fast variant) | **0.215 MB/s at +1.4% size** | 1.3 MB/s (zstd -19) |
 
+The ratio/speed surface on enwik8 8 MB (one file, all measured):
+
+| mode | size | encode | decode |
+|---|---|---|---|
+| auto (PPM) | 2,115,606 B | 0.22 MB/s | 1.2 MB/s |
+| max (CM) | 2,428,477 B | 0.2-0.4 MB/s | 0.4 MB/s |
+| elza, single stream | **2,363,346 B** | 0.01 MB/s | 24.1 MB/s |
+| `elzai:2048`, 4 threads | 2,488,066 B | 0.037 MB/s | **54.6 MB/s** |
+| `elzaf:2048`, 4 threads | 2,523,564 B | 0.215 MB/s | 51.2 MB/s |
+| zstd -19 | 2,365,824 B | 1.3 MB/s | 84.7 MB/s |
+
+elza is a large-input coder: on text below ~1 MB PPM (`auto`) is both
+smaller and faster to encode, so `auto` stays the small-file path and
+`elzai`/`elzaf` are for large inputs.
+
 PPM-lite decode improved 2026-12-12 (round-2 hot-path rewrite): -9.09% Ir,
 -5.0% user CPU, -4.5% wall on 1 MB enwik8 (cachegrind arbiter); the full 1 GB
-enwik9 decode went from 937.8 s to 840.4 s.
+enwik9 decode went from 937.8 s to 840.4 s.  Round 3 (2026-12-13):
+-14.8% further Ir with PGO (-9.25% source alone), output byte-identical,
++15% wall verified on the shipped binary.
 
 ## Peak RSS (encode, true VmHWM)
 
