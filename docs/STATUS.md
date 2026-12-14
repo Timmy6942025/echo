@@ -30,6 +30,10 @@ Then the DP backpointer record was split to 6 B/position (SPEC 26): peak
 heap 20.69 -> 18.69 MB (-58.2% cumulative from 44.67), stream identical,
 shipped VmHWM 18,324 KiB at 1 MB.  PGO rebuilt, goldens exact, make test
 green.
+Then a table-driven probability update (SPEC 29): decode Ir -5.6%, encode
+-6.2%, output byte-exact; the threads x block cap raise was measured at
+only +2.5% and rejected (SPEC 28).  PGO rebuilt, goldens exact, make test
+green.
 
 Shipped binary verified: golden streams match the ledger (text auto 41,978 B;
 enwik8 8 MB auto 2,115,606 B), `make test` 0 failures (220 checks, coder

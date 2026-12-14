@@ -10,6 +10,15 @@
  * parses (the parse only chooses tokens).
  */
 #include "elza.h"
+/* probability update table: exact same values as the arithmetic form */
+static uint16_t g_nxt[2][2048];
+__attribute__((constructor)) static void nxt_init(void) {
+    for (int p = 0; p < 2048; p++) {
+        g_nxt[0][p] = (uint16_t)(p + ((2048 - p) >> 5));
+        g_nxt[1][p] = (uint16_t)(p - (p >> 5));
+    }
+}
+
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -88,11 +97,11 @@ static inline void enc_bit(ElzEnc *e, uint16_t *prob, int bit) {
     uint32_t bound = (e->range >> 11) * *prob;
     if (!bit) {
         e->range = bound;
-        *prob = (uint16_t)(*prob + ((2048 - *prob) >> 5));
+        *prob = g_nxt[0][*prob];
     } else {
         e->low += bound;
         e->range -= bound;
-        *prob = (uint16_t)(*prob - (*prob >> 5));
+        *prob = g_nxt[1][*prob];
     }
     while (e->range < (1u << 24)) {
         e->range <<= 8;
@@ -133,12 +142,12 @@ static inline int dec_bit(ElzDec *d, uint16_t *prob) {
     int bit;
     if (d->code < bound) {
         d->range = bound;
-        *prob = (uint16_t)(*prob + ((2048 - *prob) >> 5));
+        *prob = g_nxt[0][*prob];
         bit = 0;
     } else {
         d->code -= bound;
         d->range -= bound;
-        *prob = (uint16_t)(*prob - (*prob >> 5));
+        *prob = g_nxt[1][*prob];
         bit = 1;
     }
     while (d->range < (1u << 24)) {

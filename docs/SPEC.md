@@ -6674,3 +6674,21 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    direct decodes (the halved range does not partition the interval evenly
    when the range is odd), and the roundtrip check failed.  Dropped - it
    was worth ~1% Ir at best.
+
+28. threads x block cap after the DP changes (2026-12-14): with the DP at
+   6 B/position the CLI cap could rise from 8 MB to 16 MB of positions.
+   Lab tree A/B on 16 MB enwik8, `elzaf:4096` (4 blocks): 85.5 s with the
+   8 MB cap (2 workers) vs 83.4 s with 16 MB (4 workers), streams
+   identical.  Only +2.5% for 2x the workers - this host does not scale
+   further under sustained encode - so the cap has no measured value:
+   REJECTED, it stays at 8 MB.
+
+29. Table-driven probability update (2026-12-14): replacing the
+   arithmetic update in enc_bit/dec_bit with an exact 2 x 2048 lookup
+   (same values by construction) removes the unpredictable bit branch.
+   Controlled A/B (-O2, drv harness): decode Ir 189.0M -> 178.4M
+   (-5.6%), encode 19.22 -> 18.03 s (-6.2%), output byte-exact.  A
+   branchless arithmetic variant was worse (+7% Ir).  The table is filled
+   by a constructor, before any worker thread exists.  INTEGRATED: PGO
+   rebuild, goldens exact (text auto 41,978 B; enwik8 8 MB auto
+   2,115,606 B), make test 0 failures.
