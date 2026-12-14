@@ -6479,3 +6479,14 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    ~50 MB/s decode instead of 0.2-0.9.  elza is the fast high-ratio
    option; the specialized CM profiles stay the smallest on structured
    binary.
+
+14. 1-byte block-profile container fix (2026-12-14): `elzai:4` on a
+   1-byte input produced a stream the decoder rejected.  The block
+   profile's compact header marker (0xB0|lanes-1) collides at one exact
+   total length with the compact raw marker, so the decoder cannot
+   disambiguate.  Earlier workaround (append a zero-length raw block) is
+   wrong: the decoder's block-grid check requires nblk to equal
+   ceil(orig/bsize).  Fix: when the compact marker length would collide,
+   re-code the LAST block with zfast - the grid is unchanged and only
+   the payload length moves.  Verified ONE-BYTE-OK; tests/test.py now
+   round-trips elzai on 1..24 B inputs so the edge stays covered.

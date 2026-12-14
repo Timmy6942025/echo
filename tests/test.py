@@ -66,6 +66,13 @@ def main():
     roundtrip("alternating", b"\xaa\x55" * 2048)
     roundtrip("incrementing 64k", bytes(i & 0xFF for i in range(65536)))
 
+    # 1a. Block profile at tiny sizes: the compact block marker collides with
+    # other header forms at one exact total length, so tiny payloads are where
+    # container bugs live (a 1-byte elzai stream once failed to decode).
+    for n in range(1, 25):
+        roundtrip(f"elzai {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
+                  profile="elzai:4")
+
     # 1b. Fast byte-level coder profile
     for name in ("generated text", "repetitive", "random-ish"):
         if name == "generated text":

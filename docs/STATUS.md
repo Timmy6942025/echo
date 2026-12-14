@@ -150,5 +150,6 @@ Known open items:
 Recent fixes: PPM decoder stale context chain (enwik9 desync); session
 reset-desync (regression test in sessiontest 6k); decoder
 8-byte header acceptance for profiles 22-31; bench_scorecard relative-path
-bug; bench_pareto --resume coercion; stale-PGO Makefile tolerance. Full
-history in [SPEC.md](SPEC.md).
+bug; bench_pareto --resume coercion; stale-PGO Makefile tolerance;
+1-byte block-profile container collision (last block re-coded with
+zfast, covered by tests/test.py). Full history in [SPEC.md](SPEC.md).

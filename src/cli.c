@@ -764,6 +764,37 @@ static uint8_t *block_encode(const uint8_t *in, size_t inlen, size_t *outlen,
         echo_predictor_free(&p);
     }
 assemble:;
+    /* The block profile's compact header marker (0xB0|lanes-1) collides with
+     * the 8-byte header form, and at one exact total length also with the
+     * compact raw marker - the decoder cannot disambiguate either.  Never
+     * emit that length: re-code the last block (see below). */
+    {
+        uint8_t vh[10];
+        size_t vn = put_varint(vh, (uint64_t)inlen);
+        if (9 + 5 * nblk + total == 18 - (1 + vn + 1) && nblk) {
+            /* The compact marker length collides with the raw marker at
+             * this exact size.  Re-code the last block with zfast: the
+             * block grid is unchanged, only the payload length moves. */
+            size_t b = nblk - 1;
+            size_t off = b * (size_t)bsize;
+            size_t n = inlen - off;
+            if (n > bsize) n = bsize;
+            size_t zcap = ZF_compressBound(n);
+            uint8_t *zc = malloc(zcap ? zcap : 1);
+            if (!zc) abort();
+            size_t zl = ZF_compress(in + off, n, zc, zcap);
+            if (zl && zl != ent[b].enc_len) {
+                total -= ent[b].enc_len;
+                free(pay[b]);
+                pay[b] = zc;
+                ent[b].enc_len = (uint32_t)zl;
+                ent[b].codec = BLK_CODEC_ZFAST;
+                total += zl;
+            } else {
+                free(zc);
+            }
+        }
+    }
     size_t hdr = 9 + 5 * nblk;
     uint8_t *out = malloc(hdr + total ? hdr + total : 1);
     if (!out) abort();
