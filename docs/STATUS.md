@@ -23,6 +23,9 @@ decode re-measured at 67.7 MB/s (3.16x scaling) on 8 MB enwik8.
 Then elza's DP was ring-buffered (SPEC 24): encoder peak heap 44.67 ->
 20.69 MB (-53.7%), streams byte-identical, encode speed unchanged, shipped
 VmHWM 20,368 KiB at 1 MB; PGO rebuilt, goldens exact, make test green.
+Then word-at-a-time match extension (SPEC 25): encode +13% on 256 KB
+enwik8 / +25% on text.txt, streams byte-identical; depth and NICE sweeps
+saturated.  PGO rebuilt, goldens exact, make test green.
 
 Shipped binary verified: golden streams match the ledger (text auto 41,978 B;
 enwik8 8 MB auto 2,115,606 B), `make test` 0 failures (220 checks, coder

@@ -6646,3 +6646,17 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    8 MB auto 2,115,606 B), make test 0 failures.  With 4x less DP state
    per block, the CLI's threads x block cap can be raised in a follow-up
    (it only changes encode parallelism, not output).
+
+25. elza word-at-a-time match extension (2026-12-14): the match finder,
+   the DP rep checks and the greedy rep checks compared source bytes one
+   at a time.  Added match_len(): 8 bytes per step via uint64 xor +
+   ctz, exact tail.  Controlled A/B (-O3 -mcpu=native, elzabench):
+   256 KB enwik8 encode 0.30 -> 0.34 MB/s (+13%), text.txt 0.20 ->
+   0.25 MB/s (+25%); streams byte-identical on 256 KB enwik8, text.txt
+   and segments.bin, sizes identical (79,887 / 42,928 B).  Also swept
+   ELZA_NICE: 64 / 128 / 273 = 79,976 / 79,942 / 79,887 B at 0.36 /
+   0.34 / 0.33 MB/s - the ratio cost is not worth the speed, 273 stands.
+   Match-finder depth is saturated as well (128 / 512 / 2048 / 8192 =
+   80,048 / 79,887 / 79,848 / 79,848 B).  INTEGRATED: PGO rebuild,
+   goldens exact (text auto 41,978 B; enwik8 8 MB auto 2,115,606 B),
+   make test 0 failures.

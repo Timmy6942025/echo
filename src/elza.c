@@ -253,6 +253,21 @@ typedef struct {
     size_t n;
 } Finder;
 
+/* length of the common prefix of a and b, at most lim */
+static inline uint32_t match_len(const uint8_t *a, const uint8_t *b, uint32_t lim) {
+    uint32_t l = 0;
+    while (l + 8 <= lim) {
+        uint64_t x, y;
+        memcpy(&x, a + l, 8);
+        memcpy(&y, b + l, 8);
+        uint64_t diff = x ^ y;
+        if (diff) return l + (uint32_t)(__builtin_ctzll(diff) >> 3);
+        l += 8;
+    }
+    while (l < lim && a[l] == b[l]) l++;
+    return l;
+}
+
 static inline uint32_t fh4(const uint8_t *p) {
     uint32_t v;
     memcpy(&v, p, 4);
@@ -295,10 +310,9 @@ static int find_frontier(Finder *f, uint32_t pos, uint32_t *lens,
     while (cand != 0xFFFFFFFFu && depth-- > 0) {
         if (best == maxlen) break;
         if (s[cand + best] == s[pos + best]) {
-            uint32_t l = 0;
             uint32_t lim = best >= stop ? best + 1 : stop;
             if (lim > maxlen) lim = maxlen;
-            while (l < lim && s[cand + l] == s[pos + l]) l++;
+            uint32_t l = match_len(s + cand, s + pos, lim);
             if (l > best) {
                 best = l;
                 if (np < maxp) {
@@ -607,8 +621,7 @@ size_t elza_encode(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
             if (rep[r] < pos) {
                 uint32_t lim = (uint32_t)(n - pos);
                 if (lim > ELZA_MAXLEN) lim = ELZA_MAXLEN;
-                uint32_t l = 0;
-                while (l < lim && src[pos - rep[r] - 1 + l] == src[pos + l]) l++;
+                uint32_t l = match_len(src + pos - rep[r] - 1, src + pos, lim);
                 if (l >= 2 && l > rep_len) { rep_len = l; rep_idx = r; }
             }
         }
@@ -737,8 +750,7 @@ size_t elza_encode(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
                 if (rq[r] >= q) continue;
                 uint32_t lim = (uint32_t)(n - q);
                 if (lim > ELZA_MAXLEN) lim = ELZA_MAXLEN;
-                uint32_t l = 0;
-                while (l < lim && src[q - rq[r] - 1 + l] == src[q + l]) l++;
+                uint32_t l = match_len(src + q - rq[r] - 1, src + q, lim);
                 if (l < 2) continue;
                 uint32_t maxl = min_u32(l, 32);
                 for (uint32_t L = 2; L <= maxl + (l > maxl ? 1 : 0); L++) {
