@@ -26,6 +26,10 @@ VmHWM 20,368 KiB at 1 MB; PGO rebuilt, goldens exact, make test green.
 Then word-at-a-time match extension (SPEC 25): encode +13% on 256 KB
 enwik8 / +25% on text.txt, streams byte-identical; depth and NICE sweeps
 saturated.  PGO rebuilt, goldens exact, make test green.
+Then the DP backpointer record was split to 6 B/position (SPEC 26): peak
+heap 20.69 -> 18.69 MB (-58.2% cumulative from 44.67), stream identical,
+shipped VmHWM 18,324 KiB at 1 MB.  PGO rebuilt, goldens exact, make test
+green.
 
 Shipped binary verified: golden streams match the ledger (text auto 41,978 B;
 enwik8 8 MB auto 2,115,606 B), `make test` 0 failures (220 checks, coder

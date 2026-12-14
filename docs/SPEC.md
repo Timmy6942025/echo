@@ -6660,3 +6660,17 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    80,048 / 79,887 / 79,848 / 79,848 B).  INTEGRATED: PGO rebuild,
    goldens exact (text auto 41,978 B; enwik8 8 MB auto 2,115,606 B),
    make test 0 failures.
+
+26. elza DP record shrink (2026-12-14): the ring's 8 B backpointer
+   record became two arrays - 4 B distance + 2 B packed
+   (len 9 bits | type 2 | repidx 2).  massif peak heap for a 1 MB enwik8
+   encode: 20.69 -> 18.69 MB (-9.7%; cumulative from the pre-ring 44.67 MB
+   = -58.2%).  Stream byte-identical (256 KB enwik8).  Shipped CLI VmHWM
+   for `elzai:1024` on 1 MB: 18,324 KiB, stream unchanged at 306,836 B.
+   INTEGRATED: PGO rebuild, goldens exact, make test 0 failures.
+
+27. Bulk direct-bit decode (2026-12-14): decoding k uniform bits per
+   range step with one divide is not exactly equivalent to k binary
+   direct decodes (the halved range does not partition the interval evenly
+   when the range is odd), and the roundtrip check failed.  Dropped - it
+   was worth ~1% Ir at best.
