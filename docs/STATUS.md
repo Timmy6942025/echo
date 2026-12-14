@@ -1,6 +1,9 @@
 # Status (2026-12-14, 07:21 UTC)
 
-Latest (2026-12-14, later): elza decode is now branchless in the range
+Latest (2026-12-14, later): elza literal DP prices are split by
+matched-literal state (parse-only, -0.07..-0.13% size; the same split
+for length prices measured worse and is rejected; SPEC 36).  elza
+decode is now branchless in the range
 coder step (cmov arithmetic instead of the data-dependent branch):
 +20% decode wall on 1 MB enwik8, +47% on mozilla, +10-19% elsewhere,
 at +0.04% Ir and identical streams (SPEC 35, INTEGRATED).  Also the

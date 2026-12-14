@@ -42,6 +42,7 @@ the ratio-optimal tiers and the elza parse/ratio gap on large inputs.
 
 ## Done recently
 
+- Literal DP prices split by matched-literal state (SPEC 36).
 - Branchless range-decoder step: +10-47% elza decode wall at +0.04% Ir,
   streams identical (SPEC 35).
 - elza DP best-of retention and the `elzai:KB:N` pass knob (SPEC 34).
