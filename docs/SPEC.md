@@ -6433,6 +6433,8 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    store is now vget_lane + memcpy, which compiles to the same STR.
    Verified: CM stream byte-identical (binary max), decode output
    identical, Ir neutral (1,003,687,237 -> 1,003,686,882 on 256 KB max
-   decode), UBSAN clean on all 3 findings, goldens exact.  Note: ASAN
+   decode), UBSAN clean on all 3 findings, goldens exact, valgrind
+   memcheck over 150 mutated containers 0 invalid reads/writes, identity
+   gate 200/200 streams identical across 10 profiles.  Note: ASAN
    cannot run on this host at all (shadow reservation fails even for a
    trivial program), so fuzz hardening uses UBSAN plus valgrind.
