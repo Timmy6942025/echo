@@ -6521,3 +6521,14 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    decode: no single hotspot, the model work dominates.  PPM encode is
    at its floor too; the existing PGO training already covers the ppm
    profile.
+
+18. elza encode DP memory (2026-12-14, verified independently):
+   full elza encode of 1 MB enwik8 (`elzai:1024`, massif) peaks at
+   44.69 MB heap, matching the R&D lab's 44,272 KiB.  The DP node array
+   is (n+1) x 32 B = 33.5 MB of it (77%).  A 12 B node is NOT a drop-in
+   shrink: the node carries rep[4] and the rep state cannot be
+   reconstructed along the path (a match transition discards rep[3];
+   only rep moves are invertible rotations), so a 12 B node needs a
+   different DP with changed semantics and a changed parse - an
+   unverified ratio/memory trade-off, not a zero-regression win.
+   Nothing integrated; the 32 B node stands.
