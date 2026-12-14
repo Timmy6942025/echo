@@ -1,90 +1,162 @@
 # Echo
 
-Predictive-residual compressor for machine-generated traffic: a context-mixing predictor plus fast codecs, with a session transport layer (multi-stream framing, loss repair, digests).
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Language: C11](https://img.shields.io/badge/language-C11-blue.svg)](src)
+[![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20ESP32--S3-lightgrey.svg)](esp32)
+[![Docs](https://img.shields.io/badge/docs-SPEC.md-informational.svg)](docs/SPEC.md)
 
-Both endpoints run the same fixed-point model, so **no model, dictionary or statistics are ever transmitted** - only the residual bits. One predictor persists across all messages and streams of a session.
+Echo is a lossless compressor built around one idea: **both ends run the same
+predictor, so no model, dictionary or statistics are ever transmitted - only
+the residual bits.** One fixed-point context-mixing predictor persists across
+every message and stream of a session, which suits machine-generated traffic
+(logs, telemetry, records, text) and makes streaming cheaper than stateless
+formats: there is no model to re-learn or send per frame.
+
+Around the predictor sit a family of codecs plus a session transport layer
+(multi-stream framing, reorder buffering, loss repair, digests, SOCKS5 relay).
+
+## Quick start
+
+```sh
+make                        # builds ./echo (and ./echo_text)
+./echo enc file.txt file.echo
+./echo dec file.echo file.txt
+```
+
+`auto` (the default) picks the smallest profile for the input. Explicit
+profiles when you know what you want:
+
+```sh
+./echo enc in out max          # full context-mixing model, smallest
+./echo enc in out elzai:2048   # LZ+CM: zstd -19-class size, 20-70 MB/s decode
+./echo enc in out zfast        # fast sequence + rANS tier
+```
 
 ## Results vs zstd 1.5.7
 
-Measured on a Raspberry Pi 4B (Cortex-A72, 4 cores). Full tables in [PERFORMANCE.md](docs/PERFORMANCE.md); every experiment is in [SPEC.md](docs/SPEC.md).
+Measured on a Raspberry Pi 4B (Cortex-A72, 4 cores), single thread unless
+noted. Full tables and methodology in [docs/PERFORMANCE.md](docs/PERFORMANCE.md);
+every experiment is in [docs/SPEC.md](docs/SPEC.md).
 
-| dimension | Echo | zstd | |
+| workload | Echo | zstd | |
 |---|---|---|---|
-| enwik8 (100 MB) `auto` | **24,283,695 B** | 25,272,471 B (-22) | 3.9% smaller |
-| enwik8 8 MB slice `auto` | **2,115,606 B** | 2,365,824 B (-22) | 10.6% smaller |
-| enwik8 8 MB `elzai` (high-ratio speed) | **2,363,346 B @ 24 MB/s** | 2,365,824 B (-19) @ 85 MB/s | zstd-class size, ~20x faster than PPM |
-| enwik9 1 GB `long` | **202,611,221 B** | 213,721,214 B (-22) | 5.2% smaller |
-| Canterbury (11 files), best point | wins 11/11 | | 20.8% smaller aggregate |
-| Calgary (18 files), best point | wins 16/18 | | 12.8% smaller aggregate |
-| Silesia (12 files), best point | wins 9/12 | | 8.7% smaller aggregate |
+| enwik8 (100 MB), `auto` | **24,283,695 B** | 25,272,471 B (-22) | 3.9% smaller |
+| enwik8 8 MB, `auto` | **2,115,606 B** | 2,365,824 B (-22) | 10.6% smaller |
+| enwik8 8 MB, `elzai` | **2,363,346 B @ 24 MB/s** | 2,365,824 B (-19) @ 85 MB/s | zstd-class size, ~20x faster than PPM |
+| enwik9 (1 GB), `long` | **202,611,221 B** | 213,721,214 B (-22) | 5.2% smaller |
+| Canterbury (11 files) | wins 11/11 | best point per file | 20.8% smaller aggregate |
+| Calgary (18 files) | wins 16/18 | best point per file | 12.8% smaller aggregate |
+| Silesia (12 files) | wins 9/12 | best point per file | 8.7% smaller aggregate |
 | fast tier vs zstd -1 | **3.2-7.1% smaller** | | Canterbury+Calgary / Silesia / enwik8 |
 | parallel decode, 4 threads | **1,093 MB/s** | 388 MB/s | |
-| numeric streams `auto` | **285,435 B** | 588,193 B (-19) | 2.06x smaller |
-| scorecard | **16 wins, 1 tie** | | 17 dimensions, `bench/bench_scorecard.py`; no remaining loss |
+| numeric sensor streams | **285,435 B** | 588,193 B (-19) | 2.06x smaller |
+| project scorecard | **16 wins, 1 tie** | | 17 dimensions, `bench/bench_scorecard.py` |
 
-**Limitations, plainly:** the CM/PPM profiles decode roughly 100x slower than zstd (0.3-0.7 MB/s vs hundreds; the opt-in `long` profile decodes 1 GB at 0.88 MB/s), though the new `elza` coder (`elzai:KB`) reaches zstd -19-class size at 24 MB/s single-thread / 59 MB/s on 4 threads; peak memory is higher than zstd for small inputs (512 B - 1 MiB: 3.7-9.6 MB vs 2.5-3.9 MB after the 2026-12-12 memory integration), lower at large ones; on Silesia `auto` still loses nci (+19.2%), ooffice (+5.6%) and samba (+0.8%), though the opt-in `nci`/`bin`/`long` profiles now beat zstd -22 on all three. Echo targets low-bandwidth links and storage where ratio matters more than decode CPU - or use the fast tier (`zfast`/`zf4`) when it doesn't.
-
-## Build and test
-
-```sh
-make            # build ./echo (and ./echo_text)
-make test       # coder, protocol, session, round-trip/fuzz, parallel, corruption suites
-make tear-test  # Tear property tests (needs bun; see tests/tear/README.md)
-make socks-test # SOCKS5 end-to-end cases
-```
-
-## Use
-
-```sh
-./echo enc INPUT OUT            # auto: smallest of all modes
-./echo enc INPUT OUT max        # context-mixing predictor, full model
-./echo enc INPUT OUT bin        # binary/executable CM (opt-in; below zstd -22 on ooffice)
-./echo enc INPUT OUT long       # long-range CM for big text (opt-in; never worse than auto)
-./echo enc INPUT OUT nci        # fixed-column records (opt-in; below zstd -22 on nci)
-./echo enc INPUT OUT elzai:1024 # LZ+CM fast-decode coder (codec 3 in the block container)
-./echo enc INPUT OUT elzaf:1024 # same stream, fast encode (+1-2% size)
-./echo enc INPUT OUT fast       # reduced model set
-./echo enc INPUT OUT numeric    # 16-bit sensor streams
-./echo enc INPUT OUT zfast      # fast sequence+rANS codec
-./echo enc INPUT OUT zf4        # shared-window tANS codec (faster decode)
-./echo enc INPUT OUT turbo      # LZ speed profile
-./echo enc INPUT OUT local      # block-structured near-uniform data
-./echo dec OUT RESTORED
-./echo encpt IN OUT 4          # parallel turbo, 4 threads
-./echo decpt IN OUT
-```
-
-Which profile for what (all figures measured - see [PERFORMANCE.md](docs/PERFORMANCE.md)):
+## Which profile for what
 
 | data | goal | profile |
 |---|---|---|
 | anything under ~64 KB | smallest | `auto` |
-| text up to ~1 MB | smallest | `auto` (elza's model starts cold, PPM wins) |
-| large text/binary | high ratio, 20-60 MB/s decode | `elzai:2048` (use `elzai:8192` on 100 MB+ for better ratio at the same speed class) |
-| large data, faster encode | | `elzaf:2048` (5.8x faster encode than `elzai`, +1.4% size) |
-| maximum ratio, time no object | | `long` (big text), `bin` (executables), `nci` (record data) |
-| throughput | | `zfast`/`zf4`; `pturbo` decodes over 1 GB/s in parallel |
+| text up to ~1 MB | smallest | `auto` (PPM wins while elza's model is cold) |
+| large text/binary | high ratio, 20-70 MB/s decode | `elzai:2048` (bigger blocks on 100 MB+: `elzai:8192`) |
+| large data, faster encode | | `elzaf:2048` (5.8x faster encode, +1.4% size) |
+| maximum ratio, time no object | | `long` (big text), `bin` (executables), `nci` (records) |
+| throughput | | `zfast` / `zf4`; `pturbo` decodes over 1 GB/s in parallel |
 
-Sessions (ESP/2 framing, per-frame profiles, reorder window, optional FEC):
+Other profiles: `fast`, `lite`, `text`, `small`, `numeric`, `turbo`, `local`,
+`byte`, `o5`, `ppm`, `delta`, `varint`, `bcj`, `zfblk:KB`, `blocki:KB` (parallel
+CM blocks) - see [docs/PERFORMANCE.md](docs/PERFORMANCE.md) and `src/cli.c`.
+
+## Sessions
+
+The session layer is where the "predictor persists" design pays off:
 
 ```sh
 ./echo senc2 512 fast streams 4 digest 20 < IN > S
 ./echo sdec2 < S > OUT
-./echo senc2 512 fast sync 50 fecq 8 < IN > S   # 2-loss repair per group
+./echo senc2 512 fast sync 50 fecq 8 < IN > S   # repair 2 losses per group
 ./echo senc2 512 smart < IN > S                 # per-message codec choice
 ```
 
+## How it works
+
+- **Predictor** (`src/echo.c`): a fixed-point context-mixing model (18 model
+  inputs, logistic mixer, APM/SSE stages). Encoder and decoder run the exact
+  same integer arithmetic, so the decoder never needs the model.
+- **PPM-lite** (`src/ppm_lite.c`): order-N byte model with escape estimation;
+  the ratio king on text.
+- **elza** (`src/elza.c`): LZ77 with an LZMA-style binary arithmetic coder and a
+  price-metered optimal parse - the speed/ratio middle tier. Ships as block
+  codec 3 in the block container.
+- **zfast** (`src/zfast.c`): LZ + canonical Huffman / rANS / tANS fast tier.
+- **Session** (`src/session.c`, `src/proto.c`): ESP/2 framing, sequence numbers,
+  reorder window, CRC32C + periodic digests, explicit resync, FEC.
+
+The format is stable: old streams keep decoding, and new profiles/codecs are
+added without changing existing ones. See [docs/SPEC.md](docs/SPEC.md) for the
+format and the full experiment ledger.
+
+## Build and test
+
+```sh
+make              # build ./echo and ./echo_text
+make test         # coder, protocol, session, round-trip/fuzz, parallel, corruption
+make tear-test    # Tear property tests (needs bun; tests/tear/README.md)
+make socks-test   # SOCKS5 end-to-end cases
+make pgo          # profile-guided build (the shipped binary)
+```
+
+`./echo_text` is a stdio-only build for constrained targets; `esp32/` has the
+ESP32-S3 port and measured MCU profiles.
+
+## Documentation
+
+| file | contents |
+|---|---|
+| [docs/OBJECTIVE.md](docs/OBJECTIVE.md) | the envelope goal and the rules for what counts as progress |
+| [docs/SPEC.md](docs/SPEC.md) | format design + every experiment, integrated or rejected |
+| [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | measured vs zstd tables, ratio/speed surface |
+| [docs/STATUS.md](docs/STATUS.md) | current verified state and open items |
+| [docs/STRESS_RESULTS.md](docs/STRESS_RESULTS.md) | stress and robustness results |
+
+## Compatibility
+
+- The container header is versioned; decoders reject unknown versions and
+  unknown codecs cleanly instead of misdecoding.
+- Adding a profile or block codec never changes the bytes of an existing one.
+- Corrupt input is handled by explicit checks (digests, bounds checks) and is
+  fuzz-tested; `make test` includes the corruption suite.
+
+## Limitations, plainly
+
+The CM/PPM profiles decode roughly 100x slower than zstd (0.3-0.7 MB/s vs
+hundreds); `elzai` trades some of that back (24 MB/s single-thread, ~68 MB/s on
+4 threads) at zstd -19-class size. Peak memory is higher than zstd on small
+inputs (512 B - 64 KiB: 3.7-9.6 MB vs 2.5-3.9 MB) and lower on large ones
+(enwik8: 334 MB vs 850 MB at zstd -22). On Silesia, `auto` still loses nci,
+ooffice and samba, though the opt-in `nci` / `bin` / `long` profiles beat
+zstd -22 on all three. `elza`'s block independence costs size at 100 MB+
+(+11.3% vs zstd on enwik8). Echo targets links and storage where ratio matters
+more than decode CPU - or use the fast tier when it doesn't.
+
 ## Layout
 
-| Path | Purpose |
+| path | purpose |
 |---|---|
-| `src/` | Codec sources: predictor, codecs, session layer, CLI |
+| `src/` | codec sources: predictor, codecs, session layer, CLI |
 | `tests/` | C test programs, Python suites, Tear property tests |
-| `bench/` | Benchmark and corpus-generation scripts |
-| `tools/` | Table generator and debug programs |
-| `docs/` | [SPEC.md](docs/SPEC.md) (design + full experiment ledger), [PERFORMANCE.md](docs/PERFORMANCE.md), [STRESS_RESULTS.md](docs/STRESS_RESULTS.md) |
-| `corpora/` | Standard benchmark corpora (not bundled; see corpora/README.md) |
+| `bench/` | benchmark and corpus-generation scripts |
+| `tools/` | table generator and debug programs |
+| `docs/` | objective, spec, performance, status, stress results |
+| `corpora/` | standard benchmark corpora (not bundled; see `corpora/README.md`) |
 | `esp32/` | ESP32-S3 porting guide and measured MCU profiles |
+
+## Contributing
+
+Bug reports and pull requests are welcome. Please run `make test` before
+sending a change, and include the measurement that shows the effect - Echo
+accepts changes on data, not on intuition (see
+[docs/OBJECTIVE.md](docs/OBJECTIVE.md)).
 
 ## License
 
