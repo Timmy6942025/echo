@@ -837,7 +837,15 @@ static inline void lz_copy(uint8_t *base, uint32_t pos, uint32_t dist, uint32_t 
         if (rem >= 4) { memcpy(d, s, 4); d += 4; s += 4; rem -= 4; }
         while (rem--) *d++ = *s++;
     } else {
-        for (uint32_t i = 0; i < len; i++) base[pos + i] = base[pos + i - dist];
+        /* overlapping run: seed dist bytes, then double the filled region */
+        for (uint32_t i = 0; i < dist; i++) d[i] = s[i];
+        uint32_t done = dist;
+        while (done < len) {
+            uint32_t c = len - done;
+            if (c > done) c = done;
+            memcpy(d + done, d, c);
+            done += c;
+        }
     }
 }
 

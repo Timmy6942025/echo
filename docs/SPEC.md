@@ -6618,7 +6618,12 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    byte chunks when dist >= len, exact byte loop only for true overlap.
    Controlled A/B (same flags, -O2 -g, elza.c only), 1 MB enwik8, 200
    decodes: 25.1 -> 26.4 MB/s (+5.0% wall); cachegrind Ir 198.1M ->
-   189.0M (-4.6%).  Output byte-exact on enwik8 256 KB / 1 MB / 8 MB,
+   189.0M (-4.6%).  The remaining overlapping copies (runs) were then
+   pattern-doubled (seed dist bytes, then copy the filled region onto
+   itself): Ir 189.0M -> 187.9M (-0.6%), byte-exact on the same inputs.
+   4-thread decode of the same 8 MB / 1 MB-block stream re-measured at
+   67.7 MB/s (3.16x scaling, was documented 59.5).  Output byte-exact on
+   enwik8 256 KB / 1 MB / 8 MB,
    text.txt, segments.bin, random.bin and 1 KB; stream size unchanged
    (decoder-only change).  INTEGRATED: PGO rebuild, goldens exact (text
    auto 41,978 B; enwik8 8 MB auto 2,115,606 B), make test 0 failures.

@@ -16,9 +16,10 @@ indexing) is the decodable relative and needs its own parse.
 
 Latest work (2026-12-14): ROLZ/LZP greedy coverage measured (54.1% vs 93.3%
 forward on 256 KB enwik8; SPEC 22) and parked.  elza match-copy
-vectorization INTEGRATED: +5.0% decode wall, -4.6% Ir, byte-exact output,
-stream size unchanged (SPEC 23); PGO rebuilt, goldens exact, make test 0
-failures.
+vectorization INTEGRATED: +5.0% decode wall, -4.6% Ir, plus pattern-doubled
+overlap copies (-0.6% Ir); byte-exact output, stream size unchanged (SPEC
+23); PGO rebuilt, goldens exact, make test 0 failures.  4-thread elza
+decode re-measured at 67.7 MB/s (3.16x scaling) on 8 MB enwik8.
 
 Shipped binary verified: golden streams match the ledger (text auto 41,978 B;
 enwik8 8 MB auto 2,115,606 B), `make test` 0 failures (220 checks, coder
