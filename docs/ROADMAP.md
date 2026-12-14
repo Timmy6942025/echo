@@ -14,8 +14,9 @@ the ratio-optimal tiers and the elza parse/ratio gap on large inputs.
    the dependent lookup chain. Gate: +20% decode at <= 1% size loss.
 2. **elza parse quality.** The DP converges slowly (0.01-0.49% from 2 to
    8 passes, file-dependent). The literal price split by state is in
-   (SPEC 36); a multi-state DP is designed and unbuilt. Gate: 8-pass
-   size at 2-pass encode cost.
+   (SPEC 36). A multi-state DP measured +0.1-0.2% but is dominated by an
+   extra pass and costs K x memory, so it stays a lab result. Gate:
+   8-pass size at 2-pass encode cost.
 3. **Fast tier decode.** zfast 230-350 MB/s vs zstd ~600. Remaining
    ideas are layout changes (literal streams, wider rANS states). Gate:
    +15% decode at equal size.

@@ -39,8 +39,10 @@ the largest lever on elza's ratio.
    encoder keeps the best measured parse. The literal price split by
    state is integrated (SPEC 36); the length split was rejected. Open:
    can a better price model reach the 8-pass parse in 2 passes? A
-   multi-state DP (K rep/state entries per position) is designed and
-   unbuilt.
+   multi-state DP (K rep/state entries per position) was implemented and
+   measured: +0.1-0.2% at 2 passes, but an extra pass is memory-free and
+   nearly as good, so it is not integrated. A shallower match walk on
+   early passes is size-neutral and 15-40% faster at 8 passes.
 2. **Decode speed is the envelope bottleneck.** elza decodes at 25.7
    MB/s single-thread against zstd -19's 84.7 at similar size. The profile is
    flat: range renormalisation 21%, dec_bit ~39%, literal tree 11%, copy
