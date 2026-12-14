@@ -144,6 +144,13 @@ default 2-pass setting is unaffected (no early pass).  Not integrated:
 the size is neutral and the timing gain is modest and noisy; it is a
 candidate for the `elzai:KB:N` high-pass path if more files confirm it.
 
+## 2026-12-14: min match length 2, no-op
+
+Allowing normal (non-rep) matches of length 2 (LZMA allows them) changed
+nothing on the gate files: 256 KB enwik8 79,829 (identical), text.txt
+42,889 -> 42,887, book1 264,684 (identical). The DP already finds too few
+worthwhile 2-byte matches to matter. Keeping the min length at 3.
+
 ## Failed directions worth remembering
 
 - CM literal coder inside elza: no gain, 2-4x slower (SPEC 19).
