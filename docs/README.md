@@ -54,6 +54,17 @@ make socks-test # SOCKS5 end-to-end cases
 ./echo decpt IN OUT
 ```
 
+Which profile for what (all figures measured - see [PERFORMANCE.md](PERFORMANCE.md)):
+
+| data | goal | profile |
+|---|---|---|
+| anything under ~64 KB | smallest | `auto` |
+| text up to ~1 MB | smallest | `auto` (elza's model starts cold, PPM wins) |
+| large text/binary | high ratio, 20-60 MB/s decode | `elzai:2048` (use `elzai:8192` on 100 MB+ for better ratio at the same speed class) |
+| large data, faster encode | | `elzaf:2048` (5.8x faster encode than `elzai`, +1.4% size) |
+| maximum ratio, time no object | | `long` (big text), `bin` (executables), `nci` (record data) |
+| throughput | | `zfast`/`zf4`; `pturbo` decodes over 1 GB/s in parallel |
+
 Sessions (ESP/2 framing, per-frame profiles, reorder window, optional FEC):
 
 ```sh
