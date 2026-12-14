@@ -569,8 +569,13 @@ static inline void apm_update_two(uint16_t *rowA, uint16_t *rowB,
 #endif
     int16x4_t res = vmovn_s32(vaddq_s32(vreinterpretq_s32_u32(v), prod));
     uint32x2_t packed = vreinterpret_u32_s16(res);
-    vst1_lane_u32((uint32_t *)rowA, packed, 0);
-    vst1_lane_u32((uint32_t *)rowB, packed, 1);
+    /* Rows are uint16-aligned, not 4-byte aligned: store through memcpy
+     * (a single unaligned STR on aarch64) instead of a 32-bit store,
+     * which is C-level UB even where the hardware tolerates it. */
+    uint32_t p0 = vget_lane_u32(packed, 0);
+    uint32_t p1 = vget_lane_u32(packed, 1);
+    memcpy(rowA, &p0, sizeof p0);
+    memcpy(rowB, &p1, sizeof p1);
 }
 #endif
 

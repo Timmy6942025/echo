@@ -6425,3 +6425,14 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    zstd-class result does not fully scale: block independence and the
    shallow fast parse cost more on 100 MB.  Single-stream at 100 MB not
    measured (encode cost); PPM auto is 24,283,695 (-9.9%) at 1.2 MB/s.
+
+8. APM unaligned-store UB fixed (2026-12-14): apm_update_two stored 32-bit
+   NEON lanes into uint16-aligned APM rows (deliberate unaligned store;
+   AArch64 tolerates it but it is C-level UB).  UBSAN fuzz of the block
+   container decode path flagged it (3 of 2000 mutated containers); the
+   store is now vget_lane + memcpy, which compiles to the same STR.
+   Verified: CM stream byte-identical (binary max), decode output
+   identical, Ir neutral (1,003,687,237 -> 1,003,686,882 on 256 KB max
+   decode), UBSAN clean on all 3 findings, goldens exact.  Note: ASAN
+   cannot run on this host at all (shadow reservation fails even for a
+   trivial program), so fuzz hardening uses UBSAN plus valgrind.
