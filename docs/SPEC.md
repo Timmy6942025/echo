@@ -6464,6 +6464,14 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    and hash probes 2.4%.  No further output-preserving cut found - the
    earlier ~450-550 Ir/byte floor estimate stands.  PPM speed is closed.
 
+13. CM decode micro-opt probe (2026-12-14): replacing the flat-counter
+   next-count LUT load with a branchless add (`n += n < LIMIT`) measured
+   WORSE: 1,013,005,525 vs 994,013,060 Ir (+1.9%) on 256 KB max enwik8
+   decode, output identical.  REJECTED - the L1-hit load is cheaper than
+   compare+select on the dependency chain.  The CM decode is at a local
+   optimum for such micro-changes; the line profile (APM update 6.8%,
+   stretch CLUTs 10.7%, NEON 22.2%) is distributed as previously recorded.
+
 11. Silesia check (elzaf:2048, 2026-12-14): nci 2,020,342 B (+21% vs zstd
    -22's 1,664,988; the `nci` profile is still best at 1,614,070), samba
    4,273,522 (+9.7% vs 3,894,675; `long` best at 3,815,774), ooffice
