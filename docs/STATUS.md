@@ -1,7 +1,9 @@
-# Status (2026-12-13, 22:24 UTC)
+# Status (2026-12-14, 07:21 UTC)
 
 Shipped binary verified: golden streams match the ledger (text auto 41,978 B;
-enwik8 8 MB auto 2,115,606 B), `make test` 0 failures, Tear 10/10,
+enwik8 8 MB auto 2,115,606 B), `make test` 0 failures (220 checks, coder
+tests 400,000 cases) on the current PGO build. Earlier on 2026-12-13:
+Tear 10/10,
 SOCKS5 20/20, session fuzz 45/45, header fuzz 1333 cases / 0 crashes,
 valgrind clean on the header path.
 
