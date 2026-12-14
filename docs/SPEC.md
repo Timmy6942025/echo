@@ -6544,3 +6544,18 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    does not already capture - the residual literals are the genuinely
    unpredictable bytes.  REJECTED: no size gain at 2-4x decode cost.
    Direction closed; elza's literal coder stays the bit tree.
+
+20. elza bit budget, 256 KB enwik8 (2026-12-14, instrumented final
+   encode pass, price units 1/16 bit): distance 58.4%, literals 22.5%,
+   length 14.3%, match flags 3.4%, rep flags+len 1.3%.  Tokens: 61,873
+   literals (23.6% of tokens, 7.9% of bytes), 1,984 rep matches (22.4
+   B avg), 78,452 normal matches (8.7 B avg).  So matches cover 92% of
+   bytes and distance coding alone costs 1.65 bits/byte - the LZ
+   distance price, not literals, is what separates elza from PPM (which
+   pays no distance price).  Distance-slot contexts: ELZA_DIST_STATES
+   4/8/16 = 79,940 / 80,089 / 80,257 B - more contexts dilutes
+   adaptation, 4 stands.  The rep cache is long and cheap (1.3% of
+   bits) but rare; an MTF-rank probe of the final parse shows why a
+   deeper cache cannot help: of 25,244 normal matches, ranks 4-7 held
+   44 and ranks 8-15 held 73 (the rest miss entirely) - at most ~0.18%
+   saved.  Distance-side ideas are closed as well.
