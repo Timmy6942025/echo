@@ -6594,3 +6594,33 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    24.0 B avg), 25,190 normal matches (221,559 B, 8.8 B avg) - matches
    cover 91.4% of bytes, and a normal match costs 14.8 bits.  Item 20's
    percentage split is from the final pass and stands.
+
+22. Backward-context (ROLZ/LZP) coverage probe (2026-12-14, lab
+   /home/timmy/tmpbuild/rolz): standalone greedy longest-match parse over
+   a backward 4-byte context chain (the decoder-knowable index) vs the
+   forward 4-byte prefix chain (elza's index), same depth 64, min length
+   4.  256 KB enwik8: forward 93.26% coverage (29,096 matches, 8.40 B
+   avg), backward 54.10% (16,404 matches, 8.65 B avg).  text.txt:
+   96.71% vs 85.03%.  Shorter backward contexts at depth 4096 are worse
+   on enwik8 (2-byte 18.9%, 3-byte 16.3%): frequent contexts need far
+   deeper lists than a codec can afford.  A repeated-paragraph file
+   validates the probe (99.5% backward coverage).  So a context-indexed
+   parse covers far fewer bytes than elza's forward parse; ROLZ's ratio
+   case would have to come entirely from cheaper distance coding, and its
+   candidate quality is now measured as materially lower.  Parked.
+
+23. elza match-copy vectorization (2026-12-14): the decoder copied
+   matches byte by byte.  Measured on the final parse, 99.9% of matched
+   bytes have distance >= 8 and 99.2% >= 16, so the copy is almost always
+   non-overlapping even though LZ allows overlap.  New lz_copy: 16-byte
+   chunks when dist >= 16 (the last chunk may over-copy up to 15 bytes,
+   which a later token always rewrites; guarded at the buffer end), 8/4
+   byte chunks when dist >= len, exact byte loop only for true overlap.
+   Controlled A/B (same flags, -O2 -g, elza.c only), 1 MB enwik8, 200
+   decodes: 25.1 -> 26.4 MB/s (+5.0% wall); cachegrind Ir 198.1M ->
+   189.0M (-4.6%).  Output byte-exact on enwik8 256 KB / 1 MB / 8 MB,
+   text.txt, segments.bin, random.bin and 1 KB; stream size unchanged
+   (decoder-only change).  INTEGRATED: PGO rebuild, goldens exact (text
+   auto 41,978 B; enwik8 8 MB auto 2,115,606 B), make test 0 failures.
+   (The historical 24.1 MB/s shipped figure is a different-day number; a
+   cross-day comparison of the rebuilt binary is not used as evidence.)

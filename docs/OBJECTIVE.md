@@ -87,8 +87,10 @@ This is the gap the program below is for.
 - **P1 - match/distance structure.**  Distance coding is 58% of elza's bits.
   Forward-hash-chain rank coding was measured and is undecodable (the bucket
   at a match is a function of the distance being coded); ROLZ/LZP-style
-  backward-context indexing is the decodable relative but needs its own
-  parse.  See SPEC item 21.
+  backward-context indexing is the decodable relative, but its greedy parse
+  covers 54% of enwik8 bytes vs 93% for the forward index (SPEC 22), so it is
+  parked.  Distance coding itself is within ~1.5 bits/match of its empirical
+  entropy (align/low bits are exactly uniform).
 - **P2 - decode speed of the CM tier.**  The profile is flat: the model
   itself is the cost.  Moving this needs a different coder or model
   structure, not a hot-spot patch.

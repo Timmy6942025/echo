@@ -14,6 +14,12 @@ cannot know it first.  See SPEC item 21 and
 `/home/timmy/tmpbuild/rank/DESIGN.md`.  Open: ROLZ/LZP (backward-context
 indexing) is the decodable relative and needs its own parse.
 
+Latest work (2026-12-14): ROLZ/LZP greedy coverage measured (54.1% vs 93.3%
+forward on 256 KB enwik8; SPEC 22) and parked.  elza match-copy
+vectorization INTEGRATED: +5.0% decode wall, -4.6% Ir, byte-exact output,
+stream size unchanged (SPEC 23); PGO rebuilt, goldens exact, make test 0
+failures.
+
 Shipped binary verified: golden streams match the ledger (text auto 41,978 B;
 enwik8 8 MB auto 2,115,606 B), `make test` 0 failures (220 checks, coder
 tests 400,000 cases) on the current PGO build. Earlier on 2026-12-13:

@@ -821,6 +821,26 @@ size_t elza_encode(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
     return (size_t)(e.out - dst);
 }
 
+/* LZ copy: non-overlapping volume is copied in 16-byte chunks; the last
+ * chunk may over-copy up to 15 bytes, which a later token always rewrites
+ * (guarded at the end of the buffer).  Overlapping copies take the exact
+ * byte loop. */
+static inline void lz_copy(uint8_t *base, uint32_t pos, uint32_t dist, uint32_t len, uint32_t n) {
+    uint8_t *d = base + pos, *s = base + pos - dist;
+    if (dist >= 16) {
+        while (len > 16) { memcpy(d, s, 16); d += 16; s += 16; len -= 16; }
+        if (d + 16 <= base + n) memcpy(d, s, 16);
+        else while (len--) *d++ = *s++;
+    } else if (dist >= len) {
+        uint32_t rem = len;
+        while (rem >= 8) { memcpy(d, s, 8); d += 8; s += 8; rem -= 8; }
+        if (rem >= 4) { memcpy(d, s, 4); d += 4; s += 4; rem -= 4; }
+        while (rem--) *d++ = *s++;
+    } else {
+        for (uint32_t i = 0; i < len; i++) base[pos + i] = base[pos + i - dist];
+    }
+}
+
 /* ------------------------------------------------------------------ */
 /* Decoder                                                             */
 /* ------------------------------------------------------------------ */
@@ -881,7 +901,7 @@ size_t elza_decode(const uint8_t *src, size_t srclen, uint8_t *dst, size_t n) {
             for (uint32_t r = idx; r > 0; r--) rep[r] = rep[r - 1];
             rep[0] = tmp;
             if (rep[0] + 1 > pos || pos + len > n) return (size_t)-1;
-            for (uint32_t i = 0; i < len; i++) dst[pos + i] = dst[pos + i - rep[0] - 1];
+            lz_copy(dst, pos, rep[0] + 1, len, (uint32_t)n);
             pos += len;
             prev_byte = dst[pos - 1];
             state = st_rep(state);
@@ -889,7 +909,7 @@ size_t elza_decode(const uint8_t *src, size_t srclen, uint8_t *dst, size_t n) {
             uint32_t len = decode_len(&d, m, ps);
             uint32_t dist = decode_dist(&d, m, len) + 1;
             if (dist > pos || pos + len > n) return (size_t)-1;
-            for (uint32_t i = 0; i < len; i++) dst[pos + i] = dst[pos + i - dist];
+            lz_copy(dst, pos, dist, len, (uint32_t)n);
             pos += len;
             prev_byte = dst[pos - 1];
             for (uint32_t r = 3; r > 0; r--) rep[r] = rep[r - 1];
