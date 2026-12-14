@@ -6767,3 +6767,18 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    branch, same profile data otherwise: +22%, consistent with the lab.
    PGO retrained after both changes; golden streams exact (text auto
    41,978 B; enwik8 8 MB auto 2,115,606 B), make test 0 failures.
+
+36. elza literal prices split by state (2026-12-14, INTEGRATED): the DP
+   priced every literal with one average per lc context, mixing plain
+   literals with matched-literal-coded ones (state >= 7), which are far
+   cheaper.  The meter now keeps two classes and the DP picks by the
+   node's state; a class with no counts borrows the other class or the
+   global average.  Parse-only change (the stream model is untouched).
+   2 passes: 256 KB enwik8 79,887 -> 79,829 (-0.07%), 1 MB 306,817 ->
+   306,479 (-0.11%), text.txt 42,928 -> 42,889, book1 264,840 -> 264,684,
+   alice29 48,797 -> 48,777, dickens 163,528 -> 163,396, mozilla
+   113,746 -> 113,742.  4 passes: 256 KB 79,737 -> 79,659, 1 MB 305,789
+   -> 305,398, text.txt 42,859 -> 42,810, book1 264,227 -> 264,241
+   (+14 B, the one regression).  The same split for length prices was
+   measured and REJECTED: 1 MB 306,527 vs 306,479, text 42,896 vs 42,889,
+   book1 264,704 vs 264,684.

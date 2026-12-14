@@ -345,7 +345,10 @@ static int find_frontier(Finder *f, uint32_t pos, uint32_t *lens,
 /* ------------------------------------------------------------------ */
 
 typedef struct {
-    uint64_t lit[ELZA_LIT_CTX], lit_n[ELZA_LIT_CTX];
+    /* literal prices split by whether matched-literal coding applies
+     * (state >= 7): those literals are far cheaper, and one average
+     * over both misprices the parse.  Measured -0.04..-0.13%. */
+    uint64_t lit[2][ELZA_LIT_CTX], lit_n[2][ELZA_LIT_CTX];
     uint64_t mbase, m_n;
     uint64_t len[ELZA_POS_STATES][ELZA_MAXLEN + 2];
     uint32_t len_n[ELZA_POS_STATES][ELZA_MAXLEN + 2];
@@ -435,6 +438,7 @@ static void code_token(ElzEnc *e, ElzModel *m, int *state, uint32_t rep[4],
     uint64_t p0 = e->price;
     if (type == TOK_LIT) {
         enc_bit(e, &m->is_match[*state][ps], 0);
+        int lstate = *state;
         uint16_t *probs = m->lit[*prev_byte >> (8 - ELZA_LC)];
         uint32_t sym = src[pos];
         if (*state >= 7 && rep[0] < pos) {
@@ -460,7 +464,8 @@ static void code_token(ElzEnc *e, ElzModel *m, int *state, uint32_t rep[4],
         *state = st_literal(*state);
         if (pm) {
             uint32_t lc = *prev_byte >> (8 - ELZA_LC);
-            pm->lit[lc] += e->price - p0; pm->lit_n[lc]++;
+            int ls = lstate >= 7;
+            pm->lit[ls][lc] += e->price - p0; pm->lit_n[ls][lc]++;
         }
         return;
     }
@@ -517,7 +522,7 @@ static void code_token(ElzEnc *e, ElzModel *m, int *state, uint32_t rep[4],
 /* ------------------------------------------------------------------ */
 
 typedef struct {
-    uint32_t lit[ELZA_LIT_CTX];
+    uint32_t lit[2][ELZA_LIT_CTX];
     uint32_t mbase;
     uint32_t len[ELZA_POS_STATES][ELZA_MAXLEN + 2];
     uint32_t dist[ELZA_DIST_STATES][ELZA_DIST_SLOTS];
@@ -527,11 +532,18 @@ typedef struct {
 
 static void prices_build(const PriceMeter *pm, Prices *pr) {
     memset(pr, 0, sizeof *pr);
-    for (int c = 0; c < ELZA_LIT_CTX; c++)
-        pr->lit[c] = pm->lit_n[c] ? (uint32_t)(pm->lit[c] / pm->lit_n[c]) : 64;
+    for (int k = 0; k < 2; k++)
+        for (int c = 0; c < ELZA_LIT_CTX; c++)
+            pr->lit[k][c] = pm->lit_n[k][c] ? (uint32_t)(pm->lit[k][c] / pm->lit_n[k][c]) : 0;
     uint32_t litsum = 0, litcnt = 0;
-    for (int c = 0; c < ELZA_LIT_CTX; c++) { litsum += pr->lit[c]; litcnt++; }
-    for (int c = 0; c < ELZA_LIT_CTX; c++) if (!pr->lit[c]) pr->lit[c] = litsum / litcnt;
+    for (int k = 0; k < 2; k++)
+        for (int c = 0; c < ELZA_LIT_CTX; c++)
+            if (pr->lit[k][c]) { litsum += pr->lit[k][c]; litcnt++; }
+    if (!litcnt) { litsum = 64; litcnt = 1; }
+    for (int k = 0; k < 2; k++)
+        for (int c = 0; c < ELZA_LIT_CTX; c++)
+            if (!pr->lit[k][c])
+                pr->lit[k][c] = pr->lit[1 - k][c] ? pr->lit[1 - k][c] : litsum / litcnt;
     pr->mbase = pm->m_n ? (uint32_t)(pm->mbase / pm->m_n) : 40;
     for (int ps = 0; ps < ELZA_POS_STATES; ps++) {
         for (int l = 0; l <= ELZA_MAXLEN + 1; l++) {
@@ -752,7 +764,7 @@ size_t elza_encode(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
 
             /* literal */
             {
-                uint32_t nc = cost + pr.lit[q ? (src[q - 1] >> (8 - ELZA_LC)) : 0];
+                uint32_t nc = cost + pr.lit[st >= 7][q ? (uint32_t)(src[q - 1] >> (8 - ELZA_LC)) : 0];
                 DpNode *t = DPN(q + 1);
                 if (nc < t->cost) {
                     t->cost = nc; t->len = 1; t->dist = 0; t->type = TOK_LIT;
