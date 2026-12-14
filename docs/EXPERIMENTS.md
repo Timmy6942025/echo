@@ -58,9 +58,25 @@ measured no change, so the encoder keeps its branch. Integrated
 (SPEC 35).
 
 A peeled `if` renormalisation instead of the `while` loop measured
-another ~4%, but it is only equivalent under an invariant (the
-probability stays in [31, 2017], so one shift always suffices); the
-`while` stays for robustness.
+another ~4% with the old branchy step, but it is only equivalent under
+an invariant (the probability stays in [31, 2017], so one shift always
+suffices).  A provably equivalent peeled form (if, then while) measured
+within noise on the branchless build (1 MB enwik8 29.0 vs 28.9 MB/s,
+mozilla 24.7 vs 25.5), so the `while` stays.
+
+The same branchless change in `ppm_dec_bit_f` (ppm_lite) was slower
+(1.12 -> 1.09 MB/s on 8 MB enwik8), so PPM keeps its branch. Rejected.
+
+## 2026-12-14: token penalty in the elza DP, inconclusive
+
+Adding a constant penalty (1/16 bit units) to every match/rep DP edge,
+to see whether the parse trades ratio for fewer tokens (faster decode):
+at penalty 32, 1 MB enwik8 306,817 -> 306,556 (-0.09%) and text.txt
+42,928 -> 42,853, but at 48 book1 264,840 -> 265,018 (+0.07%) and the
+decode speed did not move beyond noise. The penalty sometimes makes the
+file *smaller*, which says the static price model is biased (it
+underprices matches), not that the penalty is a good knob. Not
+integrated; a better price model is the real fix.
 
 Reproduce:
 

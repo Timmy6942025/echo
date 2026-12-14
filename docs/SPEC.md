@@ -6759,3 +6759,11 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    the win is branch mispredicts, not instructions.  The branchless
    encoder was also measured: no change (18.2-18.4 s on 1 MB), so the
    encoder keeps its branch.
+
+35b. Shipped-binary check for item 35 (2026-12-14, PGO retrained): the
+   controlled function-level A/B above is plain -O3.  In the full
+   LTO+PGO binary, `elzai:1024` decoding 1 MB enwik8 (best of 15 runs)
+   is 25.7 MB/s with the branchless step vs 21.0 MB/s with the original
+   branch, same profile data otherwise: +22%, consistent with the lab.
+   PGO retrained after both changes; golden streams exact (text auto
+   41,978 B; enwik8 8 MB auto 2,115,606 B), make test 0 failures.
