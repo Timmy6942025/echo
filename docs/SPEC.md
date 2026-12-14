@@ -6559,3 +6559,36 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    deeper cache cannot help: of 25,244 normal matches, ranks 4-7 held
    44 and ranks 8-15 held 73 (the rest miss entirely) - at most ~0.18%
    saved.  Distance-side ideas are closed as well.
+
+21. Rank-coded distances in elza (2026-12-14, lab in
+   /home/timmy/tmpbuild/rank): code a normal match's distance as its rank
+   in the 4-byte hash chain (the head/prev chain the match finder already
+   builds), so the decoder rebuilds the chain from decoded output and maps
+   rank back to distance.  Measured on the final parse (256 KB enwik8,
+   25,190 normal matches): rank 0-4 = 20,138 (80.0%), 0-8 = 85.7%,
+   0-16 = 90.7%, mean 8.38; 1 MB: 69.7 / 76.3 / 82.5%, mean 17.8;
+   text.txt: 82.7 / 87.5 / 91.8%, mean 7.19.  Rank is bounded by
+   ELZA_DEPTH-1.  Distance price split (final pass, 256 KB): slot tree
+   30.5%, special bits 3.3%, direct high bits 42.1%, align 24.0% - the
+   magnitude bits are two thirds of it, exactly what rank coding replaces.
+   A static order-0 estimate put rank+escape at ~3.4 bits/match vs the
+   measured 14.8 (distance price 5,969,395/16 over 25,190 matches), which
+   justified building it end to end.  VERDICT: REJECTED - undecodable.
+   The chain bucket at the match position is fh4(dst+pos), and for a match
+   those 4 bytes are copies of dst[pos-dist..]; the decoder cannot compute
+   the bucket before it knows the distance.  A full decoder implementing
+   the scheme fails at the first match (pos=29, empty bucket over
+   not-yet-written bytes).  The only decodable variant that keeps the
+   chain codes the 4-byte prefix as literals first (~9.3 bits at the
+   measured average literal cost), then the rank; it needs rank < 5.6 bits
+   just to break even, adds 4 literal decodes per match (a decode-speed
+   loss) and drops matches of length 3-5 - not envelope-positive.  The
+   design memo is /home/timmy/tmpbuild/rank/DESIGN.md.  Backward-context
+   chain (the decodable ROLZ/LZP form): only 165 of 25,190 chosen matches
+   (0.7%) have their source in the chain indexed by the preceding 4 bytes,
+   so elza's parse does not extend backward and ROLZ would need its own
+   parse - an open architecture question, not a measured win.
+   Correction to item 20: its 78,452 match count is a sum over encode
+   passes; the final-pass count is 25,190 (rank probe), i.e. 14.8 bits per
+   normal match.  Item 20's percentage split is from the final pass and
+   stands.

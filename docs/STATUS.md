@@ -1,5 +1,19 @@
 # Status (2026-12-14, 07:21 UTC)
 
+Envelope program (2026-12-14): `docs/OBJECTIVE.md` now holds the standing
+goal - beat zstd across the whole envelope, not one benchmark - the
+improvement contract (exact sizes, Ir, VmHWM, correctness, explicit
+trade-offs, zstd comparisons, recorded rejections) and the experimental
+branch policy (git `master` = verified state, `experiment` branch for
+ambitious changes; labs in `/home/timmy/tmpbuild/`).  First architectural
+probe: rank-coded elza distances measured (80% of matches at hash-chain
+rank <=4, 91% <=16, distance price split 30.5% slot / 3.3% special /
+42.1% direct / 24.0% align) and REJECTED as undecodable - the chain bucket
+at a match is a function of the distance being coded, so the decoder
+cannot know it first.  See SPEC item 21 and
+`/home/timmy/tmpbuild/rank/DESIGN.md`.  Open: ROLZ/LZP (backward-context
+indexing) is the decodable relative and needs its own parse.
+
 Shipped binary verified: golden streams match the ledger (text auto 41,978 B;
 enwik8 8 MB auto 2,115,606 B), `make test` 0 failures (220 checks, coder
 tests 400,000 cases) on the current PGO build. Earlier on 2026-12-13:
