@@ -131,6 +131,19 @@ block, +48 MiB per 8 MB block), which would cut CLI worker parallelism.
 The pass knob is memory-free, so K is not integrated.  The design lives
 in the subagent report for a future offline max-ratio profile.
 
+## 2026-12-14: shallower early DP passes, promising but not integrated
+
+The match finder is 64% of elza encode Ir (cachegrind: find_frontier
+3.80B of 5.94B for a 1 MB encode), and early DP passes only need
+approximate prices.  Walking the chain at depth/4 for all but the last
+two passes measured: 8 passes 256 KB enwik8 79,625 -> 79,630 B and
+text.txt 42,749 -> 42,744 (size neutral) at +15..40% encode wall
+(0.07 -> 0.09..0.10 MB/s; depth/8 slightly faster still).  4 passes:
+79,659 -> 79,662 and 42,810 -> 42,804 at 0.11 -> 0.14 MB/s.  The
+default 2-pass setting is unaffected (no early pass).  Not integrated:
+the size is neutral and the timing gain is modest and noisy; it is a
+candidate for the `elzai:KB:N` high-pass path if more files confirm it.
+
 ## Failed directions worth remembering
 
 - CM literal coder inside elza: no gain, 2-4x slower (SPEC 19).
