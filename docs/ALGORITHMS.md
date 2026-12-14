@@ -25,9 +25,9 @@ small-input and binary specialist.
 ## PPM-lite (src/ppm_lite.c)
 
 Order-6 byte model with escape estimation, a hash context table and a
-pooled symbol store. No model bytes on the wire. The ratio king on
-text: 24,283,695 B on enwik8 100 MB (-3.9% vs zstd -22) at 0.3-0.7
-MB/s decode.
+pooled symbol store. No model bytes on the wire. The best default on
+text: 24,283,695 B on enwik8 100 MB (-3.9% vs zstd -22) at 1.2-1.4
+MB/s decode (the `long` profile is 4.4% smaller there).
 
 Cost: O(order) hash lookups per byte. Serial by nature.
 
@@ -46,16 +46,20 @@ Parsing is two-stage. A greedy pass meters the real prices, then a
 shortest-path DP over (literal | rep match | normal match) parses the
 whole block. Each pass re-meters prices on its own parse; the encoder
 keeps the parse with the smallest exact encoded size, so more passes
-never lose. The pass count is a runtime knob (1..16).
+never lose on size. The pass count is a runtime knob, `elzai:KB:N`
+(1..16, default 2; `elzaf` defaults to 1), and encode time scales with
+it, so the default is not the maximum.
 
 Cost: encode O(n x depth x passes), decode O(n) with a serial range
-coder. Encode is the slow side (batch use); decode is 24 MB/s on the Pi
-4B single-thread.
+coder. Encode is the slow side (0.01-0.07 MB/s, batch use); decode is
+25.7 MB/s on the Pi 4B single-thread (1 MB enwik8, `elzai:1024`,
+LTO+PGO).
 
 ## zfast (src/zfast.c)
 
-LZ + canonical Huffman / rANS / tANS fast tier, the zstd-class speed
-point (230-350 MB/s decode). The container is block-parallel.
+LZ + canonical Huffman / rANS / tANS fast tier, the fast speed point
+(230-350 MB/s decode against zstd -1's ~600). The opt-in `zfblk`
+container is block-parallel.
 
 ## Session and transport (src/session.c, src/proto.c)
 
@@ -69,5 +73,6 @@ persistent predictor usable on unreliable links.
 - large text, ratio: `auto` (PPM), `long` for very large inputs;
 - large input, ratio with usable decode speed: `elzai:KB` (optionally
   `:N` passes);
-- speed: `zfast`, `zf4`, `pturbo`;
+- speed: `zfast`, `zf4`; parallel turbo is the `encpt`/`decpt`
+  command, not a profile;
 - structured records: `nci`; executables: `bin`.

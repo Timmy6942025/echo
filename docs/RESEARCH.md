@@ -34,13 +34,15 @@ the largest lever on elza's ratio.
 ## Live hypotheses
 
 1. **Parse convergence.** The DP meters prices on a greedy path and then
-   on its own path. More passes keep improving the parse (0.2-0.5% by 8
-   passes) but individual files can regress, so the encoder now keeps
-   the best measured parse. Question: can a better price model reach the
-   8-pass parse in 2 passes? Candidate: state-conditioned prices, or
-   exact tree prices instead of per-slot averages.
-2. **Decode speed is the envelope bottleneck.** elza decodes at 24 MB/s
-   single-thread against zstd -19's 84.7 at similar size. The profile is
+   on its own path. More passes keep improving the parse (0.01-0.49% by
+   8 passes, file-dependent) but individual files can regress, so the
+   encoder keeps the best measured parse. The literal price split by
+   state is integrated (SPEC 36); the length split was rejected. Open:
+   can a better price model reach the 8-pass parse in 2 passes? A
+   multi-state DP (K rep/state entries per position) is designed and
+   unbuilt.
+2. **Decode speed is the envelope bottleneck.** elza decodes at 25.7
+   MB/s single-thread against zstd -19's 84.7 at similar size. The profile is
    flat: range renormalisation 21%, dec_bit ~39%, literal tree 11%, copy
    4%. A 2x decode win would matter more than another 0.5% of ratio.
 3. **Table-driven token decoding.** Literature (LZHAM, Brotli) suggests
@@ -50,10 +52,10 @@ the largest lever on elza's ratio.
    than on x86. The risk is a 1-3% ratio loss; the fast tier already
    owns the zstd-class speed point, so the trade has to be measured.
 4. **Fast tier decode.** zfast decodes at 230-350 MB/s against zstd's
-   ~600. Ten restructuring attempts are recorded as rejected (SPEC
-   2428-2546). Remaining ideas: literal-stream layout, wider rANS states.
-5. **Preprocessing.** ARM64/x86 BCJ filters exist for the CM family but
-   the elza path does not use them. Delta filters for numeric data are
+   ~600. Many restructuring attempts are recorded as rejected (the
+   SPEC rounds around lines 2428-2546). Remaining ideas: literal-stream layout, wider rANS states.
+5. **Preprocessing.** BCJ filters (x86/ARM/ARM-Thumb/ARM64) exist for
+   the auto/bin/max/zfast paths but the elza profile does not use them. Delta filters for numeric data are
    cheap at decode. Expected 0-3% typical, more on executables and
    images.
 
@@ -83,5 +85,6 @@ RFCs and the published code.
 - Can the DP reach its converged parse in fewer passes by blending the
   last two price sets instead of replacing them?
 - Would a PPM model over LZ residual (LZP + PPM) beat both on text at
-  an acceptable decode cost? Untested; PPM-lite is the ratio king and
-  MCM-class hybrids are 10x slower.
+  an acceptable decode cost? Untested; PPM-lite leads by default (the
+  `long` profile is smaller on large text) and MCM-class hybrids are
+  10x slower.

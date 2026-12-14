@@ -42,8 +42,8 @@ Baseline: 2 DP passes, lc=5, pb=1, depth 512, nice 273.
 
 Best-of retention is integrated (the dry encode each pass gives the
 exact final size, so the smallest parse is kept). The pass count is a
-runtime knob, `elzai:KB:N`; the default stays 2 because encode time
-scales with N.
+runtime knob, `elzai:KB:N` / `elzaf:KB:N`; the defaults stay 2/1
+because encode time scales with N.
 
 ## 2026-12-14: elza decode, branchless range step
 
@@ -58,11 +58,12 @@ measured no change, so the encoder keeps its branch. Integrated
 (SPEC 35).
 
 A peeled `if` renormalisation instead of the `while` loop measured
-another ~4% with the old branchy step, but it is only equivalent under
-an invariant (the probability stays in [31, 2017], so one shift always
-suffices).  A provably equivalent peeled form (if, then while) measured
-within noise on the branchless build (1 MB enwik8 29.0 vs 28.9 MB/s,
-mozilla 24.7 vs 25.5), so the `while` stays.
+another ~4% with the old branchy step. It relies on the probability
+range staying within bounds where one shift always suffices; the code
+does not enforce that invariant, so a provably equivalent peeled form
+(if, then while) was measured instead: within noise on the branchless
+build (1 MB enwik8 29.0 vs 28.9 MB/s, mozilla 24.7 vs 25.5). The
+`while` stays.
 
 The same branchless change in `ppm_dec_bit_f` (ppm_lite) was slower
 (1.12 -> 1.09 MB/s on 8 MB enwik8), so PPM keeps its branch. Rejected.
@@ -95,6 +96,18 @@ win. The LZMA model has barely changed since 2001; the documented gains
 since then are match finders, encoder speed, decoder implementation
 (+20-60% on ARM64 in 7-Zip's own history) and filters. That shapes the
 roadmap: decode-side engineering and parse quality, not a new model.
+
+## 2026-12-14: arithmetic probability update, rejected
+
+Replacing the `g_nxt` lookup with the exact arithmetic form of the same
+update (no load, a select, a shift and an add) measured slower on the
+branchless decoder: 1 MB enwik8 28.7 -> 24.2 MB/s, mozilla 26.0 ->
+16.3, text 77.4 -> 63.9. The table load is cheaper than the dependent
+ALU chain on this core. Rejected.
+
+All decode-lab numbers come from A/B builds in /home/timmy/tmpbuild/elza2
+(`decbench.c`/`elzabench.c`, best of 20 decodes); the stream size is
+printed by the same harness and is identical between A/B variants.
 
 ## Failed directions worth remembering
 
