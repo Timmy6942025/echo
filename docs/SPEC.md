@@ -6522,8 +6522,7 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    at its floor too; the existing PGO training already covers the ppm
    profile.
 
-18. elza encode DP memory (2026-12-14, verified independently):
-   full elza encode of 1 MB enwik8 (`elzai:1024`, massif) peaks at
+18. elza encode DP memory (2026-12-14, verified independently):   full elza encode of 1 MB enwik8 (`elzai:1024`, massif) peaks at
    44.69 MB heap, matching the R&D lab's 44,272 KiB.  The DP node array
    is (n+1) x 32 B = 33.5 MB of it (77%).  A 12 B node is NOT a drop-in
    shrink: the node carries rep[4] and the rep state cannot be
@@ -6532,3 +6531,16 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    different DP with changed semantics and a changed parse - an
    unverified ratio/memory trade-off, not a zero-regression win.
    Nothing integrated; the 32 B node stands.
+
+19. CM literal coder for elza (2026-12-14, lab, 256 KB enwik8,
+   elzabench): replacing the literal bit tree with a logistic mix of the
+   tree probability plus hashed order-2/3/4 bit contexts (stretch/
+   squash, online mixer weights, 11-bit counters) measured WORSE than
+   the plain tree at every setting: 2 inputs lr>>22 79,968 B (baseline
+   79,887, +0.1%, decode 12.3 MB/s); 4 inputs 79,968 B (decode
+   6.5 MB/s); per-mnode weight sets lr>>18 80,814, best rate-4 variant
+   79,928 (+0.05%).  At a frozen mixer (lr>>22) the output is exactly
+   the tree model, i.e. the extra contexts contribute nothing the tree
+   does not already capture - the residual literals are the genuinely
+   unpredictable bytes.  REJECTED: no size gain at 2-4x decode cost.
+   Direction closed; elza's literal coder stays the bit tree.
