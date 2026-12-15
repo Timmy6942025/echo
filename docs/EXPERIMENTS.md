@@ -384,3 +384,17 @@ decoder (ZF4) already ships as the opt-in zf4 profile at a size cost.
 - ROLZ parse: lower coverage (SPEC 22).
 - Short rep with a static price: the price model cannot see the rep
   cache benefit; it would need a state-conditioned price.
+
+## 2026-12-15: PPM top-tier order sweep (no-op - order is already maxed)
+
+`PPM_MAXORDER` is 10 and the >= 128 MiB tier already runs order 10
+(`PPM_V2_ORDER_HUGE`), so "higher tiers for 1 GB+" cannot mean a higher
+order without changing the model's fixed arrays.  Measured on enwik8full
+at the top-tier geometry (hb 22, pool 128 MB): order 10 = 23,218,626 B;
+"order 11" and "order 12" produce byte-identical output because the
+lab clamps at the same max (the 12 run was killed once this was clear).
+The same geometry on 100 MB is worse than the shipped mid tier
+(23,218,626 vs 22,670,476) - expected, the top tier is tuned for 1 GB,
+where order 10 beats order 8 by 1.8% (186,371,536 vs 189,791,468,
+recorded in ppm_lite.h).  The open top-tier variable is the pool size,
+being swept now.
