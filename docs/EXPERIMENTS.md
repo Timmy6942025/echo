@@ -19,7 +19,9 @@ Every claim must survive:
 6. losses stated, not hidden in an aggregate.
 
 Hardware: Raspberry Pi 4B (Cortex-A72, 4 cores, 8 GB), Linux aarch64,
-gcc with `-O3 -mcpu=native`. Elza micro-experiments run in
+gcc with `-O3 -mcpu=native`.  Wrap long runs in
+`bench/bench_monitor.py` so throttling, frequency capping or
+under-voltage cannot silently distort a number. Elza micro-experiments run in
 `/home/timmy/tmpbuild/elza2` with a single-threaded harness (`elzabench`)
 that prints exact encoded size, encode time and decode time.
 

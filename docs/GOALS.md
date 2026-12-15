@@ -35,9 +35,12 @@ numbers), rejected (with numbers), or blocked (with the reason).
 - [ ] G4. x86-64 validation. Build and benchmark on x86-64 if any such
       machine is reachable from this environment. If none is, record
       that as blocked with the evidence and stop retrying.
-- [ ] G5. Thermal and frequency monitoring during long benchmarks on
-      the Pi 4B (vcgencmd or /sys equivalents), so throttling cannot
-      silently distort a result. Add it to the benchmark workflow.
+- [x] G5. Thermal and frequency monitoring during long benchmarks.
+      `bench/bench_monitor.py` wraps any command, samples the SoC
+      temperature, per-core frequency and the firmware throttle flags,
+      and prints a summary (and every throttle flag ever seen).  It is
+      part of the benchmark protocol in docs/EXPERIMENTS.md now.
+      Verified on this Pi 4B: 32.6 C, 1800 MHz, no throttle flags.
 - [ ] G6. PPM leftovers, each measured and integrated or rejected:
       rescale threshold 1024 (-0.04% measured, not adopted), an SSE
       stage on the symbol decision, order 9 at 100 MB and 1 GB.
