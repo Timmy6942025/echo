@@ -99,6 +99,12 @@ nothing achievable is left.
       112 KiB dictionary 329,267 (1.05x).  The session advantage shrinks
       as messages grow - dictionaries work better with more content -
       so the fair session result is 2.9x at 64 B and 1.05x at 1 KB.
+      Ninth hunt (2026-12-15): the same fair form at 10x the corpus
+      (10,000 x 1 KB from enwik8).  Echo session: fast 3,188,614,
+      ppm 3,187,916.  Per-message zstd -19: plain 5,725,599 (1.80x),
+      with the 112 KiB dictionary 3,864,690 (1.21x).  The fair factor
+      grows with corpus size (1.05x at 1 MB, 1.21x at 10 MB) as the
+      capped dictionary runs out of reach, but stays far from 10x.
       Third hunt (2026-12-15): binary/source mix, Silesia samba 4 MB
       slice: echo auto 672,444 vs zstd -22 671,622 = 0.999x (no
       advantage; recorded so the class is not re-tried blindly).
