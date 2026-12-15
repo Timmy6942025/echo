@@ -1,5 +1,13 @@
 # Status (2026-12-15)
 
+Latest wins (2026-12-15): `auto` now filters executables by default
+(SPEC 42) - 5-10% smaller on every ELF measured (binary.bin -8.0%,
+/usr/bin/zstd -7.0%, /bin/bash -5.1%), non-executables byte-identical,
+make test and Tear green.  The PPM top-tier geometry is confirmed
+optimal: a 256 MB pool gives 186,366,199 B on enwik9 vs 186,371,536 at
+128 MB (-0.003%), so the shipped 128 MB stands; order is already at the
+model's max (10).
+
 x86-64 functional validation (2026-12-15): the tree cross-builds with
 gcc-x86-64-linux-gnu and the whole suite passes under qemu-x86_64
 (codertest 400,000 cases, prototest, bcjtest, ppmtest, sessiontest,
