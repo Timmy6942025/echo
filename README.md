@@ -46,6 +46,7 @@ every experiment is in [docs/SPEC.md](docs/SPEC.md).
 | enwik8 8 MB, `auto` | **2,115,606 B** | 2,365,824 B (-22) | 10.6% smaller |
 | enwik8 8 MB, `elzai` | **2,363,346 B @ 24 MB/s** | 2,365,824 B (-19) @ 85 MB/s | zstd-class size, ~20x faster than PPM |
 | enwik9 (1 GB), `long` | **202,611,221 B** | 213,721,214 B (-22) | 5.2% smaller |
+| enwik9 (1 GB), `ppmv2` | **189,791,468 B** | 213,721,214 B (-22) | 11.2% smaller |
 | Canterbury (11 files) | wins 11/11 | best point per file | 20.8% smaller aggregate |
 | Calgary (18 files) | wins 16/18 | best point per file | 12.8% smaller aggregate |
 | Silesia (12 files) | wins 9/12 | best point per file | 8.7% smaller aggregate |

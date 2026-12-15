@@ -6882,3 +6882,18 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    tests/ppmtest.c gained a 256-symbol saturation pattern; osdb remains
    the recorded real-world trigger (a 256 KB slice desyncs the old
    code).
+
+39. PPM v2 at the long geometry (2026-12-15, INTEGRATED): above 128 MiB
+   profile 32 now uses the long profile's PPM geometry (2^22 pairs,
+   128 MB pool, order 8).  Lab (ppmbench, same code): 1 GB enwik9
+   189,948,129 B, exact roundtrip, vs 202,611,221 for `long`'s PPM
+   candidate (-6.25%) and 213,721,214 for zstd -22.  The 200 MB enwik9
+      prefix at 2^21/32 MB is 46,780,891 vs 46,034,935 at 2^22/128 MB
+   (-1.6%), which is why the tier starts at 128 MiB rather than 256.
+   Shipped-path verification on the final binary (after the SPEC 38
+   fix, with LD_PRELOAD VmHWM): `ppmv2` on the full 1 GB enwik9 is
+   189,791,468 B, decoded byte-exactly, encode 918 s (1.09 MB/s),
+   decode 655 s (1.53 MB/s), VmHWM 1,357,672 KiB - about the same
+   memory as `long` (1,377,664 KiB) and 6.3% smaller.  Tiers are a
+   function of the declared original size only (16 MiB, 128 MiB), which
+   the decoder reads from the header.

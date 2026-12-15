@@ -11,7 +11,9 @@ recorded; Silesia old-vs-new auto -449,302 B (-0.94%, 4 wins and 8
 unchanged, every output verified).  Order and geometry scale with the input (order 8 / 2^21 /
 32 MB pool from 16 MiB up).  Profile 29 streams are byte-identical
 (verified by payload hashes); old decoders reject profile 32 cleanly.
-SPEC 37.
+Above 128 MiB the profile uses the long geometry: 1 GB enwik9
+189,791,468 B, exact roundtrip, -11.2% vs zstd -22 and -6.3% vs `long`
+at about the same peak memory (SPEC 39).  SPEC 37.
 
 Latest (2026-12-14, later): elza literal DP prices are split by
 matched-literal state (parse-only, -0.07..-0.13% size; the same split

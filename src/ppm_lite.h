@@ -20,6 +20,8 @@
 #define PPM_V2_HASHBITS  21
 #define PPM_V2_POOL_MB   32   /* pool saturates at 32 MB on 100 MB enwik8 */
 #define PPM_V2_ORDER_BIG 8    /* orders 7 and 8 pay above the geometry threshold */
+#define PPM_V2_HUGE_MB  128   /* 1 GB enwik9: 189,948,129 vs 202,611,221 for long */
+#define PPM_V2_HUGE_HASHBITS 22
 
 typedef struct Ppm Ppm;
 

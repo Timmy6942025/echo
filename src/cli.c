@@ -315,19 +315,23 @@ static uint8_t *local_encode_best(const uint8_t *in, size_t inlen, size_t *outle
  * entries (16 MB) + 8 MB symbol pool, zero model bytes on the wire.
  * Bounded by `limit`: returns NULL unless the payload is strictly
  * smaller, so the caller's current best can never regress. */
-/* Construct the PPM for a profile.  ppmv2 uses the shipped geometry below
- * PPM_V2_BIG (same memory as ppm) and the larger table/pool above it, where
- * the capacity actually pays.  The threshold reads only `orig`, which the
- * decoder gets from the frame header, so both sides agree. */
-#define PPM_V2_BIG ((size_t)16 << 20)
+/* Construct the PPM for a profile.  ppmv2 scales with the declared
+ * original size (which the decoder reads from the frame header, so both
+ * sides agree): the shipped geometry below 16 MiB (same memory as ppm),
+ * a larger table and pool above it, and the long-profile geometry above
+ * 128 MiB, where the pool is what limits the model. */
+#define PPM_V2_BIG  ((size_t)16 << 20)
+#define PPM_V2_HUGE ((size_t)128 << 20)
 static Ppm *ppm_profile_new(unsigned profile, size_t orig) {
     if (profile == ECHO_PROFILE_PPM)
         return ppm_new(PPM_LITE_ORDER, PPM_LITE_HASHBITS,
                        (size_t)PPM_LITE_POOL_MB << 20, 0);
     int big = orig >= PPM_V2_BIG;
+    int huge = orig >= PPM_V2_HUGE;
+    int hb = huge ? PPM_V2_HUGE_HASHBITS : (big ? PPM_V2_HASHBITS : PPM_LITE_HASHBITS);
+    int pool = huge ? PPM_V2_HUGE_MB : (big ? PPM_V2_POOL_MB : PPM_LITE_POOL_MB);
     Ppm *p = ppm_new(big ? PPM_V2_ORDER_BIG : PPM_LITE_ORDER,
-                     big ? PPM_V2_HASHBITS : PPM_LITE_HASHBITS,
-                     (size_t)(big ? PPM_V2_POOL_MB : PPM_LITE_POOL_MB) << 20, 0);
+                     hb, (size_t)pool << 20, 0);
     if (p) ppm_set_model(p, 1, PPM_V2_MAXTOT, 1);
     return p;
 }
