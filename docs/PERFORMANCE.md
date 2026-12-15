@@ -9,7 +9,7 @@ see `corpora/README.md`) and `bench_scorecard.py` (project dimensions).
 | corpus | echo wins | aggregate vs zstd best point |
 |---|---|---|
 | Canterbury (11 files) | 11/11 | **-20.8%** (408,839 vs 516,281 B at zstd best point) |
-| Calgary (18 files) | 16/18 | **-12.8%** (loses obj1 +265, obj2 +1,520 B) |
+| Calgary (18 files) | 16/18 | **-12.8%** (loses obj1 +265, obj2 +1,520 B; per-profile sweep 2026-12-15: obj1 best is text 9,981 vs zstd 9,833, obj2 best is bin 70,826 vs 70,228 - no single profile wins, so routing is not the cause) |
 | Silesia (12 files) | 9/12 | **-8.7%** aggregate; losses nci +19.2%, ooffice +5.6%, samba +0.8% |
 | enwik8 (100 MB) | 1/1 | **-10.3% smaller** than zstd -22 (22,670,476 vs 25,272,471 B; PPM-v2 auto) |
 | enwik9 (1 GB), `long` | 1/1 | **-5.2% vs zstd -22** (202,611,221 vs 213,721,214 B; auto 221,026,428) |
