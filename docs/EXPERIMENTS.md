@@ -446,3 +446,14 @@ to 2^22 in a worktree gives 22,681,115 B on 100 MB enwik8 vs 22,670,476:
 
 PPM_APM_RATE is 5.  Rebuilding with 4 gives 22,736,802 B on 100 MB
 enwik8 ppmv2 vs 22,670,476: +66,326 B (+0.29%).  Rate 5 stands.
+
+## 2026-12-15: Silesia nci profile sweep (routing gap found)
+
+corpora/silesia/nci, 33,553,445 B: zstd -22 1,664,988; echo auto
+1,882,203; text 1,882,203 (auto picks text); long 1,854,790; ppmv2
+2,266,055; elza 2,465,119; numeric 24,786,145; nci 1,614,070.  The
+`nci` profile is 14.2% smaller than auto and 3.1% smaller than zstd -22,
+but auto never picks it on this file.  Handed to the routing survey
+(sub_routing) to find whether nci is a trial, pruned, or cut by the
+bounded limit.  Also re-measured: ooffice auto 2,356,012 vs zstd best
+point 2,595,311 - a 9.2% win, correcting the stale +5.6% loss line.

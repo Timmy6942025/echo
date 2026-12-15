@@ -10,7 +10,7 @@ see `corpora/README.md`) and `bench_scorecard.py` (project dimensions).
 |---|---|---|
 | Canterbury (11 files) | 11/11 | **-20.8%** (408,839 vs 516,281 B at zstd best point) |
 | Calgary (18 files) | 16/18 | **-12.8%** (loses obj1 +265, obj2 +1,520 B; per-profile sweep 2026-12-15: obj1 best is text 9,981 vs zstd 9,833, obj2 best is bin 70,826 vs 70,228 - no single profile wins, so routing is not the cause) |
-| Silesia (12 files) | 9/12 | **-8.7%** aggregate; losses nci +19.2%, ooffice +5.6%, samba +0.8% |
+| Silesia (12 files) | 9/12 | **-8.7%** aggregate; losses nci +19.2%, ooffice +5.6%, samba +0.8%.  Re-measured 2026-12-15: ooffice is actually a WIN - echo 2,356,012 vs zstd best point 2,595,311 (-19 --long; -22 --long 2,595,237) = -9.2%, the earlier loss line is stale; nci: zstd -22 1,664,988, auto 1,882,203 (= text), nci profile 1,614,070 - a routing gap, the nci profile beats zstd by 3.1% |
 | enwik8 (100 MB) | 1/1 | **-10.3% smaller** than zstd -22 (22,670,476 vs 25,272,471 B; PPM-v2 auto) |
 | enwik9 (1 GB), `long` | 1/1 | **-5.2% vs zstd -22** (202,611,221 vs 213,721,214 B; auto 221,026,428) |
 | enwik9 (1 GB), `ppmv2` | 1/1 | **-12.8% vs zstd -22** (186,371,543 vs 213,721,214 B; -7.9% vs `long`, exact roundtrip, 1.19 MB/s decode) |
