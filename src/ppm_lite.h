@@ -18,7 +18,8 @@
  * keeps the shipped memory footprint. */
 #define PPM_V2_MAXTOT    4096
 #define PPM_V2_HASHBITS  21
-#define PPM_V2_POOL_MB   16
+#define PPM_V2_POOL_MB   32   /* pool saturates at 32 MB on 100 MB enwik8 */
+#define PPM_V2_ORDER_BIG 8    /* orders 7 and 8 pay above the geometry threshold */
 
 typedef struct Ppm Ppm;
 

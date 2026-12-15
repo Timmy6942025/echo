@@ -6797,8 +6797,9 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    -3.2%; json -3.2%; telemetry -0.04%; binary -1.4%; alice29 +0.04%,
    dickens 512 KB +0.05%.  100 MB enwik8 PPM 24,283,695 -> 23,907,709
    (-1.55%).  A rescale threshold of 4096 instead of 8192 adds -0.03%
-   and is included.  Other probes, all rejected: order 7 (-0.06% at 8 MB
-   but +0.9% alice and +1.6% dickens), maturity gates that skip an
+   and is included.  Other probes, all rejected: order 7 at small sizes
+   (-0.06% at 8 MB but +0.9% alice and +1.6% dickens; it pays only at
+   scale, see below), maturity gates that skip an
    immature context (worse at every threshold 2..6), PPM-D escape
    estimation (a latent dead mode; wiring it symmetrically is +0.44%
    worse), and the match model (+8.0% at 8 MB, +7.5% at 100 MB).  A
@@ -6815,10 +6816,32 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    (the 8-byte fallback silently truncated 32 to 0 and emitted a PPM
    payload under a CM header).  Old decoders reject profile 32 cleanly
    ("unknown profile 32", exit 1 - verified with the pre-change
-   binary).  Geometry follows the declared original size: below 16 MiB
-   the shipped 2^20/8 MB (same memory as today), at or above it 2^21/16
-   MB (8 MB enwik8 h21 2,082,180 = -1.58%; 100 MB enwik8 23,407,946 =
-   -3.61%).  Auto's PPM trial now uses profile 32: auto on 100 MB
-   enwik8 24,283,695 -> 23,907,715 (-1.55%, decode 1.2 -> 1.80 MB/s);
-   Canterbury+Calgary auto net -3,727 B with per-file losses recorded
-   (book1 +640, plrabn12 +352, alice29 +19, asyoulik +66).
+   binary).  Geometry and order follow the declared original size, which
+   the decoder reads from the frame header: below 16 MiB the shipped
+   order 6 / 2^20 / 8 MB (same memory as today), at or above it order 8
+   / 2^21 / 32 MB.  Measured on 100 MB enwik8 (payload): order 6 h21 p16
+   23,407,946; h21 p32 23,116,617; h22 p16 23,432,844 (a bigger table
+   alone hurts at a fixed pool); h21 p64 23,112,557 (the pool saturates
+   at 32 MB); h22 p32 23,067,709 (the last 32 MB of table buys -0.21%);
+   order 7 h21 p32 22,827,068; order 8 22,713,402; order 9 22,662,017;
+   order 10 22,627,564 (each further order is worth less, and the order
+   also adds decode work; 8 is the shipped point).  8 MB enwik8 is in
+   the small tier: 2,082,180 = -1.58% vs the shipped PPM.  Auto's PPM
+   trial now uses profile 32: auto on 100 MB enwik8 24,283,695 ->
+   22,713,408 (-6.46%, decode 81.1 s = 1.23 MB/s wall; roundtrip exact),
+   i.e. -10.1% vs zstd -22.  Canterbury+Calgary auto net -3,727 B with
+   per-file losses recorded (book1 +640, plrabn12 +352, alice29 +19,
+   asyoulik +66).
+
+   The order switch is a fallthrough `switch (p->order)` (case 8 down to
+   case 1, generic loop above 8): one unrolled copy for every order, and
+   the H values were verified identical at orders 6, 7 and 8.  Two real
+   bugs were found on the way: the APM row table was still sized for
+   order 6 (segfault at 17 MB, fixed to PPM_MAXORDER+1 rows;
+   tests/ppmtest.c now covers the order-7 geometry at a small size in
+   make test), and cli.o did not depend on ppm_lite.h/elza.h, so a
+   header-only constant change silently left the CLI object stale (fixed
+   in the Makefile).  At the 16 MiB boundary the tiers are 4,103,032 B
+   (16 MiB-1) vs 4,049,792 (16 MiB) on enwik8.  Just above the threshold
+   order 8 is ~0.01% worse than order 7 at 17 MB; it pays from tens of
+   MB up, so the boundary is approximate and documented as such.

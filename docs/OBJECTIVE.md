@@ -71,7 +71,7 @@ No change is accepted on one number.  Every claim must survive:
 ## Where Echo stands (measured, 2026-12-14)
 
 Ahead: ratio on all standard corpora vs zstd's best point (Canterbury -20.8%,
-Calgary -12.8%, Silesia -8.7%, enwik8 -5.4%, enwik9 -5.2% with `long`),
+Calgary -12.8%, Silesia -8.7%, enwik8 -10.1%, enwik9 -5.2% with `long`),
 parallel decode (1,093 MB/s vs 388 at 4 threads), large-input memory
 (enwik8 334 MB vs 850 MB at zstd -22), streaming/session features.
 

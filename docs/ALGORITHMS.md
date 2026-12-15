@@ -22,12 +22,16 @@ construction rather than by convention.
 Cost: O(bits x models) per byte, the slowest profile. It is the
 small-input and binary specialist.
 
-## PPM-lite (src/ppm_lite.c)
+## PPM (src/ppm_lite.c)
 
-Order-6 byte model with escape estimation, a hash context table and a
-pooled symbol store. No model bytes on the wire. The best default on
-text: 24,283,695 B on enwik8 100 MB (-3.9% vs zstd -22) at 1.2-1.4
-MB/s decode (the `long` profile is 4.4% smaller there).
+Byte-level PPM with escape coding, exclusion, an APM on the escape
+decision, a hash context table and a pooled symbol store. No model
+bytes on the wire. The profile scales with the declared input size:
+order 6 / 2^20 pairs / 8 MB pool below 16 MiB, order 8 / 2^21 pairs /
+32 MB pool above. Update exclusion (only contexts at or above the order
+that coded a byte learn it) makes the model both smaller and faster,
+since the skipped updates are work not done. This is the best default
+on text.
 
 Cost: O(order) hash lookups per byte. Serial by nature.
 

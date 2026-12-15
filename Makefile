@@ -85,7 +85,7 @@ pturbo.o: $(SRC)/pturbo.c $(SRC)/pturbo.h $(SRC)/turbo.h
 pecho.o: $(SRC)/pecho.c $(SRC)/pecho.h $(SRC)/echo.h
 	$(CC) $(CFLAGS) -c -o $@ $(SRC)/pecho.c
 
-cli.o: $(SRC)/cli.c $(SRC)/echo.h $(SRC)/proto.h $(SRC)/session.h $(SRC)/turbo.h $(SRC)/pturbo.h $(SRC)/bcj.h
+cli.o: $(SRC)/cli.c $(SRC)/echo.h $(SRC)/proto.h $(SRC)/session.h $(SRC)/turbo.h $(SRC)/pturbo.h $(SRC)/bcj.h $(SRC)/ppm_lite.h $(SRC)/elza.h
 	$(CC) $(CFLAGS) -c -o $@ $(SRC)/cli.c
 
 bcj.o: $(SRC)/bcj.c $(SRC)/bcj.h
@@ -110,11 +110,15 @@ socks_cli: $(SRC)/socks_cli.c $(SRC)/socks.c $(SRC)/socks.h $(SRC)/echo.c $(SRC)
 bcjtest: tests/bcj_test.c $(SRC)/bcj.c $(SRC)/bcj.h
 	$(CC) $(CFLAGS) -o $@ tests/bcj_test.c $(SRC)/bcj.c $(LDFLAGS)
 
-test: echo codertest prototest sessiontest bcjtest
+ppmtest: tests/ppmtest.c $(SRC)/ppm_lite.c $(SRC)/ppm_lite.h $(SRC)/echo.c $(SRC)/echo.h $(SRC)/tables.h
+	$(CC) $(CFLAGS) -o $@ tests/ppmtest.c $(SRC)/ppm_lite.c $(SRC)/echo.c $(LDFLAGS)
+
+test: echo codertest prototest sessiontest bcjtest ppmtest
 	./codertest
 	./prototest
 	./sessiontest
 	./bcjtest
+	./ppmtest
 	python3 tests/test.py
 	python3 tests/hdr_fuzz.py
 	python3 tests/numeric_test.py
@@ -137,7 +141,7 @@ numeric: echo
 	python3 bench/bench_numeric.py
 
 clean:
-	rm -f echo echo_text codertest prototest sessiontest bcjtest socks_cli *.o *.enc *.out
+	rm -f echo echo_text codertest prototest sessiontest bcjtest ppmtest socks_cli *.o *.enc *.out
 
 .PHONY: all clean test tables socks-test stress messages numeric tear-test
 

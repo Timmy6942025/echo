@@ -325,7 +325,7 @@ static Ppm *ppm_profile_new(unsigned profile, size_t orig) {
         return ppm_new(PPM_LITE_ORDER, PPM_LITE_HASHBITS,
                        (size_t)PPM_LITE_POOL_MB << 20, 0);
     int big = orig >= PPM_V2_BIG;
-    Ppm *p = ppm_new(PPM_LITE_ORDER,
+    Ppm *p = ppm_new(big ? PPM_V2_ORDER_BIG : PPM_LITE_ORDER,
                      big ? PPM_V2_HASHBITS : PPM_LITE_HASHBITS,
                      (size_t)(big ? PPM_V2_POOL_MB : PPM_LITE_POOL_MB) << 20, 0);
     if (p) ppm_set_model(p, 1, PPM_V2_MAXTOT);

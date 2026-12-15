@@ -215,7 +215,7 @@ static inline __attribute__((always_inline)) void ppm_dec_escape(
 /* Model                                                                */
 /* ------------------------------------------------------------------ */
 
-#define PPM_MAXORDER   6
+#define PPM_MAXORDER   8
 #define PPM_MAXTOT     8192
 #define PPM_MAXCLS     6          /* pool block sizes 4 << cls, max 256 */
 #define PPM_NONE       0xFFFFFFFFu
@@ -543,7 +543,7 @@ static inline uint32_t apm_esc_prob(Ppm *p, int k, uint32_t tot, uint32_t esc,
 }
 
 static void apm_alloc(Ppm *p) {
-    p->apm_rows = (PPM_APM_ORDER ? 7u : 1u) * 256u * PPM_APM_BUCKETS;
+    p->apm_rows = (PPM_APM_ORDER ? (uint32_t)(PPM_MAXORDER + 1) : 1u) * 256u * PPM_APM_BUCKETS;
     p->apm = malloc((size_t)p->apm_rows * PPM_APM_KNOTS * sizeof(uint16_t));
     if (!p->apm) abort();
 }
@@ -802,23 +802,33 @@ static void match_push(Ppm *p, uint8_t b) {
 } while (0)
 
 static void push_hash(Ppm *p, uint8_t b) {
-    p->H[0] = 0x9E3779B97F4A7C15ull;
-    if (p->order == PPM_MAXORDER) {
-        /* Downward update: H[k] = (H[k-1]_old ^ b) * P, H[0] reset to G. */
-        uint64_t o1 = p->H[1], o2 = p->H[2], o3 = p->H[3], o4 = p->H[4];
-        uint64_t o5 = p->H[5];
-        const uint64_t P = 0x100000001B3ull, G = 0x9E3779B97F4A7C15ull;
-        p->H[1] = (G ^ b) * P;
-        p->H[2] = (o1 ^ b) * P; PPM_PREFETCH_SLOT(p, 2);
-        p->H[3] = (o2 ^ b) * P; PPM_PREFETCH_SLOT(p, 3);
-        p->H[4] = (o3 ^ b) * P; PPM_PREFETCH_SLOT(p, 4);
-        p->H[5] = (o4 ^ b) * P; PPM_PREFETCH_SLOT(p, 5);
-        p->H[6] = (o5 ^ b) * P; PPM_PREFETCH_SLOT(p, 6);
-    } else {
-        for (int k = p->order; k >= 1; k--) {
-            p->H[k] = (p->H[k - 1] ^ b) * 0x100000001B3ull;
-            if (k >= 2) PPM_PREFETCH_SLOT(p, k);
-        }
+    const uint64_t P = 0x100000001B3ull, G = 0x9E3779B97F4A7C15ull;
+    p->H[0] = G;
+    /* Downward update H[k] = (H[k-1]_old ^ b) * P: the switch falls
+     * through from the highest order down, so each H[k-1] is read before
+     * it is overwritten.  One unrolled copy serves every order (verified
+     * byte-identical at orders 6, 7 and 8). */
+    switch (p->order) {
+    default:
+        for (int k = p->order; k > 8; k--) p->H[k] = (p->H[k - 1] ^ b) * P;
+        /* fallthrough */
+    case 8: p->H[8] = (p->H[7] ^ b) * P; PPM_PREFETCH_SLOT(p, 8);
+        /* fallthrough */
+    case 7: p->H[7] = (p->H[6] ^ b) * P; PPM_PREFETCH_SLOT(p, 7);
+        /* fallthrough */
+    case 6: p->H[6] = (p->H[5] ^ b) * P; PPM_PREFETCH_SLOT(p, 6);
+        /* fallthrough */
+    case 5: p->H[5] = (p->H[4] ^ b) * P; PPM_PREFETCH_SLOT(p, 5);
+        /* fallthrough */
+    case 4: p->H[4] = (p->H[3] ^ b) * P; PPM_PREFETCH_SLOT(p, 4);
+        /* fallthrough */
+    case 3: p->H[3] = (p->H[2] ^ b) * P; PPM_PREFETCH_SLOT(p, 3);
+        /* fallthrough */
+    case 2: p->H[2] = (p->H[1] ^ b) * P; PPM_PREFETCH_SLOT(p, 2);
+        /* fallthrough */
+    case 1: p->H[1] = (G ^ b) * P;
+        /* fallthrough */
+    case 0: break;
     }
 }
 
