@@ -98,6 +98,15 @@ nothing achievable is left.
       csv.txt 161,662 vs 271,152 (1.68x), logs.txt 97,219 vs 129,057
       (1.33x), telemetry.txt 13,663 vs 24,134 (1.77x).  Consistently
       ahead, nowhere near 10x.
+      Sixth hunt (2026-12-15): the random-access streaming dimension
+      (Echo's session: every message independently decodable, model
+      shared).  112 KB of 2000 small JSON messages, `senc2 MS fast chdr`.
+      Against zstd per independent message (no shared state possible):
+      64 B messages 19,949 vs 126,000 = 6.3x; 256 B 9,116 vs 31,536 =
+      3.5x; 1 KB 5,999 vs 7,920 = 1.3x.  Against one zstd -19 stream:
+      0.38x at 64 B (the session framing dominates), 0.79x at 256 B,
+      and a WIN 1.26x at 1 KB (5,999 vs 7,566).  Best representative
+      factor so far: 6.3x, on a dimension zstd cannot serve at all.
 
 ## Measured, not adopted (recorded, not completion)
 
