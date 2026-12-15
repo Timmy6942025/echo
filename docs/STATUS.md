@@ -1,4 +1,4 @@
-# Status (2026-12-14, 07:21 UTC)
+# Status (2026-12-15)
 
 Latest (2026-12-15): PPM v2 INTEGRATED as profile 32 (`ppmv2`) and as
 auto's PPM candidate: update exclusion (only contexts at or above the
@@ -8,12 +8,12 @@ both smaller and faster: 8 MB enwik8 2,086,454 B (was 2,115,606,
 22,670,476 B = -10.3% vs zstd -22 (was -3.9%, roundtrip exact);
 Canterbury -0.84%, Calgary -0.66% aggregate with per-file losses
 recorded; Silesia old-vs-new auto -449,302 B (-0.94%, 4 wins and 8
-unchanged, every output verified).  Order and geometry scale with the input (order 8 / 2^21 /
-32 MB pool from 16 MiB up).  Profile 29 streams are byte-identical
-(verified by payload hashes); old decoders reject profile 32 cleanly.
-Above 128 MiB the profile uses the long geometry: 1 GB enwik9
-189,791,468 B, exact roundtrip, -11.2% vs zstd -22 and -6.3% vs `long`
-at about the same peak memory (SPEC 39).  SPEC 37.
+unchanged, every output verified).  Order and geometry scale with the input (order 8 / 2^21 / 32 MB pool
+from 16 MiB up, order 10 / 2^22 / 128 MB above 128 MiB).  Profile 29
+streams are byte-identical (verified by payload hashes); old decoders
+reject profile 32 cleanly.  At 1 GB: enwik9 186,371,543 B, exact
+roundtrip, -12.8% vs zstd -22 and -7.9% vs `long`, at slightly lower
+peak memory and a faster decode (SPEC 39).  SPEC 37.
 
 Latest (2026-12-14, later): elza literal DP prices are split by
 matched-literal state (parse-only, -0.07..-0.13% size; the same split
@@ -33,6 +33,11 @@ unchanged.  Also measured and rejected: short rep (mixed, net worse),
 full frontier length sampling (lossless pruning, no gain), maxp 16
 (negligible), literal position contexts lp (worse everywhere).  SPEC
 items 30-34.
+
+Also integrated (2026-12-15): elza+BCJ, `elzaib:KB` - the executable
+filter was previously limited to the CM family and zfast.  -7.1% on
+/usr/bin/zstd and -12.9% on ooffice over plain elza, both below zstd
+-22 at 20 MB/s decode (SPEC 40).
 
 Envelope program (2026-12-14): `docs/OBJECTIVE.md` now holds the standing
 goal - beat zstd across the whole envelope, not one benchmark - the
