@@ -6923,3 +6923,6 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    same file: zstd -19/-22 457,558, echo `bin` 402,982, echo `zfast`
    544,476.  So elza+BCJ is the smallest encoding of that binary here,
    below the CM `bin` profile, at two orders of magnitude faster decode.
+   Generalisation on Silesia ooffice (6 MB PE executable):
+   elzai:1024 2,638,573 -> elzaib:1024 2,296,699 (-12.9%), roundtrip
+   exact, vs zstd -22 2,595,377 (-11.5%).
