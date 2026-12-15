@@ -465,3 +465,13 @@ Routing survey (sub_routing lab): nci is the best single profile on
 bounded trial; 6 improved / 13 unchanged / 0 regressed.  Verified in the
 repo: text.txt 41,748, telemetry 13,090, Silesia nci 1,614,070 (was
 1,882,203, roundtrip checked), csv unchanged 161,662.  SPEC 44.
+
+## 2026-12-15: bounded text trial on compressible binaries (SHIPPED)
+
+kennedy.xls (Canterbury, 1 MB) was auto's worst Canterbury gap: auto
+30,101 (= elza) while text/long give 27,504 (-8.6%).  Its printable
+fraction is 17.6% - below random's 39.5% - so a content gate cannot
+find it; the text CM simply models its binary structure better.  Gate
+on compressibility (best < inlen/20) plus a bounded trial instead:
+kennedy 27,504, sao and libcrypto.a unchanged, random unchanged.
+SPEC 45.

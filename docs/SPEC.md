@@ -6982,3 +6982,15 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    unchanged.  Cost: one extra NCI encode on gated files (+35% time on
    the survey, 102 -> 165 s on Silesia nci) and up to ~90 MB extra peak
    RSS on that trial.  make test and Tear pass.
+
+45. auto runs a bounded cross-family text trial on compressible binaries
+   (2026-12-15).  The text CM is a different context set from MAX, and on
+   Canterbury kennedy.xls (1,029,744 B, 17.6% printable - below random's
+   39.5%, so no content gate can separate it) text wins outright:
+   27,504 vs auto's 30,101 (-8.6%).  When use_text is false and the
+   current best is already below inlen/20 (demonstrated compressibility),
+   auto now runs txt_encode_buf_limit bounded by the current best and
+   admits strict-< only.  kennedy.xls 30,101 -> 27,504 (roundtrip exact);
+   sao 4,723,377 and libcrypto.a 2,677,973 unchanged; random.bin
+   unchanged at 200,004.  Time on the gated files: kennedy 8.5 s,
+   sao 31 s, libcrypto.a 33 s.  make test and Tear pass.

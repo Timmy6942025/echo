@@ -2202,6 +2202,22 @@ int main(int argc, char **argv) {
                         profile = ECHO_PROFILE_NCI; lanes = 1;
                     } else free(ncc);
                 }
+                /* Cross-family text trial: the text CM is a different
+                 * context set from MAX, and on some binary containers
+                 * (Canterbury kennedy.xls, 17.6% printable - below random)
+                 * it wins outright even though the file is not text-like,
+                 * so no content gate can separate it from noise.  Gate on
+                 * demonstrated compressibility instead, and admit
+                 * strict-< only, so bytes can only improve. */
+                if (!autofast && enc_len > 0 && !use_text &&
+                    enc_len < inlen / 20) {
+                    size_t tl = 0;
+                    uint8_t *tc = txt_encode_buf_limit(in, inlen, &tl, enc_len);
+                    if (tc && tl < enc_len) {
+                        free(enc); enc = tc; enc_len = tl;
+                        profile = ECHO_PROFILE_TEXT; lanes = 1;
+                    } else free(tc);
+                }
                 free(fastc);
             }
         have_encoding: ;
