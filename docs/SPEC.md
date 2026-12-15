@@ -6885,15 +6885,22 @@ sources preserved in /home/timmy/tmpbuild/innov/):
 
 39. PPM v2 at the long geometry (2026-12-15, INTEGRATED): above 128 MiB
    profile 32 now uses the long profile's PPM geometry (2^22 pairs,
-   128 MB pool, order 8).  Lab (ppmbench, same code): 1 GB enwik9
+   128 MB pool) and order 10.  Lab (ppmbench, same code): 1 GB enwik9
    189,948,129 B, exact roundtrip, vs 202,611,221 for `long`'s PPM
    candidate (-6.25%) and 213,721,214 for zstd -22.  The 200 MB enwik9
       prefix at 2^21/32 MB is 46,780,891 vs 46,034,935 at 2^22/128 MB
    (-1.6%), which is why the tier starts at 128 MiB rather than 256.
    Shipped-path verification on the final binary (after the SPEC 38
-   fix, with LD_PRELOAD VmHWM): `ppmv2` on the full 1 GB enwik9 is
-   189,791,468 B, decoded byte-exactly, encode 918 s (1.09 MB/s),
-   decode 655 s (1.53 MB/s), VmHWM 1,357,672 KiB - about the same
-   memory as `long` (1,377,664 KiB) and 6.3% smaller.  Tiers are a
-   function of the declared original size only (16 MiB, 128 MiB), which
-   the decoder reads from the header.
+   fix, with LD_PRELOAD VmHWM): `ppmv2` on the full 1 GB enwik9 encoded
+   to 189,791,468 B at order 8 (byte-exact, 918 s encode, 655 s decode,
+   VmHWM 1,357,672 KiB).  Order 10 at the same geometry is another
+   -1.80% (lab 186,371,536), and the shipped path re-verified:
+   186,371,543 B, decoded byte-exactly, encode 1,097 s (0.91 MB/s),
+   decode 837 s (1.19 MB/s), VmHWM 1,359,576 KiB.  Against `long`
+   (202,611,221 B, 1,377,664 KiB, 1,139 s decode) that is -7.9% size at
+   LOWER peak memory and a faster decode; against zstd -22
+   (213,721,214 B) it is -12.8%.  Order 10 loses at 8 MB (2,082,933 vs
+   2,078,423 for order 8) and wins from 100 MB up, so it is used only in
+   the >= 128 MiB tier.  Tiers are a function of the declared original
+   size only (16 MiB, 128 MiB), which the decoder reads from the
+   header.

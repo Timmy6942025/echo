@@ -13,7 +13,7 @@ see `corpora/README.md`) and `bench_scorecard.py` (project dimensions).
 | Silesia (12 files) | 9/12 | **-8.7%** aggregate; losses nci +19.2%, ooffice +5.6%, samba +0.8% |
 | enwik8 (100 MB) | 1/1 | **-10.3% smaller** than zstd -22 (22,670,476 vs 25,272,471 B; PPM-v2 auto) |
 | enwik9 (1 GB), `long` | 1/1 | **-5.2% vs zstd -22** (202,611,221 vs 213,721,214 B; auto 221,026,428) |
-| enwik9 (1 GB), `ppmv2` | 1/1 | **-11.2% vs zstd -22** (189,791,468 vs 213,721,214 B; -6.3% vs `long`, exact roundtrip) |
+| enwik9 (1 GB), `ppmv2` | 1/1 | **-12.8% vs zstd -22** (186,371,543 vs 213,721,214 B; -7.9% vs `long`, exact roundtrip, 1.19 MB/s decode) |
 
 `bin` profile (opt-in, id 25) on ooffice: 2,356,012 B = **-9.2% vs zstd -22**
 (2,595,256 B) and -14.0% vs echo's own auto. Auto never selects it (the trial

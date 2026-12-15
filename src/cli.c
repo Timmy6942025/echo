@@ -330,8 +330,8 @@ static Ppm *ppm_profile_new(unsigned profile, size_t orig) {
     int huge = orig >= PPM_V2_HUGE;
     int hb = huge ? PPM_V2_HUGE_HASHBITS : (big ? PPM_V2_HASHBITS : PPM_LITE_HASHBITS);
     int pool = huge ? PPM_V2_HUGE_MB : (big ? PPM_V2_POOL_MB : PPM_LITE_POOL_MB);
-    Ppm *p = ppm_new(big ? PPM_V2_ORDER_BIG : PPM_LITE_ORDER,
-                     hb, (size_t)pool << 20, 0);
+    int order = huge ? PPM_V2_ORDER_HUGE : (big ? PPM_V2_ORDER_BIG : PPM_LITE_ORDER);
+    Ppm *p = ppm_new(order, hb, (size_t)pool << 20, 0);
     if (p) ppm_set_model(p, 1, PPM_V2_MAXTOT, 1);
     return p;
 }

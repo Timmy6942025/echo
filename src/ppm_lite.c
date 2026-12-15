@@ -215,7 +215,7 @@ static inline __attribute__((always_inline)) void ppm_dec_escape(
 /* Model                                                                */
 /* ------------------------------------------------------------------ */
 
-#define PPM_MAXORDER   8
+#define PPM_MAXORDER   10
 #define PPM_MAXTOT     8192
 #define PPM_MAXCLS     6          /* pool block sizes 4 << cls, max 256 */
 #define PPM_NONE       0xFFFFFFFFu
