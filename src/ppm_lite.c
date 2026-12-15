@@ -309,6 +309,14 @@ struct Ppm {
 
     uint8_t excl_tag[256];
     uint32_t excl_gen;
+
+    /* Model knobs (PPM v2, profile 32).  The defaults reproduce the
+     * shipped profile-29 model exactly: maxtot 8192, no update
+     * exclusion.  updex 1 = only contexts at or above the coding order
+     * learn the byte.  Measured on 8 MB enwik8: -1.38%, and faster,
+     * because the skipped updates are work not done. */
+    uint32_t maxtot;
+    int updex;
 };
 
 /* Exclusion set: generation-stamped byte tags.  A symbol is excluded
@@ -905,7 +913,7 @@ static inline void update_one(Ppm *p, PpmCtx *c, uint8_t b) {
         if ((c->p0 & 0xFF) == b) {
             c->p0 += 0x100;
             c->meta++;
-            if ((uint16_t)c->meta > PPM_MAXTOT) ctx_rescale(p, c);
+            if ((uint16_t)c->meta > p->maxtot) ctx_rescale(p, c);
         } else {
             ctx_add(p, c, b);
         }
@@ -921,7 +929,7 @@ static inline void update_one(Ppm *p, PpmCtx *c, uint8_t b) {
             return;
         }
         c->meta++;
-        if ((uint16_t)c->meta > PPM_MAXTOT) ctx_rescale(p, c);
+        if ((uint16_t)c->meta > p->maxtot) ctx_rescale(p, c);
         return;
     }
     if (n == 0) { ctx_add(p, c, b); return; }
@@ -945,12 +953,14 @@ static inline void update_one(Ppm *p, PpmCtx *c, uint8_t b) {
     }
 bump:
     c->meta++;
-    if ((uint16_t)c->meta > PPM_MAXTOT) ctx_rescale(p, c);
+    if ((uint16_t)c->meta > p->maxtot) ctx_rescale(p, c);
     return;
 }
 
-/* Full update: every suffix context learns the byte. */
-static void update_byte(Ppm *p, uint8_t b, PpmCtx **chain) {
+/* Update the model after a byte.  kc is the order that coded it (0 when
+ * the order-1/0/uniform stage did): with update exclusion on, contexts
+ * below kc do not learn the byte. */
+static void update_byte(Ppm *p, uint8_t b, PpmCtx **chain, int kc) {
     if (p->o0_cnt[b] == 0) {
         p->o0_list[p->o0_nsym++] = b;
         p->o0_cnt[b] = 1;
@@ -958,7 +968,7 @@ static void update_byte(Ppm *p, uint8_t b, PpmCtx **chain) {
         p->o0_cnt[b]++;
     }
     p->o0_total++;
-    if (p->o0_total > PPM_MAXTOT) o0_rescale(p);
+    if (p->o0_total > p->maxtot) o0_rescale(p);
 
     int c1 = p->prev1;
     if (p->o1_cnt[c1][b] == 0) {
@@ -968,12 +978,13 @@ static void update_byte(Ppm *p, uint8_t b, PpmCtx **chain) {
         p->o1_cnt[c1][b]++;
     }
     p->o1_total[c1]++;
-    if (p->o1_total[c1] > PPM_MAXTOT) o1_rescale(p, c1);
+    if (p->o1_total[c1] > p->maxtot) o1_rescale(p, c1);
 
     int maxk = (int)p->pos < p->order ? (int)p->pos : p->order;
     for (int k = 2; k <= maxk; k++) {
         PpmCtx *c = chain[k];
         if (!c) continue;
+        if (p->updex && k < kc) continue;
         update_one(p, c, b);
     }
 }
@@ -998,6 +1009,7 @@ static void ppm_encode_byte(Ppm *p, EchoEncoder *e, uint8_t b) {
     }
 
     int coded = 0;
+    int kc = 0;   /* order that coded the byte (maxk+1 for the match model) */
     if (p->use_match && p->match_valid) {
         uint32_t mc = p->match_len > 31 ? 31 : p->match_len;
         uint16_t pr = p->match_p[mc];
@@ -1006,6 +1018,7 @@ static void ppm_encode_byte(Ppm *p, EchoEncoder *e, uint8_t b) {
         if (hit) {
             p->match_p[mc] = (uint16_t)(pr + ((65536 - pr) >> PPM_MATCH_RATE));
             coded = 1;
+            kc = maxk + 1;
         } else {
             p->match_p[mc] = (uint16_t)(pr - (pr >> PPM_MATCH_RATE));
             excl_set(excl, p->hist[p->match_pos]);
@@ -1027,6 +1040,7 @@ static void ppm_encode_byte(Ppm *p, EchoEncoder *e, uint8_t b) {
             if (st.found) {
                 ppm_enc_range(e, st.cum, st.cnt, st.tot);
                 coded = 1;
+                kc = k;
                 break;
             }
             ctx_exclude_all(p, c, excl);
@@ -1083,7 +1097,7 @@ static void ppm_encode_byte(Ppm *p, EchoEncoder *e, uint8_t b) {
     for (int k = 2; k <= maxk; k++)
         if (!chain[k]) chain[k] = ctx_at(p, idx[k], tg[k], 1);
     push_hash(p, b);
-    update_byte(p, b, chain);
+    update_byte(p, b, chain, kc);
     push_byte(p, b);
 }
 
@@ -1097,6 +1111,7 @@ static inline __attribute__((always_inline)) uint8_t ppm_decode_byte_impl(
     for (int k = 0; k <= PPM_MAXORDER; k++) chain[k] = NULL;
 
     int out = -1;
+    int kc = 0;
     if (p->use_match && p->match_valid) {
         uint32_t mc = p->match_len > 31 ? 31 : p->match_len;
         uint16_t pr = p->match_p[mc];
@@ -1104,6 +1119,7 @@ static inline __attribute__((always_inline)) uint8_t ppm_decode_byte_impl(
         if (hit) {
             p->match_p[mc] = (uint16_t)(pr + ((65536 - pr) >> PPM_MATCH_RATE));
             out = p->hist[p->match_pos];
+            kc = maxk + 1;
             /* The encoder's match-hit branch resolves the whole chain
              * before its creation pass; mirror that here. */
             for (int k = maxk; k >= 2; k--) {
@@ -1143,6 +1159,7 @@ static inline __attribute__((always_inline)) uint8_t ppm_decode_byte_impl(
                     : ctx_find_sym(p, c, excl, target, &cum, &cnt);
                 ppm_dec_range_f(d, pb, cum, cnt, st.tot);
                 out = s;
+                kc = k;
                 break;
             }
             ctx_exclude_all(p, c, excl);
@@ -1217,7 +1234,7 @@ static inline __attribute__((always_inline)) uint8_t ppm_decode_byte_impl(
         chain[k] = ctx_at_impl(p, (uint32_t)sl, (uint32_t)(sl >> 32), 1, compact);
     }
     push_hash(p, b);
-    update_byte(p, b, chain);
+    update_byte(p, b, chain, kc);
     push_byte(p, b);
     return b;
 }
@@ -1235,6 +1252,15 @@ static __attribute__((noinline)) uint8_t ppm_decode_byte_compact(
 /* Public API                                                           */
 /* ------------------------------------------------------------------ */
 
+/* Select the model variant.  updex: only contexts at or above the coding
+ * order learn the byte.  maxtot: rescale threshold (0 keeps the default).
+ * The defaults (0, 0) are the shipped profile-29 model. */
+void ppm_set_model(Ppm *p, int updex, uint32_t maxtot) {
+    if (!p) return;
+    p->updex = updex;
+    if (maxtot) p->maxtot = maxtot;
+}
+
 Ppm *ppm_new(int order, int hashbits, size_t pool_bytes, int use_match) {
     if (order < 1) order = 1;
     if (order > PPM_MAXORDER) order = PPM_MAXORDER;
@@ -1245,6 +1271,8 @@ Ppm *ppm_new(int order, int hashbits, size_t pool_bytes, int use_match) {
     if (!p) return NULL;
     p->order = order;
     p->esc_mode = 0;
+    p->maxtot = PPM_MAXTOT;
+    p->updex = 0;
     p->use_match = use_match;
 
     p->nbuckets = 1u << (hashbits - 1);

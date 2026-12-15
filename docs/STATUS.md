@@ -1,5 +1,16 @@
 # Status (2026-12-14, 07:21 UTC)
 
+Latest (2026-12-15): PPM v2 INTEGRATED as profile 32 (`ppmv2`) and as
+auto's PPM candidate: update exclusion (only contexts at or above the
+coding order learn the byte) plus a 4096 rescale threshold.  It is
+both smaller and faster: 8 MB enwik8 2,086,454 B (was 2,115,606,
+-1.38%) at 1.96 MB/s decode (was 1.2-1.4); 100 MB enwik8 auto
+23,907,715 B = -5.4% vs zstd -22 (was -3.9%); Canterbury -0.84%,
+Calgary -0.66% aggregate with per-file losses recorded.  Geometry
+scales with the input (2^21/16 MB from 16 MiB up: 100 MB enwik8 PPM
+-3.61%).  Profile 29 streams are byte-identical (verified by payload
+hashes); old decoders reject profile 32 cleanly.  SPEC 37.
+
 Latest (2026-12-14, later): elza literal DP prices are split by
 matched-literal state (parse-only, -0.07..-0.13% size; the same split
 for length prices measured worse and is rejected; SPEC 36).  elza

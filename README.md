@@ -30,6 +30,7 @@ profiles when you know what you want:
 ./echo enc in out max          # full context-mixing model, smallest
 ./echo enc in out elzai:2048   # LZ+CM: zstd -19-class size, 20-70 MB/s decode
 ./echo enc in out elzai:2048:8 # same, 8 DP passes (smaller, slower encode)
+./echo enc in out ppmv2        # PPM v2: best text ratio, table/pool scale with input
 ./echo enc in out zfast        # fast sequence + rANS tier
 ```
 
@@ -41,7 +42,7 @@ every experiment is in [docs/SPEC.md](docs/SPEC.md).
 
 | workload | Echo | zstd | |
 |---|---|---|---|
-| enwik8 (100 MB), `auto` | **24,283,695 B** | 25,272,471 B (-22) | 3.9% smaller |
+| enwik8 (100 MB), `auto` | **23,907,715 B** | 25,272,471 B (-22) | 5.4% smaller |
 | enwik8 8 MB, `auto` | **2,115,606 B** | 2,365,824 B (-22) | 10.6% smaller |
 | enwik8 8 MB, `elzai` | **2,363,346 B @ 24 MB/s** | 2,365,824 B (-19) @ 85 MB/s | zstd-class size, ~20x faster than PPM |
 | enwik9 (1 GB), `long` | **202,611,221 B** | 213,721,214 B (-22) | 5.2% smaller |

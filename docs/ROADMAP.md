@@ -7,6 +7,10 @@ the ratio-optimal tiers and the elza parse/ratio gap on large inputs.
 
 ## Now
 
+0. **PPM model quality.** PPM v2 shipped (update exclusion, profile 32,
+   auto). Next: whether order 7 and a larger geometry pay above 16 MiB,
+   and whether a second SSE stage on the symbol decision helps. Gate:
+   -0.5% or better on 100 MB enwik8 at no decode cost.
 1. **elza decode speed.** 25.7 MB/s single-thread vs zstd -19's 84.7 at
    similar size (after the branchless step; the lab A/B was +10..47%). The profile is flat (range coder chain, literal tree),
    so the next experiments are structural: a multi-bit arithmetic decode

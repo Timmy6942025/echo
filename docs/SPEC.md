@@ -6782,3 +6782,43 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    (+14 B, the one regression).  The same split for length prices was
    measured and REJECTED: 1 MB 306,527 vs 306,479, text 42,896 vs 42,889,
    book1 264,704 vs 264,684.
+
+37. PPM v2: update exclusion and a new profile (2026-12-15, INTEGRATED).
+   The PPM update was "full": every context 2..maxorder learns the byte
+   even when a higher order already coded it.  Update exclusion keeps
+   the count only in contexts at or above the coding order (`kc` from the
+   coding loop; maxk+1 when the match model codes the byte).  Lower
+   orders therefore model only what the higher orders failed to predict.
+   Measured on the lab harness (ppmbench, order 6, h20, 8 MB pool):
+   8 MB enwik8 2,115,600 -> 2,086,448 B (-1.38%), and FASTER (encode
+   1.17 -> 1.67 MB/s, decode 1.32 -> 1.98): the skipped updates are work
+   not done.  Canterbury 565,416 -> 560,676 (-0.84%, 8 wins / 3 losses,
+   ptt5 +1.49%); Calgary 836,468 -> 830,957 (-0.66%, 15/18); text.txt
+   -3.2%; json -3.2%; telemetry -0.04%; binary -1.4%; alice29 +0.04%,
+   dickens 512 KB +0.05%.  100 MB enwik8 PPM 24,283,695 -> 23,907,709
+   (-1.55%).  A rescale threshold of 4096 instead of 8192 adds -0.03%
+   and is included.  Other probes, all rejected: order 7 (-0.06% at 8 MB
+   but +0.9% alice and +1.6% dickens), maturity gates that skip an
+   immature context (worse at every threshold 2..6), PPM-D escape
+   estimation (a latent dead mode; wiring it symmetrically is +0.44%
+   worse), and the match model (+8.0% at 8 MB, +7.5% at 100 MB).  A
+   larger geometry at the 8 MB scale was worth only -0.2% for +24 MB,
+   so it is used only from 16 MiB up, where the capacity gain grows.
+   Wire: new profile id 32 (`ppmv2`), so profile 29 streams are
+   untouched (the model defaults reproduce the shipped stream
+   byte-identically: verified by payload hashes on 7 files).  Profile
+   32 rides the compact container (its profile field is a full byte);
+   the 5-bit 8-byte header cannot carry it.  A compact stream whose
+   length equals marker-0x9E+1 is read as a raw frame, so profile-32
+   output is padded by one zero byte in exactly that case (the decoder
+   never consumes it); this was a real bug caught by the period-3 test
+   (the 8-byte fallback silently truncated 32 to 0 and emitted a PPM
+   payload under a CM header).  Old decoders reject profile 32 cleanly
+   ("unknown profile 32", exit 1 - verified with the pre-change
+   binary).  Geometry follows the declared original size: below 16 MiB
+   the shipped 2^20/8 MB (same memory as today), at or above it 2^21/16
+   MB (8 MB enwik8 h21 2,082,180 = -1.58%; 100 MB enwik8 23,407,946 =
+   -3.61%).  Auto's PPM trial now uses profile 32: auto on 100 MB
+   enwik8 24,283,695 -> 23,907,715 (-1.55%, decode 1.2 -> 1.80 MB/s);
+   Canterbury+Calgary auto net -3,727 B with per-file losses recorded
+   (book1 +640, plrabn12 +352, alice29 +19, asyoulik +66).

@@ -13,10 +13,20 @@
 #define PPM_LITE_ORDER   6
 #define PPM_LITE_HASHBITS 20     /* context table entries = 2^20 */
 #define PPM_LITE_POOL_MB 8      /* symbol-storage pool */
+/* PPM v2 (profile 32): update exclusion + a lower rescale threshold.
+ * Lanes 2 selects the larger geometry for explicit use; lanes 1 (auto)
+ * keeps the shipped memory footprint. */
+#define PPM_V2_MAXTOT    4096
+#define PPM_V2_HASHBITS  21
+#define PPM_V2_POOL_MB   16
 
 typedef struct Ppm Ppm;
 
 Ppm *ppm_new(int order, int hashbits, size_t pool_bytes, int use_match);
+/* Model variant: updex = only contexts at or above the coding order learn;
+ * maxtot = rescale threshold (0 keeps the default).  (0, 0) is the shipped
+ * profile-29 model. */
+void ppm_set_model(Ppm *p, int updex, uint32_t maxtot);
 void ppm_free(Ppm *p);
 
 /* Encode n bytes; returns malloc'd payload (no header). */

@@ -11,7 +11,7 @@ see `corpora/README.md`) and `bench_scorecard.py` (project dimensions).
 | Canterbury (11 files) | 11/11 | **-20.8%** (408,839 vs 516,281 B at zstd best point) |
 | Calgary (18 files) | 16/18 | **-12.8%** (loses obj1 +265, obj2 +1,520 B) |
 | Silesia (12 files) | 9/12 | **-8.7%** aggregate; losses nci +19.2%, ooffice +5.6%, samba +0.8% |
-| enwik8 (100 MB) | 1/1 | **-3.9% smaller** than zstd -22 (24,283,695 vs 25,272,471 B; PPM-lite auto) |
+| enwik8 (100 MB) | 1/1 | **-5.4% smaller** than zstd -22 (23,907,715 vs 25,272,471 B; PPM-v2 auto) |
 | enwik9 (1 GB), `long` | 1/1 | **-5.2% vs zstd -22** (202,611,221 vs 213,721,214 B; auto 221,026,428) |
 
 `bin` profile (opt-in, id 25) on ooffice: 2,356,012 B = **-9.2% vs zstd -22**
@@ -54,7 +54,7 @@ The ratio/speed surface on enwik8 8 MB (one file, all measured):
 
 | mode | size | encode | decode |
 |---|---|---|---|
-| auto (PPM) | 2,115,606 B | 0.22 MB/s | 1.2 MB/s |
+| auto (PPM v2) | 2,086,454 B | 0.28 MB/s | 1.96 MB/s |
 | max (CM) | 2,428,477 B | 0.2-0.4 MB/s | 0.4 MB/s |
 | elza, single stream | **2,363,346 B** | 0.01 MB/s | 24.1 MB/s [1] |
 | `elzai:2048`, 4 threads | 2,488,066 B | 0.037 MB/s | **54.6 MB/s** |

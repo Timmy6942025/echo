@@ -193,6 +193,11 @@
  * else is the MAX model set.  Existing profiles never set nci_mode, so
  * their contexts (and output) are unchanged. */
 #define ECHO_PROFILE_NCI  31u
+/* PPM v2 (opt-in, wire id 32, compact header only): the PPM model with
+ * update exclusion (only contexts at or above the coding order learn)
+ * and a lower rescale threshold.  Lanes 1 keeps the shipped PPM memory
+ * footprint, lanes 2 selects a 2^21-entry table and 16 MB pool. */
+#define ECHO_PROFILE_PPMV2 32u
 /* nci-profile table growth: the column/record-grammar contexts are opt-in,
  * so the profile pays for ECHO_NCI_SCALE extra entry-table bits on top of
  * the shipped size-gated geometry (see echo_predictor_set_profile). */
@@ -213,15 +218,18 @@
  * -1.2..-1.4% over 20 at the same pool (the table grows 16 -> 64 MB). */
 #define ECHO_LONG_PPM_HASHBITS 22
 
-/* Wire profile id registry (the frame header carries 5 bits, 0..31):
+/* Wire profile id registry (the 5-bit frame header covers 0..31;
+ * profile 32+ rides the compact container, whose profile field is a
+ * full byte):
  *   0 max      1 fast     2 lite     3 numeric  4 raw      5 auto
  *   6 byte     7 lz       8 autofast 9 lzs     10 o5      11 lzsf
  *  12 text    13 adlz    14 fastx   15 inl    16 turbo   17 delta
  *  18 varint  19 local   20 small   21 zfast  22 block   23 zfblk
  *  24 zf4     25 bin     26 stride  27 bcj    28 zfca    29 ppm
  *  30 long    31 nci (opt-in fixed-column record profile)
- * All 32 ids are now assigned: a new profile needs a 6-bit extension
- * (or reuse of a retired id).  Keep this table current. */
+ *  32 ppmv2 (PPM with update exclusion; compact header only)
+ * The 5-bit 8-byte header is full; profiles 32+ always use the compact
+ * container.  Keep this table current. */
 
 /* Model indices for drop masks. */
 #define ECHO_M_RUN     (1u << 12)

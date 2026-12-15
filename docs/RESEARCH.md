@@ -33,6 +33,12 @@ the largest lever on elza's ratio.
 
 ## Live hypotheses
 
+0. **PPM model quality.** Update exclusion is a 1.4-3.6% win and also
+   removes work (decode 1.32 -> 1.98 MB/s on 8 MB enwik8). Order 7 helps
+   large inputs but hurts small ones, so the order could scale with size
+   like the geometry now does (threshold 16 MiB). The pool/table
+   saturation point should be re-measured under the new model.
+
 1. **Parse convergence.** The DP meters prices on a greedy path and then
    on its own path. More passes keep improving the parse (0.01-0.49% by
    8 passes, file-dependent) but individual files can regress, so the
