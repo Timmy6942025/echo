@@ -1,5 +1,11 @@
 # Status (2026-12-15)
 
+x86-64 functional validation (2026-12-15): the tree cross-builds with
+gcc-x86-64-linux-gnu and the whole suite passes under qemu-x86_64
+(codertest 400,000 cases, prototest, bcjtest, ppmtest, sessiontest,
+tests/test.py), with the CLI producing byte-identical stream sizes to
+ARM.  Correctness only - speed under emulation is meaningless.  SPEC 41.
+
 Latest (2026-12-15): PPM v2 INTEGRATED as profile 32 (`ppmv2`) and as
 auto's PPM candidate: update exclusion (only contexts at or above the
 coding order learn the byte) plus a 4096 rescale threshold.  It is

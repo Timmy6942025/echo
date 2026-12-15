@@ -6927,3 +6927,16 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    elzai:1024 2,638,573 -> elzaib:1024 2,296,699 (-12.9%), roundtrip
    exact, vs zstd -22 2,595,377 (-11.5%); /bin/bash (1,412,096 B)
    518,402 -> 483,285 (-6.8%) vs zstd -22 546,647 (-11.6%).
+
+41. x86-64 functional validation (2026-12-15, ACHIEVED): the host can run
+   x86-64 binaries under qemu-x86_64 (binfmt enabled) and has the x86-64
+   cross libc; gcc-x86-64-linux-gnu was installed.  The tree was
+   cross-built in a worktree (/home/timmy/tmpbuild/echo_x86) with
+   `make CC=x86_64-linux-gnu-gcc CFLAGS="-O2 -std=c11 -Isrc"` and the
+   suite run with `qemu-x86_64 -L /usr/x86_64-linux-gnu`: codertest
+   400,000 cases 0 failures, prototest passed, bcjtest passed, ppmtest 0
+   failures, sessiontest passed, tests/test.py all passed.  The CLI
+   roundtrip of text.txt under `auto` is 41,978 B, exactly the ARM size,
+   so the wire stream does not depend on the architecture.  This is a
+   correctness validation only: emulation says nothing about speed, and
+   every performance number in this ledger remains from the Cortex-A72.

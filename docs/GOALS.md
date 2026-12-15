@@ -49,8 +49,17 @@ nothing achievable is left.
 
 ## Not achievable in this environment (do not retry without new means)
 
-- [ ] A4. x86-64 validation. No x86-64 machine is reachable from this
-      ARM Pi 4B. Achievable only with new hardware or a remote host.
+- [x] A4. x86-64 validation. ACHIEVED 2026-12-15 (functional): the host
+      has qemu-x86_64 (binfmt enabled), the x86-64 cross libc, and
+      gcc-x86-64-linux-gnu installed.  Cross-built in a worktree
+      (/home/timmy/tmpbuild/echo_x86, `make CC=x86_64-linux-gnu-gcc
+      CFLAGS="-O2 -std=c11 -Isrc"`) and run under
+      `qemu-x86_64 -L /usr/x86_64-linux-gnu`: codertest 400,000 cases 0
+      failures, prototest, bcjtest, ppmtest 0 failures, sessiontest
+      passed, tests/test.py all passed.  The CLI roundtrip on text.txt
+      is exactly the ARM size (41,978 B), so the stream is
+      architecture-independent.  Speed cannot be validated under
+      emulation - correctness only.
 - [ ] A6. A 10x advantage over zstd in at least one dimension on a
       representative workload. ACTIVE HUNT (not written off). Classes
       where the architecture can plausibly get there:
