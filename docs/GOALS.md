@@ -87,6 +87,13 @@ nothing achievable is left.
       Third hunt (2026-12-15): binary/source mix, Silesia samba 4 MB
       slice: echo auto 672,444 vs zstd -22 671,622 = 0.999x (no
       advantage; recorded so the class is not re-tried blindly).
+      Fourth hunt (2026-12-15): the memory-budget dimension, 8 MB
+      enwik8 under ulimit -v.  At a 128 MiB cap echo auto gives
+      2,082,697 B while zstd -12 and above fail and the best fitting zstd
+      is -9 at 2,644,556 B (1.27x).  At a 64 MiB cap echo ppm gives
+      2,115,606 B while zstd -9 fails (lower levels see the line above).
+      Echo survives tighter caps, but the ratio advantage at a matched
+      cap is ~1.3x, not 10x.
 
 ## Measured, not adopted (recorded, not completion)
 
