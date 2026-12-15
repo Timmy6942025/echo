@@ -84,6 +84,15 @@ nothing achievable is left.
       10x), but the class is degenerate.  10 MB of a repeating 256-byte
       pattern: 870 vs 1,155 = 1.33x.  Mixed sparse+content does not hold
       10x (the content dominates).
+      Seventh hunt (2026-12-15): the session dimension made fair -
+      zstd can share state too, via a trained dictionary.  112 KB of
+      2000 small JSON messages, `senc2 64`, per-message zstd -19:
+      plain 124,470 B, with a 16 KiB trained dictionary 57,175 B.
+      Echo session: fast 19,949, ppm/ppmv2 19,932 (PPM adds nothing at
+      64 B: the model barely adapts inside one message).  So the honest
+      factors are 6.2x vs dictionary-less zstd but only 2.9x vs
+      dictionary-assisted zstd.  The 6.3x figure was the optimistic
+      framing; 2.9x is the fair one.
       Third hunt (2026-12-15): binary/source mix, Silesia samba 4 MB
       slice: echo auto 672,444 vs zstd -22 671,622 = 0.999x (no
       advantage; recorded so the class is not re-tried blindly).
