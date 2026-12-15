@@ -79,6 +79,11 @@ nothing achievable is left.
       content. Long-range redundancy is zstd's home turf once its window
       is large; the promising classes stay structured machine data and
       scaling, and the hunt continues.
+      Second hunt (2026-12-15): degenerate/sparse classes.  10 MB of
+      zeros: echo 25 B vs zstd -22 342 B = 13.7x (the first measured
+      10x), but the class is degenerate.  10 MB of a repeating 256-byte
+      pattern: 870 vs 1,155 = 1.33x.  Mixed sparse+content does not hold
+      10x (the content dominates).
 
 ## Measured, not adopted (recorded, not completion)
 
