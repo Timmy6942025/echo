@@ -46,12 +46,12 @@ int main(void) {
         size_t elen = 0, dlen = 0;
         Ppm *p = ppm_new(cfg[t].order, cfg[t].hb, (size_t)cfg[t].pool << 20, 0);
         if (!p) { printf("ppm_new failed\n"); return 1; }
-        if (cfg[t].updex) ppm_set_model(p, 1, 4096);
+        if (cfg[t].updex) ppm_set_model(p, 1, 4096, 1);
         uint8_t *enc = ppm_encode(p, data, N, &elen);
         ppm_free(p);
         if (!enc) { printf("FAIL encode order=%d\n", cfg[t].order); fails++; continue; }
         p = ppm_new(cfg[t].order, cfg[t].hb, (size_t)cfg[t].pool << 20, 0);
-        if (cfg[t].updex) ppm_set_model(p, 1, 4096);
+        if (cfg[t].updex) ppm_set_model(p, 1, 4096, 1);
         uint8_t *dec = ppm_decode(p, enc, elen, N, &dlen);
         ppm_free(p);
         int ok = dec && dlen == N && memcmp(dec, data, N) == 0;

@@ -5,7 +5,7 @@ auto's PPM candidate: update exclusion (only contexts at or above the
 coding order learn the byte) plus a 4096 rescale threshold.  It is
 both smaller and faster: 8 MB enwik8 2,086,454 B (was 2,115,606,
 -1.38%) at 1.96 MB/s decode (was 1.2-1.4); 100 MB enwik8 auto
-22,713,408 B = -10.1% vs zstd -22 (was -3.9%, roundtrip exact);
+22,670,476 B = -10.3% vs zstd -22 (was -3.9%, roundtrip exact);
 Canterbury -0.84%, Calgary -0.66% aggregate with per-file losses
 recorded.  Order and geometry scale with the input (order 8 / 2^21 /
 32 MB pool from 16 MiB up).  Profile 29 streams are byte-identical

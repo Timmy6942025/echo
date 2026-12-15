@@ -301,6 +301,10 @@ struct Ppm {
      * knots over the 16-bit probability range. */
     uint16_t *apm;
     uint32_t apm_rows;
+    uint16_t *apm2;         /* second SSE stage: (order, nsym bucket) */
+    uint32_t apm2_rows;
+    uint32_t apm2_ctx, apm2_base;
+    int sse2;               /* PPM v2 second SSE stage */
 
     /* 1 while tab (and mt) still hold the calloc'd zeros: the reset
      * memset would only fault in pages that the encode may never touch,
@@ -517,13 +521,21 @@ static inline void apm_update(Ppm *p, uint32_t ctx, uint32_t pr, int bit) {
         (((target - (int)t[0]) * (int)(2048 - w)) >> (11 + PPM_APM_RATE)));
     t[1] = (uint16_t)(t[1] +
         (((target - (int)t[1]) * (int)w) >> (11 + PPM_APM_RATE)));
+    if (p->sse2) {
+        uint16_t *u = p->apm2 + p->apm2_ctx;
+        uint32_t w2 = p->apm2_base & 2047;
+        u[0] = (uint16_t)(u[0] +
+            (((target - (int)u[0]) * (int)(2048 - w2)) >> (11 + PPM_APM_RATE)));
+        u[1] = (uint16_t)(u[1] +
+            (((target - (int)u[1]) * (int)w2) >> (11 + PPM_APM_RATE)));
+    }
 }
 
 /* Refine the escape probability of one context decision.  Returns the
  * 16-bit probability that the next bit is an escape; ctx and base carry
  * what apm_update needs afterwards. */
 static inline uint32_t apm_esc_prob(Ppm *p, int k, uint32_t tot, uint32_t esc,
-                                    uint32_t *ctx, uint32_t *base) {
+                                    uint32_t nsym, uint32_t *ctx, uint32_t *base) {
     uint32_t te = tot + esc;
     uint32_t pe = te ? (esc << 16) / te : 0;
     if (pe > 65535) pe = 65535;
@@ -535,6 +547,19 @@ static inline uint32_t apm_esc_prob(Ppm *p, int k, uint32_t tot, uint32_t esc,
     uint32_t c = row * PPM_APM_BUCKETS + apm_bucket(pe);
     uint32_t q = apm_pp(p, c, pe);
     uint32_t pf = (pe * (4 - PPM_APM_BLEND) + q * PPM_APM_BLEND) >> 2;
+    if (p->sse2) {
+        /* Second stage keyed on the context's symbol count, which the
+         * first stage cannot see; measured -0.2..-2.4% on every file. */
+        uint32_t nb = nsym < 16 ? nsym : (nsym < 32 ? 16 + ((nsym - 16) >> 2)
+                                   : (nsym < 128 ? 24 + ((nsym - 32) >> 4) : 31));
+        uint32_t c2 = ((uint32_t)k * 16u + nb) * PPM_APM_KNOTS;
+        uint32_t i2 = pf >> 11, w2 = pf & 2047;
+        uint32_t q2 = ((uint32_t)p->apm2[c2 + i2] * (2048 - w2) +
+                       (uint32_t)p->apm2[c2 + i2 + 1] * w2) >> 11;
+        p->apm2_ctx = c2 + i2;
+        p->apm2_base = pf;
+        pf = (pf + q2) >> 1;
+    }
     if (pf < 64) pf = 64;
     if (pf > 65472) pf = 65472;
     *ctx = c;
@@ -546,12 +571,19 @@ static void apm_alloc(Ppm *p) {
     p->apm_rows = (PPM_APM_ORDER ? (uint32_t)(PPM_MAXORDER + 1) : 1u) * 256u * PPM_APM_BUCKETS;
     p->apm = malloc((size_t)p->apm_rows * PPM_APM_KNOTS * sizeof(uint16_t));
     if (!p->apm) abort();
+    p->apm2_rows = (uint32_t)(PPM_MAXORDER + 1) * 32u;   /* 32 nsym buckets */
+    p->apm2 = malloc((size_t)p->apm2_rows * PPM_APM_KNOTS * sizeof(uint16_t));
+    if (!p->apm2) abort();
 }
 
 static void apm_reset(Ppm *p) {
     for (uint32_t r = 0; r < p->apm_rows; r++)
         for (int i = 0; i < PPM_APM_KNOTS; i++)
             p->apm[(size_t)r * PPM_APM_KNOTS + i] =
+                (uint16_t)((uint32_t)i * 65535u / (PPM_APM_KNOTS - 1));
+    for (uint32_t r = 0; r < p->apm2_rows; r++)
+        for (int i = 0; i < PPM_APM_KNOTS; i++)
+            p->apm2[(size_t)r * PPM_APM_KNOTS + i] =
                 (uint16_t)((uint32_t)i * 65535u / (PPM_APM_KNOTS - 1));
 }
 
@@ -1043,7 +1075,7 @@ static void ppm_encode_byte(Ppm *p, EchoEncoder *e, uint8_t b) {
             ctx_stats(p, c, excl, b, &st);
             if (st.tot + st.esc == 0) continue;
             uint32_t actx, abase;
-            uint32_t pf = apm_esc_prob(p, k, st.tot, st.esc, &actx, &abase);
+            uint32_t pf = apm_esc_prob(p, k, st.tot, st.esc, CTX_NSYM(c), &actx, &abase);
             int escaped = !st.found;
             echo_enc_bit(e, (uint16_t)pf, escaped);
             apm_update(p, actx, abase, escaped);
@@ -1064,7 +1096,7 @@ static void ppm_encode_byte(Ppm *p, EchoEncoder *e, uint8_t b) {
                   p->esc_mode, &st);
         if (st.tot + st.esc) {
             uint32_t actx, abase;
-            uint32_t pf = apm_esc_prob(p, 1, st.tot, st.esc, &actx, &abase);
+            uint32_t pf = apm_esc_prob(p, 1, st.tot, st.esc, p->o1_nsym[c1], &actx, &abase);
             int escaped = !st.found;
             echo_enc_bit(e, (uint16_t)pf, escaped);
             apm_update(p, actx, abase, escaped);
@@ -1080,7 +1112,7 @@ static void ppm_encode_byte(Ppm *p, EchoEncoder *e, uint8_t b) {
         dir_stats(p->o0_cnt, p->o0_list, p->o0_nsym, excl, b, p->esc_mode, &st);
         if (st.tot + st.esc) {
             uint32_t actx, abase;
-            uint32_t pf = apm_esc_prob(p, 0, st.tot, st.esc, &actx, &abase);
+            uint32_t pf = apm_esc_prob(p, 0, st.tot, st.esc, p->o0_nsym, &actx, &abase);
             int escaped = !st.found;
             echo_enc_bit(e, (uint16_t)pf, escaped);
             apm_update(p, actx, abase, escaped);
@@ -1158,7 +1190,7 @@ static inline __attribute__((always_inline)) uint8_t ppm_decode_byte_impl(
             else ctx_stats_dec(p, c, excl, &st);
             if (st.tot + st.esc == 0) continue;
             uint32_t actx, abase;
-            uint32_t pf = apm_esc_prob(p, k, st.tot, st.esc, &actx, &abase);
+            uint32_t pf = apm_esc_prob(p, k, st.tot, st.esc, CTX_NSYM(c), &actx, &abase);
             int escaped = ppm_dec_bit_f(d, pb, (uint16_t)pf);
             apm_update(p, actx, abase, escaped);
             if (!escaped && st.tot) {
@@ -1185,7 +1217,7 @@ static inline __attribute__((always_inline)) uint8_t ppm_decode_byte_impl(
                       p->esc_mode, &st);
         if (st.tot + st.esc) {
             uint32_t actx, abase;
-            uint32_t pf = apm_esc_prob(p, 1, st.tot, st.esc, &actx, &abase);
+            uint32_t pf = apm_esc_prob(p, 1, st.tot, st.esc, p->o1_nsym[c1], &actx, &abase);
             int escaped = ppm_dec_bit_f(d, pb, (uint16_t)pf);
             apm_update(p, actx, abase, escaped);
             if (!escaped && st.tot) {
@@ -1208,7 +1240,7 @@ static inline __attribute__((always_inline)) uint8_t ppm_decode_byte_impl(
                       p->esc_mode, &st);
         if (st.tot + st.esc) {
             uint32_t actx, abase;
-            uint32_t pf = apm_esc_prob(p, 0, st.tot, st.esc, &actx, &abase);
+            uint32_t pf = apm_esc_prob(p, 0, st.tot, st.esc, p->o0_nsym, &actx, &abase);
             int escaped = ppm_dec_bit_f(d, pb, (uint16_t)pf);
             apm_update(p, actx, abase, escaped);
             if (!escaped && st.tot) {
@@ -1265,9 +1297,10 @@ static __attribute__((noinline)) uint8_t ppm_decode_byte_compact(
 /* Select the model variant.  updex: only contexts at or above the coding
  * order learn the byte.  maxtot: rescale threshold (0 keeps the default).
  * The defaults (0, 0) are the shipped profile-29 model. */
-void ppm_set_model(Ppm *p, int updex, uint32_t maxtot) {
+void ppm_set_model(Ppm *p, int updex, uint32_t maxtot, int sse2) {
     if (!p) return;
     p->updex = updex;
+    p->sse2 = sse2;
     if (maxtot) p->maxtot = maxtot;
 }
 
@@ -1321,6 +1354,7 @@ void ppm_free(Ppm *p) {
     free(p->mt);
     free(p->hist);
     free(p->apm);
+    free(p->apm2);
     free(p);
 }
 

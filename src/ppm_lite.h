@@ -25,9 +25,9 @@ typedef struct Ppm Ppm;
 
 Ppm *ppm_new(int order, int hashbits, size_t pool_bytes, int use_match);
 /* Model variant: updex = only contexts at or above the coding order learn;
- * maxtot = rescale threshold (0 keeps the default).  (0, 0) is the shipped
- * profile-29 model. */
-void ppm_set_model(Ppm *p, int updex, uint32_t maxtot);
+ * maxtot = rescale threshold (0 keeps the default); sse2 = second SSE stage
+ * on the escape decision.  (0, 0, 0) is the shipped profile-29 model. */
+void ppm_set_model(Ppm *p, int updex, uint32_t maxtot, int sse2);
 void ppm_free(Ppm *p);
 
 /* Encode n bytes; returns malloc'd payload (no header). */

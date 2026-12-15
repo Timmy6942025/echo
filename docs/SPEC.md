@@ -6828,8 +6828,20 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    also adds decode work; 8 is the shipped point).  8 MB enwik8 is in
    the small tier: 2,082,180 = -1.58% vs the shipped PPM.  Auto's PPM
    trial now uses profile 32: auto on 100 MB enwik8 24,283,695 ->
-   22,713,408 (-6.46%, decode 81.1 s = 1.23 MB/s wall; roundtrip exact),
-   i.e. -10.1% vs zstd -22.  Canterbury+Calgary auto net -3,727 B with
+   22,670,476 (-6.64%; roundtrip exact), i.e. -10.3% vs zstd -22.
+
+   Second SSE stage (INTEGRATED): the escape APM is chained with a second
+   APM keyed on the context's symbol count, which the first stage cannot
+   see.  At order 6 / h20 / 8 MB every test file improved: 8 MB enwik8
+   2,086,448 -> 2,082,691 (-0.18%), text.txt 53,194 -> 52,468 (-1.37%),
+   json 35,840 -> 34,964 (-2.44%), telemetry 15,859 -> 15,607 (-1.59%),
+   binary.bin 133,645 -> 132,528 (-0.84%), alice29 41,521 -> 41,368,
+   dickens 135,668 -> 135,247.  A blend weight sweep (1/2/3 of the second
+   stage out of 4) is flat, 2 stands.  The stage costs ~10 KB and no
+   measurable time.  A rescale threshold of 1024 instead of 4096 measured
+   8 MB enwik8 2,082,291 vs 2,082,691 and 100 MB 22,704,639 vs
+   22,713,402 (-0.04%) at equal speed; NOT adopted to keep one validated
+   configuration, recorded here as a future tweak.  Canterbury+Calgary auto net -3,727 B with
    per-file losses recorded (book1 +640, plrabn12 +352, alice29 +19,
    asyoulik +66).
 
