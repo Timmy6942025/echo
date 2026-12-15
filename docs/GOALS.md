@@ -73,58 +73,32 @@ nothing achievable is left.
       is not contrived. Best factors so far: 3.3x (parallel decode),
       2.5x (large-input memory), 2.1-4.6x (numeric ratio), 1.13x
       (enwik9 ratio). The hunt continues each heartbeat.
-      First hunt (backup-class tar of the working tree, 2.74 GB):
+First hunt (backup-class tar of the working tree, 2.74 GB):
       zstd -22 --long already reaches 287.4 MB (9.5x below raw), so a
       10x-over-zstd ratio there would need 28.7 MB, far below the unique
       content. Long-range redundancy is zstd's home turf once its window
       is large; the promising classes stay structured machine data and
       scaling, and the hunt continues.
-      Second hunt (2026-12-15): degenerate/sparse classes.  10 MB of
+Second hunt (2026-12-15): degenerate/sparse classes.  10 MB of
       zeros: echo 25 B vs zstd -22 342 B = 13.7x (the first measured
       10x), but the class is degenerate.  10 MB of a repeating 256-byte
       pattern: 870 vs 1,155 = 1.33x.  Mixed sparse+content does not hold
       10x (the content dominates).
-      Seventh hunt (2026-12-15): the session dimension made fair -
-      zstd can share state too, via a trained dictionary.  112 KB of
-      2000 small JSON messages, `senc2 64`, per-message zstd -19:
-      plain 124,470 B, with a 16 KiB trained dictionary 57,175 B.
-      Echo session: fast 19,949, ppm/ppmv2 19,932 (PPM adds nothing at
-      64 B: the model barely adapts inside one message).  So the honest
-      factors are 6.2x vs dictionary-less zstd but only 2.9x vs
-      dictionary-assisted zstd.  The 6.3x figure was the optimistic
-      framing; 2.9x is the fair one.
-      Eighth hunt (2026-12-15): the same fair form at 1 KB messages
-      (1000 x 1 KB of enwik8).  Echo session: fast 314,023, ppm 313,875.
-      Per-message zstd -19: plain 557,058 (1.77x), with a trained
-      112 KiB dictionary 329,267 (1.05x).  The session advantage shrinks
-      as messages grow - dictionaries work better with more content -
-      so the fair session result is 2.9x at 64 B and 1.05x at 1 KB.
-      Ninth hunt (2026-12-15): the same fair form at 10x the corpus
-      (10,000 x 1 KB from enwik8).  Echo session: fast 3,188,614,
-      ppm 3,187,916.  Per-message zstd -19: plain 5,725,599 (1.80x),
-      with the 112 KiB dictionary 3,864,690 (1.21x).  The fair factor
-      grows with corpus size (1.05x at 1 MB, 1.21x at 10 MB) as the
-      capped dictionary runs out of reach, but stays far from 10x.
-      Tenth hunt (2026-12-15): executables, after auto began filtering
-      them by default (SPEC 42).  vs zstd -22: binary.bin (ELF .so)
-      112,459 vs 128,174 = 1.14x; /bin/bash 484,600 vs 546,647 = 1.13x.
-      This class used to LOSE to zstd -22 (elza+BCJ was -7% below it);
-      the BCJ default flipped it to a win.  Still not 10x.
-      Third hunt (2026-12-15): binary/source mix, Silesia samba 4 MB
+Third hunt (2026-12-15): binary/source mix, Silesia samba 4 MB
       slice: echo auto 672,444 vs zstd -22 671,622 = 0.999x (no
       advantage; recorded so the class is not re-tried blindly).
-      Fourth hunt (2026-12-15): the memory-budget dimension, 8 MB
+Fourth hunt (2026-12-15): the memory-budget dimension, 8 MB
       enwik8 under ulimit -v.  At a 128 MiB cap echo auto gives
       2,082,697 B while zstd -12 and above fail and the best fitting zstd
       is -9 at 2,644,556 B (1.27x).  At a 64 MiB cap echo ppm gives
       2,115,606 B while zstd -3 and above fail and zstd -1 fits at
       3,443,447 B (1.63x).  Echo survives tighter caps, but the ratio
       advantage at a matched cap is 1.3-1.6x, not 10x.
-      Fifth hunt (2026-12-15): record/log/CSV machine text vs zstd -22:
+Fifth hunt (2026-12-15): record/log/CSV machine text vs zstd -22:
       csv.txt 161,662 vs 271,152 (1.68x), logs.txt 97,219 vs 129,057
       (1.33x), telemetry.txt 13,663 vs 24,134 (1.77x).  Consistently
       ahead, nowhere near 10x.
-      Sixth hunt (2026-12-15): the random-access streaming dimension
+Sixth hunt (2026-12-15): the random-access streaming dimension
       (Echo's session: every message independently decodable, model
       shared).  112 KB of 2000 small JSON messages, `senc2 MS fast chdr`.
       Against zstd per independent message (no shared state possible):
@@ -133,7 +107,36 @@ nothing achievable is left.
       0.38x at 64 B (the session framing dominates), 0.79x at 256 B,
       and a WIN 1.26x at 1 KB (5,999 vs 7,566).  Best representative
       factor so far: 6.3x, on a dimension zstd cannot serve at all.
-
+Seventh hunt (2026-12-15): the session dimension made fair -
+      zstd can share state too, via a trained dictionary.  112 KB of
+      2000 small JSON messages, `senc2 64`, per-message zstd -19:
+      plain 124,470 B, with a 16 KiB trained dictionary 57,175 B.
+      Echo session: fast 19,949, ppm/ppmv2 19,932 (PPM adds nothing at
+      64 B: the model barely adapts inside one message).  So the honest
+      factors are 6.2x vs dictionary-less zstd but only 2.9x vs
+      dictionary-assisted zstd.  The 6.3x figure was the optimistic
+      framing; 2.9x is the fair one.
+Eighth hunt (2026-12-15): the same fair form at 1 KB messages
+      (1000 x 1 KB of enwik8).  Echo session: fast 314,023, ppm 313,875.
+      Per-message zstd -19: plain 557,058 (1.77x), with a trained
+      112 KiB dictionary 329,267 (1.05x).  The session advantage shrinks
+      as messages grow - dictionaries work better with more content -
+      so the fair session result is 2.9x at 64 B and 1.05x at 1 KB.
+Ninth hunt (2026-12-15): the same fair form at 10x the corpus
+      (10,000 x 1 KB from enwik8).  Echo session: fast 3,188,614,
+      ppm 3,187,916.  Per-message zstd -19: plain 5,725,599 (1.80x),
+      with the 112 KiB dictionary 3,864,690 (1.21x).  The fair factor
+      grows with corpus size (1.05x at 1 MB, 1.21x at 10 MB) as the
+      capped dictionary runs out of reach, but stays far from 10x.
+Tenth hunt (2026-12-15): executables, after auto began filtering
+      them by default (SPEC 42).  vs zstd -22: binary.bin (ELF .so)
+      112,459 vs 128,174 = 1.14x; /bin/bash 484,600 vs 546,647 = 1.13x.
+      This class used to LOSE to zstd -22 (elza+BCJ was -7% below it);
+      the BCJ default flipped it to a win.  Still not 10x.
+      Eleventh hunt (2026-12-15): objects and static archives, auto
+      (now BCJ-filtered) vs zstd -22: libcrypto.a 12.2 MB 2,677,973 vs
+      2,715,852 = 1.01x; gcrt1.o 771 vs 842 = 1.09x.  Parity again.
+      
 ## Measured, not adopted (recorded, not completion)
 
 - PPM rescale threshold 1024: -0.04..-0.06%, speed neutral.
