@@ -845,7 +845,7 @@ static void push_hash(Ppm *p, uint8_t b) {
      * byte-identical at orders 6, 7 and 8). */
     switch (p->order) {
     default:
-        for (int k = p->order; k > 8; k--) p->H[k] = (p->H[k - 1] ^ b) * P;
+        for (int k = p->order; k > 8; k--) { p->H[k] = (p->H[k - 1] ^ b) * P; PPM_PREFETCH_SLOT(p, k); }
         /* fallthrough */
     case 8: p->H[8] = (p->H[7] ^ b) * P; PPM_PREFETCH_SLOT(p, 8);
         /* fallthrough */
