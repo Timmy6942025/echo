@@ -6900,7 +6900,10 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    (202,611,221 B, 1,377,664 KiB, 1,139 s decode) that is -7.9% size at
    LOWER peak memory and a faster decode; against zstd -22
    (213,721,214 B) it is -12.8%.  Order 10 loses at 8 MB (2,082,933 vs
-   2,078,423 for order 8) and wins from 100 MB up, so it is used only in
-   the >= 128 MiB tier.  Tiers are a function of the declared original
+   2,078,423 for order 8), is a tie at 17 MB (4,284,627 vs 4,284,438),
+   and wins at 32 MB (7,845,196 vs 7,864,599), 100 MB (-0.38%) and 1 GB
+   (-1.80%), so it is used only in the >= 128 MiB tier - conservative,
+   since the crossover is nearer 32 MB, but the memory tier and the
+   order tier stay aligned on purpose.  Tiers are a function of the declared original
    size only (16 MiB, 128 MiB), which the decoder reads from the
    header.
