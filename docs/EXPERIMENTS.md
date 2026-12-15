@@ -320,6 +320,15 @@ text.txt.
 | 256 KB enwik8 size | 79,829 | 85,465 (+7.1%) |
 | 256 KB enwik8 decode | 25.7 MB/s | **48.5-50.0 MB/s (1.9x)** |
 
+Variant 2 (secbench_v2.c): keep the is_match flags and the literal tree
+in the arithmetic section (elza's better-modeled part) and table-drive
+only match length and distance slot.  Size 85,369 (vs 85,465) - the
+flag cost exactly offsets removing the literal-run symbol - and decode
+is unchanged at 50.0 MB/s (129.5 on text).  The lesson: static tables
+have no context, and the ~7% gap is context, so it can only be closed
+by adaptively rebuilt tables (LZHAM-style), not by moving symbols
+between sections.
+
 So the decode speed gate (>= 20%) is reachable with a lot of margin,
 but the order-0 sequence tables cost 7% and the gate needs <= 1%. The
 gap is exactly the context the binary model has: slot conditioned on
