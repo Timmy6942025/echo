@@ -151,6 +151,30 @@ nothing on the gate files: 256 KB enwik8 79,829 (identical), text.txt
 42,889 -> 42,887, book1 264,684 (identical). The DP already finds too few
 worthwhile 2-byte matches to matter. Keeping the min length at 3.
 
+## 2026-12-15: PPM v2 (the big one)
+
+Lab `tmpbuild/ppm2` (ppmbench links ppm_lite.c + echo.c; the CLI is the
+shipped check).  Baseline: 8 MB enwik8 2,115,600 B payload at 1.17 MB/s
+encode, 1.32 MB/s decode.
+
+| change | 8 MB enwik8 | verdict |
+|---|---|---|
+| update exclusion (only contexts >= coding order learn) | 2,086,448 (-1.38%), decode 1.98 MB/s | integrated |
+| order 7 | -0.06% at 8 MB, +0.9% alice29, +1.6% dickens | only above 16 MiB |
+| order 8 | 22,713,402 on 100 MB (order 7: 22,827,068) | integrated |
+| table 2^21 + pool 32 MB | 23,116,617 on 100 MB (2^20/8 MB: 23,907,709) | integrated above 16 MiB |
+| h22 p32 | 23,067,709 (-0.21% for +32 MB) | rejected |
+| h21 p64 | 23,112,557 (pool saturated) | rejected |
+| h22 p16 | 23,432,844 (bigger table alone hurts) | rejected |
+| second SSE stage (nsym context) | 2,082,691, text -1.37%, json -2.44% | integrated |
+| rescale threshold 1024 vs 4096 | -0.04..-0.06% | measured, not adopted |
+| PPM-D escape mode (dead mode wired) | +0.44% | rejected |
+| maturity gates (skip immature context) | worse at 2..6 | rejected |
+| match model | +8.0% | rejected |
+
+100 MB enwik8 auto: 24,283,695 -> 22,670,476 B (-6.64%), roundtrip
+exact, -10.3% vs zstd -22.
+
 ## Failed directions worth remembering
 
 - CM literal coder inside elza: no gain, 2-4x slower (SPEC 19).
