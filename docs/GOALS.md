@@ -37,13 +37,19 @@ nothing achievable is left.
 
 - [ ] A4. x86-64 validation. No x86-64 machine is reachable from this
       ARM Pi 4B. Achievable only with new hardware or a remote host.
-- [ ] A6. A 10x stretch in any dimension. Measured best: 3.3x (parallel
-      decode), 2.5x (large-input memory), 1.13x (ratio vs zstd -22 on
-      enwik9). 10x needs a different architecture (neural or full CM at
-      100x cost), which the decode-speed contract rules out. Achievable
-      only by redefining the metric to a workload class where Echo is
-      already far ahead (numeric streams: 2.06x vs zstd -19) - still
-      not 10x.
+- [ ] A6. A 10x advantage over zstd in at least one dimension on a
+      representative workload. ACTIVE HUNT (not written off). Classes
+      where the architecture can plausibly get there:
+      (a) ratio on long-range-redundant streams (logs, archives, VM
+          images, source trees with recurring structure);
+      (b) ratio on structured machine data (numeric/telemetry, where
+          Echo is already 2.06-4.6x vs zstd -19);
+      (c) parallel scaling on many-core hosts (already 3.3x on 4 cores;
+          the block container was designed to scale with cores).
+      Achieved only when a >= 10x factor is measured on a workload that
+      is not contrived. Best factors so far: 3.3x (parallel decode),
+      2.5x (large-input memory), 2.1-4.6x (numeric ratio), 1.13x
+      (enwik9 ratio). The hunt continues each heartbeat.
 
 ## Measured, not adopted (recorded, not completion)
 
