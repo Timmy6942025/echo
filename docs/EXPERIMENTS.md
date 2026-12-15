@@ -457,3 +457,11 @@ but auto never picks it on this file.  Handed to the routing survey
 (sub_routing) to find whether nci is a trial, pruned, or cut by the
 bounded limit.  Also re-measured: ooffice auto 2,356,012 vs zstd best
 point 2,595,311 - a 9.2% win, correcting the stale +5.6% loss line.
+
+## 2026-12-15: auto NCI trial on record-like text (SHIPPED)
+
+Routing survey (sub_routing lab): nci is the best single profile on
+8/19 core files and auto never encoded it.  Gate record_like() +
+bounded trial; 6 improved / 13 unchanged / 0 regressed.  Verified in the
+repo: text.txt 41,748, telemetry 13,090, Silesia nci 1,614,070 (was
+1,882,203, roundtrip checked), csv unchanged 161,662.  SPEC 44.

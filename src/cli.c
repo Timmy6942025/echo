@@ -1283,6 +1283,45 @@ static unsigned auto_prune_mask(size_t inlen, int use_text, unsigned H) {
     return m;
 }
 
+/* Record-grammar gate for the NCI trial.  The NCI profile re-keys five
+ * contexts to (previous line length, column, previous lines' same-column
+ * bytes); its signal is exactly "the byte at this column repeats from the
+ * previous line".  Measure that agreement over 8 small windows spread
+ * across the input (a single leading window misreads archives whose
+ * record part starts later: Silesia samba scores 0.08 in the first
+ * 16 KiB and 0.35 over the file).  Prose and markup score ~0.05,
+ * line-oriented records 0.25-0.87.  A minimum number of compared
+ * positions keeps binary data with a few newlines out. */
+static int record_like(const uint8_t *in, size_t inlen) {
+    enum { NW = 8, WL = 2048 };
+    size_t agree = 0, tot = 0;
+    for (int w = 0; w < NW; w++) {
+        size_t off = 0, len = inlen;
+        if (inlen > (size_t)NW * WL) {
+            off = (size_t)w * (inlen - WL) / (NW - 1);
+            len = WL;
+        } else if (w) break;
+        size_t line = 0, prev_start = 0, prev_len = 0;
+        int have_prev = 0;
+        for (size_t i = 0; i < len; i++) {
+            if (in[off + i] != '\n') continue;
+            size_t l = i - line;
+            if (have_prev) {
+                size_t m = l < prev_len ? l : prev_len;
+                for (size_t c = 0; c < m && c < 256; c++) {
+                    tot++;
+                    agree += in[off + line + c] == in[off + prev_start + c];
+                }
+            }
+            prev_start = line;
+            prev_len = l;
+            line = i + 1;
+            have_prev = 1;
+        }
+    }
+    return tot >= 4096 && agree * 8 >= tot;   /* >= 12.5% column agreement */
+}
+
 static double now_s(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -2138,6 +2177,30 @@ int main(int argc, char **argv) {
                         free(enc); enc = fc2; enc_len = fl2;
                         profile = ECHO_PROFILE_FAST; lanes = 1;
                     } else free(fc2);
+                }
+                /* Record-grammar trial: the NCI profile re-keys five
+                 * contexts to (previous line length, column, previous
+                 * lines' same-column bytes).  Gated by a content feature
+                 * (record_like: column agreement on the sample) and
+                 * bounded by the current best, so it can only replace the
+                 * encoding when strictly smaller; other files keep their
+                 * exact bytes. */
+                if (!autofast && enc_len > 0 && use_text &&
+                    record_like(in, inlen)) {
+                    if (predictor_ready) {
+                        echo_predictor_free(&p);
+                        predictor_ready = 0;
+                    }
+                    EchoPredictor np;
+                    echo_predictor_init(&np);
+                    echo_predictor_set_profile(&np, ECHO_PROFILE_NCI);
+                    size_t ncl = 0;
+                    uint8_t *ncc = echo_encode_limit(in, inlen, &ncl, &np, enc_len);
+                    echo_predictor_free(&np);
+                    if (ncc && ncl < enc_len) {
+                        free(enc); enc = ncc; enc_len = ncl;
+                        profile = ECHO_PROFILE_NCI; lanes = 1;
+                    } else free(ncc);
                 }
                 free(fastc);
             }

@@ -6967,3 +6967,18 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    are unchanged (text.txt auto stays 41,978 B).  PE inputs are
    unmeasured on this host (structurally safe: the decoder reads the base
    profile byte from the container).  make test and Tear pass.
+
+44. auto tries the NCI profile on record-like text (2026-12-15).  The NCI
+   profile was never in auto's candidate set, yet it is the best single
+   profile on 8/19 core survey files.  A content gate record_like()
+   (column agreement between consecutive lines over 8 x 2 KiB windows,
+   >= 4096 compared positions, >= 12.5% agreement) admits a bounded NCI
+   trial (echo_encode_limit against the current best, strict-<), so files
+   where NCI loses keep their exact bytes.  Core survey: 6 improved, 13
+   unchanged, 0 regressed (1,553,819 -> 1,516,082, -37,737 B): numeric.bin
+   100,354 -> 71,640 (-28.6%), json.txt -10.0%, logs.txt -4.9%,
+   telemetry.txt -4.2%, text.txt -0.55%.  Silesia nci 1,882,203 ->
+   1,614,070 (-14.2%, now -3.1% vs zstd -22), samba -4.5%, dickens
+   unchanged.  Cost: one extra NCI encode on gated files (+35% time on
+   the survey, 102 -> 165 s on Silesia nci) and up to ~90 MB extra peak
+   RSS on that trial.  make test and Tear pass.
