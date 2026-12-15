@@ -91,9 +91,9 @@ nothing achievable is left.
       enwik8 under ulimit -v.  At a 128 MiB cap echo auto gives
       2,082,697 B while zstd -12 and above fail and the best fitting zstd
       is -9 at 2,644,556 B (1.27x).  At a 64 MiB cap echo ppm gives
-      2,115,606 B while zstd -9 fails (lower levels see the line above).
-      Echo survives tighter caps, but the ratio advantage at a matched
-      cap is ~1.3x, not 10x.
+      2,115,606 B while zstd -3 and above fail and zstd -1 fits at
+      3,443,447 B (1.63x).  Echo survives tighter caps, but the ratio
+      advantage at a matched cap is 1.3-1.6x, not 10x.
 
 ## Measured, not adopted (recorded, not completion)
 
