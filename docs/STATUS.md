@@ -7,7 +7,8 @@ both smaller and faster: 8 MB enwik8 2,086,454 B (was 2,115,606,
 -1.38%) at 1.96 MB/s decode (was 1.2-1.4); 100 MB enwik8 auto
 22,670,476 B = -10.3% vs zstd -22 (was -3.9%, roundtrip exact);
 Canterbury -0.84%, Calgary -0.66% aggregate with per-file losses
-recorded.  Order and geometry scale with the input (order 8 / 2^21 /
+recorded; Silesia old-vs-new auto -449,302 B (-0.94%, 4 wins and 8
+unchanged, every output verified).  Order and geometry scale with the input (order 8 / 2^21 /
 32 MB pool from 16 MiB up).  Profile 29 streams are byte-identical
 (verified by payload hashes); old decoders reject profile 32 cleanly.
 SPEC 37.

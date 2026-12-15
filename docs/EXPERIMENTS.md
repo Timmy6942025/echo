@@ -203,6 +203,22 @@ byte-identical; osdb roundtrips (2,482,523 B under ppmv2). Lesson: the
 encoder/decoder fast-path asymmetry turns any model inconsistency into a
 silent corruption, so the invariant matters more than any single path.
 
+## 2026-12-15: Silesia old-vs-new auto A/B
+
+The final binary (`/tmp/echo_v3final`) against the pre-PPM-v2 binary on
+every Silesia file, auto profile, with a decode check of every output:
+
+| file | old | new | delta |
+|---|---|---|---|
+| dickens | 2,370,576 | 2,365,327 | -5,249 |
+| osdb | 2,695,309 | 2,482,523 | -212,786 |
+| reymont | 1,163,549 | 1,151,141 | -12,408 |
+| webster | 7,157,693 | 6,938,834 | -218,859 |
+| mozilla, mr, nci, ooffice, samba, sao, xml, x-ray | | | 0 (auto keeps another profile) |
+| **total** | **47,835,444** | **47,386,142** | **-449,302 (-0.94%)** |
+
+Every output decoded exactly.  No file regressed.
+
 ## Failed directions worth remembering
 
 - CM literal coder inside elza: no gain, 2-4x slower (SPEC 19).
