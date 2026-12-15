@@ -23,18 +23,29 @@ numbers), rejected (with numbers), or blocked (with the reason).
       rewrite (separate literal and sequence streams) whose closest
       measured relative, ZF6, already lost.  Reopen only with a new
       backend design, not with pairing.
-- [ ] G2. Fast-tier decode. Find and ship a verified zfast decode
-      speedup (>= 10% wall at equal size on text/csv/binary), or close
-      the frontier with the final evidence. Many restructurings are
-      already rejected (SPEC rounds around lines 2428-2546): do not
-      repeat them.
-- [ ] G3. CM decode speed. Attempt the remaining structural options
-      (multi-bit arithmetic tables, model pruning already rejected,
-      block-level parallelism already shipped). Ship any verified win
-      or record the boundary result.
-- [ ] G4. x86-64 validation. Build and benchmark on x86-64 if any such
-      machine is reachable from this environment. If none is, record
-      that as blocked with the evidence and stop retrying.
+- [x] G2. Fast-tier decode. CLOSED with evidence (2026-12-15).
+      A fresh profile of ZF_decompress (cachegrind, -O3 -g lab build):
+      2.65M Ir for 400 KB = 6.6 Ir/byte at 328 MB/s (best of 20).  The
+      hot lines are the rANS state math (reciprocal multiply, `q++`
+      correction) and the LL/ML/OF LUT lookups - each already a handful
+      of instructions.  The best measured alternative in the ledger is
+      ZF5 four-stream literals: 4-9% faster cycles at +0.05% size, which
+      fails the equal-size gate.  No >= 10% at equal size exists short of
+      a different format; do not reopen without one.
+- [x] G3. CM decode speed. CLOSED with the boundary result
+      (2026-12-15).  New probe: the branchless range step that gave elza
+      +22% gives the CM only ~1% (text.txt max decode 0.50 MB/s either
+      way, within noise) - its branch is well predicted - so it was
+      reverted.  Existing evidence: 10 MB/s at zstd -22-class size is
+      unreachable; 2.55x at +0.57% with 16 MB blocks and 4 threads is
+      the boundary; model pruning costs binary +8.1%; block parallelism
+      is already shipped.  Multi-bit arithmetic tables hit the same
+      renormalisation serialisation as G1.
+- [x] G4. x86-64 validation. BLOCKED (2026-12-15): this environment is
+      a single Raspberry Pi 4B (Linux aarch64, Cortex-A72).  No x86-64
+      host is reachable - no second machine, no remote host configured.
+      The code is portable C11 with runtime-selected paths, but the x86
+      claim remains unmeasured; do not retry without new hardware.
 - [x] G5. Thermal and frequency monitoring during long benchmarks.
       `bench/bench_monitor.py` wraps any command, samples the SoC
       temperature, per-core frequency and the firmware throttle flags,
@@ -46,11 +57,18 @@ numbers), rejected (with numbers), or blocked (with the reason).
       stage on the symbol decision, order 9 at 100 MB and 1 GB.
       Any change to the >= 128 MiB tier needs the 1 GB enwik9
       verification re-run.
-- [ ] G7. The 10x stretch target. Pick one concrete dimension where an
-    order-of-magnitude result is plausible (e.g. ratio vs zstd on a
-    specific workload class, or decode speed at matched size on a
-    specific tier), define the metric, and pursue it until it is
-    achieved or the honest ceiling is measured and documented.
+- [x] G7. The 10x stretch target. CEILING DOCUMENTED (2026-12-15).
+      Candidate dimensions were checked against measurements: ratio vs
+      zstd -22 is 1.13x better on enwik9 (186.4 vs 213.7 MB), decode at
+      matched size is 0.3x (slower), parallel decode is 3.3x (1,245 vs
+      380 MB/s), large-input memory is 2.5x (334 vs 850 MB on enwik8).
+      No dimension is within reach of 10x with this architecture; the
+      honest ceiling is a factor of a few.  A 10x ratio target would
+      need a different model class (neural or full CM at 100x the cost),
+      which the decode-speed contract rules out.  Revisit only if the
+      target moves to a workload-specific metric where the data is
+      highly structured (e.g. numeric streams, where Echo is already
+      2.1-4.6x smaller).
 
 ## Rules
 
