@@ -27,14 +27,25 @@ nothing achievable is left.
       of this design (LZHAM) claims only LZMA-like ratio at higher
       speed, i.e. 1-5% worse than LZMA-class - wider than our 1% gate.
       Reopen only with a new entropy-backend idea.
-- [ ] A2. Fast-tier decode, ACHIEVED only if a zfast decode speedup of
-      >= 10% wall at equal size ships. Status: not achieved. Profile:
-      6.6 Ir/byte at 328 MB/s; the best known alternative (ZF5
-      4-stream literals) is 4-9% faster at +0.05% size.
-- [ ] A3. CM decode speed, ACHIEVED only if a CM decode speedup of
-      >= 10% at <= 1% size ships. Status: not achieved. The branchless
-      step gave ~1% (reverted); the boundary result is 2.55x at +0.57%
-      with 16 MB blocks and 4 threads.
+- [ ] A2. WALL (2026-12-15, measured, independent subagent lab
+      /home/timmy/tmpbuild/zf3).  Fast-tier decode, ACHIEVED only if a
+      zfast decode speedup of >= 10% wall at equal size ships.  Baseline
+      (best of 20, median of 5): text 314.8 MB/s at 51,347 B, csv 99.7
+      at 332,119, binary 119.1 at 147,849.  Profile: zfast decode is 6.6
+      (text) / 28.0 (csv) / 16.9 (binary) Ir/byte, spread over symbols
+      40-55%, literals 16-45%, copy 13-28%; renorm is rare.  New idea
+      tried this round: a paired Huffman literal table (2^11 entries, two
+      literals per lookup, wire-identical) - text -5.0%, csv -8.7%,
+      binary -12.6% (slower), rejected.  Twelve restructurings are
+      already in the ledger.  The only faster decoder in the tree is
+      ZF4, which changes the format and grows size (17-204 B); it
+      already ships as the opt-in zf4 profile.
+- [ ] A3. WALL (2026-12-15, measured).  CM decode speed, ACHIEVED only
+      if a CM decode speedup of >= 10% at <= 1% size ships.  The
+      branchless range step gave ~1% (reverted).  Fresh profile: 3.25B Ir
+      for text encode+decode, decode_byte 32.1%, push_byte 8.7%, no line
+      above ~7% of the run.  The boundary result stands at 2.55x at
+      +0.57% with 16 MB blocks and 4 threads.
 
 ## Not achievable in this environment (do not retry without new means)
 

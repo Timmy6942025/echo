@@ -363,6 +363,20 @@ unlike elza's +22%), and model pruning is rejected (+8.1% binary).
 >= 10% at <= 1% size has no measured path; the boundary result stands at
 2.55x decode at +0.57% with 16 MB blocks and 4 threads.
 
+## 2026-12-15: A2 fast-tier decode (independent subagent lab)
+
+`/home/timmy/tmpbuild/zf3`.  Baseline best-of-20 (median of 5): text
+314.8 MB/s at 51,347 B; csv 99.7 at 332,119; binary 119.1 at 147,849.
+Profile: 6.6 / 28.0 / 16.9 Ir per byte for text / csv / binary, spread
+across sequence symbols (40-55%), literals (16-45%) and match copy
+(13-28%); renorm is rare.  New idea measured: a paired Huffman literal
+table (2^11 entries, two literals per lookup when their codes fit,
+decoder-only so the wire is identical) - text 322.8 -> 306.6 MB/s,
+csv 100.2 -> 91.4, binary 118.5 -> 103.5: slower on all three (the wider
+table thrashes L1 and lengthens the serial literal chain).  REJECTED.
+No >= 10% equal-size win exists in the measured record; the only faster
+decoder (ZF4) already ships as the opt-in zf4 profile at a size cost.
+
 ## Failed directions worth remembering
 
 - CM literal coder inside elza: no gain, 2-4x slower (SPEC 19).
