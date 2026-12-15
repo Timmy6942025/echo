@@ -233,7 +233,10 @@ static inline __attribute__((always_inline)) void ppm_dec_escape(
 
 /* Order >= 2 context, 16 bytes: two symbol/count pairs inline; when
  * nsym > 2 the pairs live in the pool and p0 holds the block offset.
- * meta = total:16 | nsym:8 | cls:8. */
+ * meta = total:16 | nsym:9 | cls:7.  nsym needs 9 bits: a context can
+ * hold all 256 symbols, and with an 8-bit field the 256th wrapped into
+ * the class field, desyncing the encoder (which sums the counts) from
+ * the decoder (which trusted meta). */
 typedef struct {
     uint32_t tag;      /* context fingerprint, 0 = empty */
     uint32_t meta;
@@ -242,10 +245,10 @@ typedef struct {
 } PpmCtx;
 
 #define META(total, nsym, cls) \
-    ((uint32_t)(total) | ((uint32_t)(nsym) << 16) | ((uint32_t)(cls) << 24))
+    ((uint32_t)(total) | ((uint32_t)(nsym) << 16) | ((uint32_t)(cls) << 25))
 #define CTX_TOTAL(c)  ((c)->meta & 0xFFFFu)
-#define CTX_NSYM(c)   (((c)->meta >> 16) & 0xFFu)
-#define CTX_CLS(c)    ((c)->meta >> 24)
+#define CTX_NSYM(c)   (((c)->meta >> 16) & 0x1FFu)
+#define CTX_CLS(c)    ((c)->meta >> 25)
 #define CTX_SET(c, t, n, cl) ((c)->meta = META(t, n, cl))
 
 struct Ppm {

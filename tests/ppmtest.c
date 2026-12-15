@@ -16,6 +16,16 @@ int main(void) {
     const char *txt = "the quick brown fox jumps over a lazy dog ";
     for (int i = 0; i < 4096; i++) word[i] = (uint8_t)txt[(i * 13) % 43];
     int n = 0;
+    /* First, a context that fills to all 256 symbols: "AB" followed by
+     * every byte value, repeatedly.  A context can hold 256 symbols, and
+     * an 8-bit nsym field wrapped on the 256th, corrupting the class and
+     * desyncing encoder and decoder (fixed 2026-12-15). */
+    for (int r = 0; r < 6; r++)
+        for (int v = 0; v < 256 && n + 2 < N; v++) {
+            data[n++] = 'A';
+            data[n++] = 'B';
+            data[n++] = (uint8_t)v;
+        }
     while (n < N) {
         int mode = (int)(rnd() % 4);
         if (mode == 0) {

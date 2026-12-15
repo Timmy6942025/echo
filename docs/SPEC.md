@@ -6857,3 +6857,28 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    (16 MiB-1) vs 4,049,792 (16 MiB) on enwik8.  Just above the threshold
    order 8 is ~0.01% worse than order 7 at 17 MB; it pays from tens of
    MB up, so the boundary is approximate and documented as such.
+
+38. PPM context total overflow (2026-12-15, FIXED, found by the Silesia
+   A/B): `osdb` failed to roundtrip under `ppm` and `auto` even with the
+   pre-change binary, so the bug is old.  A context can hold all 256
+   symbols, but nsym lived in an 8-bit field of meta: on the 256th add
+   the field wrapped to 0 and the carry landed in the 8-bit class field
+   (cls 6 -> 7).  The next update then saw nsym 0, overwrote p0 with an
+   inline pair (leaking the pool block), and refilled the context with
+   the OLD total still accumulated.  The result is a context whose meta
+   total disagrees with the sum of its counts, and the two sides handle
+   that differently: the encoder recomputes the sum while the decoder's
+   fast path trusts meta.  They desync, silently (same output length,
+   wrong bytes).  Located with a decision trace, a checkpoint hash of
+   the model, and an invariant check (meta total == sum of counts) that
+   aborted at the first violating update, then a table dump showing
+   nsym 0 / cls 7 / total 1318.  Fix: meta is now
+   total:16 | nsym:9 | cls:7 (nsym 9 bits, class 3 bits is all it needs),
+   which keeps the 256-symbol context intact.  Streams for contexts
+   below 256 symbols are unchanged: profile 29 and `long` payloads are
+   byte-identical, and every 256-symbol state now stays consistent.
+   osdb (10,085,684 B) roundtrips: 2,482,523 B under `ppmv2`.  The old
+   streams for such data were never decodable, so nothing valid breaks.
+   tests/ppmtest.c gained a 256-symbol saturation pattern; osdb remains
+   the recorded real-world trigger (a 256 KB slice desyncs the old
+   code).
