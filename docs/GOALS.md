@@ -84,6 +84,9 @@ nothing achievable is left.
       10x), but the class is degenerate.  10 MB of a repeating 256-byte
       pattern: 870 vs 1,155 = 1.33x.  Mixed sparse+content does not hold
       10x (the content dominates).
+      Third hunt (2026-12-15): binary/source mix, Silesia samba 4 MB
+      slice: echo auto 672,444 vs zstd -22 671,622 = 0.999x (no
+      advantage; recorded so the class is not re-tried blindly).
 
 ## Measured, not adopted (recorded, not completion)
 
