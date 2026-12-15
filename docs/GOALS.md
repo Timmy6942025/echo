@@ -111,20 +111,21 @@ Seventh hunt (2026-12-15): the session dimension made fair -
       zstd can share state too, via a trained dictionary.  112 KB of
       2000 small JSON messages, `senc2 64`, per-message zstd -19:
       plain 124,470 B, with a 16 KiB trained dictionary 57,175 B.
-      Echo session: fast 19,949, ppm/ppmv2 19,932 (PPM adds nothing at
-      64 B: the model barely adapts inside one message).  So the honest
+      Echo session: fast 19,949, max 19,932 (senc2 takes fast/lite/numeric/byte only;
+      64 B: the model barely adapts inside one message - an earlier
+      note said ppm here, but senc2 ignores an unknown token).  So the honest
       factors are 6.2x vs dictionary-less zstd but only 2.9x vs
       dictionary-assisted zstd.  The 6.3x figure was the optimistic
       framing; 2.9x is the fair one.
 Eighth hunt (2026-12-15): the same fair form at 1 KB messages
-      (1000 x 1 KB of enwik8).  Echo session: fast 314,023, ppm 313,875.
+      (1000 x 1 KB of enwik8).  Echo session: fast 314,023, max 313,875.
       Per-message zstd -19: plain 557,058 (1.77x), with a trained
       112 KiB dictionary 329,267 (1.05x).  The session advantage shrinks
       as messages grow - dictionaries work better with more content -
       so the fair session result is 2.9x at 64 B and 1.05x at 1 KB.
 Ninth hunt (2026-12-15): the same fair form at 10x the corpus
       (10,000 x 1 KB from enwik8).  Echo session: fast 3,188,614,
-      ppm 3,187,916.  Per-message zstd -19: plain 5,725,599 (1.80x),
+      max 3,187,916.  Per-message zstd -19: plain 5,725,599 (1.80x),
       with the 112 KiB dictionary 3,864,690 (1.21x).  The fair factor
       grows with corpus size (1.05x at 1 MB, 1.21x at 10 MB) as the
       capped dictionary runs out of reach, but stays far from 10x.
@@ -143,6 +144,13 @@ Tenth hunt (2026-12-15): executables, after auto began filtering
       (16 MB) numeric 2,516,275 vs 4,226,010 = 1.68x; 2M-value int32
       random walk (8 MB) 1,748,603 vs 2,298,325 = 1.31x.  numeric wins
       internally (auto picks it) but the factor vs zstd stays under 2x.
+      Thirteenth hunt (2026-12-15): session overhead itself, 10 MB of
+      1 KB messages: session max 3,187,916 vs single-stream max
+      3,015,448 = +5.7% (session fast 3,188,614 vs single fast
+      3,017,560, same +5.7%).  That is the measured price of independent
+      per-message decodability - framing plus the reset of cross-message
+      context - not a 21% tax (an earlier comparison mistakenly set the
+      session against single-stream ppm).
       
 ## Measured, not adopted (recorded, not completion)
 
