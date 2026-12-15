@@ -15,15 +15,18 @@ nothing achievable is left.
 
 ## Not achieved yet (achievable, keep going)
 
-- [ ] A1. Table-driven token decoding for elza, ACHIEVED only if a
-      prototype gives >= 20% elza decode wall at <= 1% size loss on the
-      gate files and ships. Status: not built. The census (~3.1M serial
-      decisions/MB), the renormalisation argument and the ZF6 prototype
-      (21.6 MB/s, worse ratio) say the binary-tree front end cannot be
-      paired; the remaining design is a sectioned format (separate
-      literal and sequence streams, FSE sequences), which is the next
-      thing to prototype in a lab. Lab evidence so far: none for the
-      sectioned design.
+- [ ] A1. WALL (2026-12-15, measured).  Table-driven token decoding for
+      elza, ACHIEVED only if a prototype gives >= 20% elza decode wall
+      at <= 1% size loss on the gate files and ships.  The sectioned
+      prototype (separate literal and sequence streams) roundtrips:
+      static rANS sequences 85,465 B at 49 MB/s (speed gate met at 1.9x,
+      size +7.1% vs the 1% gate); flags kept binary 85,369 at 50 MB/s;
+      adaptively rebuilt tables 88,413 at 21.1 MB/s (SEG_K 2048),
+      100,398 at 42.1 (16K), 89,753 at 37.6 (4K, narrow alphabets).  No
+      configuration meets both gates, and the published state of the art
+      of this design (LZHAM) claims only LZMA-like ratio at higher
+      speed, i.e. 1-5% worse than LZMA-class - wider than our 1% gate.
+      Reopen only with a new entropy-backend idea.
 - [ ] A2. Fast-tier decode, ACHIEVED only if a zfast decode speedup of
       >= 10% wall at equal size ships. Status: not achieved. Profile:
       6.6 Ir/byte at 328 MB/s; the best known alternative (ZF5
