@@ -6,11 +6,23 @@ item, records evidence, ticks it, and deletes itself once everything is
 checked or blocked. Every item must end in one of: shipped (with
 numbers), rejected (with numbers), or blocked (with the reason).
 
-- [ ] G1. Table-driven token decode for elza. Prototype in a lab
-      (`/home/timmy/tmpbuild/`), never in the tree before it wins.
-      Ship if it gives >= 20% elza decode at <= 1% size loss on the
-      gate files (256 KB + 1 MB enwik8, text.txt, book1, mozilla
-      256 KB); otherwise record the rejection with numbers.
+- [x] G1. Table-driven token decode for elza. REJECTED with evidence
+      (2026-12-15):
+      (a) decision census (1 MB enwik8): ~3.1M serial binary decisions,
+          dominated by distance direct bits 712k, slot tree 591k,
+          length ~640k, align 348k, literals 498k, flags/rep 265k;
+      (b) the interval after a bit must be renormalised before the next
+          bound is computed, so pairing tree bits saves only bookkeeping,
+          not the serial chain - measured no win;
+      (c) the table-driven LZMA-class prototype already in the ledger
+          (ZF6, SPEC rounds 5530-5541 and 5763-5776) decoded at 21.6
+          MB/s, slower than today's elza (~26-30), at worse ratio;
+      (d) the literal table at lc=4 (24 KB, fits L1) is only +2..7%
+          decode with mixed size, and it is a stream-format change.
+      The >= 20% gate is not reachable without a sectioned format
+      rewrite (separate literal and sequence streams) whose closest
+      measured relative, ZF6, already lost.  Reopen only with a new
+      backend design, not with pairing.
 - [ ] G2. Fast-tier decode. Find and ship a verified zfast decode
       speedup (>= 10% wall at equal size on text/csv/binary), or close
       the frontier with the final evidence. Many restructurings are

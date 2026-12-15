@@ -262,6 +262,14 @@ only path to a large win is a different table-driven entropy backend,
 which is the next thing to prototype. The census is the ceiling
 estimate for any decision-reduction idea.
 
+## 2026-12-15: elza lc=4 (G1 follow-up), rejected
+
+Halving the literal context table (48 KB -> 24 KB at lc=4) to fit L1:
+1 MB enwik8 306,479 -> 306,669 B (worse), text.txt 42,889 -> 42,748
+(better), mozilla 113,742 -> 113,754.  Decode +2.1% / +0.9% / +6.6%
+(best of 20).  Mixed size for a 2-7% decode gain, and lc is baked into
+the stream format (a new block codec id would be needed).  Rejected.
+
 ## Failed directions worth remembering
 
 - CM literal coder inside elza: no gain, 2-4x slower (SPEC 19).
