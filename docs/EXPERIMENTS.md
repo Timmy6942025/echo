@@ -403,8 +403,12 @@ Pool sweep on the 200 MB enwik9 slice (order 10, hb 22): 64 MB =
 128 MB = 256 MB = 47,787,825 B, byte-identical - the pool saturates
 below 64 MB at 200 MB, so the shipped 128 MB pool is oversized there
 (and the 256 MB run was 5% slower for nothing).  The decisive test is
-the full 1 GB file, where the pool actually fills: pools 128 vs 256
-are now running on enwik9 in the lab.
+the full 1 GB file, where the pool actually fills.  Result on enwik9
+with the shipped code path (ppmv2, single stream, exact roundtrip):
+pool 256 MB = 186,366,199 B vs 128 MB = 186,371,536 B, i.e. -5,337 B
+(-0.003%) for +128 MB of memory.  No gain: the pool is saturated at
+128 MB even on 1 GB, so the shipped geometry is confirmed optimal and
+the top-tier variable is closed.
 
 ## 2026-12-15: auto BCJ default for executables (SHIPPED)
 
