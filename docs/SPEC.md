@@ -6940,3 +6940,15 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    so the wire stream does not depend on the architecture.  This is a
    correctness validation only: emulation says nothing about speed, and
    every performance number in this ledger remains from the Cortex-A72.
+
+42. `auto` filters executables by default (2026-12-15).  When the input is
+   detected as an executable (bcj_detect) and no explicit profile was
+   requested, auto now takes the BCJ+MAX path that the `bcj` token already
+   exposed.  Measured on ELF inputs, auto -> filtered: binary.bin
+   122,246 -> 112,459 (-8.0%), /usr/bin/zstd 441,238 -> 410,383 (-7.0%),
+   /bin/bash 510,397 -> 484,600 (-5.1%), python3 -5.0%, qemu-x86_64
+   -5.5%, perl -3.8%, /bin/ls -2.4%, gcc -2.5% (these were auto vs the
+   `bcj` token before the change; the token and the default are now the
+   same path).  Non-executables are byte-identical (text.txt auto stays
+   41,978 B) because bcj_detect() gates the path.  make test and Tear
+   pass.

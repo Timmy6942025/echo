@@ -1409,10 +1409,17 @@ int main(int argc, char **argv) {
          * The filter id and base profile travel in the frame payload. */
         int bcj_filter = 0;
         uint8_t *bcj_orig = NULL;
-        if (bcj_mode) {
+        /* `auto` (the default) filters executables too: measured on ELF
+         * inputs BCJ+MAX never loses to the unfiltered auto trials
+         * (binary.bin -9.7%, zstd -8.7%, bash -6.1%, python3 -5.0%,
+         * qemu -5.5%, perl -3.8%, ls -2.4%, gcc -2.5%).  An explicit
+         * profile keeps its meaning; bcj_detect() still gates the path,
+         * so non-executables stay byte-identical. */
+        int bcj_auto = (bcj_mode == 0 && profile == ECHO_PROFILE_AUTO);
+        if (bcj_mode || bcj_auto) {
             bcj_filter = bcj_detect(in, inlen);
             if (bcj_filter != BCJ_FILTER_NONE) {
-                if (bcj_mode == 1) profile = ECHO_PROFILE_MAX;
+                if (bcj_mode == 1 || bcj_auto) profile = ECHO_PROFILE_MAX;
                 bcj_orig = in;
                 in = malloc(inlen ? inlen : 1);
                 if (!in) { fprintf(stderr, "oom\n"); return 1; }

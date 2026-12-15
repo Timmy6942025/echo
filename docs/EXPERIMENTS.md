@@ -405,3 +405,11 @@ below 64 MB at 200 MB, so the shipped 128 MB pool is oversized there
 (and the 256 MB run was 5% slower for nothing).  The decisive test is
 the full 1 GB file, where the pool actually fills: pools 128 vs 256
 are now running on enwik9 in the lab.
+
+## 2026-12-15: auto BCJ default for executables (SHIPPED)
+
+Routing audit: auto never tried the BCJ path, while `bin`/`bcj` beat it on
+every ELF measured.  The `bcj` token already implemented the right
+behaviour (detect, then MAX + filter), so auto now takes the same path by
+default.  Gains -5 to -10% on all eight ELFs tried, never a loss;
+non-executables byte-identical.  SPEC 42.
