@@ -1352,6 +1352,20 @@ int main(int argc, char **argv) {
                     if (dit) elzaf_dp_iters = dit;
                 }
             }
+            else if (strncmp(argv[4], "elzaib", 6) == 0) {
+                /* elza blocks + the executable filter (same stream format
+                 * as elzai under the BCJ wrapper container). */
+                profile = ECHO_PROFILE_BLOCK;
+                blk_indep = 1;
+                blk_force = 1;
+                bcj_mode = 2;
+                const char *opt = argv[4] + 6;
+                unsigned kb = 0, dit = 0;
+                if (opt[0] == ':' && sscanf(opt + 1, "%u:%u", &kb, &dit) >= 1) {
+                    if (kb) blk_bsize = kb * 1024u;
+                    if (dit) elza_dp_iters = dit;
+                }
+            }
             else if (strncmp(argv[4], "elzai", 5) == 0) {
                 profile = ECHO_PROFILE_BLOCK;
                 blk_indep = 1;
@@ -2183,7 +2197,7 @@ int main(int argc, char **argv) {
         if (bcj_filter != BCJ_FILTER_NONE) {
             if (profile == ECHO_PROFILE_MAX || profile == ECHO_PROFILE_FAST ||
                 profile == ECHO_PROFILE_LITE || profile == ECHO_PROFILE_ZFAST ||
-                profile == ECHO_PROFILE_BIN) {
+                profile == ECHO_PROFILE_BIN || profile == ECHO_PROFILE_BLOCK) {
                 uint8_t *w = malloc(enc_len + 2);
                 if (!w) { fprintf(stderr, "oom\n"); return 1; }
                 w[0] = (uint8_t)bcj_filter;
@@ -2693,7 +2707,7 @@ int main(int argc, char **argv) {
             if (bcj_filter < BCJ_FILTER_X86 || bcj_filter > BCJ_FILTER_MAX ||
                 !(profile == ECHO_PROFILE_MAX || profile == ECHO_PROFILE_FAST ||
                   profile == ECHO_PROFILE_LITE || profile == ECHO_PROFILE_ZFAST ||
-                  profile == ECHO_PROFILE_BIN)) {
+                  profile == ECHO_PROFILE_BIN || profile == ECHO_PROFILE_BLOCK)) {
                 fprintf(stderr, "bad bcj frame\n");
                 return 1;
             }

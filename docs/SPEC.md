@@ -6907,3 +6907,19 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    order tier stay aligned on purpose.  Tiers are a function of the declared original
    size only (16 MiB, 128 MiB), which the decoder reads from the
    header.
+
+40. elza with the executable filter (2026-12-15, INTEGRATED): the BCJ
+   wrapper container only accepted the CM family and zfast as a base
+   profile, so the elza path could not use the x86/ARM/ARM-Thumb/ARM64
+   filters.  `elzaib:KB` (and `:KB:N`) is elza blocks with bcj_mode 2:
+   the filter is applied to the whole input (still gated by
+   bcj_detect(), so a non-executable is byte-identical to elzai - verified
+   on text.txt), the block container is the base profile, and the
+   wrapper carries [filter id][22] in front of it.  The decode whitelist
+   accepts base profile 22.  Old decoders reject the wrapper cleanly
+   ("bad bcj frame").
+   Measured on /usr/bin/zstd (1,316,424 B, ARM64): elzai:1024 428,007,
+   elzaib:1024 397,716 (-7.1%), decode 20.9 MB/s.  For context on the
+   same file: zstd -19/-22 457,558, echo `bin` 402,982, echo `zfast`
+   544,476.  So elza+BCJ is the smallest encoding of that binary here,
+   below the CM `bin` profile, at two orders of magnitude faster decode.

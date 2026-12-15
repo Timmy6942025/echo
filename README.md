@@ -31,6 +31,7 @@ profiles when you know what you want:
 ./echo enc in out elzai:2048   # LZ+CM: zstd -19-class size, 20-70 MB/s decode
 ./echo enc in out elzai:2048:8 # same, 8 DP passes (smaller, slower encode)
 ./echo enc in out ppmv2        # PPM v2: best text ratio, table/pool scale with input
+./echo enc in out elzaib:1024  # elza + executable (BCJ) filter
 ./echo enc in out zfast        # fast sequence + rANS tier
 ```
 

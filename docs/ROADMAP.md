@@ -29,8 +29,9 @@ the ratio-optimal tiers and the elza parse/ratio gap on large inputs.
 
 ## Next
 
-4. **BCJ for the elza path.** BCJ filters exist for auto/bin/max/zfast;
-   the elza profile does not apply one. Cheap at decode, 0-3% on
+4. **BCJ for the elza path.** INTEGRATED 2026-12-15: `elzaib:KB` (SPEC
+   40), -7.1% on an ARM64 binary over plain elza and the smallest
+   encoding measured there. Cheap at decode, 0-3% on
    mixed data, more on executables.
 5. **Delta filters for numeric data.** Trivial decode cost, large wins
    on sensor/tabular data (the numeric profile already shows 2x on
