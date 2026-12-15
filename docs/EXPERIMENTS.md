@@ -428,3 +428,10 @@ same-byte-run context), M_WORD (prev bytes + pos&1) and M_SPARSE
 executables gains another 1.2-1.9% on 13/13 ELFs (never loses) and is
 byte-identical to `bin` on the ELFs tested; non-executables unchanged.
 SPEC 43.
+
+## 2026-12-15: PPM match model (REJECTED)
+
+Every PPM construction passes use_match=0.  Enabling it for ppmv2 in a
+worktree: text.txt 60,250 vs 52,473 (+14.8%), 100 MB enwik8 24,868,074
+vs 22,670,476 (+9.7%), roundtrip exact.  The match model as wired hurts
+the PPM escape structure; rejected.
