@@ -175,6 +175,34 @@ encode, 1.32 MB/s decode.
 100 MB enwik8 auto: 24,283,695 -> 22,670,476 B (-6.64%), roundtrip
 exact, -10.3% vs zstd -22.
 
+## 2026-12-15: the osdb desync (PPM 256-symbol overflow)
+
+The Silesia A/B showed osdb failing to roundtrip. The old binary failed
+against itself, so it was an old bug. How it was found, in order:
+
+1. bisect by input size: fails from 256 KB, first bad output byte 163647;
+2. decision trace (order, total, escape count, found flag per coded
+   context): first decision mismatch at byte 163646 - the same context
+   had total 297 on the encoder and 1615 on the decoder;
+3. checkpoint hash of the whole model every 512 bytes: first differing
+   checkpoint at 163840;
+4. table dump: the context was identical in both models, so the model
+   itself was inconsistent, not desynced: its stored total (meta) did
+   not match the sum of its symbol counts;
+5. invariant check in the update path (meta total == sum of counts):
+   aborted at byte 133274 on a context with nsym 0, class 7, total 1318.
+
+Root cause: nsym lived in 8 bits of meta. A context can hold all 256
+symbols; the 256th add wrapped nsym to 0 and carried into the class
+field. The next update treated the context as empty, leaked its pool
+block and refilled it while keeping the old total. The encoder sums the
+counts, the decoder's fast path trusts meta, so they desync silently.
+
+Fix: meta = total:16 | nsym:9 | cls:7. Profile 29 and long payloads are
+byte-identical; osdb roundtrips (2,482,523 B under ppmv2). Lesson: the
+encoder/decoder fast-path asymmetry turns any model inconsistency into a
+silent corruption, so the invariant matters more than any single path.
+
 ## Failed directions worth remembering
 
 - CM literal coder inside elza: no gain, 2-4x slower (SPEC 19).
