@@ -398,3 +398,10 @@ The same geometry on 100 MB is worse than the shipped mid tier
 where order 10 beats order 8 by 1.8% (186,371,536 vs 189,791,468,
 recorded in ppm_lite.h).  The open top-tier variable is the pool size,
 being swept now.
+
+Pool sweep on the 200 MB enwik9 slice (order 10, hb 22): 64 MB =
+128 MB = 256 MB = 47,787,825 B, byte-identical - the pool saturates
+below 64 MB at 200 MB, so the shipped 128 MB pool is oversized there
+(and the 256 MB run was 5% slower for nothing).  The decisive test is
+the full 1 GB file, where the pool actually fills: pools 128 vs 256
+are now running on enwik9 in the lab.
