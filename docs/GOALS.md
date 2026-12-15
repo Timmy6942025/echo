@@ -136,6 +136,11 @@ Tenth hunt (2026-12-15): executables, after auto began filtering
       Eleventh hunt (2026-12-15): objects and static archives, auto
       (now BCJ-filtered) vs zstd -22: libcrypto.a 12.2 MB 2,677,973 vs
       2,715,852 = 1.01x; gcrt1.o 771 vs 842 = 1.09x.  Parity again.
+      Twelfth hunt (2026-12-15): integer time series (delta-friendly
+      database/sensor columns) vs zstd -22: 2M monotone u64 timestamps
+      (16 MB) numeric 2,516,275 vs 4,226,010 = 1.68x; 2M-value int32
+      random walk (8 MB) 1,748,603 vs 2,298,325 = 1.31x.  numeric wins
+      internally (auto picks it) but the factor vs zstd stays under 2x.
       
 ## Measured, not adopted (recorded, not completion)
 
