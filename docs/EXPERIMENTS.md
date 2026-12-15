@@ -329,6 +329,16 @@ have no context, and the ~7% gap is context, so it can only be closed
 by adaptively rebuilt tables (LZHAM-style), not by moving symbols
 between sections.
 
+Variant 3 (secbench_ad.c): adaptively rebuilt tables - counts shared by
+both sides, table rebuilt every SEG_K symbols, nothing transmitted.
+SEG_K 2048: 88,413 B at 21.1 MB/s (size worse than static and speed
+below elza - the 4096-slot decode-table rebuild costs 2 writes per
+symbol).  SEG_K 16384: 100,398 B at 42.1 MB/s (fast again, but the
+uniform initial table wastes probability mass for 16K symbols before it
+adapts).  So adaptivity trades exactly the speed it needs: small
+segments adapt but rebuild too often, large segments are fast but
+stale.
+
 So the decode speed gate (>= 20%) is reachable with a lot of margin,
 but the order-0 sequence tables cost 7% and the gate needs <= 1%. The
 gap is exactly the context the binary model has: slot conditioned on
