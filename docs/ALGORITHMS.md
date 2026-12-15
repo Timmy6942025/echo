@@ -28,8 +28,7 @@ Byte-level PPM with escape coding, exclusion, an APM on the escape
 decision, a hash context table and a pooled symbol store. No model
 bytes on the wire. The profile scales with the declared input size:
 order 6 / 2^20 pairs / 8 MB pool below 16 MiB, order 8 / 2^21 pairs /
-32 MB pool above, and 2^22 pairs / 128 MB pool above 128 MiB (the long
-profile's geometry). Update exclusion (only contexts at or above the order
+32 MB pool above, and 2^22 pairs / 128 MB pool / order 10 above 128 MiB. Update exclusion (only contexts at or above the order
 that coded a byte learn it) makes the model both smaller and faster,
 since the skipped updates are work not done. This is the best default
 on text.

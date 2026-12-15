@@ -219,6 +219,24 @@ every Silesia file, auto profile, with a decode check of every output:
 
 Every output decoded exactly.  No file regressed.
 
+## 2026-12-15: PPM v2 at scale
+
+| corpus | model | size |
+|---|---|---|
+| enwik8 8 MB | shipped PPM | 2,115,600 |
+| enwik8 8 MB | v2, order 6, 2^20/8 MB | 2,082,691 |
+| enwik8 100 MB | shipped PPM | 24,283,695 |
+| enwik8 100 MB | v2, order 8, 2^21/32 MB | 23,116,617 |
+| enwik8 100 MB | v2, order 10 | 22,627,564 |
+| enwik9 prefix 200 MB | v1, 2^22/32 MB | 48,278,565 |
+| enwik9 prefix 200 MB | v2, order 8, 2^22/128 MB | 46,034,935 |
+| enwik9 1 GB | `long` (v1 PPM, order 6, 2^22/128 MB) | 202,611,221 |
+| enwik9 1 GB | v2, order 8 | 189,791,468 |
+| enwik9 1 GB | v2, order 10 | 186,371,536 (CLI 186,371,543, exact) |
+
+Order 10 loses at 8 MB and wins from 100 MB up; the order and geometry
+scale with the declared size.
+
 ## Failed directions worth remembering
 
 - CM literal coder inside elza: no gain, 2-4x slower (SPEC 19).
