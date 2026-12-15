@@ -52,11 +52,17 @@ numbers), rejected (with numbers), or blocked (with the reason).
       and prints a summary (and every throttle flag ever seen).  It is
       part of the benchmark protocol in docs/EXPERIMENTS.md now.
       Verified on this Pi 4B: 32.6 C, 1800 MHz, no throttle flags.
-- [ ] G6. PPM leftovers, each measured and integrated or rejected:
-      rescale threshold 1024 (-0.04% measured, not adopted), an SSE
-      stage on the symbol decision, order 9 at 100 MB and 1 GB.
-      Any change to the >= 128 MiB tier needs the 1 GB enwik9
-      verification re-run.
+- [x] G6. PPM leftovers, each measured and integrated or rejected
+      (2026-12-15):
+      rescale 1024: 8 MB enwik8 -0.06%, 100 MB -0.04%, speed neutral.
+      NOT adopted (would require a fresh 1 GB verification for 0.04%);
+      recorded in SPEC 37.
+      order 9 at the 16-128 MiB tier: 100 MB -0.23% but -12% decode,
+      and +0.02% at 17 MB. NOT adopted; order 10 stays in the
+      >= 128 MiB tier where it gave -1.80%.
+      SSE on the symbol decision: not applicable - the symbol is coded
+      as a multi-symbol interval, and the only binary decision in the
+      chain (the escape) already has its SSE stage (SPEC 37).
 - [x] G7. The 10x stretch target. CEILING DOCUMENTED (2026-12-15).
       Candidate dimensions were checked against measurements: ratio vs
       zstd -22 is 1.13x better on enwik9 (186.4 vs 213.7 MB), decode at
