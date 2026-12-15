@@ -272,6 +272,29 @@ Halving the literal context table (48 KB -> 24 KB at lc=4) to fit L1:
 (best of 20).  Mixed size for a 2-7% decode gain, and lc is baked into
 the stream format (a new block codec id would be needed).  Rejected.
 
+## 2026-12-15: A1 sectioned-format feasibility (in progress)
+
+Token dump of the final elza pass on 256 KB enwik8 (79,829 B total),
+lab `/home/timmy/tmpbuild/elza_sec`:
+
+| sequence symbol | static entropy |
+|---|---|
+| literal run length | 5,520 B |
+| match length | 11,884 B |
+| distance slot | 14,773 B |
+| rep index | 112 B |
+| raw extra distance bits (lower bound) | 30,483 B |
+| **sequence side total** | **~62.8 KB (79%)** |
+
+So sequences carry ~79% of the payload and the majority of the binary
+decisions, and their static entropy is close to what the adaptive
+binary model spends (distance 58.4% + length 14.3% + rep 1.3% + flags
+3.4% = 77.4%). A table-driven sequence section (FSE/rANS on ll/ml/slot,
+raw extra bits) is therefore the right prototype: it can plausibly cut
+decode decisions by half at a small ratio cost. The literal section
+stays on the arithmetic tree for now. Next: implement the two-section
+prototype and measure decode wall and exact size against the gate.
+
 ## Failed directions worth remembering
 
 - CM literal coder inside elza: no gain, 2-4x slower (SPEC 19).
