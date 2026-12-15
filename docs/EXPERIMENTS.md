@@ -349,6 +349,20 @@ symbol count, 8-bit symbol ids truncating order-8 symbols, and an
 encoder/decoder table mismatch from re-normalising transmitted
 frequencies (now rebuilt verbatim from the transmitted table).
 
+## 2026-12-15: A3 CM decode profile (no >=10% lever found)
+
+Lab `/home/timmy/tmpbuild/cm2` (echo.c -g, max profile, text.txt,
+cachegrind): 3.25B Ir total for encode+decode; decode_byte 1.045B
+(32.1%) and push_byte 282M (8.7%) are the decode.  Inside decode_byte
+the cost is spread: stretch-table lookups 228M + 138M (11.2%), slot
+table addressing 99M (3.1%), entry loads 41M + 45M, NEON mixer work
+~362M (11.1% of the whole run).  No line is above ~7% of the run: the
+model, not a hotspot, is the cost - the same conclusion as the recorded
+frontier report.  The branchless range step gave ~1% here (reverted,
+unlike elza's +22%), and model pruning is rejected (+8.1% binary).
+>= 10% at <= 1% size has no measured path; the boundary result stands at
+2.55x decode at +0.57% with 16 MB blocks and 4 threads.
+
 ## Failed directions worth remembering
 
 - CM literal coder inside elza: no gain, 2-4x slower (SPEC 19).
