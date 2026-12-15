@@ -93,6 +93,12 @@ nothing achievable is left.
       factors are 6.2x vs dictionary-less zstd but only 2.9x vs
       dictionary-assisted zstd.  The 6.3x figure was the optimistic
       framing; 2.9x is the fair one.
+      Eighth hunt (2026-12-15): the same fair form at 1 KB messages
+      (1000 x 1 KB of enwik8).  Echo session: fast 314,023, ppm 313,875.
+      Per-message zstd -19: plain 557,058 (1.77x), with a trained
+      112 KiB dictionary 329,267 (1.05x).  The session advantage shrinks
+      as messages grow - dictionaries work better with more content -
+      so the fair session result is 2.9x at 64 B and 1.05x at 1 KB.
       Third hunt (2026-12-15): binary/source mix, Silesia samba 4 MB
       slice: echo auto 672,444 vs zstd -22 671,622 = 0.999x (no
       advantage; recorded so the class is not re-tried blindly).
