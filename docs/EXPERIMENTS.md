@@ -295,6 +295,17 @@ decode decisions by half at a small ratio cost. The literal section
 stays on the arithmetic tree for now. Next: implement the two-section
 prototype and measure decode wall and exact size against the gate.
 
+Size check before building it (256 KB enwik8, per 256 KB):
+order-0 static sections with all extra bits raw cost
+5,520 (ll) + 11,884 (ml) + 14,773 (slot) + 112 (rep) + ~22,300 (direct)
++ ~10,900 (align) + ~1,400 (special) = ~66.9 KB, against 61.8 KB for the
+current adaptive binary model: +6.4%. The gap is exactly the context the
+binary model exploits (slot by length class, flags by state, ...), so a
+sectioned design only passes the 1% gate with context-conditioned,
+adaptively rebuilt tables - which costs decode work and shrinks the
+speed win. The prototype must therefore include context tables, not
+plain order-0 rANS, or it is a foregone failure.
+
 ## Failed directions worth remembering
 
 - CM literal coder inside elza: no gain, 2-4x slower (SPEC 19).
