@@ -306,6 +306,30 @@ adaptively rebuilt tables - which costs decode work and shrinks the
 speed win. The prototype must therefore include context tables, not
 plain order-0 rANS, or it is a foregone failure.
 
+## 2026-12-15: A1 sectioned prototype - speed gate reached, size gate open
+
+Lab `/home/timmy/tmpbuild/elza_sec/secbench.c`: elza parse, sequences in
+three static byte-rANS streams (literal-run length, match length,
+rep-index-or-distance-slot) with raw extra bits, literals on the same
+binary arithmetic tree as elza (no is_match flag - the sequence section
+already says where literals go). Roundtrip exact on enwik256k and
+text.txt.
+
+| | elza | sectioned (order-0 tables) |
+|---|---|---|
+| 256 KB enwik8 size | 79,829 | 85,465 (+7.1%) |
+| 256 KB enwik8 decode | 25.7 MB/s | **48.5-50.0 MB/s (1.9x)** |
+
+So the decode speed gate (>= 20%) is reachable with a lot of margin,
+but the order-0 sequence tables cost 7% and the gate needs <= 1%. The
+gap is exactly the context the binary model has: slot conditioned on
+length class, flags on state, and modeled align bits. Next: context-
+conditioned tables (and their header cost) to close 7% -> 1%, then
+re-measure both gates. Bugs found on the way (all fixed): a byte-width
+symbol count, 8-bit symbol ids truncating order-8 symbols, and an
+encoder/decoder table mismatch from re-normalising transmitted
+frequencies (now rebuilt verbatim from the transmitted table).
+
 ## Failed directions worth remembering
 
 - CM literal coder inside elza: no gain, 2-4x slower (SPEC 19).
