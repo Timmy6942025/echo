@@ -237,6 +237,31 @@ Every output decoded exactly.  No file regressed.
 Order 10 loses at 8 MB and wins from 100 MB up; the order and geometry
 scale with the declared size.
 
+## 2026-12-15: elza decode decision census (G1, in progress)
+
+Instrumented the shipped decoder, 1 MB enwik8 (`elzai:1024`), counted
+every binary decision by category:
+
+| category | count / MB |
+|---|---|
+| distance direct (raw high bits) | 712,300 |
+| distance slot tree (6/match) | 591,132 |
+| length (choice + trees, approx) | ~640,000 |
+| align tree (4/match) | 348,300 |
+| literal tree, plain | 280,776 |
+| literal tree, matched | 217,120 |
+| is_match flags | 163,508 |
+| rep flags / short bits | 101,271 |
+| distance special bits | 44,889 |
+
+About 3.1M decisions per MB, ~72.5M Ir decode. The trees (slot, align,
+length, literal) are the bulk of the modeled decisions. Pairing two
+tree bits cannot save the renormalisation between them (the second
+interval bound is a function of the already-renormalised range), so the
+only path to a large win is a different table-driven entropy backend,
+which is the next thing to prototype. The census is the ceiling
+estimate for any decision-reduction idea.
+
 ## Failed directions worth remembering
 
 - CM literal coder inside elza: no gain, 2-4x slower (SPEC 19).
