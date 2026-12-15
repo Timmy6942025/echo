@@ -105,6 +105,11 @@ nothing achievable is left.
       with the 112 KiB dictionary 3,864,690 (1.21x).  The fair factor
       grows with corpus size (1.05x at 1 MB, 1.21x at 10 MB) as the
       capped dictionary runs out of reach, but stays far from 10x.
+      Tenth hunt (2026-12-15): executables, after auto began filtering
+      them by default (SPEC 42).  vs zstd -22: binary.bin (ELF .so)
+      112,459 vs 128,174 = 1.14x; /bin/bash 484,600 vs 546,647 = 1.13x.
+      This class used to LOSE to zstd -22 (elza+BCJ was -7% below it);
+      the BCJ default flipped it to a win.  Still not 10x.
       Third hunt (2026-12-15): binary/source mix, Silesia samba 4 MB
       slice: echo auto 672,444 vs zstd -22 671,622 = 0.999x (no
       advantage; recorded so the class is not re-tried blindly).
