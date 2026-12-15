@@ -6925,4 +6925,5 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    below the CM `bin` profile, at two orders of magnitude faster decode.
    Generalisation on Silesia ooffice (6 MB PE executable):
    elzai:1024 2,638,573 -> elzaib:1024 2,296,699 (-12.9%), roundtrip
-   exact, vs zstd -22 2,595,377 (-11.5%).
+   exact, vs zstd -22 2,595,377 (-11.5%); /bin/bash (1,412,096 B)
+   518,402 -> 483,285 (-6.8%) vs zstd -22 546,647 (-11.6%).

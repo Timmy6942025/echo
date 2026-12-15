@@ -64,6 +64,7 @@ every experiment is in [docs/SPEC.md](docs/SPEC.md).
 | text up to ~1 MB | smallest | `auto` (PPM wins while elza's model is cold) |
 | large text/binary | high ratio, 20-70 MB/s decode | `elzai:2048` (bigger blocks on 100 MB+: `elzai:8192`) |
 | large data, faster encode | | `elzaf:2048` (5.8x faster encode, +1.4% size) |
+| executables, best ratio | | `elzaib:KB` (fast decode) or `bin` (slower, CM) |
 | maximum ratio, time no object | | `long` (big text), `bin` (executables), `nci` (records) |
 | throughput | | `zfast` / `zf4`; `pturbo` decodes over 1 GB/s in parallel |
 
