@@ -131,6 +131,8 @@ Ninth hunt (2026-12-15): the same fair form at 10x the corpus
 Tenth hunt (2026-12-15): executables, after auto began filtering
       them by default (SPEC 42).  vs zstd -22: binary.bin (ELF .so)
       112,459 vs 128,174 = 1.14x; /bin/bash 484,600 vs 546,647 = 1.13x.
+      After the BIN-context follow-up (SPEC 43): binary.bin 110,364 =
+      1.16x, /bin/bash 479,001 = 1.14x.
       This class used to LOSE to zstd -22 (elza+BCJ was -7% below it);
       the BCJ default flipped it to a win.  Still not 10x.
       Eleventh hunt (2026-12-15): objects and static archives, auto

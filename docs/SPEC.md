@@ -6952,3 +6952,18 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    same path).  Non-executables are byte-identical (text.txt auto stays
    41,978 B) because bcj_detect() gates the path.  make test and Tear
    pass.
+
+43. `auto` uses the binary-tuned context set on executables (2026-12-15).
+   Follow-up to item 42: the BCJ+MAX path still trailed the `bin` profile
+   by 1.2-1.9%.  The difference is the base profile: BIN keeps the same
+   17-model set as MAX but uses alignment-aware M_WORD / M_SPARSE / M_RUN
+   contexts and a 2^10-entry M_RUN table.  auto now selects BIN (not MAX)
+   after bcj_detect() fires; the explicit `bcj` token keeps MAX.
+   Measured (bytes, final CLI output): binary.bin 110,364 (was 112,459),
+   /usr/bin/zstd 402,982 (was 410,383), /bin/bash 479,001 (was 484,600),
+   python3 2,000,215 (was 2,029,949).  BIN won 13/13 ELFs (aarch64 and
+   x86-64, PIE, shared and relocatable objects, margin 0.35-1.86%) and
+   never lost; every encode decoded byte-identically.  Non-executables
+   are unchanged (text.txt auto stays 41,978 B).  PE inputs are
+   unmeasured on this host (structurally safe: the decoder reads the base
+   profile byte from the container).  make test and Tear pass.

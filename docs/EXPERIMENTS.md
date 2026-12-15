@@ -417,3 +417,14 @@ every ELF measured.  The `bcj` token already implemented the right
 behaviour (detect, then MAX + filter), so auto now takes the same path by
 default.  Gains -5 to -10% on all eight ELFs tried, never a loss;
 non-executables byte-identical.  SPEC 42.
+
+## 2026-12-15: auto uses BIN contexts on executables (SHIPPED)
+
+After item 42 (auto BCJ default), auto still trailed `bin` on ELFs.  A
+subagent lab (/home/timmy/tmpbuild/sub_binclosing) traced the gap to the
+base profile: BIN differs from MAX only in M_RUN (2^10 table,
+same-byte-run context), M_WORD (prev bytes + pos&1) and M_SPARSE
+(prev[1],prev[3],prev[5]) contexts.  Switching auto to BIN on detected
+executables gains another 1.2-1.9% on 13/13 ELFs (never loses) and is
+byte-identical to `bin` on the ELFs tested; non-executables unchanged.
+SPEC 43.

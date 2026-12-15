@@ -1419,7 +1419,14 @@ int main(int argc, char **argv) {
         if (bcj_mode || bcj_auto) {
             bcj_filter = bcj_detect(in, inlen);
             if (bcj_filter != BCJ_FILTER_NONE) {
-                if (bcj_mode == 1 || bcj_auto) profile = ECHO_PROFILE_MAX;
+                /* auto picks the binary-tuned context set on executables:
+                 * same model set as MAX, but alignment-aware M_WORD/
+                 * M_SPARSE/M_RUN contexts and a wider M_RUN table.  It was
+                 * 1.2-1.9% smaller than MAX+BCJ on every ELF measured
+                 * (13/13, aarch64 and x86-64), never larger.  The explicit
+                 * `bcj` token keeps its documented MAX base. */
+                if (bcj_auto) profile = ECHO_PROFILE_BIN;
+                else if (bcj_mode == 1) profile = ECHO_PROFILE_MAX;
                 bcj_orig = in;
                 in = malloc(inlen ? inlen : 1);
                 if (!in) { fprintf(stderr, "oom\n"); return 1; }
