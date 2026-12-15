@@ -441,3 +441,8 @@ the PPM escape structure; rejected.
 The 16-128 MiB tier uses order 8 / 2^21 / 32 MB pool.  Raising the table
 to 2^22 in a worktree gives 22,681,115 B on 100 MB enwik8 vs 22,670,476:
 +10,639 B (+0.047%) AND 32 MB more memory.  hb 21 stands.
+
+## 2026-12-15: PPM escape-APM rate 4 (REJECTED)
+
+PPM_APM_RATE is 5.  Rebuilding with 4 gives 22,736,802 B on 100 MB
+enwik8 ppmv2 vs 22,670,476: +66,326 B (+0.29%).  Rate 5 stands.
