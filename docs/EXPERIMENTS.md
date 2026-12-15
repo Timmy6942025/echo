@@ -435,3 +435,9 @@ Every PPM construction passes use_match=0.  Enabling it for ppmv2 in a
 worktree: text.txt 60,250 vs 52,473 (+14.8%), 100 MB enwik8 24,868,074
 vs 22,670,476 (+9.7%), roundtrip exact.  The match model as wired hurts
 the PPM escape structure; rejected.
+
+## 2026-12-15: mid-tier hash bits 22 (REJECTED)
+
+The 16-128 MiB tier uses order 8 / 2^21 / 32 MB pool.  Raising the table
+to 2^22 in a worktree gives 22,681,115 B on 100 MB enwik8 vs 22,670,476:
++10,639 B (+0.047%) AND 32 MB more memory.  hb 21 stands.
