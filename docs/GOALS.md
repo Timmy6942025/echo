@@ -50,6 +50,12 @@ nothing achievable is left.
       is not contrived. Best factors so far: 3.3x (parallel decode),
       2.5x (large-input memory), 2.1-4.6x (numeric ratio), 1.13x
       (enwik9 ratio). The hunt continues each heartbeat.
+      First hunt (backup-class tar of the working tree, 2.74 GB):
+      zstd -22 --long already reaches 287.4 MB (9.5x below raw), so a
+      10x-over-zstd ratio there would need 28.7 MB, far below the unique
+      content. Long-range redundancy is zstd's home turf once its window
+      is large; the promising classes stay structured machine data and
+      scaling, and the hunt continues.
 
 ## Measured, not adopted (recorded, not completion)
 
