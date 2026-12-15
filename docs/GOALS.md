@@ -94,6 +94,10 @@ nothing achievable is left.
       2,115,606 B while zstd -3 and above fail and zstd -1 fits at
       3,443,447 B (1.63x).  Echo survives tighter caps, but the ratio
       advantage at a matched cap is 1.3-1.6x, not 10x.
+      Fifth hunt (2026-12-15): record/log/CSV machine text vs zstd -22:
+      csv.txt 161,662 vs 271,152 (1.68x), logs.txt 97,219 vs 129,057
+      (1.33x), telemetry.txt 13,663 vs 24,134 (1.77x).  Consistently
+      ahead, nowhere near 10x.
 
 ## Measured, not adopted (recorded, not completion)
 
