@@ -155,6 +155,11 @@ Tenth hunt (2026-12-15): executables, after auto began filtering
       zstd -22: Silesia osdb (database, 10 MB) auto 2,482,523 vs
       3,100,177 = 1.25x; Silesia xml (5.3 MB) 444,659 vs 453,209 = 1.02x.
       The 1-2x band again.
+      Fifteenth hunt (2026-12-15): JSON and source code vs zstd -22:
+      json.txt 25,165 vs 50,896 = 2.02x; 8 MB of generated JSONL
+      450,416 vs 862,500 = 1.91x; source.txt 53,796 vs 56,141 = 1.04x.
+      JSON is the best non-session class measured (schema repetition),
+      source code is at parity.
       
 ## Measured, not adopted (recorded, not completion)
 
