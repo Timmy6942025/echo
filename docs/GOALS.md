@@ -174,6 +174,8 @@ Tenth hunt (2026-12-15): executables, after auto began filtering
       landing at 1.8-2.0x.
       Seventeenth hunt (2026-12-15): base64 text (1.4 MB, MIME-style
       76-column wrap) auto 360,205 vs zstd -22 441,013 = 1.22x.
+      Eighteenth hunt (2026-12-15): UTF-16LE text (800 KB, Windows-style
+      wide chars) auto 45,474 vs zstd -22 48,165 = 1.06x.
       Bound (2026-12-15, bench/proof_impossible.py): a 10x ratio win needs
       zstd_size/10 >= source entropy.  On 200 KB of uniform random bytes
       the floor is exact (200,000 B) and the target is 20,002 B - a
