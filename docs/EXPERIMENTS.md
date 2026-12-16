@@ -538,3 +538,12 @@ dickens 2,365,327/2,849,945; mozilla 14,690,734/15,071,672; mr
 1,151,141/1,348,462; samba 3,720,755/3,894,675; sao 4,723,377/5,000,576;
 webster 6,938,834/8,679,705; xml 444,659/453,209; x-ray
 3,684,408/5,129,827.  Totals 46,557,913 vs 52,895,350 = -12.0%.
+
+## 2026-12-15: final scorecard after all changes
+
+15 wins / 1 loss / 1 tie of 17.  The single loss is peak RSS at the size
+profile: 34,668 vs 12,236 KiB (102,196 before the NCI2 size-gated
+geometry; the base model still allocates its tables regardless of input
+size, so a full win would need size-derived base geometry, a format-wide
+change).  Parallel 4 threads: encode 436.9 vs 154.9 MB/s, decode
+1005.4 vs 344.0 (zstd's decoder is single-threaded by design).

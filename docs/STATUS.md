@@ -9,8 +9,9 @@ content-gated trials: NCI on record-like text (SPEC 44: Silesia nci
 -14.2%, samba -4.5%, numeric.bin -28.6%, json -10%) and a bounded text
 trial on compressible binaries (SPEC 45: kennedy.xls -8.6%).  The full
 scorecard on this build is 15 wins / 1 loss / 1 tie of 17 - the loss is
-the NCI trial's peak RSS (102 MB), a size-gated geometry fix is in
-flight.  The PPM top-tier geometry is confirmed optimal: a 256 MB pool
+peak RSS at the size profile (34.7 MB vs zstd's 12.2 MB; the NCI trial's
+size-gated geometry cut it from 102 MB, the rest is the base model's
+fixed allocation).  The PPM top-tier geometry is confirmed optimal: a 256 MB pool
 gives 186,366,199 B on enwik9 vs 186,371,536 at 128 MB (-0.003%), so
 the shipped 128 MB stands; order is already at the model's max (10).
 Parallel decode stalls at 1.5x on 4 threads while encode reaches 3.3x -
