@@ -167,6 +167,8 @@ Tenth hunt (2026-12-15): executables, after auto began filtering
       Sixteenth hunt (2026-12-15): SQL dump (3.4 MB of INSERT rows) auto
       223,072 vs zstd -22 405,934 = 1.82x.  Structured records keep
       landing at 1.8-2.0x.
+      Seventeenth hunt (2026-12-15): base64 text (1.4 MB, MIME-style
+      76-column wrap) auto 360,205 vs zstd -22 441,013 = 1.22x.
       
 ## Measured, not adopted (recorded, not completion)
 
