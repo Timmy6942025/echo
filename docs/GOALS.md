@@ -169,6 +169,14 @@ Tenth hunt (2026-12-15): executables, after auto began filtering
       landing at 1.8-2.0x.
       Seventeenth hunt (2026-12-15): base64 text (1.4 MB, MIME-style
       76-column wrap) auto 360,205 vs zstd -22 441,013 = 1.22x.
+      Bound (2026-12-15, bench/proof_impossible.py): a 10x ratio win needs
+      zstd_size/10 >= source entropy.  On 200 KB of uniform random bytes
+      the floor is exact (200,000 B) and the target is 20,002 B - a
+      rigorous impossibility, and the same check fails on every corpus
+      in the tree.  Ratio 10x can only exist where zstd is already 10x
+      above entropy, which measured data does not contain; the honest
+      hunt therefore continues on non-ratio dimensions (parallel
+      throughput is the strongest).
       
 ## Measured, not adopted (recorded, not completion)
 
