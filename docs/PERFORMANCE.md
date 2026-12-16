@@ -12,7 +12,7 @@ see `corpora/README.md`) and `bench_scorecard.py` (project dimensions).
 | Calgary (18 files) | 16/18 | **-12.8%** (loses obj1 +265, obj2 +1,520 B; per-profile sweep 2026-12-15: obj1 best is text 9,981 vs zstd 9,833, obj2 best is bin 70,826 vs 70,228 - no single profile wins, so routing is not the cause) |
 | Silesia (12 files) | 12/12 | **-12.0%** aggregate (46,557,913 vs 52,895,350 B at zstd -22, full re-measure 2026-12-15; each file: dickens 1.20x, mozilla 1.03x, mr 1.30x, nci 1.03x, ooffice 1.10x, osdb 1.25x, reymont 1.17x, samba 1.05x, sao 1.06x, webster 1.25x, xml 1.02x, x-ray 1.39x) |
 | enwik8 (100 MB) | 1/1 | **-10.3% smaller** than zstd -22 (22,670,476 vs 25,272,471 B; PPM-v2 auto) |
-| enwik9 (1 GB), `long` | 1/1 | **-5.2% vs zstd -22** (202,611,221 vs 213,721,214 B; auto 221,026,428) |
+| enwik9 (1 GB), `long` | 1/1 | **-5.2% vs zstd -22** (202,611,221 vs 213,721,214 B; auto re-measured 2026-12-15: 186,371,543 = ppmv2, not the stale 221,026,428) |
 | enwik9 (1 GB), `ppmv2` | 1/1 | **-12.8% vs zstd -22** (186,371,543 vs 213,721,214 B; -7.9% vs `long`, exact roundtrip, 1.19 MB/s decode) |
 
 `bin` profile (opt-in, id 25) on ooffice: 2,356,012 B = **-9.2% vs zstd -22**

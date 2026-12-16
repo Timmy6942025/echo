@@ -547,3 +547,10 @@ geometry; the base model still allocates its tables regardless of input
 size, so a full win would need size-derived base geometry, a format-wide
 change).  Parallel 4 threads: encode 436.9 vs 154.9 MB/s, decode
 1005.4 vs 344.0 (zstd's decoder is single-threaded by design).
+
+## 2026-12-15: 1 GB auto re-measure (stale figure corrected)
+
+enwik9 auto: 186,371,543 B (ratio 0.186) in 6,673 s (0.15 MB/s) - exactly
+the ppmv2 size, confirming auto already picks the PPM v2 encoding at
+1 GB.  The 221,026,428 figure in SPEC/PERFORMANCE predates PPM v2 and
+is superseded.
