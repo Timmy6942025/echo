@@ -8,7 +8,7 @@ see `corpora/README.md`) and `bench_scorecard.py` (project dimensions).
 
 | corpus | echo wins | aggregate vs zstd best point |
 |---|---|---|
-| Canterbury (11 files) | 11/11 | **-20.8%** (408,839 vs 516,281 B at zstd best point) |
+| Canterbury (11 files) | 11/11 | **-21.6%** (404,790 vs 516,281 B at zstd best point; re-measured 2026-12-15) |
 | Calgary (18 files) | 16/18 | **-12.8%** (loses obj1 +265, obj2 +1,520 B; per-profile sweep 2026-12-15: obj1 best is text 9,981 vs zstd 9,833, obj2 best is bin 70,826 vs 70,228 - no single profile wins, so routing is not the cause) |
 | Silesia (12 files) | 12/12 | **-12.0%** aggregate (46,557,913 vs 52,895,350 B at zstd -22, full re-measure 2026-12-15; each file: dickens 1.20x, mozilla 1.03x, mr 1.30x, nci 1.03x, ooffice 1.10x, osdb 1.25x, reymont 1.17x, samba 1.05x, sao 1.06x, webster 1.25x, xml 1.02x, x-ray 1.39x) |
 | enwik8 (100 MB) | 1/1 | **-10.3% smaller** than zstd -22 (22,670,476 vs 25,272,471 B; PPM-v2 auto) |
@@ -16,22 +16,25 @@ see `corpora/README.md`) and `bench_scorecard.py` (project dimensions).
 | enwik9 (1 GB), `ppmv2` | 1/1 | **-12.8% vs zstd -22** (186,371,543 vs 213,721,214 B; -7.9% vs `long`, exact roundtrip, 1.19 MB/s decode) |
 
 `bin` profile (opt-in, id 25) on ooffice: 2,356,012 B = **-9.2% vs zstd -22**
-(2,595,256 B) and -14.0% vs echo's own auto. Auto never selects it (the trial
-fails the time gate), so the Silesia row above is unaffected.
+(2,595,256 B).  Auto now reaches the same size on ooffice (2,356,012,
+measured 2026-12-15), and auto also uses the BIN context set on detected
+executables (SPEC 42-43), so the Silesia row above already reflects it.
 
 `long` profile (opt-in, id 30) on samba: 3,815,774 B = **-2.0% vs zstd -22**
-(3,894,675 B) and -2.1% vs echo auto; nci -1.46%; enwik8 100 MB
-23,218,632 B = **-8.1% vs zstd -22** (-4.4% vs auto). It races PPM
-against a long-range CM and keeps the smaller payload, so it never loses
-to auto on size. Costs at large inputs: up to ~220 MB more table memory
-than the shipped PPM (128 MiB pool + 64 MB contexts + 32 MiB match
-tables, demand-paged - 2.9 MB peak at 512 B), a slower encode, and a
-slower 1 GB decode (1,139 vs 840 s).
+(3,894,675 B); nci -1.46%; enwik8 100 MB 23,218,632 B = **-8.1% vs
+zstd -22**.  It races PPM against a long-range CM and keeps the smaller
+payload, but auto's improved trials now beat it on the files above
+(auto: samba 3,720,755; nci 1,614,070; enwik8 22,670,476).  Costs at
+large inputs: up to ~220 MB more table memory than the shipped PPM
+(128 MiB pool + 64 MB contexts + 32 MiB match tables, demand-paged -
+2.9 MB peak at 512 B), a slower encode, and a slower 1 GB decode
+(1,139 vs 840 s).
 
 `nci` profile (opt-in, id 31) on nci: 1,614,070 B = **-3.1% vs zstd -22**
-(1,664,988 B) and -14.2% vs auto - the first nci win. Fixed-column record
-contexts for MDL/SDF data; also samba -4.5%, but enwik8 +12.2%, so it is
-opt-in only.
+(1,664,988 B) - the first nci win. Fixed-column record contexts for
+MDL/SDF data; also samba -4.5%, but enwik8 +12.2%, so it stays opt-in.
+Since SPEC 44 auto runs a bounded NCI trial on record-like text and
+reaches the same size on nci (1,614,070).
 
 ## Speed (64 KiB text / 400 KB text, medians)
 
@@ -42,9 +45,9 @@ opt-in only.
 | fast tier size vs zstd -1 (enwik8, 96 MB) | **7.1% smaller** (zfast 37,774,158 vs 40,675,947 B) | - |
 | fast encode (zfast/ZF4) | ~350 MB/s | ~476 MB/s (zstd -1) |
 | fast decode (zfast/ZF4) | ~230-350 MB/s | ~600 MB/s (zstd -1); echo wins on telemetry |
-| CM encode (auto/max) | 0.2-0.4 MB/s | 1.3 MB/s (zstd -19) |
-| CM decode (auto/max) | 0.3-0.7 MB/s | 34-104 MB/s |
-| parallel decode (4 threads, pturbo) | **1,093 MB/s** | 388 MB/s |
+| CM encode (auto/max) | 0.1-0.4 MB/s | 1.3 MB/s (zstd -19) |
+| CM decode (auto/max) | 0.3-0.9 MB/s | 34-104 MB/s |
+| parallel decode (4 threads, pturbo) | **1,005 MB/s** | 344 MB/s (single-threaded decoder) |
 | parallel CM decode (blocki, 4 threads) | 2.21x at +1.2% size | - |
 | elza decode (single stream, enwik8 8 MB) | **24.1 MB/s at 2,363,346 B** [1] | 84.7 MB/s at 2,365,824 B (zstd -19) |
 | elza decode (`elzai:1024`, 4 threads, 8 MB) | **67.7 MB/s at 2,566,125 B** (3.16x scaling; re-measured 2026-12-14 after copy vectorization, was 59.5) | - |
@@ -88,22 +91,23 @@ enwik9 decode went from 937.8 s to 840.4 s.  Round 3 (2026-12-13):
 
 | input | echo auto | zstd -19 |
 |---|---|---|
-| 512 B | 3,668 KiB | **2,488 KiB** |
-| 4 KiB | 4,196 | **2,564** |
-| 16 KiB | 5,036 | **2,944** |
-| 64 KiB | 9,560 | **3,912** |
-| 400 KiB text (scorecard) | **10,412** | 12,232 |
-| 1 MiB | 23,868 | **22,204** |
-| enwik8 | **334 MB** | 850 MB (zstd -22) |
+| 512 B | 11,316 KiB | **2,488 KiB** |
+| 4 KiB | 11,624 | **2,564** |
+| 16 KiB | 11,496 | **2,944** |
+| 64 KiB | 30,116 | **3,912** |
+| 400 KiB text (scorecard) | 34,752 | **12,232** |
+| 1 MiB | 34,748 | **22,204** |
+| enwik8 (100 MB) | **388 MB** | 850 MB (zstd -22) |
 
-The small-input rows improved 5.5x/4.8x/4x/2.1x (512 B-64 KiB) in the
-2026-12-12 integration (sparse on-demand tables, compact PPM bucket map,
-allocator tuning; streams byte-identical). The 400 KiB size-profile row
-followed (-50.6%: compact PPM bucket map up to 512 KiB plus deferring
-the unused main predictor on the text path), flipping the last scorecard
-loss to a win. The remaining gap at 1 MiB is the trial's live model
-state, which cannot shrink without changing the stream. The fast
-profiles already use ~1.9 MB at 16/64 KiB, below zstd.
+The 2026-12-12 integration brought the small-input rows down 2-5.5x
+(sparse on-demand tables, compact PPM bucket map, allocator tuning;
+streams byte-identical). The 2026-12-15 auto trials then raised the
+small-input peak again: the NCI trial at full geometry cost ~90 MB on a
+400 KB file, and the size-gated profile 33 (SPEC 47) cut it to 34.7 MB.
+The scorecard's size-profile RSS dimension is therefore a loss again
+(34,668 vs 12,236 KiB) - the remaining gap is the trials' live model
+state and base tables, which cannot shrink without changing streams.
+The fast profiles already use ~1.9 MB at 16/64 KiB, below zstd.
 
 At matched memory budgets on the 42-file standard portfolio echo wins the
 size aggregate: with a 128 MiB cap (all 42 files served) 55.1 MB vs zstd's
@@ -118,8 +122,10 @@ echo falls back to raw: 10,485,765 B at ~315 MB/s (zstd -1: 10,486,014 B).
 ## Honest summary
 
 echo wins decisively on small/classic corpora, incompressible overhead,
-memory at large inputs, and multithreaded throughput; it is roughly level on Silesia
-aggregate and now ahead of zstd -22 on large text (enwik8, -3.9%).
+memory at large inputs, and multithreaded throughput; it now beats
+zstd -22 on every Silesia file (-12.0% aggregate) and on large text
+(enwik8 -10.3%, enwik9 ppmv2 -12.8%).  The remaining measured loss is
+peak RSS on small inputs.
 
 The predictor profiles decode 100x+ slower than zstd - the fast tier
 (zfast/ZF4) is the zstd-class speed point, and the parallel containers

@@ -48,13 +48,13 @@ every experiment is in [docs/SPEC.md](docs/SPEC.md).
 | enwik8 8 MB, `elzai` | **2,363,346 B @ 24 MB/s** | 2,365,824 B (-19) @ 85 MB/s | zstd-class size, ~20x faster than PPM |
 | enwik9 (1 GB), `long` | **202,611,221 B** | 213,721,214 B (-22) | 5.2% smaller |
 | enwik9 (1 GB), `ppmv2` | **186,371,543 B** | 213,721,214 B (-22) | 12.8% smaller |
-| Canterbury (11 files) | wins 11/11 | best point per file | 20.8% smaller aggregate |
+| Canterbury (11 files) | wins 11/11 | best point per file | 21.6% smaller aggregate |
 | Calgary (18 files) | wins 16/18 | best point per file | 12.8% smaller aggregate |
-| Silesia (12 files) | wins 9/12 | best point per file | 8.7% smaller aggregate |
+| Silesia (12 files) | wins 12/12 | best point per file | 12.0% smaller aggregate |
 | fast tier vs zstd -1 | **3.2-7.1% smaller** | | Canterbury+Calgary / Silesia / enwik8 |
-| parallel decode, 4 threads | **1,093 MB/s** | 388 MB/s | |
+| parallel decode, 4 threads | **1,005 MB/s** | 344 MB/s | zstd's decoder is single-threaded |
 | numeric sensor streams | **285,435 B** | 588,193 B (-19) | 2.06x smaller |
-| project scorecard | **16 wins, 1 tie** | | 17 dimensions, `bench/bench_scorecard.py` |
+| project scorecard | **15 wins, 1 loss, 1 tie** | | 17 dimensions, `bench/bench_scorecard.py` |
 
 ## Which profile for what
 
@@ -65,7 +65,7 @@ every experiment is in [docs/SPEC.md](docs/SPEC.md).
 | large text/binary | high ratio, 20-70 MB/s decode | `elzai:2048` (bigger blocks on 100 MB+: `elzai:8192`) |
 | large data, faster encode | | `elzaf:2048` (5.8x faster encode, +1.4% size) |
 | executables, best ratio | | `elzaib:KB` (fast decode) or `bin` (slower, CM) |
-| maximum ratio, time no object | | `long` (big text), `bin` (executables), `nci` (records) |
+| maximum ratio, time no object | | `ppmv2` (big text), `long`, `bin` (executables), `nci` (records) |
 | throughput | | `zfast` / `zf4`; `pturbo` decodes over 1 GB/s in parallel |
 
 Other profiles: `fast`, `lite`, `text`, `small`, `numeric`, `turbo`, `local`,
@@ -134,13 +134,13 @@ ESP32-S3 port and measured MCU profiles.
 
 ## Limitations, plainly
 
-The CM/PPM profiles decode roughly 100x slower than zstd (0.3-0.7 MB/s vs
-hundreds); `elzai` trades some of that back (24 MB/s single-thread, ~68 MB/s on
+The CM/PPM profiles decode roughly two orders of magnitude slower than zstd
+(0.3-0.9 MB/s vs 34-104 MB/s at zstd -19); `elzai` trades some of that back (24 MB/s single-thread, ~68 MB/s on
 4 threads) at zstd -19-class size. Peak memory is higher than zstd on small
 inputs (512 B: 11.5 MB vs 11.3 MB; 64 KiB: 30.2 MB vs 11.6 MB at zstd -22)
-and lower on large ones (enwik8: 334 MB vs 850 MB at zstd -22). On Silesia,
-`auto` now beats zstd -22 on nci (1,614,070 vs 1,664,988) and ooffice
-(2,356,012 vs 2,595,311). `elza`'s block independence costs size at 100 MB+
+and lower on large ones (enwik8: 388 MB vs 850 MB at zstd -22). On Silesia,
+`auto` now beats zstd -22 on all 12 files (e.g. nci 1,614,070 vs
+1,664,988; ooffice 2,356,012 vs 2,595,311). `elza`'s block independence costs size at 100 MB+
 (+11.3% vs zstd on enwik8). Echo targets links and storage where ratio matters
 more than decode CPU - or use the fast tier when it doesn't.
 
