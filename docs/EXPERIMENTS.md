@@ -560,3 +560,11 @@ is superseded.
 100 MB enwik8, ppmv2: blend 4 (shipped) 22,670,476; blend 3 22,650,769
 (-0.087%, best, exact roundtrip); blend 2 22,703,741 (+0.147%).  The
 curve peaks at 3, but the win is too small to justify a new profile id.
+
+## 2026-12-15: bounded bin trial in auto (REJECTED)
+
+bin vs the current auto on binaries: obj2 70,826 vs 71,737 (-1.3%),
+sao 4,720,715 vs 4,723,377 (-0.06%), bitstream.bin 156,482 vs 156,356
+(auto wins), segments.bin 357,137 vs 163,476 (auto wins 2.2x).  One
+more slow CM trial on every compressible binary for a 1.3% win on one
+file is not worth it.
