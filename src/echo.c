@@ -608,6 +608,7 @@ int echo_predictor_set_profile(EchoPredictor *p, unsigned profile) {
     uint32_t mask;
     p->bin_mode = 0;
     p->nci_mode = 0;
+    p->nci_sg = 0;
     /* Long-range knobs: shipped constants unless the profile says
      * otherwise.  Both endpoints negotiate the profile before coding, so
      * the choice is deterministic without any wire field. */
@@ -639,11 +640,16 @@ int echo_predictor_set_profile(EchoPredictor *p, unsigned profile) {
         etable_resize(&p->et[M_RUN], 10);
         break;
     case ECHO_PROFILE_NCI:
+    case ECHO_PROFILE_NCI_SG:
         /* Fixed-column record data (Silesia nci): MAX model set with the
          * column/record contexts of push_byte, the long-range match knobs
-         * (cross-record repeats) and wider entry tables.  Opt-in only. */
+         * (cross-record repeats) and wider entry tables.  Opt-in only.
+         * The size-gated variant leaves the entry-table scale to
+         * echo_predictor_scale_tables: it runs at pos 0 on both encode and
+         * decode and derives the scale from the declared original size. */
         mask = ECHO_DROP;
         p->nci_mode = 1;
+        if (profile == ECHO_PROFILE_NCI_SG) p->nci_sg = 1;
         p->match_target_bits = ECHO_LONG_MATCH_BITS;
         p->match_gate = ECHO_LONG_MATCH_GATE;
         p->match_vmax = ECHO_LONG_MATCH_VMAX;
@@ -653,13 +659,15 @@ int echo_predictor_set_profile(EchoPredictor *p, unsigned profile) {
             etable_resize(&p->et[M_SPARSE], 18);
             etable_resize(&p->et[M_WORD], 18);
             etable_resize(&p->et[M_RUN], 12);
-            /* Same geometry the size-gated policy would give at
-             * ECHO_NCI_SCALE extra bits (the profile owns the memory). */
-            for (int k = 0; k < ECHO_NENTRY; k++) {
-                if (k == M_RUN) continue;
-                int bits = entry_bits[k] + ECHO_NCI_SCALE;
-                if (bits > ECHO_SCALE_MAXBITS) bits = ECHO_SCALE_MAXBITS;
-                etable_resize(&p->et[k], bits);
+            if (!p->nci_sg) {
+                /* Same geometry the size-gated policy would give at
+                 * ECHO_NCI_SCALE extra bits (the profile owns the memory). */
+                for (int k = 0; k < ECHO_NENTRY; k++) {
+                    if (k == M_RUN) continue;
+                    int bits = entry_bits[k] + ECHO_NCI_SCALE;
+                    if (bits > ECHO_SCALE_MAXBITS) bits = ECHO_SCALE_MAXBITS;
+                    etable_resize(&p->et[k], bits);
+                }
             }
         }
         break;
@@ -705,17 +713,32 @@ static void etable_resize(EchoEntryTable *t, int bits) {
     etable_init(t, bits);
 }
 
+/* Size-gated NCI entry-table scale: extra bits by declared original size.
+ * Below the shipped scaling gate the trial keeps a small geometry (+1 bit
+ * is +0.098% on the 19-file core survey at 35 MB peak instead of 102 MB on
+ * a 400 KB file); at and above it the full ECHO_NCI_SCALE reproduces the
+ * `nci` profile exactly, so large record streams keep its ratio. */
+static int nci_sg_extra(size_t inlen) {
+    return inlen >= (size_t)ECHO_SCALE_MIN ? ECHO_NCI_SCALE : 1;
+}
+
 void echo_predictor_scale_tables(EchoPredictor *p, size_t inlen) {
     if (p->pos != 0) return;   /* tables are frozen once coding starts */
-    if (inlen < (size_t)ECHO_SCALE_MIN) return;   /* small: untouched */
-    int extra = ECHO_SCALE_EXTRA;
+    int extra, extra_hi;
+    if (p->nci_sg) {
+        extra = extra_hi = nci_sg_extra(inlen);
+    } else {
+        if (inlen < (size_t)ECHO_SCALE_MIN) return;   /* small: untouched */
+        extra = ECHO_SCALE_EXTRA;
+        extra_hi = ECHO_SCALE_EXTRA_HI;
 #if ECHO_SCALE_MIN2 > 0
-    if (inlen >= (size_t)ECHO_SCALE_MIN2) extra = ECHO_SCALE_EXTRA2;
+        if (inlen >= (size_t)ECHO_SCALE_MIN2) extra = ECHO_SCALE_EXTRA2;
 #endif
+    }
     for (int k = 0; k < ECHO_NENTRY; k++) {
         if (k == M_RUN) continue;
         int base = entry_bits[k];
-        int add = (base < ECHO_HIBITS) ? ECHO_SCALE_EXTRA_HI : extra;
+        int add = (base < ECHO_HIBITS) ? extra_hi : extra;
         if (add <= 0) continue;
         int bits = base + add;
         if (bits > ECHO_SCALE_MAXBITS) bits = ECHO_SCALE_MAXBITS;
@@ -792,6 +815,7 @@ void echo_predictor_init(EchoPredictor *p) {
     p->run_zero = 0;
     p->bin_mode = 0;
     p->nci_mode = 0;
+    p->nci_sg = 0;
     p->nci_col = 0; p->nci_prev_len = 0; p->nci_prev2_len = 0;
     memset(p->nci_cur, 0, sizeof(p->nci_cur));
     memset(p->nci_prev, 0, sizeof(p->nci_prev));
@@ -896,6 +920,7 @@ void echo_predictor_reset(EchoPredictor *p) {
     p->run_zero = 0;
     p->bin_mode = 0;
     p->nci_mode = 0;
+    p->nci_sg = 0;
     p->nci_col = 0; p->nci_prev_len = 0; p->nci_prev2_len = 0;
     memset(p->nci_cur, 0, sizeof(p->nci_cur));
     memset(p->nci_prev, 0, sizeof(p->nci_prev));

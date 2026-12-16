@@ -198,6 +198,12 @@
  * and a lower rescale threshold.  Lanes 1 keeps the shipped PPM memory
  * footprint, lanes 2 selects a 2^21-entry table and 16 MB pool. */
 #define ECHO_PROFILE_PPMV2 32u
+/* Size-gated NCI (opt-in, wire id 33, compact header only): the NCI
+ * contexts with the entry-table scale derived from the declared original
+ * size instead of the fixed +ECHO_NCI_SCALE, so small inputs do not pay
+ * the NCI memory.  The frame header carries the original size, so the
+ * encoder and the decoder derive the same table geometry. */
+#define ECHO_PROFILE_NCI_SG 33u
 /* nci-profile table growth: the column/record-grammar contexts are opt-in,
  * so the profile pays for ECHO_NCI_SCALE extra entry-table bits on top of
  * the shipped size-gated geometry (see echo_predictor_set_profile). */
@@ -228,6 +234,7 @@
  *  24 zf4     25 bin     26 stride  27 bcj    28 zfca    29 ppm
  *  30 long    31 nci (opt-in fixed-column record profile)
  *  32 ppmv2 (PPM with update exclusion; compact header only)
+ *  33 nci_sg (NCI with size-gated tables; compact header only)
  * The 5-bit 8-byte header is full; profiles 32+ always use the compact
  * container.  Keep this table current. */
 
@@ -385,6 +392,7 @@ typedef struct {
      * the next byte; nci_cur/nci_prev/nci_prev2 hold the current and the
      * two previous lines (nci_prev_len / nci_prev2_len bytes valid). */
     uint8_t nci_mode;
+    uint8_t nci_sg;      /* NCI profile whose table scale is size-gated */
     uint32_t nci_col, nci_prev_len, nci_prev2_len;
     uint8_t nci_cur[512], nci_prev[512], nci_prev2[512];
 

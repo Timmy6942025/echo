@@ -520,3 +520,11 @@ host.  Latency is not a path to 10x.
 byte-identical sizes.  The 221,026,428 auto figure recorded for 1 GB in
 PERFORMANCE.md predates the PPM v2 integration and must not be cited;
 a fresh 1 GB auto run is measuring the true number.
+
+## 2026-12-15: size-gated NCI geometry (SHIPPED)
+
+sub_nci2 lab.  Scale sweep on the 19-file survey (small band):
++0 1,516,093 / 28,916 KiB, +1 1,515,478 / 35,044, +2 1,514,958 / 44,792,
++4 1,513,987 / 102,392.  +1 is the knee; large files stay at +4
+(unchanged).  Verified in the repo: text.txt RSS 34,728 KiB, Silesia nci
+1,614,070.  SPEC 47.

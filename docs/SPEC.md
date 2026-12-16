@@ -7012,3 +7012,17 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    only 1.2-1.5x worse than solo - the stall is the memory system, not
    the pool.  make test (incl. pturbo_test 1/2/4/8 threads and 200
    corrupt containers) and Tear pass.
+
+47. NCI trial uses a size-gated geometry (profile 33, `nci_sg`;
+   2026-12-15).  Follow-up to item 44: the NCI trial paid its fixed
+   +ECHO_NCI_SCALE (4) entry-table bits even on a 400 KB file (~100 MB
+   RSS).  Profile 33 keeps NCI's contexts but derives the extra bits from
+   the declared original size in echo_predictor_scale_tables (called at
+   pos 0 on encode and decode): +1 below ECHO_SCALE_MIN (4 MiB), +4 at or
+   above (reproducing `nci` exactly).  Evidence for the schedule: the
+   19-file survey aggregate is 1,515,478 vs 1,513,987 (+1,491, +0.098%)
+   at 35,044 KiB peak on 400 KB text.txt instead of 102,392 (-66%);
+   scale 2 buys only 520 B for +10 MB.  Large files are unchanged:
+   Silesia nci 1,614,070 and samba 3,720,755, byte-identical to the old
+   auto.  The existing `nci` profile is untouched (byte-identical
+   verified).  make test and Tear pass.

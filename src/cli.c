@@ -1356,6 +1356,7 @@ int main(int argc, char **argv) {
             else if (strcmp(argv[4], "text") == 0) profile = ECHO_PROFILE_TEXT;
             else if (strcmp(argv[4], "long") == 0) profile = ECHO_PROFILE_LONG;
             else if (strcmp(argv[4], "nci") == 0) profile = ECHO_PROFILE_NCI;
+            else if (strcmp(argv[4], "ncisg") == 0) profile = ECHO_PROFILE_NCI_SG;
             else if (strcmp(argv[4], "small") == 0) profile = ECHO_PROFILE_SMALL;
             else if (strcmp(argv[4], "adlz") == 0) profile = ECHO_PROFILE_ADLZ;
             else if (strcmp(argv[4], "fastx") == 0) profile = 14u;
@@ -2193,13 +2194,13 @@ int main(int argc, char **argv) {
                     }
                     EchoPredictor np;
                     echo_predictor_init(&np);
-                    echo_predictor_set_profile(&np, ECHO_PROFILE_NCI);
+                    echo_predictor_set_profile(&np, ECHO_PROFILE_NCI_SG);
                     size_t ncl = 0;
                     uint8_t *ncc = echo_encode_limit(in, inlen, &ncl, &np, enc_len);
                     echo_predictor_free(&np);
                     if (ncc && ncl < enc_len) {
                         free(enc); enc = ncc; enc_len = ncl;
-                        profile = ECHO_PROFILE_NCI; lanes = 1;
+                        profile = ECHO_PROFILE_NCI_SG; lanes = 1;
                     } else free(ncc);
                 }
                 /* Cross-family text trial: the text CM is a different
@@ -2277,6 +2278,7 @@ int main(int argc, char **argv) {
              profile == ECHO_PROFILE_LITE || profile == ECHO_PROFILE_TEXT ||
              profile == ECHO_PROFILE_SMALL || profile == ECHO_PROFILE_LONG ||
              profile == ECHO_PROFILE_NCI ||
+             profile == ECHO_PROFILE_NCI_SG ||
              profile == ECHO_PROFILE_BIN) && inlen < enc_len) {
             free(enc);
             enc = malloc(inlen ? inlen : 1);
