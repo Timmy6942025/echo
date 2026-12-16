@@ -528,3 +528,13 @@ sub_nci2 lab.  Scale sweep on the 19-file survey (small band):
 +4 1,513,987 / 102,392.  +1 is the knee; large files stay at +4
 (unchanged).  Verified in the repo: text.txt RSS 34,728 KiB, Silesia nci
 1,614,070.  SPEC 47.
+
+## 2026-12-15: full Silesia re-measure after the auto improvements
+
+echo auto vs zstd -22, exact bytes, all 12 files won (previously 9/12):
+dickens 2,365,327/2,849,945; mozilla 14,690,734/15,071,672; mr
+2,386,073/3,106,737; nci 1,614,070/1,664,988; ooffice
+2,356,012/2,595,377; osdb 2,482,523/3,100,177; reymont
+1,151,141/1,348,462; samba 3,720,755/3,894,675; sao 4,723,377/5,000,576;
+webster 6,938,834/8,679,705; xml 444,659/453,209; x-ray
+3,684,408/5,129,827.  Totals 46,557,913 vs 52,895,350 = -12.0%.
