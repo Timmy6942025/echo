@@ -151,6 +151,10 @@ Tenth hunt (2026-12-15): executables, after auto began filtering
       per-message decodability - framing plus the reset of cross-message
       context - not a 21% tax (an earlier comparison mistakenly set the
       session against single-stream ppm).
+      Fourteenth hunt (2026-12-15): structured binary classes vs
+      zstd -22: Silesia osdb (database, 10 MB) auto 2,482,523 vs
+      3,100,177 = 1.25x; Silesia xml (5.3 MB) 444,659 vs 453,209 = 1.02x.
+      The 1-2x band again.
       
 ## Measured, not adopted (recorded, not completion)
 
