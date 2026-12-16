@@ -486,3 +486,11 @@ zstd in the same bench: encode 87.2 -> 147.7 -> 181.7, decode 327.5 ->
 near-linearly but decode does not: fixing the decode path is the
 strongest 10x-over-zstd candidate (zstd decode cannot use cores at all),
 queued for a profiling subagent.
+
+## 2026-12-15: Silesia big-file routing scan (no change)
+
+auto vs nci vs long, exact bytes: mr 2,386,073 / 2,405,173 / 2,349,161
+(long wins, 1.55%); mozilla 14,690,734 / 15,302,474 / 15,414,379 (auto
+wins); webster 6,938,834 / 8,455,691 / 6,983,580 (auto wins).  Only mr
+leaves anything to `long`, and long is an expensive trial (CM+PPM race),
+so it is not worth adding to every auto run for one rare 1.5%.
