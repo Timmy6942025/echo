@@ -504,3 +504,12 @@ bandwidth ceiling of this box caps decode regardless (no-pool pthread
 decode scales identically 1.4-1.5x; memcpy probe saturates at 4
 threads).  Encode reaches 3.3x because it runs far below the ceiling.
 Wire format unchanged, all tests pass.  SPEC 46.
+
+## 2026-12-15: tiny-message latency is capped ~2.1x (not a 10x dimension)
+
+64-byte message, 200 runs each (ms per enc): raw 2.32 (process
+startup floor), auto 2.37, fast 4.29, small 4.66, zstd -1 4.54.  The
+scorecard's 1000 enc+dec round trips give echo 5,293 ms vs zstd
+9,488 ms (1.8x).  Even an instantaneous echo codec could not beat
+~9.5/4.6 = 2.1x because two execs per round trip dominate on this
+host.  Latency is not a path to 10x.
