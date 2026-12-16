@@ -475,3 +475,14 @@ find it; the text CM simply models its binary structure better.  Gate
 on compressibility (best < inlen/20) plus a bounded trial instead:
 kennedy 27,504, sao and libcrypto.a unchanged, random unchanged.
 SPEC 45.
+
+## 2026-12-15: parallel decode scaling stalls at 1.5x (open lead)
+
+bench/bench_parallel.c, 16 MB enwik8 slice, pturbo: encode 177.2 ->
+350.3 (2 thr, 1.98x) -> 586.1 MB/s (4 thr, 3.3x); decode 760.8 ->
+1166.0 (1.53x) -> 1147.3 MB/s (1.51x) - 4 threads no better than 2.
+zstd in the same bench: encode 87.2 -> 147.7 -> 181.7, decode 327.5 ->
+330.8 -> 358.1 (single-threaded decoder by design).  Encode scales
+near-linearly but decode does not: fixing the decode path is the
+strongest 10x-over-zstd candidate (zstd decode cannot use cores at all),
+queued for a profiling subagent.
