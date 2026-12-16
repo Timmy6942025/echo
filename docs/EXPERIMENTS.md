@@ -589,3 +589,10 @@ coded payload is byte-identical across v2/v3/v4, so this is pure
 framing.  64 B-message sessions shrink 25.8% vs v2; the 1 KB session
 tax drops from +4.76% to +3.04% over the equivalent single stream.
 Remaining tax is the model restart + reset, not framing.  SPEC 48.
+
+## 2026-12-16: small-profile trial band (REJECTED)
+
+small vs auto on text slices: 8 KiB 2,816 vs 2,834 (-18 B, 0.6%),
+16 KiB 4,334 vs 4,318 (auto wins), 32 KiB 8,696 vs 8,387, 64 KiB
+14,092 vs 13,700.  Only the 8 KiB point helps, by 0.6%; not worth
+another auto trial.
