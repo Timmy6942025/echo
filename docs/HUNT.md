@@ -2,7 +2,7 @@
 
 Ratio is bounded (see the entropy note at the end); other dimensions are
 measured per class.  Best honest factors: 3.3x (parallel encode on 4
-cores), 2.9x (session at 64 B messages vs dictionary zstd, fair), 2.0x
+cores), 3.5x (session at 64 B messages vs dictionary zstd, fair; 7.6x vs plain per-message zstd), 2.0x
 (JSON), 1.9x (SQL), 1.8x (machine text), 1.6x (64 MiB memory cap), 1.15x
 (enwik9 ratio).  13.7x appears only on degenerate zero data.
 
@@ -109,3 +109,8 @@ above entropy, which measured data does not contain; the honest
 hunt therefore continues on non-ratio dimensions (parallel
 throughput is the strongest).
 
+
+Nineteenth (2026-12-16): the ESP/2 v4 lean header (SPEC 48) shrinks the
+64 B JSON session from 19,932 to 16,432 B, so the fair factors rise to
+7.6x vs plain per-message zstd and 3.5x vs dictionary-assisted zstd -
+the best honest representative factor so far.

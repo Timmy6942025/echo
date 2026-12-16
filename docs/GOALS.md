@@ -76,7 +76,7 @@ nothing achievable is left.
       Achieved only when a >= 10x factor is measured on a workload that
       is not contrived. Best factors so far (2026-12-15): 3.3x (parallel
       encode on 4 cores; decode capped by this host's memory bandwidth),
-      2.9x (session at 64 B messages vs dictionary zstd, fair), 2.0x
+      3.5x (session at 64 B messages vs dictionary zstd, fair; 7.6x vs plain per-message zstd), 2.0x
       (JSON), 1.9x (SQL), 1.8x (machine text), 1.6x (64 MiB memory cap),
       1.15x (enwik9 ratio, 186.37 vs 213.72 MB zstd -22).  13.7x appears
       only on degenerate zero data.  The ratio half of the hunt is bounded
