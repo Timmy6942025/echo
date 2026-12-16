@@ -552,7 +552,7 @@ change).  Parallel 4 threads: encode 436.9 vs 154.9 MB/s, decode
 
 enwik9 auto: 186,371,543 B (ratio 0.186) in 6,673 s (0.15 MB/s) - exactly
 the ppmv2 size, confirming auto already picks the PPM v2 encoding at
-1 GB.  The 221,026,428 figure in SPEC/PERFORMANCE predates PPM v2 and
+1 GB.  Decode verified byte-identical (1,144.8 s, 0.87 MB/s).  The 221,026,428 figure in SPEC/PERFORMANCE predates PPM v2 and
 is superseded.
 
 ## 2026-12-15: PPM escape-APM blend sweep (not adopted)
