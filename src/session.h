@@ -27,6 +27,16 @@
 /* The profile lives in its own byte: bits 4-7 of byte 1 hold the        */
 /* version, so profile bits cannot be packed there.                      */
 /*                                                                     */
+/* Version 4 (lean header, opt-in `chdr4`): the 0xEC magic/version byte  */
+/* is replaced by a single marker carrying the flags:                    */
+/*   0xC0|flags  compact: profile MAX and 1 lane are implied             */
+/*   0xD0|flags  extended: one byte profile(5) | (lanes-1)(2) follows    */
+/* then varint seq | varint stream | varint plain_len | varint clen |    */
+/* payload | [crc32c(32)] | [digest(64)].  Old decoders reject the       */
+/* marker with ECHO_ERR_MAGIC; the v2/v3 forms still parse unchanged.    */
+/* Every v4 frame carries every field it needs, so a frame stays         */
+/* self-describing and independently decodable.                         */
+/*                                                                     */
 /* Optional XOR parity (FEC): when enabled on the encoder, every group   */
 /* of K data frames is followed by one parity frame (stream 0xFFFF,      */
 /* profile ECHO_SPROFILE_PARITY, plain_len == clen, stored raw):         */
@@ -42,6 +52,8 @@
 
 #define ECHO_SESSION_MAGIC   0xEC
 #define ECHO_SESSION_VERSION 2
+#define ECHO_SESSION_V4_MARK 0xC0   /* high nibble; low nibble = flags */
+#define ECHO_SESSION_V4_EXT  0xD0   /* high nibble; profile byte follows */
 
 #define ECHO_SFLAG_SYNC      0x01
 #define ECHO_SFLAG_CRC       0x02
@@ -157,12 +169,14 @@ void echo_session_enc_set_fec_compact(EchoSessionEncoder *s, int on);
  * Only meaningful with a CM base profile (MAX/FAST/LITE). */
 void echo_session_enc_set_perframe(EchoSessionEncoder *s, int on);
 
-/* Emit version-3 compact data-frame headers (varint seq/stream +
- * packed profile/lanes byte) instead of the fixed 10-byte header.
- * Opt-in: receivers need a decoder that understands version 3
- * (older decoders reject with ECHO_ERR_VERSION).  Parity frames
- * keep the version-2 fixed header. */
-void echo_session_enc_set_compact_hdr(EchoSessionEncoder *s, int on);
+/* Emit compact data-frame headers instead of the fixed 10-byte one.
+ * level 1 = version 3 (varint seq/stream + packed profile/lanes byte),
+ * level 2 = version 4 (single marker|flags byte, profile/lanes byte
+ * only when not the implied MAX/1-lane default, then varint
+ * seq/stream).  Opt-in: receivers need the matching decoder version
+ * (older decoders reject with ECHO_ERR_VERSION or ECHO_ERR_MAGIC).
+ * Parity frames keep the version-2 fixed header. */
+void echo_session_enc_set_compact_hdr(EchoSessionEncoder *s, int level);
 
 /* Emit a second, GF(256)-weighted parity frame (profile
  * ECHO_SPROFILE_PARITY4) before each compact P frame, enabling

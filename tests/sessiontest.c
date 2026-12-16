@@ -170,16 +170,20 @@ int main(void) {
         decode_order(name, (EchoProfile)w, msgs, frames, order, 0);
     }
 
-    /* 2. reversed chunks: exercise the reorder buffer */
-    {
+    /* 2. reversed chunks: exercise the reorder buffer, for every header
+     * version (v2/v3/v4); each buffered frame must stay self-describing. */
+    for (int chdr = 0; chdr < 3; chdr++) {
         EchoSessionEncoder e;
         echo_session_enc_init(&e, ECHO_PROFILE_ROBUST, ECHO_PROFILE_MAX, 0, 64);
+        e.chdr = (uint32_t)chdr;
         encode_all(&e, ECHO_PROFILE_ROBUST, msgs, frames);
         echo_session_enc_free(&e);
         int k = 0;
         for (int base = 0; base < NMSG; base += 8)
             for (int j = 7; j >= 0 && base + j < NMSG; j--) order[k++] = base + j;
-        decode_order("reversed chunks", ECHO_PROFILE_ROBUST, msgs, frames, order, 0);
+        char name[64];
+        snprintf(name, sizeof(name), "reversed chunks chdr=%d", chdr);
+        decode_order(name, ECHO_PROFILE_ROBUST, msgs, frames, order, 0);
     }
 
     /* 3. stream ids are carried correctly */
@@ -805,7 +809,7 @@ int main(void) {
     {
         static const unsigned optin[] = { ECHO_PROFILE_BIN, ECHO_PROFILE_LONG, ECHO_PROFILE_NCI };
         for (int o = 0; o < 3; o++) {
-          for (int chdr = 0; chdr < 2; chdr++) {
+          for (int chdr = 0; chdr < 3; chdr++) {
             EchoSessionEncoder e;
             echo_session_enc_init(&e, ECHO_PROFILE_COMPACT, optin[o], 0, 0);
             e.chdr = (uint32_t)chdr;
@@ -831,7 +835,7 @@ int main(void) {
             echo_buf_free(&dec); echo_session_dec_free(&d); echo_buf_free(&out);
           }
         }
-        printf("opt-in profiles (bin, long, nci) in ESP/2 session, v2+v3: exact\n");
+        printf("opt-in profiles (bin, long, nci) in ESP/2 session, v2+v3+v4: exact\n");
     }
 
     /* 9. reset must equal a fresh init (geometry contract): a profile that
@@ -850,6 +854,85 @@ int main(void) {
         echo_predictor_free(&a);
         echo_predictor_free(&b);
         printf("reset geometry: fresh-init contract holds\n");
+    }
+
+    /* 10. header versions mix freely in one session: a frame never
+     * depends on the header form of its neighbours (v2/v3/v4 alternate,
+     * with SYNC, DIGEST and a non-MAX profile in play). */
+    {
+        EchoSessionEncoder e;
+        echo_session_enc_init(&e, ECHO_PROFILE_ROBUST, ECHO_PROFILE_FAST, 7, 3);
+        EchoBuf out; echo_buf_init(&out);
+        static uint8_t m[NMSG][MSGLEN];
+        make_messages(m);
+        for (int i = 0; i < 60; i++) {
+            e.chdr = (uint32_t)(i % 3);
+            CHECK(echo_session_send(&e, (uint16_t)(i % 5), m[i], MSGLEN, &out)
+                  == ECHO_OK, "mixed-header send");
+        }
+        echo_session_enc_free(&e);
+        size_t off = 0; int ok = 1, nv4 = 0, nframes = 0;
+        while (off < out.len) {
+            size_t fl = 0;
+            if (echo_session_frame_length(out.data + off, out.len - off, &fl) != ECHO_OK || !fl) { ok = 0; break; }
+            nv4 += (out.data[off] & 0xF0) == 0xC0 || (out.data[off] & 0xF0) == 0xD0;
+            nframes++;
+            off += fl;
+        }
+        CHECK(ok && nframes == 60, "mixed-header frame count");
+        CHECK(nv4 == 20, "v4 frames present in the mix");
+        EchoSessionDecoder d; echo_session_dec_init(&d, ECHO_PROFILE_ROBUST);
+        EchoBuf dec; echo_buf_init(&dec);
+        off = 0;
+        while (off < out.len) {
+            size_t fl = 0;
+            if (echo_session_frame_length(out.data + off, out.len - off, &fl) != ECHO_OK || !fl) { ok = 0; break; }
+            if (echo_session_recv(&d, out.data + off, fl, &dec, NULL) != ECHO_OK) { ok = 0; break; }
+            off += fl;
+        }
+        EchoStatus fs;
+        while ((fs = echo_session_flush(&d, &dec, NULL)) == ECHO_OK) { }
+        CHECK(ok && dec.len == 60 * MSGLEN && memcmp(dec.data, m, dec.len) == 0,
+              "mixed-header payload exact");
+        echo_buf_free(&dec); echo_session_dec_free(&d); echo_buf_free(&out);
+        printf("mixed v2/v3/v4 headers: %d v4 frames, exact\n", nv4);
+    }
+
+    /* 11. FEC repair of a v4 data frame: parity stays v2, the repaired
+     * wire frame is re-parsed as v4 and must decode exactly. */
+    {
+        EchoSessionEncoder e;
+        echo_session_enc_init(&e, ECHO_PROFILE_COMPACT, ECHO_PROFILE_MAX, 0, 0);
+        echo_session_enc_set_fec(&e, 4);
+        echo_session_enc_set_compact_hdr(&e, 2);
+        EchoBuf out; echo_buf_init(&out);
+        static uint8_t m[12][MSGLEN];
+        make_messages(m);
+        for (int i = 0; i < 12; i++)
+            CHECK(echo_session_send(&e, (uint16_t)(i % 3), m[i], MSGLEN, &out) == ECHO_OK,
+                  "v4 fec send");
+        CHECK(echo_session_enc_flush_parity(&e, &out) == ECHO_OK, "v4 fec flush");
+        echo_session_enc_free(&e);
+        EchoSessionDecoder d; echo_session_dec_init(&d, ECHO_PROFILE_COMPACT);
+        EchoBuf dec; echo_buf_init(&dec);
+        size_t off = 0; int idx = 0;
+        while (off < out.len) {
+            size_t fl = 0;
+            CHECK(echo_session_frame_length(out.data + off, out.len - off, &fl) == ECHO_OK && fl,
+                  "v4 fec frame length");
+            if (idx != 2) {   /* lose the third data frame of the first group */
+                EchoStatus st = echo_session_recv(&d, out.data + off, fl, &dec, NULL);
+                CHECK(st == ECHO_OK || st == ECHO_ERR_WAIT, "v4 fec recv");
+                EchoStatus fs;
+                while ((fs = echo_session_flush(&d, &dec, NULL)) == ECHO_OK) { }
+                CHECK(fs == ECHO_ERR_WAIT, "v4 fec flush");
+            }
+            off += fl; idx++;
+        }
+        CHECK(dec.len == 12 * MSGLEN && memcmp(dec.data, m, dec.len) == 0,
+              "v4 fec repair exact");
+        echo_buf_free(&dec); echo_session_dec_free(&d); echo_buf_free(&out);
+        printf("FEC repair of a v4 frame: exact\n");
     }
 
     printf(fails ? "%d FAILURE(S)\n" : "session tests passed\n", fails);

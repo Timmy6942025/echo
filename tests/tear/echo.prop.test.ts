@@ -42,13 +42,14 @@ propTest(
     gen.array(gen.int({ min: 0, max: 255 }), { maxLength: 400 }),
     gen.constantFrom(16, 64, 512),
     gen.constantFrom(0, 1, 50),
-    gen.constantFrom("none", "fec", "fecm", "fecq", "fecma", "chdr"),
+    gen.constantFrom("none", "fec", "fecm", "fecq", "fecma", "chdr", "chdr4"),
     (bytes, msg, sync, fecMode, cx) => {
       cx.collect(`len=${bytes.length}`);
       cx.collect(fecMode);
       const fecArgs: string[] =
         fecMode === "none" ? [] :
         fecMode === "chdr" ? ["chdr"] :
+        fecMode === "chdr4" ? ["chdr4"] :
         fecMode === "fecma" ? ["fecma", "20"] :
         [fecMode, "8"];
       const args = ["senc2", String(msg), "fast", "sync", String(sync), ...fecArgs];

@@ -2585,6 +2585,8 @@ int main(int argc, char **argv) {
                 fecma = 1, fecma_pm = (uint32_t)strtoul(argv[++i], NULL, 10);
             else if (strcmp(argv[i], "chdr") == 0)
                 chdr = 1;
+            else if (strcmp(argv[i], "chdr4") == 0)
+                chdr = 2;
         }
         /* Adaptive FEC: expected loss (permille) -> (mode, group).
          * Base mapping from the sync-50 seg-eff sweep (seeds 1-25):

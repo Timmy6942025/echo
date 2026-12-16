@@ -7026,3 +7026,16 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    Silesia nci 1,614,070 and samba 3,720,755, byte-identical to the old
    auto.  The existing `nci` profile is untouched (byte-identical
    verified).  make test and Tear pass.
+
+48. ESP/2 version-4 lean data-frame header (opt-in `chdr4`; 2026-12-16).
+   One marker byte (0xC0|flags compact, 0xD0|flags extended) replaces the
+   0xEC magic + version/flags; the profile/lanes byte is emitted only
+   when not the implied MAX/1-lane default.  Then varint seq | stream |
+   plain_len | clen.  Measured header bytes per message: 64 B 8.75
+   (v3) -> 6.75, 1 KB 9.97 -> 7.97, 10 KB 9.69 -> 7.69.  Session sizes
+   (4 MiB inputs): 64 B messages 1,335,255 (v2) / 1,122,135 (v3) /
+   991,063 (v4); 10 MiB of 1 KB messages +4.76% over single stream (v2)
+   -> +3.04% (v4).  v2/v3 parsing is untouched (old decoders reject v4
+   with ECHO_ERR_MAGIC and still decode v3 byte-exactly); parity frames
+   stay v2; every v4 frame stays self-describing and independently
+   decodable.  make test and Tear pass.

@@ -44,7 +44,7 @@ every experiment is in [docs/SPEC.md](docs/SPEC.md).
 | workload | Echo | zstd | |
 |---|---|---|---|
 | enwik8 (100 MB), `auto` | **22,670,476 B** | 25,272,471 B (-22) | 10.3% smaller |
-| enwik8 8 MB, `auto` | **2,115,606 B** | 2,365,824 B (-22) | 10.6% smaller |
+| enwik8 8 MB, `auto` | **2,082,697 B** | 2,365,824 B (-22) | 12.0% smaller |
 | enwik8 8 MB, `elzai` | **2,363,346 B @ 24 MB/s** | 2,365,824 B (-19) @ 85 MB/s | zstd-class size, ~20x faster than PPM |
 | enwik9 (1 GB), `long` | **202,611,221 B** | 213,721,214 B (-22) | 5.2% smaller |
 | enwik9 (1 GB), `ppmv2` | **186,371,543 B** | 213,721,214 B (-22) | 12.8% smaller |

@@ -105,37 +105,47 @@ typedef struct {
     size_t payload_off;
 } SessionHeader;
 
+static int session_profile_valid(unsigned p) {
+    return p <= ECHO_PROFILE_LZ || p == ECHO_PROFILE_ZFAST ||
+           p == ECHO_PROFILE_BIN || p == ECHO_PROFILE_LONG ||
+           p == ECHO_PROFILE_NCI || p == ECHO_SPROFILE_PARITY ||
+           p == ECHO_SPROFILE_PARITY3 || p == ECHO_SPROFILE_PARITY4;
+}
+
 static EchoStatus parse_header(const uint8_t *buf, size_t len,
                                SessionHeader *h) {
-    if (len < 2) return ECHO_ERR_TRUNCATED;
-    if (buf[0] != ECHO_SESSION_MAGIC) return ECHO_ERR_MAGIC;
-    unsigned ver = buf[1] >> 4;
-    if (ver != ECHO_SESSION_VERSION && ver != 3) return ECHO_ERR_VERSION;
+    if (len < 1) return ECHO_ERR_TRUNCATED;
+    unsigned ver;
+    size_t pos = 0, used = 0;
+    if (buf[0] == ECHO_SESSION_MAGIC) {
+        if (len < 2) return ECHO_ERR_TRUNCATED;
+        ver = buf[1] >> 4;
+        if (ver != ECHO_SESSION_VERSION && ver != 3) return ECHO_ERR_VERSION;
+        h->flags = buf[1] & 0x0F;
+        pos = 2;
+    } else if ((buf[0] & 0xF0) == ECHO_SESSION_V4_MARK ||
+               (buf[0] & 0xF0) == ECHO_SESSION_V4_EXT) {
+        /* Version 4: the marker byte itself carries the flags. */
+        ver = 4;
+        h->flags = buf[0] & 0x0F;
+        pos = 1;
+    } else {
+        return ECHO_ERR_MAGIC;
+    }
 
-    h->flags = buf[1] & 0x0F;
-    size_t pos, used = 0;
     if (ver == ECHO_SESSION_VERSION) {
         if (len < ECHO_SLanes_OFF + 1) return ECHO_ERR_TRUNCATED;
         h->seq = get_u32be(buf + 2);
         h->stream = get_u16be(buf + 6);
         h->profile = buf[ECHO_SPROFILE_OFF];
-        if (h->profile > ECHO_PROFILE_LZ &&
-            h->profile != ECHO_PROFILE_ZFAST &&
-            h->profile != ECHO_PROFILE_BIN &&
-            h->profile != ECHO_PROFILE_LONG &&
-            h->profile != ECHO_PROFILE_NCI &&
-            h->profile != ECHO_SPROFILE_PARITY &&
-            h->profile != ECHO_SPROFILE_PARITY3 &&
-            h->profile != ECHO_SPROFILE_PARITY4)
-            return ECHO_ERR_PROFILE;
+        if (!session_profile_valid(h->profile)) return ECHO_ERR_PROFILE;
         h->lanes = (unsigned)(buf[ECHO_SLanes_OFF] & 3) + 1;
         pos = ECHO_SLanes_OFF + 1;
-    } else {
+    } else if (ver == 3) {
         /* version 3 (compact header): varint seq | varint stream |
          * 1 byte: profile(5 bits) | (lanes-1)<<5.  Data frames only;
          * parity frames remain version 2. */
         uint64_t sv, tv;
-        pos = 2;
         if (get_varint(buf + pos, len - pos, &sv, &used)) return ECHO_ERR_TRUNCATED;
         pos += used;
         if (get_varint(buf + pos, len - pos, &tv, &used)) return ECHO_ERR_TRUNCATED;
@@ -146,11 +156,29 @@ static EchoStatus parse_header(const uint8_t *buf, size_t len,
         h->stream = (uint16_t)tv;
         uint8_t pb2 = buf[pos++];
         h->profile = pb2 & 31u;
-        if (h->profile > ECHO_PROFILE_LZ && h->profile != ECHO_PROFILE_ZFAST &&
-            h->profile != ECHO_PROFILE_BIN && h->profile != ECHO_PROFILE_LONG &&
-            h->profile != ECHO_PROFILE_NCI)
-            return ECHO_ERR_PROFILE;
+        if (!session_profile_valid(h->profile)) return ECHO_ERR_PROFILE;
         h->lanes = (unsigned)((pb2 >> 5) & 3u) + 1;
+    } else {
+        /* version 4 (lean header): [marker|flags] [profile|lanes]
+         * varint seq | varint stream | varint plain_len | varint clen */
+        uint64_t sv, tv;
+        if ((buf[0] & 0xF0) == ECHO_SESSION_V4_EXT) {
+            if (len < pos + 1) return ECHO_ERR_TRUNCATED;
+            uint8_t pb = buf[pos++];
+            h->profile = pb & 31u;
+            h->lanes = (unsigned)((pb >> 5) & 3u) + 1;
+            if (!session_profile_valid(h->profile)) return ECHO_ERR_PROFILE;
+        } else {
+            h->profile = ECHO_PROFILE_MAX;
+            h->lanes = 1;
+        }
+        if (get_varint(buf + pos, len - pos, &sv, &used)) return ECHO_ERR_TRUNCATED;
+        pos += used;
+        if (get_varint(buf + pos, len - pos, &tv, &used)) return ECHO_ERR_TRUNCATED;
+        pos += used;
+        if (sv > 0xFFFFFFFFu || tv > 0xFFFFu) return ECHO_ERR_RANGE;
+        h->seq = (uint32_t)sv;
+        h->stream = (uint16_t)tv;
     }
     if (get_varint(buf + pos, len - pos, &h->plain_len, &used)) return ECHO_ERR_TRUNCATED;
     pos += used;
@@ -280,8 +308,11 @@ void echo_session_enc_set_fec_compact(EchoSessionEncoder *s, int on) {
     s->fec_compact = on ? 1 : 0;
 }
 
-void echo_session_enc_set_compact_hdr(EchoSessionEncoder *s, int on) {
-    s->chdr = on ? 1 : 0;
+void echo_session_enc_set_compact_hdr(EchoSessionEncoder *s, int level) {
+    /* 0 = v2 fixed header, 1 = v3 compact, 2 = v4 lean (marker + flags). */
+    if (level < 0) level = 0;
+    if (level > 2) level = 2;
+    s->chdr = (uint32_t)level;
 }
 
 /* Compact-metadata variant: u32 group_start | u8 count | u32 maxlen |
@@ -495,7 +526,20 @@ EchoStatus echo_session_send(EchoSessionEncoder *s, uint16_t stream,
     int digest = s->digest_interval && (s->frames % s->digest_interval == 0);
     if (digest) flags |= ECHO_SFLAG_DIGEST;
 
-    if (s->chdr && frame_profile <= 31) {
+    if (s->chdr >= 2 && frame_profile <= 31) {
+        /* v4 lean header: one marker byte carries the flags; the
+         * profile/lanes byte is only present when they differ from the
+         * implied default (MAX, one lane). */
+        int ext = !(frame_profile == ECHO_PROFILE_MAX && lanes == 1);
+        uint8_t b0 = (uint8_t)((ext ? ECHO_SESSION_V4_EXT : ECHO_SESSION_V4_MARK) | flags);
+        echo_buf_append(out, &b0, 1);
+        if (ext) {
+            uint8_t pb = (uint8_t)(((lanes - 1) << 5) | (frame_profile & 31u));
+            echo_buf_append(out, &pb, 1);
+        }
+        put_varint(out, s->seq);
+        put_varint(out, stream);
+    } else if (s->chdr && frame_profile <= 31) {
         uint8_t hdr2[2];
         hdr2[0] = ECHO_SESSION_MAGIC;
         hdr2[1] = (uint8_t)((3 << 4) | flags);

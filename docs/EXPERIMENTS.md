@@ -580,3 +580,12 @@ slice -1.41% (total -1.37%).  Decode: +15% on text.txt, +9.8% on the
 slice - over the 10% gate; cheaper variants (10-bit hash, high bits only)
 lose 0.2-0.4 points of the gain.  NOT ADOPTED as-is; would need profile
 34 and ~80-150 lines of plumbing if the speed cost were ever accepted.
+
+## 2026-12-16: ESP/2 v4 lean header (SHIPPED)
+
+sub_sesshdr lab.  Per-message header was 8.75-9.97 B in v3; v4 removes
+1-2 B (marker carries flags, profile/lanes implied when MAX/1).  The
+coded payload is byte-identical across v2/v3/v4, so this is pure
+framing.  64 B-message sessions shrink 25.8% vs v2; the 1 KB session
+tax drops from +4.76% to +3.04% over the equivalent single stream.
+Remaining tax is the model restart + reset, not framing.  SPEC 48.
