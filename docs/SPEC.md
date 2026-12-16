@@ -6994,3 +6994,21 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    sao 4,723,377 and libcrypto.a 2,677,973 unchanged; random.bin
    unchanged at 200,004.  Time on the gated files: kennedy 8.5 s,
    sao 31 s, libcrypto.a 33 s.  make test and Tear pass.
+
+46. pturbo fair-share block scheduling (2026-12-15).  The caller ran one
+   block then waited while a worker drained the tail, so wall time was
+   set by the unluckiest thread.  Each participant (caller + requested
+   workers) now runs at most ceil(nb/P) blocks; the caller still starts
+   one block immediately, and the unbounded rescue path for fork
+   children / stuck helpers is unchanged.  Wire format unchanged
+   (25/25 encode configs byte-identical old vs new, 5 corpora x 5
+   thread counts).  Measured where scheduling binds (8 blocks, 2
+   participants, 5/5 paired rounds): 699/724/693/775/729 ->
+   914/928/877/909/870 MB/s, median +26%.  At 4 threads on the Pi the
+   ~0.9 GB/s memory-bandwidth ceiling hides it: a no-pool pthread decode
+   of independent blocks scales identically (598 -> 849 -> 891 MB/s at
+   1/2/4 threads), a 4-thread memcpy saturates (2.8 GB/s single, 2.0
+   aggregate at 4), and per-block CPU time under 4-way concurrency is
+   only 1.2-1.5x worse than solo - the stall is the memory system, not
+   the pool.  make test (incl. pturbo_test 1/2/4/8 threads and 200
+   corrupt containers) and Tear pass.

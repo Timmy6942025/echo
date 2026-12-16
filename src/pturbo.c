@@ -65,18 +65,22 @@ static pthread_mutex_t g_call = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_work = PTHREAD_COND_INITIALIZER;
 static pthread_cond_t g_done = PTHREAD_COND_INITIALIZER;
 static PtJob *g_jobs;
-static size_t g_nb, g_next, g_done_n;
+static size_t g_nb, g_next, g_done_n, g_share;
 static int g_dec, g_need, g_active;
 static unsigned g_gen;
 static pthread_once_t g_once = PTHREAD_ONCE_INIT;
 static int g_nworkers;
 
-/* Claim and run blocks until the queue is empty; count completions. */
-static void pt_drain(void) {
+/* Claim and run blocks until the queue is empty or `quota` blocks ran
+ * (quota 0 = no limit); count completions.  Returns blocks run. */
+static size_t pt_drain(size_t quota) {
+    size_t ran = 0;
     for (;;) {
+        if (quota && ran >= quota) return ran;
         size_t i = __atomic_fetch_add(&g_next, 1, __ATOMIC_RELAXED);
-        if (i >= g_nb) return;
+        if (i >= g_nb) return ran;
         pt_run_one(&g_jobs[i], g_dec);
+        ran++;
         pthread_mutex_lock(&g_mu);
         g_done_n++;
         pthread_cond_signal(&g_done);
@@ -96,7 +100,7 @@ static void *pt_worker(void *arg) {
             pthread_cond_wait(&g_work, &g_mu);
         }
         pthread_mutex_unlock(&g_mu);
-        pt_drain();
+        pt_drain(g_share);
         pthread_mutex_lock(&g_mu);
         if (--g_active == 0) pthread_cond_signal(&g_done);
         pthread_mutex_unlock(&g_mu);
@@ -136,11 +140,21 @@ static void pt_run(PtJob *jobs, size_t nb, int nth, int dec) {
     g_dec = dec;
     g_need = nth - 1;
     if (g_need > g_nworkers) g_need = g_nworkers;
+    /* Fair share: each participant (caller + requested workers) runs at most
+     * ceil(nb/P) blocks.  Without it a thread that finishes early keeps
+     * claiming until the queue is empty, so the caller idles while one worker
+     * drains the tail (measured: 3 blocks on one worker vs 1 on the caller at
+     * 2 participants), and the wall time is set by the unluckiest thread. */
+    {
+        int np = 1 + g_need;
+        g_share = (nb + (size_t)np - 1) / (size_t)np;
+    }
     g_gen++;
     pthread_cond_broadcast(&g_work);
     pthread_mutex_unlock(&g_mu);
+    size_t ran = 0;
     if (g_nworkers == 0) {
-        pt_drain();   /* no helpers at all: the caller runs every block */
+        pt_drain(0);   /* no helpers at all: the caller runs every block */
     } else {
         /* Exactly one block, then wait.  Draining here lets the caller run the
          * whole input alone while freshly woken workers are still waiting for
@@ -152,15 +166,24 @@ static void pt_run(PtJob *jobs, size_t nb, int nth, int dec) {
             g_done_n++;
             pthread_cond_signal(&g_done);
             pthread_mutex_unlock(&g_mu);
+            ran = 1;
         }
     }
     for (;;) {
         pthread_mutex_lock(&g_mu);
         if (g_done_n >= g_nb && g_active == 0) { pthread_mutex_unlock(&g_mu); break; }
+        if (g_next < g_nb && ran < g_share) {
+            /* Blocks remain and this thread still owes its share: keep
+             * working instead of idling while a worker drains the tail. */
+            size_t q = g_share - ran;
+            pthread_mutex_unlock(&g_mu);
+            ran += pt_drain(q);
+            continue;
+        }
         if (g_active == 0 && g_next < g_nb) {
             /* No worker is running (fork child, or all helpers stuck): help. */
             pthread_mutex_unlock(&g_mu);
-            pt_drain();
+            pt_drain(0);
             continue;
         }
         pthread_cond_wait(&g_done, &g_mu);

@@ -67,8 +67,12 @@ nothing achievable is left.
           images, source trees with recurring structure);
       (b) ratio on structured machine data (numeric/telemetry, where
           Echo is already 2.06-4.6x vs zstd -19);
-      (c) parallel scaling on many-core hosts (already 3.3x on 4 cores;
-          the block container was designed to scale with cores).
+      (c) parallel scaling on many-core hosts (already 3.3x encode on 4
+          cores; the block container was designed to scale with cores).
+          Decode on this host is capped by memory bandwidth (~0.9 GB/s at
+          4 threads, measured 2026-12-15 with a no-pool pthread control),
+          not by the pool; fair-share scheduling shipped for the cases
+          where scheduling does bind (+26% median).
       Achieved only when a >= 10x factor is measured on a workload that
       is not contrived. Best factors so far: 3.3x (parallel decode),
       2.5x (large-input memory), 2.1-4.6x (numeric ratio), 1.13x

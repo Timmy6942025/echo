@@ -494,3 +494,13 @@ auto vs nci vs long, exact bytes: mr 2,386,073 / 2,405,173 / 2,349,161
 wins); webster 6,938,834 / 8,455,691 / 6,983,580 (auto wins).  Only mr
 leaves anything to `long`, and long is an expensive trial (CM+PPM race),
 so it is not worth adding to every auto run for one rare 1.5%.
+
+## 2026-12-15: pturbo fair-share scheduling (SHIPPED)
+
+sub_pardec lab.  Caller-idles-while-worker-drains defect fixed with a
+fair-share quota.  +26% median where scheduling binds (8 blocks / 2
+participants, 724 -> 909 MB/s); at 4 threads the 0.9 GB/s memory
+bandwidth ceiling of this box caps decode regardless (no-pool pthread
+decode scales identically 1.4-1.5x; memcpy probe saturates at 4
+threads).  Encode reaches 3.3x because it runs far below the ceiling.
+Wire format unchanged, all tests pass.  SPEC 46.
