@@ -160,6 +160,9 @@ Tenth hunt (2026-12-15): executables, after auto began filtering
       450,416 vs 862,500 = 1.91x; source.txt 53,796 vs 56,141 = 1.04x.
       JSON is the best non-session class measured (schema repetition),
       source code is at parity.
+      Sixteenth hunt (2026-12-15): SQL dump (3.4 MB of INSERT rows) auto
+      223,072 vs zstd -22 405,934 = 1.82x.  Structured records keep
+      landing at 1.8-2.0x.
       
 ## Measured, not adopted (recorded, not completion)
 
