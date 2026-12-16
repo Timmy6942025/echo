@@ -7,6 +7,46 @@ The heartbeat automation ("Echo goals until done") reads this file,
 works the first unchecked achievable goal, and deletes itself only when
 nothing achievable is left.
 
+## Current mission: architectural reinvention (2026-12-16)
+
+The A1-A6 programme below is historical.  The current mission is to build
+the best practical general-purpose compressor, replacing any part of the
+architecture that limits it.  `docs/ARCHITECTURE.md` holds the audit, the
+measured reference envelope, the candidate designs and the 90-day roadmap.
+A goal is ACHIEVED only when a shipped, regression-free change meets the
+stated gate; a lab prototype is evidence, not completion.
+
+- [ ] B1. Aurora: a Brotli-class LZ77 + context-modeled static
+      Huffman/rANS codec.  Gate: <= 2,400,000 B on the 8 MB enwik8 slice at
+      >= 100 MB/s single-thread decode, and <= zstd -19 on `text.txt` at
+      >= 150 MB/s, exact roundtrip.  Reference: Brotli q11 2,288,519 B at
+      81 MB/s; zstd -19 2,365,824 B at ~94 MB/s; Echo elza 2,363,346 B at
+      23.5 MB/s.
+- [ ] B2. Prism: reversible structured-data transforms (JSON/JSONL, CSV,
+      SQL, logs, telemetry).  Gate: >= 30% smaller than Echo `auto` on at
+      least two structured files, or >= 5x smaller than zstd -19 on one,
+      with exact roundtrip and a decode cost no worse than the backend.
+- [ ] B3. Crystal: semi-static / two-pass CM or PPM + rANS.  Gate:
+      <= 2,150,000 B on 8 MB enwik8 (within 3% of PPM) at >= 5 MB/s
+      single-thread decode, exact roundtrip.
+- [ ] B4. Helix: v5 block format with independently decodable sub-blocks
+      and a shared dictionary/model seed.  Gate: >= 4x decode scaling on
+      4 cores at <= 1% size loss vs the single-stream profile; old streams
+      still decode; streaming latency not worse.
+- [ ] B5. Envelope selector: an `auto`/level interface that beats zstd at
+      every speed/ratio budget point on the standard corpora, including
+      small inputs and streaming.  Gate: >= 90% of budget points won on
+      the 42-file portfolio, no correctness regressions.
+- [ ] B6. Neural mixer: a tiny quantized MLP or nonlinear SSE stage.
+      Gate: >= 3% ratio at <= 10% decode cost on text + enwik8; otherwise
+      record the negative result and close the direction.
+- [ ] B0. Research infrastructure: core-pinned reproducible benchmark
+      matrix, thermal logging, Tear PTB1 block-independence and structured
+      corruption properties, and an experiment ledger entry for every
+      prototype.  Gate: `make tear-test` extended without exceeding its
+      normal timeout, and every new codec has an automated roundtrip and
+      corruption case.
+
 ## Achieved
 
 - [x] A5. Thermal/frequency/throttle monitoring around benchmarks:

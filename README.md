@@ -119,6 +119,7 @@ ESP32-S3 port and measured MCU profiles.
 
 | file | contents |
 |---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | architecture audit, measured reference envelope, candidate designs and research gates |
 | [docs/OBJECTIVE.md](docs/OBJECTIVE.md) | the envelope goal and the rules for what counts as progress |
 | [docs/SPEC.md](docs/SPEC.md) | format design + every experiment, integrated or rejected |
 | [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | measured vs zstd tables, ratio/speed surface |
