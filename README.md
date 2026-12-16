@@ -78,6 +78,7 @@ The session layer is where the "predictor persists" design pays off:
 
 ```sh
 ./echo senc2 512 fast streams 4 digest 20 < IN > S
+./echo senc2 512 fast chdr4 < IN > S             # lean v4 header, -1..-2 B/message
 ./echo sdec2 < S > OUT
 ./echo senc2 512 fast sync 50 fecq 8 < IN > S   # repair 2 losses per group
 ./echo senc2 512 smart < IN > S                 # per-message codec choice
