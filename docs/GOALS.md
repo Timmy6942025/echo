@@ -74,9 +74,14 @@ nothing achievable is left.
           not by the pool; fair-share scheduling shipped for the cases
           where scheduling does bind (+26% median).
       Achieved only when a >= 10x factor is measured on a workload that
-      is not contrived. Best factors so far: 3.3x (parallel decode),
-      2.5x (large-input memory), 2.1-4.6x (numeric ratio), 1.13x
-      (enwik9 ratio). The hunt continues each heartbeat.
+      is not contrived. Best factors so far (2026-12-15): 3.3x (parallel
+      encode on 4 cores; decode capped by this host's memory bandwidth),
+      2.9x (session at 64 B messages vs dictionary zstd, fair), 2.0x
+      (JSON), 1.9x (SQL), 1.8x (machine text), 1.6x (64 MiB memory cap),
+      1.15x (enwik9 ratio, 186.37 vs 213.72 MB zstd -22).  13.7x appears
+      only on degenerate zero data.  The ratio half of the hunt is bounded
+      by entropy (see the Bound entry below); the hunt continues on
+      non-ratio dimensions.
 First hunt (backup-class tar of the working tree, 2.74 GB):
       zstd -22 --long already reaches 287.4 MB (9.5x below raw), so a
       10x-over-zstd ratio there would need 28.7 MB, far below the unique
