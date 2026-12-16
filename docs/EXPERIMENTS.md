@@ -513,3 +513,10 @@ scorecard's 1000 enc+dec round trips give echo 5,293 ms vs zstd
 9,488 ms (1.8x).  Even an instantaneous echo codec could not beat
 ~9.5/4.6 = 2.1x because two execs per round trip dominate on this
 host.  Latency is not a path to 10x.
+
+## 2026-12-15: auto matches ppmv2 at 200 MB (no routing gap)
+
+200 MB enwik9 slice: auto 45,656,407 (0.218) and ppmv2 45,656,407 -
+byte-identical sizes.  The 221,026,428 auto figure recorded for 1 GB in
+PERFORMANCE.md predates the PPM v2 integration and must not be cited;
+a fresh 1 GB auto run is measuring the true number.
