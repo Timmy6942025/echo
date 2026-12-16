@@ -2,11 +2,20 @@
 
 Latest wins (2026-12-15): `auto` now filters executables by default
 (SPEC 42) - 5-10% smaller on every ELF measured (binary.bin -8.0%,
-/usr/bin/zstd -7.0%, /bin/bash -5.1%), non-executables byte-identical,
-make test and Tear green.  The PPM top-tier geometry is confirmed
-optimal: a 256 MB pool gives 186,366,199 B on enwik9 vs 186,371,536 at
-128 MB (-0.003%), so the shipped 128 MB stands; order is already at the
-model's max (10).
+/usr/bin/zstd -7.0%, /bin/bash -5.1%) - and uses the binary-tuned BIN
+context set on them (SPEC 43: another 1.2-1.9%, 13/13 ELFs, binary.bin
+110,364 = -9.7% total, 1.16x over zstd -22).  auto also gained two
+content-gated trials: NCI on record-like text (SPEC 44: Silesia nci
+-14.2%, samba -4.5%, numeric.bin -28.6%, json -10%) and a bounded text
+trial on compressible binaries (SPEC 45: kennedy.xls -8.6%).  The full
+scorecard on this build is 15 wins / 1 loss / 1 tie of 17 - the loss is
+the NCI trial's peak RSS (102 MB), a size-gated geometry fix is in
+flight.  The PPM top-tier geometry is confirmed optimal: a 256 MB pool
+gives 186,366,199 B on enwik9 vs 186,371,536 at 128 MB (-0.003%), so
+the shipped 128 MB stands; order is already at the model's max (10).
+Parallel decode stalls at 1.5x on 4 threads while encode reaches 3.3x -
+the strongest remaining 10x lead (zstd's decoder is single-threaded) -
+also in flight.
 
 x86-64 functional validation (2026-12-15): the tree cross-builds with
 gcc-x86-64-linux-gnu and the whole suite passes under qemu-x86_64
