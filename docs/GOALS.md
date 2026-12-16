@@ -191,3 +191,7 @@ Tenth hunt (2026-12-15): executables, after auto began filtering
 - PPM order 9 at the 16-128 MiB tier: -0.23% at 100 MB, -12% decode.
 - SSE stage on the PPM symbol decision: not applicable (multi-symbol
   interval; the escape APM is the binary stage).
+- PPM escape-APM blend (100 MB enwik8): 4 (shipped) 22,670,476;
+  3 = 22,650,769 (-0.087%); 2 = 22,703,741 (+0.147%).  Blend 3 is the
+  optimum but a 0.087% win does not justify a new profile id (it would
+  change profile 32's streams).

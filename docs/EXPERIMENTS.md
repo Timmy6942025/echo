@@ -554,3 +554,9 @@ enwik9 auto: 186,371,543 B (ratio 0.186) in 6,673 s (0.15 MB/s) - exactly
 the ppmv2 size, confirming auto already picks the PPM v2 encoding at
 1 GB.  The 221,026,428 figure in SPEC/PERFORMANCE predates PPM v2 and
 is superseded.
+
+## 2026-12-15: PPM escape-APM blend sweep (not adopted)
+
+100 MB enwik8, ppmv2: blend 4 (shipped) 22,670,476; blend 3 22,650,769
+(-0.087%, best, exact roundtrip); blend 2 22,703,741 (+0.147%).  The
+curve peaks at 3, but the win is too small to justify a new profile id.
