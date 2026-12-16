@@ -95,3 +95,8 @@ nothing achievable is left.
   3 = 22,650,769 (-0.087%); 2 = 22,703,741 (+0.147%).  Blend 3 is the
   optimum but a 0.087% win does not justify a new profile id (it would
   change profile 32's streams).
+- Third APM stage in the text CM keyed on order-2 bytes (lab
+  sub_txtsse): text.txt 41,716 (-0.62%), json -1.08%, logs -0.99%,
+  enwik8 12 MiB slice -1.41% (aggregate -1.37%) but decode +15% on
+  text.txt (+9.8% on the slice) - over the 10% speed gate, and every
+  cheaper variant drops below 0.5% gain.  Not adopted as-is.

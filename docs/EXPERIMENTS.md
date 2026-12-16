@@ -568,3 +568,15 @@ sao 4,720,715 vs 4,723,377 (-0.06%), bitstream.bin 156,482 vs 156,356
 (auto wins), segments.bin 357,137 vs 163,476 (auto wins 2.2x).  One
 more slow CM trial on every compressible binary for a 1.3% win on one
 file is not worth it.
+
+## 2026-12-16: third text-CM APM stage, order-2 keyed (NEAR MISS)
+
+The text CM already has APM1 (prev byte x agreement x bit) and APM2
+(match state x length x bit); an agreement-keyed third stage was
+previously rejected.  New: APM3 keyed on the hashed order-2 pair x bit
+(32,768 rows, 2.06 MiB), blend 2, rate 10.  Sizes: text.txt 41,978 ->
+41,716 (-0.62%), english -0.12%, json -1.08%, logs -0.99%, enwik8 12 MiB
+slice -1.41% (total -1.37%).  Decode: +15% on text.txt, +9.8% on the
+slice - over the 10% gate; cheaper variants (10-bit hash, high bits only)
+lose 0.2-0.4 points of the gain.  NOT ADOPTED as-is; would need profile
+34 and ~80-150 lines of plumbing if the speed cost were ever accepted.
