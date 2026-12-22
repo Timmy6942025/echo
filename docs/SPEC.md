@@ -7057,3 +7057,83 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    25,303, csv 161,662, numeric 71,738; all still profile 33 where they
    won).  source.txt auto unchanged at 53,796 (PPMV2) and skips the
    trial.  make test passes.
+
+52. B3 Crystal: semi-static / two-pass PPM + rANS gate NOT MET
+   (2026-12-22, lab only, no repo code change).  Gate: <= 2,150,000 B
+   on the 8 MB enwik8 slice (md5 237766a94951aff8a1cc309f4800a458) at
+   >= 5 MB/s single-thread decode, exact roundtrip.  Lab
+   /home/timmy/tmpbuild/crystal (analyzer replicating ppm_lite exactly
+   to 19 B on 8 MB, plus crystal3/crystal4 prototypes).  Result:
+   adaptive PPM meets the size gate but decodes at 1.1-1.4 MB/s; every
+   semi-static model source tested fails the size gate.
+
+   Size (8 MB enwik8): shipped ppmv2 2,082,697 B; crystal3 (32-bit
+   hash, 16-bit counts, small APM) 2,096,327 B exact roundtrip;
+   crystal4 (8-bit counts maxtot 255, 4 inline pairs, uint16 pool,
+   64-bucket no-interpolation APM, window hash) 2,111,284 B exact
+   roundtrip (pool_used 1,728,272 uint16 = 3.46 MB); crystal4 slices:
+   1 MB 278,062 B, 2 MB 550,521 B, 4 MB 1,081,728 B.  Analyzer
+   (ideal bits, exact ppm_lite model): adaptive 8 MB maxtot 4096
+   sse2=0 apm_mode=1 2,098,590 B; maxtot 255 sse2=0 apm_mode=2
+   2,111,098 B (matches crystal4 +186 B); 1 MB 277,544 / 277,995 /
+   278,670 B.  Dropping the second APM stage costs 451 B on 1 MB
+   (+0.16%) and 2,263 B on 8 MB (+0.11%); maxtot 255 costs ~12.5 KB on
+   8 MB (+0.6%); full APM with prev1 (apm_mode=0) is 274,910 B on 1 MB
+   (-0.95%) but its 1.9 MB table misses L1/L2.
+
+   Decode speed (single thread, taskset -c 3, box load 12-27 from
+   sibling crew threads; CPU time = CLOCK_PROCESS_CPUTIME_ID):
+   shipped ppmv2 8 MB decode 8.796 s user + 0.260 s sys = 9.06 s CPU
+   = 0.93 MB/s (encode 11.40 s CPU, 2,082,697 B, roundtrip OK);
+   crystal3 8 MB decode 7.562 s CPU = 1.11 MB/s (encode 7.521 s);
+   crystal4 8 MB decode 5.920 s CPU = 1.42 MB/s (encode 6.540 s),
+   4 MB 3.498 s = 1.20 MB/s, 2 MB 1.494 s = 1.40 MB/s, 1 MB 0.62-0.74 s
+   = 1.4-1.7 MB/s.  Reference 7z PPMd order 6 (mem=256m, -mmt=1) on
+   the same 8 MB slice: 2,001,397 B, decode 5.964 s user + 0.141 s sys
+   = 1.37 MB/s CPU (encode 5.577 s user).  PMU (perf_event_open,
+   armv8_cortex_a72) on crystal4 decode: 8 MB 1216.2 cycles/byte,
+   575.0 inst/byte, 7.30 branch mispredicts/byte, 1.51 L1D refills/byte,
+   10.17 L2 refills/byte, 2.00 L2 writebacks/byte; 4 MB 1421.9 cycles,
+   574.9 inst, 7.74 br_mis, 10.56 L2 refills; 1 MB 1015-1100 cycles,
+   586.6 inst, 8.3 br_mis, 8.2-8.9 L2 refills.  Cachegrind Ir:
+   crystal3 913 Ir/byte/pass (decode_byte 757); crystal4 729 Ir/byte/pass
+   (decode_byte 665).  The 5 MB/s gate is ~352 cycles/byte at 1.76 GHz,
+   ~3.5x below crystal4 and ~3.6x below 7z PPMd on this box.
+
+   Semi-static model sources (analyzer, 8 MB enwik8):
+   - transmitted pruned model: T>=16 residual 1,962,372 B (kept 115,130
+     ctx / 1,005,165 sym), T>=32 residual 2,212,751 B (57,533 ctx /
+     652,233 sym), T>=64 residual 2,568,898 B (25,771 ctx / 371,063
+     sym).  T>=16 leaves 187,628 B for the model stream, but the sorted
+     symbol sets alone cost ~790 KB (avg 8.7 symbols/ctx, ~55 bits/ctx)
+     plus counts -> dead.
+   - prefix model (build on first P bytes, code rest frozen): P=64K
+     total 3,401,306 B; P=512K total 2,761,446 B (prefix 143,089 +
+     rest 2,618,356); P=1M total 2,588,669 B (prefix 278,056 + rest
+     2,310,613) -> dead.
+   - cumulative prevblock (model from blocks 0..i-1, block i frozen):
+     16K blocks 2,280,464 B; 32K 2,312,968 B; 64K 2,298,294 B; 128K
+     2,312,598 B; 256K 2,322,647 B; 512K 2,325,850 B (16K/32K at
+     maxtot 255/apm_mode 2, the rest at maxtot 4096/apm_mode 1) -> dead
+     (+9.5% at best).
+   - oracle (model built on whole file, frozen, no model cost): 8 MB
+     excl=1 1,536,807 B, excl=0 1,557,167 B; 1 MB 117,066 B.  Static
+     rANS prototype (crystal.c, oracle model, no exclusion, small APM):
+     1 MB 115,968 B, decode 0.372 s CPU = 2.82 MB/s under load, ~45
+     Ir/byte and ~1.1 LL misses/byte (cachegrind), est. 7.5-10 MB/s
+     idle - fast enough on an idle box, but no model source fits the
+     size budget.
+
+   Commands: analyzer `taskset -c 3 ./analyze2 adaptive
+   /home/timmy/tmpbuild/ppm2/enwik8m 6 20 8 <maxtot> 1 0 1 1 1 <sse2>
+   <apm_mode>`; prefix `./analyze2 prefix ... 524288 1 0 1 0 2`;
+   prevblock `./analyze2 prevblock ... 16384 1 1 1 0 2`; crystal4
+   `taskset -c 3 ./crystal4 bench /home/timmy/tmpbuild/ppm2/enwik8m
+   6 20 8 255 1 1`; 7z `7z a -t7z -m0=PPMd:o=6:mem=256m -mmt=1`;
+   shipped baseline `./echo enc ... ppmv2` / `./echo dec ...`.
+
+   What is needed to reopen: a model source that costs < ~50 KB on
+   8 MB (e.g., a shared dictionary/seed that predicts most order-4..6
+   contexts) or an adaptive decoder at ~350 cycles/byte (needs ~2.5x
+   fewer instructions and ~2x better IPC than crystal4).  Not attempted:
+   a static model trained into the binary (not general, not admissible).
