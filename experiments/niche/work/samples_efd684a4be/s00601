@@ -1,1 +1,0 @@
-extern error_t __argp_parse (const struct argp *__restrict __argp,

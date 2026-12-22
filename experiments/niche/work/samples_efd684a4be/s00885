@@ -1,1 +1,0 @@
-	__entry = strchr (__entry, '\0') + 1;

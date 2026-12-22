@@ -1,1 +1,0 @@
-extern error_t argz_create_sep (const char *__restrict __string,

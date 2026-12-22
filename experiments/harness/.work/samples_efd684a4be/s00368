@@ -1,1 +1,0 @@
-   if ARGS_DOC is "FOO BAR\n-x BLAH", and the `-x' option's purpose is to

@@ -1,1 +1,0 @@
-    for (entry = argz; entry; entry = argz_next (argz, argz_len, entry))

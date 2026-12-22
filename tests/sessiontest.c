@@ -503,7 +503,7 @@ int main(void) {
 
     /* 6i. numeric profile through ESP/2 framing */
     {
-        FILE *f = fopen("num_walk_pm1.bin", "rb");
+        FILE *f = fopen("tests/data/num_walk_pm1.bin", "rb");
         if (f) {
             static uint8_t data[400000];
             size_t n = fread(data, 1, sizeof(data), f);

@@ -5,8 +5,9 @@ import struct
 import subprocess
 import tempfile
 
-FILES = ["num_walk_pm1.bin", "num_walk_pm2.bin", "num_sine_noise.bin",
-         "num_staircase.bin", "num_multisensor.bin", "tele2.txt"]
+FILES = ["tests/data/num_walk_pm1.bin", "tests/data/num_walk_pm2.bin",
+         "tests/data/num_sine_noise.bin", "tests/data/num_staircase.bin",
+         "tests/data/num_multisensor.bin", "tests/data/tele2.txt"]
 
 
 def main():
@@ -48,7 +49,7 @@ def main():
         fail += (not good)
 
     # Lane selection must be deterministic.
-    fn = "num_multisensor.bin"
+    fn = "tests/data/num_multisensor.bin"
     if os.path.exists(fn):
         for i in range(3):
             subprocess.run(["./echo", "enc", fn, d + f"/e{i}", "numeric"],

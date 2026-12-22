@@ -1,1 +1,0 @@
-   suppress warnings we'd expect to be detected by gcc's -Wparentheses.  */

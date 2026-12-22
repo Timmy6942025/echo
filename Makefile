@@ -160,33 +160,33 @@ pgo-clean:
 
 pgo: pgo-clean
 	$(MAKE) clean
-	[ -f /tmp/text2m.bin ] || cat text.txt text.txt text.txt text.txt text.txt > /tmp/text2m.bin
+	[ -f /tmp/text2m.bin ] || cat tests/data/text.txt tests/data/text.txt tests/data/text.txt tests/data/text.txt tests/data/text.txt > /tmp/text2m.bin
 	$(MAKE) PGOFLAGS="-fprofile-generate -fprofile-update=atomic"
-	./echo enc text.txt /tmp/echo_pgo_train1.bin autofast >/dev/null 2>&1 || true
-	./echo enc telemetry.txt /tmp/echo_pgo_train2.bin autofast >/dev/null 2>&1 || true
-	./echo enc csv.txt /tmp/echo_pgo_train3.bin autofast >/dev/null 2>&1 || true
-	./echo enc source.txt /tmp/echo_pgo_train4.bin max >/dev/null 2>&1 || true
+	./echo enc tests/data/text.txt /tmp/echo_pgo_train1.bin autofast >/dev/null 2>&1 || true
+	./echo enc tests/data/telemetry.txt /tmp/echo_pgo_train2.bin autofast >/dev/null 2>&1 || true
+	./echo enc tests/data/csv.txt /tmp/echo_pgo_train3.bin autofast >/dev/null 2>&1 || true
+	./echo enc tests/data/source.txt /tmp/echo_pgo_train4.bin max >/dev/null 2>&1 || true
 	./echo enc /tmp/text2m.bin /tmp/echo_pgo_train5.bin autofast >/dev/null 2>&1 || true
-	./echo enc text.txt /tmp/echo_pgo_turbo1.bin turbo >/dev/null 2>&1 || true
-	./echo enc csv.txt /tmp/echo_pgo_turbo2.bin turbo >/dev/null 2>&1 || true
-	./echo enc binary.bin /tmp/echo_pgo_turbo3.bin turbo >/dev/null 2>&1 || true
+	./echo enc tests/data/text.txt /tmp/echo_pgo_turbo1.bin turbo >/dev/null 2>&1 || true
+	./echo enc tests/data/csv.txt /tmp/echo_pgo_turbo2.bin turbo >/dev/null 2>&1 || true
+	./echo enc tests/data/binary.bin /tmp/echo_pgo_turbo3.bin turbo >/dev/null 2>&1 || true
 	./echo dec /tmp/echo_pgo_train1.bin /tmp/echo_pgo_train1.out >/dev/null 2>&1 || true
 	./echo dec /tmp/echo_pgo_turbo1.bin /tmp/echo_pgo_turbo1.out >/dev/null 2>&1 || true
-	./echo enc num_sine_noise.bin /tmp/echo_pgo_num1.bin auto >/dev/null 2>&1 || true
-	./echo enc num_walk_pm2.bin /tmp/echo_pgo_num2.bin auto >/dev/null 2>&1 || true
-	./echo enc num_staircase.bin /tmp/echo_pgo_num3.bin auto >/dev/null 2>&1 || true
-	./echo enc num_walk_pm2.bin /tmp/echo_pgo_num4.bin varint >/dev/null 2>&1 || true
+	./echo enc tests/data/num_sine_noise.bin /tmp/echo_pgo_num1.bin auto >/dev/null 2>&1 || true
+	./echo enc tests/data/num_walk_pm2.bin /tmp/echo_pgo_num2.bin auto >/dev/null 2>&1 || true
+	./echo enc tests/data/num_staircase.bin /tmp/echo_pgo_num3.bin auto >/dev/null 2>&1 || true
+	./echo enc tests/data/num_walk_pm2.bin /tmp/echo_pgo_num4.bin varint >/dev/null 2>&1 || true
 	./echo dec /tmp/echo_pgo_num1.bin /tmp/echo_pgo_num1.out >/dev/null 2>&1 || true
 	./echo dec /tmp/echo_pgo_num4.bin /tmp/echo_pgo_num4.out >/dev/null 2>&1 || true
 	./echo encpt /tmp/text2m.bin /tmp/echo_pgo_pt.bin 4 >/dev/null 2>&1 || true
 	./echo decpt /tmp/echo_pgo_pt.bin /tmp/echo_pgo_pt.out >/dev/null 2>&1 || true
-	./echo enc text.txt /tmp/echo_pgo_ppm1.bin ppm >/dev/null 2>&1 || true
+	./echo enc tests/data/text.txt /tmp/echo_pgo_ppm1.bin ppm >/dev/null 2>&1 || true
 	./echo dec /tmp/echo_pgo_ppm1.bin /tmp/echo_pgo_ppm1.out >/dev/null 2>&1 || true
 	./echo enc /tmp/text2m.bin /tmp/echo_pgo_ppm2.bin ppm >/dev/null 2>&1 || true
 	./echo dec /tmp/echo_pgo_ppm2.bin /tmp/echo_pgo_ppm2.out >/dev/null 2>&1 || true
-	./echo enc text.txt /tmp/echo_pgo_elza1.bin elzaf:1024 >/dev/null 2>&1 || true
+	./echo enc tests/data/text.txt /tmp/echo_pgo_elza1.bin elzaf:1024 >/dev/null 2>&1 || true
 	./echo dec /tmp/echo_pgo_elza1.bin /tmp/echo_pgo_elza1.out 4 >/dev/null 2>&1 || true
-	./echo enc csv.txt /tmp/echo_pgo_elza2.bin elzaf:512 >/dev/null 2>&1 || true
+	./echo enc tests/data/csv.txt /tmp/echo_pgo_elza2.bin elzaf:512 >/dev/null 2>&1 || true
 	./echo dec /tmp/echo_pgo_elza2.bin /tmp/echo_pgo_elza2.out 4 >/dev/null 2>&1 || true
 	$(MAKE) clean
 	$(MAKE) PGOFLAGS="-fprofile-use -fprofile-correction"

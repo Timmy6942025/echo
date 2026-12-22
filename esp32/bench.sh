@@ -15,7 +15,7 @@ mkdir -p "$BUILD"
 
 "$HERE/build.sh" > "$BUILD/build_output.txt" 2>&1
 
-FILES=(telemetry.txt tele2.txt json.txt)
+FILES=(tests/data/telemetry.txt tests/data/tele2.txt tests/data/json.txt)
 PROFILES=(tiny balanced max full)
 declare -A BIN
 BIN[tiny]="$HERE/echo_tiny"
@@ -34,10 +34,11 @@ field() { grep -oE "$1" "$2" | tail -1 | cut -d= -f2; }
 cd "$SRC"   # corpora paths are relative to the echo directory
 for p in "${PROFILES[@]}"; do
     for f in "${FILES[@]}"; do
-        enc="$BUILD/${p}_${f}.enc"
-        dec="$BUILD/${p}_${f}.dec"
-        log="$BUILD/${p}_${f}.enc.log"
-        dlog="$BUILD/${p}_${f}.dec.log"
+        b=$(basename "$f")
+        enc="$BUILD/${p}_${b}.enc"
+        dec="$BUILD/${p}_${b}.dec"
+        log="$BUILD/${p}_${b}.enc.log"
+        dlog="$BUILD/${p}_${b}.dec.log"
 
         t0=$(date +%s%N)
         "${BIN[$p]}" enc "$f" "$enc" 2> "$log"
@@ -70,7 +71,7 @@ printf '%-9s %-14s %9s %9s %8s %8s %8s %9s %s\n' \
 for p in "${PROFILES[@]}"; do
     for f in "${FILES[@]}"; do
         printf '%-9s %-14s %9s %9s %8s %8s %8s %9s %s\n' \
-            "$p" "$f" "$(field 'in=[0-9]+' "$BUILD/${p}_${f}.enc.log")" \
+            "$p" "$f" "$(field 'in=[0-9]+' "$BUILD/${p}_$(basename "$f").enc.log")" \
             "${COMP["$p|$f"]}" "${RATIO["$p|$f"]}" "${CPU["$p|$f"]}" \
             "${WALL["$p|$f"]}" "${MBPS["$p|$f"]}" "${RT["$p|$f"]}"
     done

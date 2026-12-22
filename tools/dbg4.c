@@ -3,7 +3,7 @@
 #include <math.h>
 static const char *names[] = {"o2","o3","o4","o5","o6","o7","o8","o10","word","sparse","ind","pos4","o0","o1","pref","matchA","matchB","delta"};
 int main(int argc,char**argv){
-    const char *fn = argc>1?argv[1]:"text.txt";
+    const char *fn = argc>1?argv[1]:"tests/data/text.txt";
     echo_init_tables();
     EchoPredictor p; echo_predictor_init(&p);
     FILE *f=fopen(fn,"rb"); if(!f){perror("fopen");return 1;}

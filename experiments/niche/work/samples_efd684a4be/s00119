@@ -1,1 +1,0 @@
-extern int aio_write (struct aiocb *__aiocbp) __THROW __nonnull ((1));

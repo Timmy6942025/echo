@@ -3,7 +3,7 @@
 #include <math.h>
 enum { NOMATCH=0, M1, M2, M4, M8, M16, M32, NBUCK };
 int main(int argc,char**argv){
-    const char *fn = argc>1?argv[1]:"source.txt";
+    const char *fn = argc>1?argv[1]:"tests/data/source.txt";
     echo_init_tables();
     EchoPredictor p; echo_predictor_init(&p);
     FILE *f=fopen(fn,"rb"); if(!f){perror("fopen");return 1;}

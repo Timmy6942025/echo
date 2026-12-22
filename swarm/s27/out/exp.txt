@@ -1,7 +1,0 @@
-binary.bin           base=  165788 rle=  252473(->166615) d1=  200319 d2=  214027 d4=  219274 zerolit=  161648 bitmap=   13768 sum=  175424
-num_staircase.bin    base=   24608 rle=  399090(->25218) d1=   24753 d2=   10366 d4=   12169 zerolit=   24872 bitmap=     444 sum=   25324
-telemetry.txt        base=   32017 rle=  177500(->32017) d1=   37499 d2=   42142 d4=   50999 zerolit=   32017 bitmap=     251 sum=   32276
-num_walk_pm1.bin     base=   91448 rle=  398812(->91676) d1=   93995 d2=   51598 d4=   55922 zerolit=   91167 bitmap=    1147 sum=   92322
-num_multisensor.bin  base=  160575 rle=  399435(->163450) d1=  267528 d2=  160702 d4=  160206 zerolit=  162824 bitmap=     993 sum=  163825
-text.txt             base=   70719 rle=  400000(->72254) d1=   89948 d2=  102275 d4=  118096 zerolit=   70719 bitmap=     494 sum=   71221
-random.bin           base=  200582 rle=  199150(->201281) d1=  200582 d2=  200582 d4=  200582 zerolit=  199622 bitmap=    2171 sum=  201801

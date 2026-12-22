@@ -1,1 +1,0 @@
-extern void argz_stringify (char *__argz, size_t __len, int __sep) __THROW;

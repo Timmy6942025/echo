@@ -13,12 +13,17 @@ import subprocess
 import sys
 import time
 
-FILES = ["telemetry.txt", "tele2.txt", "logs.txt", "json.txt", "csv.txt",
-         "text.txt", "source.txt", "english.txt", "binary.bin", "random.bin"]
-TARGET = ["telemetry.txt", "tele2.txt", "logs.txt", "json.txt", "csv.txt"]
-NUMERIC = ["num_walk_pm1.bin", "num_multisensor.bin", "num_sine_noise.bin",
-           "num_staircase.bin", "num_walk_pm2.bin"]
-SPEED = ["text.txt", "telemetry.txt", "csv.txt", "source.txt", "binary.bin"]
+FILES = ["tests/data/telemetry.txt", "tests/data/tele2.txt", "tests/data/logs.txt",
+         "tests/data/json.txt", "tests/data/csv.txt", "tests/data/text.txt",
+         "tests/data/source.txt", "tests/data/english.txt", "tests/data/binary.bin",
+         "tests/data/random.bin"]
+TARGET = ["tests/data/telemetry.txt", "tests/data/tele2.txt",
+          "tests/data/logs.txt", "tests/data/json.txt", "tests/data/csv.txt"]
+NUMERIC = ["tests/data/num_walk_pm1.bin", "tests/data/num_multisensor.bin",
+           "tests/data/num_sine_noise.bin", "tests/data/num_staircase.bin",
+           "tests/data/num_walk_pm2.bin"]
+SPEED = ["tests/data/text.txt", "tests/data/telemetry.txt",
+         "tests/data/csv.txt", "tests/data/source.txt", "tests/data/binary.bin"]
 
 results = []
 
@@ -157,16 +162,16 @@ def main():
         d = hwm(dec_cmd)
         return max(e, d)
 
-    te = profile_rss(["./echo", "enc", "text.txt", "/tmp/e.bin", "turbo"],
+    te = profile_rss(["./echo", "enc", "tests/data/text.txt", "/tmp/e.bin", "turbo"],
                      ["./echo", "dec", "/tmp/e.bin", "/tmp/e.out"], "/tmp/e.bin")
-    tz = profile_rss(["zstd", "-q", "-f", "-1", "-o", "/tmp/z.bin", "text.txt"],
+    tz = profile_rss(["zstd", "-q", "-f", "-1", "-o", "/tmp/z.bin", "tests/data/text.txt"],
                      ["zstd", "-q", "-f", "-d", "-o", "/tmp/z.out", "/tmp/z.bin"], "/tmp/z.bin")
     print(f"  speed profile: echo turbo={te} KiB   zstd-1={tz} KiB")
     add("peak RSS: speed profile", "win" if te <= tz else "loss", f"{te} vs {tz} KiB")
 
-    ae = profile_rss(["./echo", "enc", "text.txt", "/tmp/e.bin", "auto"],
+    ae = profile_rss(["./echo", "enc", "tests/data/text.txt", "/tmp/e.bin", "auto"],
                      ["./echo", "dec", "/tmp/e.bin", "/tmp/e.out"], "/tmp/e.bin")
-    az = profile_rss(["zstd", "-q", "-f", "-19", "-o", "/tmp/z.bin", "text.txt"],
+    az = profile_rss(["zstd", "-q", "-f", "-19", "-o", "/tmp/z.bin", "tests/data/text.txt"],
                      ["zstd", "-q", "-f", "-d", "-o", "/tmp/z.out", "/tmp/z.bin"], "/tmp/z.bin")
     print(f"  size profile:  echo auto={ae} KiB   zstd-19={az} KiB")
     add("peak RSS: size profile", "win" if ae <= az else "loss", f"{ae} vs {az} KiB")
@@ -190,9 +195,9 @@ def main():
     sec("DIMENSION 9: determinism (5 runs)")
     det = {}
     for label, cmd in [
-        ("echo auto", ["./echo", "enc", "telemetry.txt", "/tmp/e.bin", "auto"]),
-        ("echo turbo", ["./echo", "enc", "telemetry.txt", "/tmp/e.bin", "turbo"]),
-        ("zstd -19", ["zstd", "-q", "-f", "-19", "-o", "/tmp/z.bin", "telemetry.txt"])]:
+        ("echo auto", ["./echo", "enc", "tests/data/telemetry.txt", "/tmp/e.bin", "auto"]),
+        ("echo turbo", ["./echo", "enc", "tests/data/telemetry.txt", "/tmp/e.bin", "turbo"]),
+        ("zstd -19", ["zstd", "-q", "-f", "-19", "-o", "/tmp/z.bin", "tests/data/telemetry.txt"])]:
         hs = set()
         for _ in range(5):
             run(cmd)
@@ -204,17 +209,17 @@ def main():
 
     # 10. incompressible
     sec("DIMENSION 10: incompressible data, raw vs zstd -1")
-    echo(["enc", "random.bin", "/tmp/e.bin", "raw"])
-    zstd("-1", "random.bin", "/tmp/z.bin")
+    echo(["enc", "tests/data/random.bin", "/tmp/e.bin", "raw"])
+    zstd("-1", "tests/data/random.bin", "/tmp/z.bin")
     e, z = fsize("/tmp/e.bin"), fsize("/tmp/z.bin")
     print(f"  random.bin echo-raw={e} zstd-1={z} diff={e-z:+d}")
     add("incompressible: size", "win" if e <= z else "loss", f"{e} vs {z} B")
 
     # 10b. near-uniform data with block-local alphabet bias
     sec("DIMENSION 10b: near-uniform segments, auto vs zstd -19")
-    if os.path.exists("segments.bin"):
-        echo(["enc", "segments.bin", "/tmp/e.bin", "auto"])
-        zstd("-19", "segments.bin", "/tmp/z.bin")
+    if os.path.exists("tests/data/segments.bin"):
+        echo(["enc", "tests/data/segments.bin", "/tmp/e.bin", "auto"])
+        zstd("-19", "tests/data/segments.bin", "/tmp/z.bin")
         e, z = fsize("/tmp/e.bin"), fsize("/tmp/z.bin")
         print(f"  segments.bin echo-auto={e} zstd-19={z} ({(1-e/z)*100:+.1f}%)")
         add("segmented data: size", "win" if e < z else "loss", f"{e} vs {z} B")
@@ -247,10 +252,10 @@ def main():
 
     # 13. model bytes
     sec("DIMENSION 13: model bytes on the wire")
-    echo(["enc", "telemetry.txt", "/tmp/e.bin", "auto"])
+    echo(["enc", "tests/data/telemetry.txt", "/tmp/e.bin", "auto"])
     hdr = open("/tmp/e.bin", "rb").read(8)
     print(f"  echo header={hdr.hex()} (8 B: length+profile; zero model bytes)")
-    zstd("-1", "text.txt", "/tmp/z.bin")
+    zstd("-1", "tests/data/text.txt", "/tmp/z.bin")
     print(f"  zstd text.txt frame={fsize('/tmp/z.bin')} B; Huffman/FSE tables are embedded")
     add("model bytes", "win", "0 vs embedded tables")
 

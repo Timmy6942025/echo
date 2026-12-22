@@ -1,1 +1,0 @@
-    char ar_size[10];		/* File size, in ASCII decimal.  */

@@ -1,1 +1,0 @@
-#   define aio_suspend __aio_suspend_time64

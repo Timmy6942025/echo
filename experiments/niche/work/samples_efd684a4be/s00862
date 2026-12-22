@@ -1,1 +1,0 @@
-/* Returns the next entry in ARGZ & ARGZ_LEN after ENTRY, or NULL if there

@@ -1,1 +1,0 @@
-     supplied to argp_parse, or NULL, if argp_help was called directly.  */

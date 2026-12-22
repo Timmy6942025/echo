@@ -1,2 +1,0 @@
-    PID     ELAPSED %CPU COMMAND
-3892666       11:42 32.0 e2ebench

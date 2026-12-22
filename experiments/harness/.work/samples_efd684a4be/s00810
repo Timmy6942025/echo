@@ -1,1 +1,0 @@
-extern size_t __argz_count (const char *__argz, size_t __len)

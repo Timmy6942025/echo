@@ -1,5 +1,0 @@
-sessions=7 reps=3  base=bench_v3 cand=bench_v4
-telemetry.txt  raw= 177500 size   32017->  32017 (+0.000%, identical=True) | CPU  13.23-> 14.50 ms (13.41->12.24 MB/s, x0.913) min  12.90-> 13.90 (x0.928) | wall med 137.12-> 91.42 ms
-tele2.txt      raw= 373835 size   96764->  96764 (+0.000%, identical=True) | CPU  28.70-> 29.11 ms (13.03->12.84 MB/s, x0.986) min  27.36-> 27.66 (x0.989) | wall med 291.41->231.75 ms
-text.txt       raw= 400000 size   70719->  70719 (+0.000%, identical=True) | CPU  15.06-> 14.28 ms (26.57->28.01 MB/s, x1.054) min  13.57-> 13.89 (x0.977) | wall med 124.13->145.61 ms
-binary.bin     raw= 300000 size  165788-> 165788 (+0.000%, identical=True) | CPU  23.18-> 23.97 ms (12.94->12.52 MB/s, x0.967) min  21.69-> 23.31 (x0.930) | wall med  58.09-> 87.99 ms

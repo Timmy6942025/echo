@@ -128,7 +128,8 @@ def main():
            f"h={30+random.random()*60:.2f}|id={i}|ok=1\n".encode()
            for i in range(5000)]
     ratios.append(bench("generated IoT", gen, d))
-    for path in ("telemetry.txt", "tele2.txt", "json.txt", "logs.txt"):
+    for path in ("tests/data/telemetry.txt", "tests/data/tele2.txt",
+                 "tests/data/json.txt", "tests/data/logs.txt"):
         if os.path.exists(path):
             msgs = split_lines(path)
             if msgs:

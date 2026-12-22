@@ -1,1 +1,0 @@
-  return __argz_next (__argz, __argz_len, __entry);

@@ -232,19 +232,25 @@ known gap (e.g., a BWT + rANS design that beats PPM on enwik8 at >=10 MB/s).
 
 ## 5. Prioritised programme
 
-| track | first experiment | gate | why |
-|---|---|---|---|
-| **B1 Aurora** | lab prototype, 8 MB enwik8 | <=2.40 MB @ >=100 MB/s | fills the biggest envelope hole; Brotli proves it |
-| **B2 Prism** | Python transforms on JSON/CSV/logs | >=30% over auto on 2 files | direct route to a 10x domain win |
-| **B3 Crystal** | static PPM/CM + rANS on 8 MB | <=2.15 MB @ >=5 MB/s | 5-20x on the max-ratio tier |
-| **B4 Helix** | v5 block format with shared dictionary | 4x decode at <=1% size | parallel/streaming leadership |
-| **B5 Envelope selector** | `auto` with a speed/ratio budget | beat zstd at every budget point | product coherence |
-| **B6 Neural mixer** | MLP vs logistic mixer | >=3% at <=10% decode | opportunistic ratio |
+Focus (2026-12-22): **B1 Aurora** and **B5 Envelope selector** are the
+active tracks; B0 is supporting infrastructure.  B2, B3, B4 and B6 are
+parked until B1 and B5 ship or close with evidence - six parallel bets
+spread effort too thin for a single-researcher tree.
 
-The order is deliberate: Aurora and Prism have the clearest existence
-proofs and the largest practical payoff; Crystal is the highest-risk
-research bet; Helix depends on the entropy layer; the selector and neural
-mixer come after the engines exist.
+| track | status | first experiment | gate | why |
+|---|---|---|---|---|
+| **B1 Aurora** | **active** | lab prototype, 8 MB enwik8 | <=2.40 MB @ >=100 MB/s | fills the biggest envelope hole; Brotli proves it |
+| **B5 Envelope selector** | **active** | `auto` with a speed/ratio budget | beat zstd at every budget point | product coherence |
+| **B0 Research infrastructure** | **active (support)** | core-pinned matrix, Tear PTB1 | tear-test extended, roundtrip + corruption per codec | keeps the evidence honest |
+| **B2 Prism** | parked | Python transforms on JSON/CSV/logs | >=30% over auto on 2 files | direct route to a 10x domain win |
+| **B3 Crystal** | parked | static PPM/CM + rANS on 8 MB | <=2.15 MB @ >=5 MB/s | 5-20x on the max-ratio tier |
+| **B4 Helix** | parked | v5 block format with shared dictionary | 4x decode at <=1% size | parallel/streaming leadership |
+| **B6 Neural mixer** | parked | MLP vs logistic mixer | >=3% at <=10% decode | opportunistic ratio |
+
+The order is deliberate: Aurora has the clearest existence proof and the
+largest practical payoff, and the selector turns the engines into a
+coherent product; Prism, Crystal, Helix and the neural mixer wait until
+those two have landed (or been closed with evidence).
 
 ## 6. Experiment infrastructure
 

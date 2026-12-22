@@ -16,12 +16,34 @@ measured reference envelope, the candidate designs and the 90-day roadmap.
 A goal is ACHIEVED only when a shipped, regression-free change meets the
 stated gate; a lab prototype is evidence, not completion.
 
+Focus (2026-12-22): two tracks are active - **B1 Aurora** (the fast
+high-ratio engine) and **B5 Envelope selector** (the speed/ratio
+interface).  B0 is the supporting infrastructure.  B2, B3, B4 and B6 are
+parked until B1 and B5 have shipped or been closed with evidence; they
+stay in the ledger below so the work is not lost, but they are not
+picked up by the heartbeat automation.
+
+### Active
+
 - [ ] B1. Aurora: a Brotli-class LZ77 + context-modeled static
       Huffman/rANS codec.  Gate: <= 2,400,000 B on the 8 MB enwik8 slice at
       >= 100 MB/s single-thread decode, and <= zstd -19 on `text.txt` at
       >= 150 MB/s, exact roundtrip.  Reference: Brotli q11 2,288,519 B at
       81 MB/s; zstd -19 2,365,824 B at ~94 MB/s; Echo elza 2,363,346 B at
       23.5 MB/s.
+- [ ] B5. Envelope selector: an `auto`/level interface that beats zstd at
+      every speed/ratio budget point on the standard corpora, including
+      small inputs and streaming.  Gate: >= 90% of budget points won on
+      the 42-file portfolio, no correctness regressions.
+- [ ] B0. Research infrastructure: core-pinned reproducible benchmark
+      matrix, thermal logging, Tear PTB1 block-independence and structured
+      corruption properties, and an experiment ledger entry for every
+      prototype.  Gate: `make tear-test` extended without exceeding its
+      normal timeout, and every new codec has an automated roundtrip and
+      corruption case.
+
+### Parked (revisit after B1/B5)
+
 - [ ] B2. Prism: reversible structured-data transforms (JSON/JSONL, CSV,
       SQL, logs, telemetry).  Gate: >= 30% smaller than Echo `auto` on at
       least two structured files, or >= 5x smaller than zstd -19 on one,
@@ -33,19 +55,9 @@ stated gate; a lab prototype is evidence, not completion.
       and a shared dictionary/model seed.  Gate: >= 4x decode scaling on
       4 cores at <= 1% size loss vs the single-stream profile; old streams
       still decode; streaming latency not worse.
-- [ ] B5. Envelope selector: an `auto`/level interface that beats zstd at
-      every speed/ratio budget point on the standard corpora, including
-      small inputs and streaming.  Gate: >= 90% of budget points won on
-      the 42-file portfolio, no correctness regressions.
 - [ ] B6. Neural mixer: a tiny quantized MLP or nonlinear SSE stage.
       Gate: >= 3% ratio at <= 10% decode cost on text + enwik8; otherwise
       record the negative result and close the direction.
-- [ ] B0. Research infrastructure: core-pinned reproducible benchmark
-      matrix, thermal logging, Tear PTB1 block-independence and structured
-      corruption properties, and an experiment ledger entry for every
-      prototype.  Gate: `make tear-test` extended without exceeding its
-      normal timeout, and every new codec has an automated roundtrip and
-      corruption case.
 
 ## Achieved
 

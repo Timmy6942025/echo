@@ -16,7 +16,7 @@ random.seed(20261127)
 # occasional faults and missing fields.
 sensors = [f"sensor-{i:03d}" for i in range(40)]
 metrics = ["temp", "hum", "pressure", "vbat", "rssi", "co2", "pm25"]
-with open("tele2.txt", "w") as f:
+with open("tests/data/tele2.txt", "w") as f:
     t = 1764000000
     for i in range(6000):
         t += random.randint(1, 5)
@@ -47,7 +47,7 @@ with open("tele2.txt", "w") as f:
 # ---------------------------------------------------------------- logs
 levels = ["INFO", "WARN", "ERROR", "DEBUG"]
 mods = ["http", "db", "cache", "auth", "sched", "net", "disk"]
-with open("logs.txt", "w") as f:
+with open("tests/data/logs.txt", "w") as f:
     t = 1764000000.0
     for i in range(9000):
         t += random.uniform(0.001, 0.4)
@@ -60,7 +60,7 @@ with open("logs.txt", "w") as f:
                 f"msg=\"{random.choice(['ok','retry','timeout','cache hit','cache miss','slow query'])}\"\n")
 
 # ---------------------------------------------------------------- json
-with open("json.txt", "w") as f:
+with open("tests/data/json.txt", "w") as f:
     for i in range(4000):
         rec = {
             "id": i,
@@ -74,7 +74,7 @@ with open("json.txt", "w") as f:
         f.write(json.dumps(rec, separators=(",", ":")) + "\n")
 
 # ---------------------------------------------------------------- csv
-with open("csv.txt", "w") as f:
+with open("tests/data/csv.txt", "w") as f:
     f.write("t,a0,a1,a2,a3,a4,a5,a6,a7\n")
     for i in range(12000):
         vals = []
@@ -98,9 +98,11 @@ for pat in ("/usr/share/doc/*/copyright", "/usr/share/doc/*/README*",
         except OSError:
             pass
 blob = b"\n".join(chunks)
-with open("text.txt", "wb") as f:
+with open("tests/data/text.txt", "wb") as f:
     f.write(blob[:400000])
 
-for name in ("tele2.txt", "logs.txt", "json.txt", "csv.txt", "text.txt"):
+for name in ("tests/data/tele2.txt", "tests/data/logs.txt",
+             "tests/data/json.txt", "tests/data/csv.txt",
+             "tests/data/text.txt"):
     import os
     print(f"{name}: {os.path.getsize(name)} bytes")

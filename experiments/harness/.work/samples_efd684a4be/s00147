@@ -1,1 +1,0 @@
-extern int __REDIRECT_NTH (aio_write, (struct aiocb *__aiocbp), aio_write64)

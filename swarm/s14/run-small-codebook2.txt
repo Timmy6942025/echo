@@ -1,7 +1,0 @@
-pairs=11 batch=3 frame=512 profile=lz
-file             frames      base       opt      dB% base cyc/B opt cyc/B  speedup  rt
-text.txt            781    329032    300003  -8.823%    47.142    44.030    1.071x  OK
-source.txt          585    236193    208629 -11.670%    44.906    40.126    1.119x  OK
-english.txt         202    133424    128416  -3.753%    58.599    61.033    0.960x  OK
-binary.bin          585    374219    358648  -4.161%    62.330    61.822    1.008x  OK
-random.bin          390    372608    368943  -0.984%    73.106    61.668    1.185x  OK

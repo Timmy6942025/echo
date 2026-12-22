@@ -1289,9 +1289,14 @@ static unsigned auto_prune_mask(size_t inlen, int use_text, unsigned H) {
  * previous line".  Measure that agreement over 8 small windows spread
  * across the input (a single leading window misreads archives whose
  * record part starts later: Silesia samba scores 0.08 in the first
- * 16 KiB and 0.35 over the file).  Prose and markup score ~0.05,
- * line-oriented records 0.25-0.87.  A minimum number of compared
- * positions keeps binary data with a few newlines out. */
+ * 16 KiB and 0.35 over the file).  Line-oriented records score 0.37-0.87
+ * (logs 0.37, tele2 0.44, csv 0.55, json 0.68, telemetry 0.75, numeric
+ * 0.79); wrapped prose also aligns spaces at similar line lengths and
+ * scores ~0.28 (text.txt 0.283, source.txt 0.288, and up to 0.331 on a
+ * 64 KiB text.txt slice), where the NCI trial wins only ~0.1% while
+ * costing ~20 MB of peak RSS.  The 34% gate keeps records (and samba,
+ * ~0.35) in and prose out.  A minimum number of compared positions keeps
+ * binary data with a few newlines out. */
 static int record_like(const uint8_t *in, size_t inlen) {
     enum { NW = 8, WL = 2048 };
     size_t agree = 0, tot = 0;
@@ -1319,7 +1324,7 @@ static int record_like(const uint8_t *in, size_t inlen) {
             have_prev = 1;
         }
     }
-    return tot >= 4096 && agree * 8 >= tot;   /* >= 12.5% column agreement */
+    return tot >= 4096 && agree * 50 >= tot * 17;   /* >= 34% column agreement */
 }
 
 static double now_s(void) {

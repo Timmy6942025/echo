@@ -1,1 +1,0 @@
-  FILE *err_stream;		/* For errors; initialized to stderr. */

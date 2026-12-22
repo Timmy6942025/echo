@@ -1,1 +1,0 @@
-extern int aio_error (const struct aiocb *__aiocbp) __THROW __nonnull ((1));

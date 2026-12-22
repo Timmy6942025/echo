@@ -1,1 +1,0 @@
-extern int aio_suspend64 (const struct aiocb64 *const __list[], int __nent,

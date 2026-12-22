@@ -1,1 +1,0 @@
-      return __key > 0 && __key <= UCHAR_MAX && isprint (__key);

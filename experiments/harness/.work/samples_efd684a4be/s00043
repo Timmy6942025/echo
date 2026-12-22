@@ -1,1 +1,0 @@
-  __off64_t aio_offset;		/* File offset.  */

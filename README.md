@@ -54,7 +54,7 @@ every experiment is in [docs/SPEC.md](docs/SPEC.md).
 | fast tier vs zstd -1 | **3.2-7.1% smaller** | | Canterbury+Calgary / Silesia / enwik8 |
 | parallel decode, 4 threads | **1,005 MB/s** | 344 MB/s | zstd's decoder is single-threaded |
 | numeric sensor streams | **285,435 B** | 588,193 B (-19) | 2.06x smaller |
-| project scorecard | **15 wins, 1 loss, 1 tie** | | 17 dimensions, `bench/bench_scorecard.py` |
+| project scorecard | **16 wins, 0 losses, 1 tie** | | 17 dimensions, `bench/bench_scorecard.py` |
 
 ## Which profile for what
 
@@ -138,9 +138,10 @@ ESP32-S3 port and measured MCU profiles.
 
 The CM/PPM profiles decode roughly two orders of magnitude slower than zstd
 (0.3-0.9 MB/s vs 34-104 MB/s at zstd -19); `elzai` trades some of that back (24 MB/s single-thread, ~68 MB/s on
-4 threads) at zstd -19-class size. Peak memory is higher than zstd on small
-inputs (512 B: 11.5 MB vs 11.3 MB; 64 KiB: 30.2 MB vs 11.6 MB at zstd -22)
-and lower on large ones (enwik8: 388 MB vs 850 MB at zstd -22). On Silesia,
+4 threads) at zstd -19-class size. Peak memory is higher than zstd on tiny
+inputs (512 B: 4.8 MB vs 2.5 MB; 16 KiB: 5.9 MB vs 2.8 MB at zstd -19),
+roughly matched at 400 KiB (11.6 MB vs 12.0 MB) and lower on large ones
+(enwik8: 388 MB vs 850 MB at zstd -22). On Silesia,
 `auto` now beats zstd -22 on all 12 files (e.g. nci 1,614,070 vs
 1,664,988; ooffice 2,356,012 vs 2,595,311). `elza`'s block independence costs size at 100 MB+
 (+11.3% vs zstd on enwik8). Echo targets links and storage where ratio matters
@@ -152,11 +153,16 @@ more than decode CPU - or use the fast tier when it doesn't.
 |---|---|
 | `src/` | codec sources: predictor, codecs, session layer, CLI |
 | `tests/` | C test programs, Python suites, Tear property tests |
+| `tests/data/` | test and benchmark corpora used by the suites and bench scripts |
 | `bench/` | benchmark and corpus-generation scripts |
 | `tools/` | table generator and debug programs |
 | `docs/` | objective, spec, performance, status, stress results |
 | `corpora/` | standard benchmark corpora (not bundled; see `corpora/README.md`) |
 | `esp32/` | ESP32-S3 porting guide and measured MCU profiles |
+
+See [AGENTS.md](AGENTS.md) for the build/test commands, source map and
+contribution invariants. Current focus is B1 Aurora and B5 Envelope
+selector in [docs/GOALS.md](docs/GOALS.md).
 
 ## Contributing
 

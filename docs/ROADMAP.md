@@ -2,43 +2,36 @@
 
 Priorities follow [OBJECTIVE.md](OBJECTIVE.md): potential size of the
 win, probability of getting it, whether it addresses a fundamental
-bottleneck, and portability. Current bottlenecks are decode speed of
-the ratio-optimal tiers and the elza parse/ratio gap on large inputs.
+bottleneck, and portability.  The current mission is the architectural
+programme in [ARCHITECTURE.md](ARCHITECTURE.md); the goal ledger is
+[GOALS.md](GOALS.md).
 
-## Now
+## Now (active focus)
 
-0. **PPM model quality.** PPM v2 shipped (update exclusion, second SSE
-   stage, profile 32, auto) with size-scaled order/geometry up to the
-   long geometry above 128 MiB (1 GB enwik9 189.8 MB, -6.3% vs `long`).
-   Next: a rescale threshold of 1024 (measured -0.05%, speed-neutral),
-   an SSE stage on the symbol decision, and whether order 9 pays at
-   scale. Gate: -0.3% or better on 100 MB enwik8 at no decode cost.
-1. **elza decode speed.** 25.7 MB/s single-thread vs zstd -19's 84.7 at
-   similar size (after the branchless step; the lab A/B was +10..47%). The profile is flat (range coder chain, literal tree),
-   so the next experiments are structural: a multi-bit arithmetic decode
-   table for length/distance tokens, and a literal decode that halves
-   the dependent lookup chain. Gate: +20% decode at <= 1% size loss.
-2. **elza parse quality.** The DP converges slowly (0.01-0.49% from 2 to
-   8 passes, file-dependent). The literal price split by state is in
-   (SPEC 36). A multi-state DP measured +0.1-0.2% but is dominated by an
-   extra pass and costs K x memory, so it stays a lab result. Gate:
-   8-pass size at 2-pass encode cost.
-3. **Fast tier decode.** zfast 230-350 MB/s vs zstd ~600. Remaining
-   ideas are layout changes (literal streams, wider rANS states). Gate:
-   +15% decode at equal size.
+1. **B1 Aurora - Brotli-class LZ77 + context-modeled static entropy.**
+   The biggest envelope hole: Echo has no fast high-ratio tier (elza is
+   zstd -19-class size at 24 MB/s decode; Brotli q11 is 2.29 MB at 81 MB/s
+   on 8 MB enwik8).  Gate: <= 2,400,000 B on the 8 MB enwik8 slice at
+   >= 100 MB/s single-thread decode, and <= zstd -19 on `text.txt` at
+   >= 150 MB/s, exact roundtrip.
+2. **B5 Envelope selector.**  Turn the profile portfolio into a coherent
+   `auto`/level interface that beats zstd at every speed/ratio budget
+   point on the standard corpora, including small inputs and streaming.
+   Gate: >= 90% of budget points won on the 42-file portfolio, no
+   correctness regressions.
+3. **B0 Research infrastructure (support).**  Core-pinned reproducible
+   benchmark matrix, thermal logging, Tear PTB1 block-independence and
+   structured corruption properties, and an experiment ledger entry for
+   every prototype.
 
-## Next
+## Parked (revisit after B1/B5)
 
-4. **BCJ for the elza path.** INTEGRATED 2026-12-15: `elzaib:KB` (SPEC
-   40), -7.1% on an ARM64 binary over plain elza and the smallest
-   encoding measured there. Cheap at decode, 0-3% on
-   mixed data, more on executables.
-5. **Delta filters for numeric data.** Trivial decode cost, large wins
-   on sensor/tabular data (the numeric profile already shows 2x on
-   sensor streams).
-6. **PPM + LZ hybrid probe.** LZP front end before PPM-lite on text.
-   Expected 3-8% ratio, decode cost unknown. Prototype before
-   committing.
+- **B2 Prism** - reversible structured-data transforms (JSON/JSONL, CSV,
+  SQL, logs, telemetry).
+- **B3 Crystal** - semi-static / two-pass CM or PPM + rANS.
+- **B4 Helix** - v5 block format with independently decodable sub-blocks
+  and a shared dictionary/model seed.
+- **B6 Neural mixer** - tiny quantized MLP or nonlinear SSE stage.
 
 ## Watch
 

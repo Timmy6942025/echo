@@ -1,3 +1,0 @@
-first64: b'Format: https://www.debian.org/doc/packaging-manuals/copyright-f'
-unique bytes in first 1k: 62
-file size: 1048576

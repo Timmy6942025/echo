@@ -1,1 +1,0 @@
-#define ARFMAG	"`\n"		/* String in ar_fmag at end of each header.  */

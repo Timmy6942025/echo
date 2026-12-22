@@ -13,7 +13,7 @@ Usage examples:
   python3 bench_pareto.py                             # canterbury only
   python3 bench_pareto.py --corpora silesia --reps 1
   python3 bench_pareto.py --corpora canterbury enwik8 --zstd-levels 1 19
-  python3 bench_pareto.py --files text.txt --echo-profiles zfast auto
+  python3 bench_pareto.py --files tests/data/text.txt --echo-profiles zfast auto
 """
 import argparse, csv, glob, os, re, shutil, statistics, subprocess, sys, tempfile, time
 

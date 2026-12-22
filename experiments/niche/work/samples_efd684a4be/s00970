@@ -1,1 +1,0 @@
-# define assert(expr)		(__ASSERT_VOID_CAST (0))

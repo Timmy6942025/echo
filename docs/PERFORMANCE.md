@@ -91,12 +91,12 @@ enwik9 decode went from 937.8 s to 840.4 s.  Round 3 (2026-12-13):
 
 | input | echo auto | zstd -19 |
 |---|---|---|
-| 512 B | 11,316 KiB | **2,488 KiB** |
-| 4 KiB | 11,624 | **2,564** |
-| 16 KiB | 11,496 | **2,944** |
-| 64 KiB | 30,116 | **3,912** |
-| 400 KiB text (scorecard) | 34,752 | **12,232** |
-| 1 MiB | 34,748 | **22,204** |
+| 512 B | 4,752 KiB | **2,488 KiB** |
+| 4 KiB | 5,092 | **2,500** |
+| 16 KiB | 5,912 | **2,824** |
+| 64 KiB | 9,512 | **3,788** |
+| 400 KiB text (scorecard) | **11,572** | 12,036 |
+| 1 MiB | 22,340 | **21,572** |
 | enwik8 (100 MB) | **388 MB** | 850 MB (zstd -22) |
 
 The 2026-12-12 integration brought the small-input rows down 2-5.5x
@@ -104,10 +104,14 @@ The 2026-12-12 integration brought the small-input rows down 2-5.5x
 streams byte-identical). The 2026-12-15 auto trials then raised the
 small-input peak again: the NCI trial at full geometry cost ~90 MB on a
 400 KB file, and the size-gated profile 33 (SPEC 47) cut it to 34.7 MB.
-The scorecard's size-profile RSS dimension is therefore a loss again
-(34,668 vs 12,236 KiB) - the remaining gap is the trials' live model
-state and base tables, which cannot shrink without changing streams.
-The fast profiles already use ~1.9 MB at 16/64 KiB, below zstd.
+The 2026-12-22 record-gate change (SPEC 49) stops prose from entering
+the NCI trial: the 400 KiB scorecard row is now 11,572 KiB (encode
+11,540 / decode 9,992) against zstd -19's 12,036 KiB, so the
+size-profile RSS dimension is a win (16 wins / 0 losses / 1 tie), and
+64 KiB text.txt auto drops from 30,116 to 9,512 KiB.  Tiny inputs
+(512 B-16 KiB) still cost more than zstd because of the base model and
+trial tables; the fast profiles already use ~1.9 MB at 16/64 KiB, below
+zstd.
 
 At matched memory budgets on the 42-file standard portfolio echo wins the
 size aggregate: with a 128 MiB cap (all 42 files served) 55.1 MB vs zstd's
@@ -124,8 +128,9 @@ echo falls back to raw: 10,485,765 B at ~315 MB/s (zstd -1: 10,486,014 B).
 echo wins decisively on small/classic corpora, incompressible overhead,
 memory at large inputs, and multithreaded throughput; it now beats
 zstd -22 on every Silesia file (-12.0% aggregate) and on large text
-(enwik8 -10.3%, enwik9 ppmv2 -12.8%).  The remaining measured loss is
-peak RSS on small inputs.
+(enwik8 -10.3%, enwik9 ppmv2 -12.8%).  Peak RSS at the 400 KiB size
+profile is now a win (11,572 vs 12,036 KiB); the remaining measured
+loss is peak RSS on tiny inputs (512 B-16 KiB).
 
 The predictor profiles decode 100x+ slower than zstd - the fast tier
 (zfast/ZF4) is the zstd-class speed point, and the parallel containers

@@ -14,9 +14,11 @@ print(f"{'corpus':16}{'raw':>9}{'zstd19':>9}{'3x target':>11}"
       f"{'entropy floor':>15}{'possible?':>12}")
 print("-" * 72)
 
-for fn in ["random.bin", "binary.bin", "text.txt", "source.txt",
-           "english.txt", "telemetry.txt", "tele2.txt", "logs.txt",
-           "json.txt", "csv.txt"]:
+for fn in ["tests/data/random.bin", "tests/data/binary.bin",
+           "tests/data/text.txt", "tests/data/source.txt",
+           "tests/data/english.txt", "tests/data/telemetry.txt",
+           "tests/data/tele2.txt", "tests/data/logs.txt",
+           "tests/data/json.txt", "tests/data/csv.txt"]:
     if not os.path.exists(fn):
         continue
     raw = os.path.getsize(fn)
@@ -25,11 +27,11 @@ for fn in ["random.bin", "binary.bin", "text.txt", "source.txt",
     z = os.path.getsize("/tmp/bound.zst")
     target = z / 3
 
-    if fn == "random.bin":
+    if os.path.basename(fn) == "random.bin":
         # Seeded uniform bytes: entropy is exactly 8 bits per byte.
         floor = raw
         why = "uniform random: H = 8 bits/B"
-    elif fn in ("text.txt", "source.txt", "english.txt"):
+    elif os.path.basename(fn) in ("text.txt", "source.txt", "english.txt"):
         # Lempel-Ziv-style high estimate: zstd is already a strong bound;
         # even a generous 2x-below-zstd floor is optimistic for text.
         floor = z / 1.5

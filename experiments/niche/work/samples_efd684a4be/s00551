@@ -1,1 +1,0 @@
-  FILE *out_stream;		/* For information; initialized to stdout. */

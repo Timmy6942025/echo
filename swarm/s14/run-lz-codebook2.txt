@@ -1,4 +1,0 @@
-pairs=15 batch=3 profile=lz
-file                 raw      base      opt      dB% base cyc/B opt cyc/B  speedup  roundtrip
-binary.bin        300000    165788   165656  -0.080%    14.814     9.049    1.637x  OK
-random.bin        200000    200582   200574  -0.004%    20.631    22.252    0.927x  OK

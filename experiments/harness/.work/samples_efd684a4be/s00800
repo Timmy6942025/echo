@@ -1,1 +1,0 @@
-extern error_t argz_create (char *const __argv[], char **__restrict __argz,

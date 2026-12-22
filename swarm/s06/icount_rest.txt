@@ -1,3 +1,0 @@
-tele2.txt      sz    96764/   96764  instr     53861075/    48036285  speedup 1.1213x
-text.txt       sz    70719/   70719  instr     32454397/    30100240  speedup 1.0782x
-binary.bin     sz   165788/  165788  instr     62993773/    59375914  speedup 1.0609x

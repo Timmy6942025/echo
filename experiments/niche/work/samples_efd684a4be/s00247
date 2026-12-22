@@ -1,1 +1,0 @@
-extern struct aliasent *getaliasbyname (const char *__name) __THROW;

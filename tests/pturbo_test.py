@@ -65,7 +65,8 @@ def main():
             roundtrip(f"size={n}", data, th)
 
     # real corpora
-    for f in ("text.txt", "csv.txt", "telemetry.txt", "binary.bin"):
+    for f in ("tests/data/text.txt", "tests/data/csv.txt",
+              "tests/data/telemetry.txt", "tests/data/binary.bin"):
         if not os.path.exists(f):
             continue
         with open(f, "rb") as fh:

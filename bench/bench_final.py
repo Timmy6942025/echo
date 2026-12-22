@@ -2,8 +2,10 @@
 """Final verification: byte-exact size + throughput + per-process RSS."""
 import os, subprocess, time, sys
 
-CORPORA = ["telemetry.txt","tele2.txt","logs.txt","json.txt","csv.txt",
-           "text.txt","source.txt","english.txt","binary.bin","random.bin"]
+CORPORA = ["tests/data/telemetry.txt","tests/data/tele2.txt","tests/data/logs.txt",
+           "tests/data/json.txt","tests/data/csv.txt","tests/data/text.txt",
+           "tests/data/source.txt","tests/data/english.txt","tests/data/binary.bin",
+           "tests/data/random.bin"]
 PROFILES = ["auto","max","text","autofast","lzs","lzsf","fastx","lz","numeric"]
 
 def timed(cmd):
@@ -47,12 +49,12 @@ print(f"{tot['z1']:>9}{tot['z19']:>9}")
 
 print("\nPer-process RSS (KiB) and throughput, text.txt:")
 for p in PROFILES:
-    rc, et, rss = timed(["./echo","enc","text.txt","/tmp/e.bin",p])
+    rc, et, rss = timed(["./echo","enc","tests/data/text.txt","/tmp/e.bin",p])
     rc2, dt, _ = timed(["./echo","dec","/tmp/e.bin","/tmp/d.bin"])
-    raw = os.path.getsize("text.txt")
+    raw = os.path.getsize("tests/data/text.txt")
     print(f"  {p:10} enc={raw/et/1e6:8.2f} MB/s dec={raw/dt/1e6:8.2f} MB/s RSS={rss:>9} KiB")
 for lvl in ('-1','-19'):
-    rc, et, rss = timed(["zstd","-q","-f",lvl,"-o","/tmp/z.bin","text.txt"])
+    rc, et, rss = timed(["zstd","-q","-f",lvl,"-o","/tmp/z.bin","tests/data/text.txt"])
     rc2, dt, _ = timed(["zstd","-q","-f","-d","-o","/tmp/zd.bin","/tmp/z.bin"])
-    raw = os.path.getsize("text.txt")
+    raw = os.path.getsize("tests/data/text.txt")
     print(f"  zstd{lvl:6} enc={raw/et/1e6:8.2f} MB/s dec={raw/dt/1e6:8.2f} MB/s RSS={rss:>9} KiB")

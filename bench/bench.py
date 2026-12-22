@@ -5,7 +5,9 @@ import subprocess
 import sys
 import time
 
-DATASETS = ["telemetry.txt", "source.txt", "english.txt", "binary.bin", "random.bin"]
+DATASETS = ["tests/data/telemetry.txt", "tests/data/source.txt",
+            "tests/data/english.txt", "tests/data/binary.bin",
+            "tests/data/random.bin"]
 CODECS = [
     ("echo", ["./echo", "enc", "{in}", "{out}"]),
     ("zstd-19", ["zstd", "-q", "-19", "-c", "{in}"]),

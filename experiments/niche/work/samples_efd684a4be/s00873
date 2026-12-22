@@ -1,1 +1,0 @@
-extern char *__argz_next (const char *__restrict __argz, size_t __argz_len,

@@ -1,1 +1,0 @@
-extern void endaliasent (void) __THROW;

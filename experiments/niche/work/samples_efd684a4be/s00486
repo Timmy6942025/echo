@@ -1,1 +1,0 @@
-#define ARGP_KEY_HELP_POST_DOC	0x2000002 /* Help text following options. */

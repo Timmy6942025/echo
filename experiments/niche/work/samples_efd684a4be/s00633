@@ -1,1 +1,0 @@
-#define ARGP_HELP_SHORT_USAGE	0x02 /*  " but don't actually print options. */

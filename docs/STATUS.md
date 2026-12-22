@@ -1,4 +1,16 @@
-# Status (2026-12-15)
+# Status (2026-12-22)
+
+Latest (2026-12-22): the record_like() gate is tightened from 12.5% to
+34% column agreement (SPEC 49), so wrapped prose skips the NCI trial.
+text.txt auto moves 41,931 -> 41,978 B (+47 B, profile 12 TEXT) while
+peak RSS drops 34,752 -> 11,572 KiB encode and 30,748 -> 9,992 KiB
+decode; the scorecard's size-profile RSS dimension flips from loss to
+win (11,572 vs zstd -19 12,036 KiB) and the full scorecard is now
+16 wins / 0 losses / 1 tie of 17.  64 KiB text.txt auto drops
+30,116 -> 9,512 KiB.  Record corpora are byte-identical (telemetry
+13,083, tele2 48,673, logs 93,233, json 25,303, csv 161,662, numeric
+71,738; all still profile 33 where they won) and source.txt auto is
+unchanged at 53,796 (PPMV2).  make test passes.
 
 Latest wins (2026-12-15): `auto` now filters executables by default
 (SPEC 42) - 5-10% smaller on every ELF measured (binary.bin -8.0%,
@@ -8,10 +20,10 @@ context set on them (SPEC 43: another 1.2-1.9%, 13/13 ELFs, binary.bin
 content-gated trials: NCI on record-like text (SPEC 44: Silesia nci
 -14.2%, samba -4.5%, numeric.bin -28.6%, json -10%) and a bounded text
 trial on compressible binaries (SPEC 45: kennedy.xls -8.6%).  The full
-scorecard on this build is 15 wins / 1 loss / 1 tie of 17 - the loss is
-peak RSS at the size profile (34.7 MB vs zstd's 12.2 MB; the NCI trial's
-size-gated geometry cut it from 102 MB, the rest is the base model's
-fixed allocation).  The PPM top-tier geometry is confirmed optimal: a 256 MB pool
+scorecard on that build was 15 wins / 1 loss / 1 tie of 17 - the loss
+was peak RSS at the size profile (34.7 MB vs zstd's 12.2 MB; the NCI
+trial's size-gated geometry cut it from 102 MB, and the 2026-12-22 gate
+change above fixed the rest).  The PPM top-tier geometry is confirmed optimal: a 256 MB pool
 gives 186,366,199 B on enwik9 vs 186,371,536 at 128 MB (-0.003%), so
 the shipped 128 MB stands; order is already at the model's max (10).
 Parallel decode stalls at 1.5x on 4 threads while encode reaches 3.3x -

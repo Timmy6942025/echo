@@ -1,1 +1,0 @@
-  volatile void *aio_buf;	/* Location of buffer.  */

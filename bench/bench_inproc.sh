@@ -60,4 +60,4 @@ int main(int argc,char**argv){
 }
 EOF
 gcc -O3 -mcpu=native -funroll-loops -std=c11 -Isrc -o /tmp/echo_inbench /tmp/echo_inbench.c src/fastlz.c src/turbo.c -lm -l:libzstd.so.1
-/tmp/echo_inbench "${1:-text.txt}" "${2:-101}"
+/tmp/echo_inbench "${1:-tests/data/text.txt}" "${2:-101}"

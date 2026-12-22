@@ -1,9 +1,0 @@
-parse 61.061 ms
-entropy 1.668 ms
-parse 31.265 ms
-entropy 1.412 ms
-parse 29.077 ms
-entropy 13.325 ms
-parse 37.901 ms
-entropy 1.446 ms
-telemetry.txt    177500 ->    32017  enc    4.507 MB/s (  39.383 ms)  OK

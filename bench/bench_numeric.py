@@ -10,8 +10,9 @@ Usage: python3 bench_numeric.py
 import os
 import subprocess
 
-FILES = ["num_walk_pm1.bin", "num_walk_pm2.bin", "num_sine_noise.bin",
-         "num_staircase.bin", "num_multisensor.bin"]
+FILES = ["tests/data/num_walk_pm1.bin", "tests/data/num_walk_pm2.bin",
+         "tests/data/num_sine_noise.bin", "tests/data/num_staircase.bin",
+         "tests/data/num_multisensor.bin"]
 
 print(f"{'corpus':22}{'raw':>9}{'echo-num':>10}{'zstd19':>9}"
       f"{'zstd-long':>10}{'zstd/echo':>11}")

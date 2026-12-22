@@ -1,1 +1,0 @@
-logs.txt       lz   n=701136 clen=158061 base_min=47.288 opt_min=46.356 speedup_min=1.020 base_med=48.753 opt_med=47.359 speedup_med=1.029

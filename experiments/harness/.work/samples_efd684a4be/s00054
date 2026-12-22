@@ -1,1 +1,0 @@
-  int aio_reqprio;		/* Request priority offset.  */

@@ -9,16 +9,16 @@ import sys
 import time
 
 CORPORA = [
-    ("telemetry.txt", "synthetic sensor CSV (tuned corpus)"),
-    ("tele2.txt", "MQTT-style telemetry, mixed records"),
-    ("logs.txt", "application logs"),
-    ("json.txt", "JSON records"),
-    ("csv.txt", "dense numeric CSV"),
-    ("text.txt", "real prose from /usr/share/doc"),
-    ("source.txt", "C/Python source tree"),
-    ("english.txt", "docs with markup and URLs"),
-    ("binary.bin", "ARM64 ELF executable"),
-    ("random.bin", "uniform random bytes"),
+    ("tests/data/telemetry.txt", "synthetic sensor CSV (tuned corpus)"),
+    ("tests/data/tele2.txt", "MQTT-style telemetry, mixed records"),
+    ("tests/data/logs.txt", "application logs"),
+    ("tests/data/json.txt", "JSON records"),
+    ("tests/data/csv.txt", "dense numeric CSV"),
+    ("tests/data/text.txt", "real prose from /usr/share/doc"),
+    ("tests/data/source.txt", "C/Python source tree"),
+    ("tests/data/english.txt", "docs with markup and URLs"),
+    ("tests/data/binary.bin", "ARM64 ELF executable"),
+    ("tests/data/random.bin", "uniform random bytes"),
 ]
 
 TMP = "/tmp/echo_bench"
@@ -74,8 +74,8 @@ def main():
           f"{(z-e)/z*100:>8.1f}%")
 
     # Target-domain subtotal: machine-generated structured records only.
-    tgt = [r for r in rows if r[0] in
-           ("telemetry.txt", "tele2.txt", "logs.txt", "json.txt", "csv.txt")]
+    tgt = [r for r in rows if os.path.basename(r[0]) in
+           ("tests/data/telemetry.txt", "tele2.txt", "logs.txt", "json.txt", "csv.txt")]
     tr = sum(r[1] for r in tgt)
     te = sum(r[2] for r in tgt)
     tz = sum(r[3] for r in tgt)

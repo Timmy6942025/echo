@@ -1,1 +1,0 @@
-extern __ssize_t aio_return64 (struct aiocb64 *__aiocbp)

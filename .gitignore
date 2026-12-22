@@ -1,0 +1,34 @@
+# Build outputs
+*.o
+*.gcda
+*.gcno
+__pycache__/
+*.pyc
+/echo
+/echo_text
+/codertest
+/prototest
+/sessiontest
+/bcjtest
+/ppmtest
+/socks_cli
+*.enc
+*.out
+
+# Experiment and scratch trees (kept locally, not part of the source tree)
+/swarm/
+/experiments/
+/research/
+/attic/
+
+# Generated corpora and benchmark outputs
+/corpora/*
+!/corpora/README.md
+*.zf
+/out_*.txt
+
+# ESP32 build products
+/esp32/build/
+/esp32/echo_full
+/esp32/echo_max
+/esp32/echo_mcu

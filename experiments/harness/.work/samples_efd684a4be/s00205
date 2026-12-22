@@ -1,1 +1,0 @@
-extern int aio_fsync64 (int __operation, struct aiocb64 *__aiocbp)

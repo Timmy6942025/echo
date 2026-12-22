@@ -1,1 +1,0 @@
-   ARGP_ERR_UNKNOWN should be returned if they aren't understood.

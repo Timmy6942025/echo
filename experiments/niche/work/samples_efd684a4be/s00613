@@ -1,1 +1,0 @@
-   option --version is added (unless the ARGP_NO_HELP flag is used), which

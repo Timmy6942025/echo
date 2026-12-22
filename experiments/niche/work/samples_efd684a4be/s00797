@@ -1,1 +1,0 @@
-   ENOMEM is returned, otherwise 0.  The result can be destroyed using free. */

@@ -1,1 +1,0 @@
-/home/timmy/echo/src/numeric.c

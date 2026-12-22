@@ -218,8 +218,9 @@ def main():
         print("ok   varint fuzz          80 mutated frames")
 
     # 4. Corpus files present in the directory
-    for name in ["telemetry.txt", "source.txt", "english.txt",
-                 "binary.bin", "random.bin"]:
+    for name in ["tests/data/telemetry.txt", "tests/data/source.txt",
+                 "tests/data/english.txt", "tests/data/binary.bin",
+                 "tests/data/random.bin"]:
         if os.path.exists(name):
             with open(name, "rb") as f:
                 roundtrip(name, f.read())

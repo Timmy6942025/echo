@@ -1,1 +1,0 @@
-  char __pad[sizeof (__off64_t) - sizeof (__off_t)];

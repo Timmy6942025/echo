@@ -1,1 +1,0 @@
-#include <string.h>		/* Need size_t, and strchr is called below.  */

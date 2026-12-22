@@ -1,2 +1,0 @@
-cm1_s1_b11         30199 B  e= 17.91 d= 13.24 MB/s  o3/h11/t8192/recip/i1
-cm1_s1_b12         30199 B  e= 15.73 d= 11.89 MB/s  o3/h12/t8192/recip/i1

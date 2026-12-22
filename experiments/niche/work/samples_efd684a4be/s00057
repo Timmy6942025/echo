@@ -1,1 +1,0 @@
-  struct sigevent aio_sigevent;	/* Signal number and value.  */

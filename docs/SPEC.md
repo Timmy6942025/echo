@@ -7039,3 +7039,21 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    with ECHO_ERR_MAGIC and still decode v3 byte-exactly); parity frames
    stay v2; every v4 frame stays self-describing and independently
    decodable.  make test and Tear pass.
+
+49. Record gate tightened to 34% so prose skips the NCI trial
+   (2026-12-22).  The 12.5% record_like() gate admitted wrapped prose
+   (text.txt 0.283, source.txt 0.288, a 64 KiB text.txt slice 0.331) to
+   the NCI trial, which won only 47 B on text.txt (41,931 vs 41,978,
+   +0.11%) while costing ~20 MB of peak RSS (auto 34,752 KiB encode /
+   30,748 KiB decode vs zstd -19 12,232 KiB).  The gate is now 34%
+   column agreement: records stay in (logs 0.370, tele2 0.440, csv
+   0.548, json 0.680, telemetry 0.748, numeric 0.791; Silesia samba
+   ~0.35) and prose is out.  Measured: text.txt auto 41,931 -> 41,978 B
+   (+47 B, profile 12 TEXT), peak RSS 34,752 -> 11,572 KiB encode and
+   30,748 -> 9,992 KiB decode (scorecard max 11,572 vs zstd -19
+   12,036 KiB - the size-profile RSS dimension flips from loss to win);
+   64 KiB text.txt auto 30,116 -> 9,512 KiB.  Record corpora are
+   byte-identical (telemetry 13,083, tele2 48,673, logs 93,233, json
+   25,303, csv 161,662, numeric 71,738; all still profile 33 where they
+   won).  source.txt auto unchanged at 53,796 (PPMV2) and skips the
+   trial.  make test passes.

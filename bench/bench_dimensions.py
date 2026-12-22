@@ -4,10 +4,13 @@ Measures every dimension that can be verified on this host.
 """
 import os, subprocess, time, statistics, struct, tempfile
 
-FILES = ["telemetry.txt","tele2.txt","logs.txt","json.txt","csv.txt",
-         "text.txt","source.txt","english.txt","binary.bin","random.bin"]
-NUMERIC = ["num_walk_pm1.bin","num_multisensor.bin","num_sine_noise.bin",
-           "num_staircase.bin","num_walk_pm2.bin"]
+FILES = ["tests/data/telemetry.txt","tests/data/tele2.txt","tests/data/logs.txt",
+         "tests/data/json.txt","tests/data/csv.txt","tests/data/text.txt",
+         "tests/data/source.txt","tests/data/english.txt","tests/data/binary.bin",
+         "tests/data/random.bin"]
+NUMERIC = ["tests/data/num_walk_pm1.bin","tests/data/num_multisensor.bin",
+           "tests/data/num_sine_noise.bin","tests/data/num_staircase.bin",
+           "tests/data/num_walk_pm2.bin"]
 
 def run(c): return subprocess.run(c, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 def echo(args, inp=None): return run(["./echo"]+args)
@@ -43,11 +46,11 @@ print("DIMENSION 3: model/dictionary bytes on wire")
 print("="*78)
 # Echo predictor: header is 8 bytes (length+profile), no model sent
 # zstd: inspect frame to find dictionary ID / table content
-echo(["enc","telemetry.txt","/tmp/e.bin","auto"])
+echo(["enc","tests/data/telemetry.txt","/tmp/e.bin","auto"])
 eh=os.stat("/tmp/e.bin").st_size
 with open("/tmp/e.bin","rb") as f: hdr=f.read(8)
 print(f"  echo header: {hdr.hex()} (8 bytes: length+profile; zero model bytes)")
-zstd("-1","text.txt","/tmp/zs.bin")
+zstd("-1","tests/data/text.txt","/tmp/zs.bin")
 with open("/tmp/zs.bin","rb") as f: zh=f.read(32)
 print(f"  zstd frame header: {zh[:16].hex()} (Huffman/FSE tables embedded in frame)")
 # count table bytes by parsing: zstd writes literal/match tables
@@ -87,10 +90,10 @@ print("="*78)
 print("DIMENSION 6: RSS (peak per process)")
 print("="*78)
 for label,cmd in [
-    ("echo auto", ["./echo","enc","text.txt","/tmp/e.bin","auto"]),
-    ("echo fastx",["./echo","enc","text.txt","/tmp/e.bin","fastx"]),
-    ("zstd -1",   ["zstd","-q","-f","-1","-o","/tmp/z.bin","text.txt"]),
-    ("zstd -19",  ["zstd","-q","-f","-19","-o","/tmp/z.bin","text.txt"])]:
+    ("echo auto", ["./echo","enc","tests/data/text.txt","/tmp/e.bin","auto"]),
+    ("echo fastx",["./echo","enc","tests/data/text.txt","/tmp/e.bin","fastx"]),
+    ("zstd -1",   ["zstd","-q","-f","-1","-o","/tmp/z.bin","tests/data/text.txt"]),
+    ("zstd -19",  ["zstd","-q","-f","-19","-o","/tmp/z.bin","tests/data/text.txt"])]:
     script=f"import subprocess,resource;subprocess.run({cmd!r},stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL);print(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)"
     r=run(["python3","-c",script])
     print(f"  {label:11} {r.stdout.decode().strip()} KiB")
@@ -111,11 +114,11 @@ print("="*78)
 for p in ["auto","fastx","numeric"]:
     hs=set()
     for _ in range(5):
-        echo(["enc","telemetry.txt","/tmp/e.bin",p]); hs.add(open("/tmp/e.bin","rb").read())
+        echo(["enc","tests/data/telemetry.txt","/tmp/e.bin",p]); hs.add(open("/tmp/e.bin","rb").read())
     print(f"  echo {p:8} distinct outputs={len(hs)} {'DETERMINISTIC' if len(hs)==1 else 'NONDETERMINISTIC'}")
 hs=set()
 for _ in range(5):
-    zstd("-19","telemetry.txt","/tmp/z.bin"); hs.add(open("/tmp/z.bin","rb").read())
+    zstd("-19","tests/data/telemetry.txt","/tmp/z.bin"); hs.add(open("/tmp/z.bin","rb").read())
 print(f"  zstd -19   distinct outputs={len(hs)} {'DETERMINISTIC' if len(hs)==1 else 'NONDETERMINISTIC'}")
 
 print()

@@ -1,5 +1,0 @@
-frame st=0 len=790 hdr=44
-first 24: 44 40 49 03 73 5d 7c c8 f9 c0 2f a7 10 ac a7 2b 8f 7a 39 78 2c 08 37 e8
-unframe st=0 k=64 used=790
-first lens: 36/33 36/26 36/25 36/22 36/19 36/16 36/14 36/13
-EXIT=0

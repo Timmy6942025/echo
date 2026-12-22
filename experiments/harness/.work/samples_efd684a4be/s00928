@@ -1,1 +1,0 @@
-    char ar_uid[6], ar_gid[6];	/* User and group IDs, in ASCII decimal.  */

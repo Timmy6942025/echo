@@ -8,7 +8,7 @@ N = 200000
 
 
 def write(name, vals):
-    with open(name, "wb") as f:
+    with open("tests/data/" + name, "wb") as f:
         f.write(b"".join(struct.pack("<H", v & 0xFFFF) for v in vals))
 
 

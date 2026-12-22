@@ -1,3 +1,0 @@
-in=16384 enc=16392 ratio=1.000 time=0.000s (141.24 MB/s)
-in=16384 enc=16392 ratio=1.000 time=0.000s (469.85 MB/s)
-out=16384 time=0.000s (328.41 MB/s)

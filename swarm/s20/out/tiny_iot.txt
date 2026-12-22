@@ -1,6 +1,0 @@
-batch unframe st=3 off=302 len=32988 hdr=1b bytes: 1b af bb 89 31 40 14 c3 6e 24 70 4b 1b 90 4a 3c
-corpus=corpus/tiny_iot.bin msgs=5000 raw=193890 avg=38.8
-
-=== WIRE BYTES BY CODEC x FRAMING (bytes, exact) ===
-codec           base-compact base-robust    lite-1B lite-1B+CRC lite-batch lite-batch+CRC
-EXIT=1
