@@ -7107,3 +7107,16 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    json.txt auto, binary.bin auto, english.txt text, enwik8 1 MB
    text), old decoders reject profile 34 cleanly ("unknown profile
    34").  make test and Tear pass; UBSAN and valgrind clean.
+   Reproduce (lab /home/timmy/tmpbuild/neural; bench_txt.c drives the
+   predictor directly): build the final harness with
+   `OPT="-O2 -g" ./build_var.sh final_g -DECHO_APM_BLEND1=2
+   -DECHO_APM2_CTX=64 -DECHO_APM2_ROWS=4096 -DECHO_APM2_RATE=10
+   -DECHO_APM_BLEND2=2`, encode with `./final_g data/text.txt enc
+   text_final.e` (40,506 B), and measure decode with `valgrind
+   --tool=cachegrind --cachegrind-out-file=cg_final_text.out ./final_g
+   data/text.txt dec text_final.e` (2,208,533,065 Ir); the baseline is
+   `OPT="-O2 -g" ./build_var.sh base_txt_g` (2,208,304,679 Ir).  CLI
+   sizes: `./echo enc tests/data/text.txt out neural` (40,511) vs
+   `text` (41,978); enwik8 8 MB `./echo enc enwik8_8m out neural`
+   (2,301,473, roundtrip exact).  Corpora and byte-identity checks:
+   verify1.sh and verify2.sh in the same lab.
