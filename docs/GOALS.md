@@ -51,7 +51,7 @@ picked up by the heartbeat automation.
 - [ ] B3. Crystal: semi-static / two-pass CM or PPM + rANS.  Gate:
       <= 2,150,000 B on 8 MB enwik8 (within 3% of PPM) at >= 5 MB/s
       single-thread decode, exact roundtrip.
-      Measured 2026-12-22 (lab /home/timmy/tmpbuild/crystal, SPEC 52):
+      Measured 2026-12-22 (lab /home/timmy/tmpbuild/crystal, SPEC 56):
       NOT MET.  Adaptive PPM meets size (crystal4 8 MB 2,111,284 B,
       exact roundtrip) but decodes at 1.42 MB/s CPU (1216 cycles/byte,
       575 inst/byte, 7.3 branch mispredicts/byte, 10.2 L2 refills/byte;

@@ -7058,7 +7058,7 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    won).  source.txt auto unchanged at 53,796 (PPMV2) and skips the
    trial.  make test passes.
 
-52. B3 Crystal: semi-static / two-pass PPM + rANS gate NOT MET
+56. B3 Crystal: semi-static / two-pass PPM + rANS gate NOT MET
    (2026-12-22, lab only, no repo code change).  Gate: <= 2,150,000 B
    on the 8 MB enwik8 slice (md5 237766a94951aff8a1cc309f4800a458) at
    >= 5 MB/s single-thread decode, exact roundtrip.  Lab
