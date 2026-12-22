@@ -47,7 +47,7 @@ vs `text` (2,208,533,065 vs 2,208,304,679 on text.txt), peak RSS within
 Canterbury 11/11 smaller (-2.50% aggregate), Calgary 18/18 (-2.77%),
 tests/data 13-file aggregate -1.50% (logs -4.97%, source -3.60%; only
 bitstream.bin +0.42%).  MLP/feature expansion rejected with numbers
-(SPEC 50).
+(SPEC 51).
 
 ## Speed (64 KiB text / 400 KB text, medians)
 

@@ -611,4 +611,4 @@ fixed (+676/+906 B) and trained (+2,033/+3,594 B), logit blend
 (+357 B), dynamic APM2 rate (+128..+144 B), third APM stage (+3..+278
 B), APM2 rate 9/11 and blend 3/4, APM1 blend 4 / rate 10/12 / ctx
 64-66.  Integrated as opt-in profile 34 `neural` (separate echonn.o,
-compact container); existing profiles byte-identical.  SPEC 50.
+compact container); existing profiles byte-identical.  SPEC 51.

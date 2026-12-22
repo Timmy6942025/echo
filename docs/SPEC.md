@@ -7058,7 +7058,7 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    won).  source.txt auto unchanged at 53,796 (PPMV2) and skips the
    trial.  make test passes.
 
-50. Neural mixer trial: nonlinear SSE stage integrated as opt-in profile
+51. Neural mixer trial: nonlinear SSE stage integrated as opt-in profile
    34 `neural`; MLP/feature expansion rejected (2026-12-22).  Gate:
    >= 3% ratio at <= 10% decode cost on text.txt + enwik8 8 MB.  The
    gate is met by a nonlinear SSE stage, not by an MLP.  The text CM's
