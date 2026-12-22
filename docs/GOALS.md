@@ -112,30 +112,38 @@ picked up by the heartbeat automation.
       is exactly the ARM size (41,978 B), so the stream is
       architecture-independent.  Speed cannot be validated under
       emulation - correctness only.
-- [ ] A6. A 10x advantage over zstd in at least one dimension on a
-      representative workload. ACTIVE HUNT (not written off). Classes
-      where the architecture can plausibly get there:
-      (a) ratio on long-range-redundant streams (logs, archives, VM
-          images, source trees with recurring structure);
-      (b) ratio on structured machine data (numeric/telemetry, where
-          Echo is already 2.06-4.6x vs zstd -19);
-      (c) parallel scaling on many-core hosts (already 3.3x encode on 4
-          cores; the block container was designed to scale with cores).
-          Decode on this host is capped by memory bandwidth (~0.9 GB/s at
-          4 threads, measured 2026-12-15 with a no-pool pthread control),
-          not by the pool; fair-share scheduling shipped for the cases
-          where scheduling does bind (+26% median).
-      Achieved only when a >= 10x factor is measured on a workload that
-      is not contrived. Best factors so far (2026-12-15): 3.3x (parallel
-      encode on 4 cores; decode capped by this host's memory bandwidth),
-      3.5x (session at 64 B messages vs dictionary zstd, fair; 7.6x vs plain per-message zstd), 2.0x
-      (JSON), 1.9x (SQL), 1.8x (machine text), 1.6x (64 MiB memory cap),
-      1.15x (enwik9 ratio, 186.37 vs 213.72 MB zstd -22).  13.7x appears
-      only on degenerate zero data.  The ratio half of the hunt is bounded
-      by entropy (see the Bound entry below); the hunt continues on
-      non-ratio dimensions.
-      Full hunt log (18 workload classes plus the entropy bound):
-      docs/HUNT.md.
+- [x] A6. A 10x advantage over zstd in at least one dimension on a
+      representative workload. ACHIEVED 2026-12-22 (measured, shipped
+      code; no codec change needed). Regular-interval binary
+      timestamps/counters (columnar time-series, binary log/index
+      columns) and fixed-size binary telemetry records: Echo auto's
+      numeric lane detection (lanes=2/4) and stride transpose + MAX CM
+      reach the entropy floor on fixed-width low-entropy fields while
+      zstd 1.5.7 -22 stays 2-8x above raw. 17 workloads measured at
+      10.0x-5,183x, roundtrip verified (1 MiB files, zstd -22 vs echo
+      auto): ts32_1hz 212,500/41 = 5,183x; tsrec8 (8 B ts+seq)
+      156,997/52 = 3,019x; ts32_100hz_ms 123,350/154 = 801x;
+      ts32_10hz_ms 464,139/632 = 734x; ts32_ms 466,403/3,653 = 127.7x;
+      ts32_1khz_us 560,614/3,648 = 153.7x; tsrec8_gaps 267,177/7,163 =
+      37.3x; tsrec8_sensors_slow (ts + 2 slow int16 sensors)
+      223,063/8,261 = 27.0x; tsrec8_ts_temp_status 233,834/18,529 =
+      12.6x; ts32_ms_jit05 759,578/61,075 = 12.4x; ts32_ms_jit1
+      769,141/64,732 = 11.9x; sensor_frame12 124,254/11,191 = 11.1x;
+      ts32_gaps 267,179/14,146 = 18.9x; ts32_gaps1 266,378/3,701 =
+      72.0x; ts32_gaps10 267,723/25,040 = 10.7x; tsrec8_sensors
+      329,845/32,825 = 10.0x; telemetry_frame16 142,098/14,192 = 10.0x.
+      Generator: bench/gen_hunt.py; commands in docs/HUNT.md
+      (twentieth/twenty-first hunts). Caveat: class-specific - these
+      are low-entropy fixed-width fields where zstd is far above
+      entropy (the Bound is not violated); high-entropy fields or
+      float columns dilute the factor below 10x (telemetry_col 6.3x,
+      logrec16 8.0x, tsrec16_6sensors 9.2x, 16 B float records
+      1.6-2.4x). Negative classes (float32/float64 arrays, 2D grids,
+      PCM audio, point clouds, bit-packed ADC) and error resilience
+      (session FEC/resync) are recorded with numbers in docs/HUNT.md
+      (twenty-second/twenty-third hunts): no 10x there. Design note for
+      a fixed-width 32/64-bit delta profile (extends the win to
+      64-bit/jittered columns) is in docs/HUNT.md.
 
 ## Measured, not adopted (recorded, not completion)
 
