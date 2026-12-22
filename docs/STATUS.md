@@ -1,5 +1,17 @@
 # Status (2026-12-22)
 
+Latest (2026-12-22, later): opt-in profile 34 `neural` (SPEC 50) adds a
+nonlinear SSE stage to the text CM: APM2 keyed on the partial-byte tree
+node x previous-byte high nibble (4096 rows, rate 10, blend 2/4) and
+APM1 blend 2/4.  text.txt 40,511 B vs 41,978 `text` (-3.49%), enwik8
+8 MB 2,301,467 payload vs 2,382,213 (-3.39%; CLI 2,301,473, roundtrip
+exact), enwik8 1 MB 293,813 vs 303,501
+(-3.19%); decode Ir +0.01% (2,208,533,065 vs 2,208,304,679); Canterbury
+11/11 smaller (-2.50% aggregate), Calgary 18/18 (-2.77%), tests/data
+13-file aggregate -1.50% (logs -4.97%, source -3.60%; only
+bitstream.bin +0.42%).  Existing profiles byte-identical; make test and
+Tear pass.  MLP/feature expansion rejected with numbers (SPEC 50).
+
 Latest (2026-12-22): the record_like() gate is tightened from 12.5% to
 34% column agreement (SPEC 49), so wrapped prose skips the NCI trial.
 text.txt auto moves 41,931 -> 41,978 B (+47 B, profile 12 TEXT) while

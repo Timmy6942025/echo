@@ -596,3 +596,19 @@ small vs auto on text slices: 8 KiB 2,816 vs 2,834 (-18 B, 0.6%),
 16 KiB 4,334 vs 4,318 (auto wins), 32 KiB 8,696 vs 8,387, 64 KiB
 14,092 vs 13,700.  Only the 8 KiB point helps, by 0.6%; not worth
 another auto trial.
+
+## 2026-12-22: neural mixer / nonlinear SSE stage (SHIPPED as profile 34)
+
+Gate: >= 3% ratio at <= 10% decode cost on text.txt + enwik8 8 MB.
+The win is a nonlinear SSE stage, not an MLP: re-key APM2 to the
+partial-byte tree node x previous-byte high nibble (4096 rows, rate 10,
+blend 2/4) and rebalance APM1 to 2/4.  text.txt 40,506 payload vs
+41,973 (-3.50%), enwik8 8 MB 2,301,467 vs 2,382,213 (-3.39%), enwik8
+1 MB -3.19%; decode Ir +0.01% (2,208,533,065 vs 2,208,304,679).
+Rejected with numbers on the same base: feature-expansion mixer inputs
+(+42..+539 B text, +2,798..+5,417 B enwik8 1 MB), residual MLP H=2/4
+fixed (+676/+906 B) and trained (+2,033/+3,594 B), logit blend
+(+357 B), dynamic APM2 rate (+128..+144 B), third APM stage (+3..+278
+B), APM2 rate 9/11 and blend 3/4, APM1 blend 4 / rate 10/12 / ctx
+64-66.  Integrated as opt-in profile 34 `neural` (separate echonn.o,
+compact container); existing profiles byte-identical.  SPEC 50.

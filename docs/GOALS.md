@@ -18,10 +18,11 @@ stated gate; a lab prototype is evidence, not completion.
 
 Focus (2026-12-22): two tracks are active - **B1 Aurora** (the fast
 high-ratio engine) and **B5 Envelope selector** (the speed/ratio
-interface).  B0 is the supporting infrastructure.  B2, B3, B4 and B6 are
+interface).  B0 is the supporting infrastructure.  B2, B3 and B4 are
 parked until B1 and B5 have shipped or been closed with evidence; they
 stay in the ledger below so the work is not lost, but they are not
-picked up by the heartbeat automation.
+picked up by the heartbeat automation.  B6 was closed 2026-12-22 by a
+nonlinear SSE stage (profile 34 `neural`, SPEC 50).
 
 ### Active
 
@@ -55,12 +56,18 @@ picked up by the heartbeat automation.
       and a shared dictionary/model seed.  Gate: >= 4x decode scaling on
       4 cores at <= 1% size loss vs the single-stream profile; old streams
       still decode; streaming latency not worse.
-- [ ] B6. Neural mixer: a tiny quantized MLP or nonlinear SSE stage.
-      Gate: >= 3% ratio at <= 10% decode cost on text + enwik8; otherwise
-      record the negative result and close the direction.
-
 ## Achieved
 
+- [x] B6. Neural mixer: a tiny quantized MLP or nonlinear SSE stage.
+      Gate: >= 3% ratio at <= 10% decode cost on text + enwik8; otherwise
+      record the negative result and close the direction.  ACHIEVED
+      (2026-12-22) by a nonlinear SSE stage, not an MLP: opt-in profile
+      34 `neural` (SPEC 50) re-keys APM2 to partial-byte tree node x
+      previous-byte high nibble (4096 rows, rate 10, blend 2/4) and
+      rebalances APM1 to 2/4.  text.txt 40,511 B vs 41,978 (-3.49%),
+      enwik8 8 MB 2,301,467 vs 2,382,213 (-3.39%), enwik8 1 MB -3.19%;
+      decode Ir +0.01% (2,208,533,065 vs 2,208,304,679).  MLP/feature
+      expansion rejected with numbers in SPEC 50.
 - [x] A5. Thermal/frequency/throttle monitoring around benchmarks:
       `bench/bench_monitor.py` shipped and verified on the Pi 4B
       (32.6 C, 1800 MHz, no throttle flags).
