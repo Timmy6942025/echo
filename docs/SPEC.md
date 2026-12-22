@@ -7057,3 +7057,69 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    25,303, csv 161,662, numeric 71,738; all still profile 33 where they
    won).  source.txt auto unchanged at 53,796 (PPMV2) and skips the
    trial.  make test passes.
+
+50. B0 research infrastructure: Tear PTB1 / corruption / session model and
+   the core-pinned benchmark matrix (2026-12-22).  No codec or wire-format
+   change; existing streams are untouched.
+   Tear (`tests/tear/infra.prop.test.ts`, 6 tests) adds: (a) PTB1 block
+   independence at real split sizes (512 KiB, 512 KiB+1, 768 KiB, 1 MiB;
+   1..4 threads; split geometry nb=min(ceil(len/256K), threads, 64),
+   bs=ceil(len/nb); every block decoded from a synthetic single-block
+   container equals its raw slice; deterministic per thread count;
+   cross-thread roundtrip; header corruption rejected cleanly; below
+   2*PT_MINBLK stays one block) plus a deterministic 1 MiB/4-thread test
+   covering all four blocks; (b) structured ESP/2 frame corruption across
+   v2/v3/v4 headers, digest and fec/fecm/fecq modes: 15 mutation kinds
+   (bad magic/version/profile, truncation at structural offsets,
+   clen/plain_len overflow, digest flip, payload flip, CRC/SYNC/FIN flag
+   toggles, seq jump/old, stream mutation, parity flip) checked against
+   exact prefix / loss-until-SYNC / full-data contracts or clean no-crash
+   exit; (c) a stateful ESP/2 session model mirroring echo_session_recv/
+   flush and the sdec2 loop (seq tracking, 64-frame reorder window, SYNC
+   resets, digest failures, FEC P/Q repair, lost-until-SYNC) compared
+   byte-for-byte with sdec2 across scripted drops, duplicates, reorders,
+   digest corruption, seq jumps, SYNC toggles and truncation; (d) FEC
+   single/double-loss repair (fec/fecm/fecq; Q-only cannot repair two
+   losses); (e) roundtrip + corrupted-stream no-crash for every shipped
+   codec (35 profiles including elzaf/elzai/elzaib, ppm/ppmv2, nci/ncisg,
+   bin, long, text, zf4, zfca, o5, lzs, lzsf, adlz, autofast, zfblk and
+   bcj/maxbcj/zfastbcj with ELF-header inputs).  Heavy process-spawning
+   properties cap their default run count with .withOptions({maxRuns})
+   (PTB1 16, corruption 24, model 24, FEC 20, codecs 24) so they stay
+   inside Tear's 30 s generation budget on the shared Pi; PBT_MAX_RUNS /
+   PBT_PROFILE=nightly still run the full count.  The existing predictor
+   reset property drops its redundant plain sdec2 spawn (the combined-
+   stream decode already asserts the roundtrip) and caps at 60 runs.
+   Measured: `make tear-test` 16 tests pass in 78.82 s under loadavg
+   15.6-16.7 (90.02 s under loadavg 20.15; new file 12.07 s, 6 tests;
+   existing predictor-reset test 19.97 s alone); stress runs
+   PBT_PROFILE=nightly PBT_MAX_RUNS=200 on structured
+   corruption + stateful model (35.05 s, 0 fail) and PBT_MAX_RUNS=100 on
+   PTB1 + FEC + all-codecs (37.39 s, 0 fail); `make test` passes
+   (codertest 400,000 cases, prototest, sessiontest, bcjtest, ppmtest,
+   tests/test.py, hdr_fuzz 1,329 cases, numeric_test 7/7, pturbo_test
+   0 failures).
+   `bench/bench_matrix.py` measures exact sizes, wall medians over --reps
+   runs, and true VmHWM (bench_hwm.c LD_PRELOAD) for Echo profiles and
+   zstd levels, pinned with taskset -c <core>, wrapped in bench_monitor.py
+   (temperature/frequency/throttle summary folded into JSON), with
+   /proc/loadavg contention reporting and CSV/JSON output including the
+   exact commands.  Defaults are modest (tests/data text/json/telemetry/
+   binary, zfast+auto, zstd -1/-19, 3 reps, 16 MB cap).  Sample run
+   (core 2, reps 3, loadavg 18.54->18.42, max 22.67, contention=yes;
+   monitor 40.9..44.3 C, 1800 MHz, no throttle flags; all 16 rows
+   roundtrip ok, size-stable): exact sizes text.txt auto 41,978 / zfast
+   51,352 / zstd -1 55,353 / zstd -19 44,173; json.txt auto 25,303 /
+   zfast 66,423 / zstd -1 63,192 / zstd -19 50,896; telemetry.txt auto
+   13,083 / zfast 32,277 / zstd -1 32,447 / zstd -19 24,134; binary.bin
+   auto 110,364 / zfast 147,854 / zstd -1 159,028 / zstd -19 128,174.
+   VmHWM encode/decode KiB: text auto 11,264/9,960 vs zstd -19
+   12,236/2,764; json auto 31,024/29,288 vs 12,236/2,764; telemetry auto
+   22,412/19,048 vs 7,628/2,636; binary auto 10,600/10,344 vs
+   12,096/2,764.  Wall medians under that contention (e.g. text auto
+   enc 11.478 s / dec 7.160 s vs zstd -19 2.103 s / 0.081 s) are
+   reported with the loadavg; sizes and VmHWM are exact.
+   Ledger convention: every prototype gets the next numbered SPEC entry
+   with exact sizes, Ir, VmHWM, an equivalent zstd comparison, the
+   command, and a Tear roundtrip + corruption case; new codecs are added
+   to ALL_PROFILES in tests/tear/infra.prop.test.ts.
