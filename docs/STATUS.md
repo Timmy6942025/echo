@@ -1,5 +1,17 @@
 # Status (2026-12-22)
 
+Latest (2026-12-22, B4 Helix): the v5 block container ships as opt-in
+`helix:KB[:zf4|elza|cm[:DICT_KB[:z]]]` (profile 22, version 5; v1/v2
+block and zfblk v1 streams untouched and byte-identical on old profiles).
+The ZF4 fast tier meets the B4 gate on 8 MB enwik8: `helix:1024`
+3,207,629 B = +0.343% vs single-stream zfast (3,196,672 B), 4T
+critical-path decode scaling 4.33x (1T CPU 0.0637 s, 4T max thread
+0.0147 s; 5.26x vs single-stream zfast CPU), header+manifest 84 B with
+the first sub-block independently decodable.  The shared-dictionary
+paths for elza and CM are implemented and measured but miss the <=1%
+size gate (+4.0% elza 2 MB blocks with a 64 KB ZF4 dictionary; +5.5%
+CM 2 MB blocks); full numbers in SPEC 52.  make test and Tear pass.
+
 Latest (2026-12-22): the record_like() gate is tightened from 12.5% to
 34% column agreement (SPEC 49), so wrapped prose skips the NCI trial.
 text.txt auto moves 41,931 -> 41,978 B (+47 B, profile 12 TEXT) while

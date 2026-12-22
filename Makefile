@@ -48,7 +48,7 @@ elza.o: $(SRC)/elza.c $(SRC)/elza.h
 # Fast-encode elza: shallower match search and one DP pass.  The stream is
 # plain elza (codec 3) - decode is identical - so no new codec id exists.
 elza_fast.o: $(SRC)/elza.c $(SRC)/elza.h
-	$(CC) $(CFLAGS) -DELZA_DEPTH=128 -DELZA_NICE=64 -DELZA_DP_ITERS=1 -Delza_dp_iters=elzaf_dp_iters -Delza_compress_bound=elzaf_compress_bound -Delza_encode=elzaf_encode -Delza_decode=elzaf_decode -c -o $@ $(SRC)/elza.c
+	$(CC) $(CFLAGS) -DELZA_DEPTH=128 -DELZA_NICE=64 -DELZA_DP_ITERS=1 -Delza_dp_iters=elzaf_dp_iters -Delza_compress_bound=elzaf_compress_bound -Delza_encode=elzaf_encode -Delza_decode=elzaf_decode -Delza_encode_dict=elzaf_encode_dict -Delza_decode_dict=elzaf_decode_dict -c -o $@ $(SRC)/elza.c
 
 fblocal.o: $(SRC)/fb.c $(SRC)/fb.h
 	$(CC) $(CFLAGS) -DORDER=0 -DBLOCK=96 -DMAXTOT=640 -DINITCOUNT=1 -DCFG_ID=91 -Dfb_encode=fb_encode_local -Dfb_decode=fb_decode_local -Dfb_config_name=fb_config_name_local -c -o $@ $(SRC)/fb.c

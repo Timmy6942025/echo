@@ -244,7 +244,7 @@ spread effort too thin for a single-researcher tree.
 | **B0 Research infrastructure** | **active (support)** | core-pinned matrix, Tear PTB1 | tear-test extended, roundtrip + corruption per codec | keeps the evidence honest |
 | **B2 Prism** | parked | Python transforms on JSON/CSV/logs | >=30% over auto on 2 files | direct route to a 10x domain win |
 | **B3 Crystal** | parked | static PPM/CM + rANS on 8 MB | <=2.15 MB @ >=5 MB/s | 5-20x on the max-ratio tier |
-| **B4 Helix** | parked | v5 block format with shared dictionary | 4x decode at <=1% size | parallel/streaming leadership |
+| **B4 Helix** | **achieved (SPEC 52)** | v5 block format with shared dictionary | 4x decode at <=1% size | parallel/streaming leadership |
 | **B6 Neural mixer** | parked | MLP vs logistic mixer | >=3% at <=10% decode | opportunistic ratio |
 
 The order is deliberate: Aurora has the clearest existence proof and the
