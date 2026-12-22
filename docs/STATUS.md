@@ -5,8 +5,8 @@ nonlinear SSE stage to the text CM: APM2 keyed on the partial-byte tree
 node x previous-byte high nibble (4096 rows, rate 10, blend 2/4) and
 APM1 blend 2/4.  text.txt 40,511 B vs 41,978 `text` (-3.49%), enwik8
 8 MB 2,301,467 payload vs 2,382,213 (-3.39%; CLI 2,301,473, roundtrip
-exact), enwik8 1 MB 293,813 vs 303,501
-(-3.19%); decode Ir +0.01% (2,208,533,065 vs 2,208,304,679); Canterbury
+exact), enwik8 1 MB 293,813 vs 303,501 (-3.19%); decode Ir +0.01%
+(2,208,533,065 vs 2,208,304,679); Canterbury
 11/11 smaller (-2.50% aggregate), Calgary 18/18 (-2.77%), tests/data
 13-file aggregate -1.50% (logs -4.97%, source -3.60%; only
 bitstream.bin +0.42%).  Existing profiles byte-identical; make test and

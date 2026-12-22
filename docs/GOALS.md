@@ -56,6 +56,7 @@ nonlinear SSE stage (profile 34 `neural`, SPEC 50).
       and a shared dictionary/model seed.  Gate: >= 4x decode scaling on
       4 cores at <= 1% size loss vs the single-stream profile; old streams
       still decode; streaming latency not worse.
+
 ## Achieved
 
 - [x] B6. Neural mixer: a tiny quantized MLP or nonlinear SSE stage.
