@@ -7080,7 +7080,9 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    byte-for-byte with sdec2 across scripted drops, duplicates, reorders,
    digest corruption, seq jumps, SYNC toggles and truncation; (d) FEC
    single/double-loss repair (fec/fecm/fecq; Q-only cannot repair two
-   losses); (e) roundtrip + corrupted-stream no-crash for every shipped
+   losses; the property asserts a parity frame and non-SYNC victim are
+   found and exercises fec/fecm/fecq: 20 runs 3/6/11, dropped=2 in 9);
+   (e) roundtrip + corrupted-stream no-crash for every shipped
    codec (35 profiles including elzaf/elzai/elzaib, ppm/ppmv2, nci/ncisg,
    bin, long, text, zf4, zfca, o5, lzs, lzsf, adlz, autofast, zfblk and
    bcj/maxbcj/zfastbcj with ELF-header inputs).  Heavy process-spawning
@@ -7090,12 +7092,12 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    PBT_PROFILE=nightly still run the full count.  The existing predictor
    reset property drops its redundant plain sdec2 spawn (the combined-
    stream decode already asserts the roundtrip) and caps at 60 runs.
-   Measured: `make tear-test` 16 tests pass in 78.82 s under loadavg
-   15.6-16.7 (90.02 s under loadavg 20.15; new file 12.07 s, 6 tests;
+   Measured: `make tear-test` 16 tests pass in 77.85 s under loadavg
+   15.6-16.6 (90.02 s under loadavg 20.15; new file 12.99 s, 6 tests;
    existing predictor-reset test 19.97 s alone); stress runs
-   PBT_PROFILE=nightly PBT_MAX_RUNS=200 on structured
-   corruption + stateful model (35.05 s, 0 fail) and PBT_MAX_RUNS=100 on
-   PTB1 + FEC + all-codecs (37.39 s, 0 fail); `make test` passes
+   PBT_PROFILE=nightly PBT_MAX_RUNS=200 on structured corruption +
+   stateful model (35.05 s, 0 fail), PBT_MAX_RUNS=100 on FEC (12.77 s,
+   0 fail) and on PTB1 + all-codecs (39.58 s, 0 fail); `make test` passes
    (codertest 400,000 cases, prototest, sessiontest, bcjtest, ppmtest,
    tests/test.py, hdr_fuzz 1,329 cases, numeric_test 7/7, pturbo_test
    0 failures).

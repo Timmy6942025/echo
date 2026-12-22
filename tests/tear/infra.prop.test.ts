@@ -1218,28 +1218,44 @@ propTest(
         data,
       );
       const frames = parseFrames(enc);
-      // Find a parity frame and its group metadata.
+      // Find a parity frame and its group metadata.  payloadOff is an
+      // absolute offset into the encoded stream, so slice enc (not f.raw,
+      // which is frame-local).
       let parityIdx = -1;
       let meta: { gs: number; count: number } | null = null;
       for (let i = 0; i < frames.length; i++) {
         const f = frames[i];
         if (!isParity(f)) continue;
-        const pl = f.raw.subarray(f.payloadOff, f.payloadOff + f.clen);
+        const pl = enc.subarray(f.payloadOff, f.payloadOff + f.clen);
         if (f.profile === 0xfe) {
+          // u32 count | u32 maxlen | count x {u32 seq, u32 len} | xor
           if (pl.length < 8) continue;
-          meta = { gs: pl.readUInt32BE(0), count: pl.readUInt32BE(4) };
+          const count = pl.readUInt32BE(0);
+          const maxlen = pl.readUInt32BE(4);
+          if (count < 2 || count > 16 || maxlen === 0 ||
+              pl.length < 8 + count * 8 + maxlen) continue;
+          meta = { gs: pl.readUInt32BE(8), count };
         } else {
+          // u32 group_start | u8 count | u32 maxlen | varint lens[] | xor
           if (pl.length < 9) continue;
-          meta = { gs: pl.readUInt32BE(0), count: pl[4] };
+          const count = pl[4];
+          const maxlen = pl.readUInt32BE(5);
+          if (count < 2 || count > 16 || maxlen === 0) continue;
+          meta = { gs: pl.readUInt32BE(0), count };
         }
         parityIdx = i;
         break;
       }
-      if (parityIdx < 0 || !meta) return;
+      expect(parityIdx, `parity frame found (${fecMode}, msg=${msg}, sync=${sync})`)
+        .toBeGreaterThanOrEqual(0);
+      expect(meta, `parity metadata parsed (${fecMode})`).not.toBeNull();
+      if (!meta) return;
       const group = frames
         .map((f, i) => ({ f, i }))
         .filter(({ f }) => !isParity(f) && f.seq >= meta!.gs && f.seq < meta!.gs + meta!.count);
       const victims = group.filter(({ f }) => (f.flags & 0x01) === 0);
+      expect(victims.length, `non-SYNC victim in group (${fecMode}, msg=${msg}, sync=${sync})`)
+        .toBeGreaterThan(0);
       if (victims.length === 0) return;
       const want = fecMode === "fecq" && victims.length >= 2 ? 2 : 1;
       const dropped = new Set<number>();
@@ -1261,6 +1277,7 @@ propTest(
       if (fecMode === "fecq" && dropped.size === 2) {
         // With Q only (P dropped), two losses cannot be repaired.
         const pIdx = frames.findIndex((f) => f.profile === 0xfc);
+        expect(pIdx, "compact P parity present for fecq").toBeGreaterThanOrEqual(0);
         if (pIdx >= 0) {
           const qOnly = Buffer.concat(
             frames.filter((f, i) => !dropped.has(i) && i !== pIdx).map((f) => f.raw),
