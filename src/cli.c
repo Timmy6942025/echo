@@ -20,6 +20,7 @@
 #include "elza.h"
 #include "prism.h"
 #include "aurora2.h"
+#include "aurora3.h"
 
 /* Text-tuned predictor (separate compiled model). */
 extern uint8_t *txt_encode_buf(const uint8_t *, size_t, size_t *);
@@ -1064,6 +1065,7 @@ static uint8_t *stride_auto_try(const uint8_t *in, size_t inlen,
 #define BLK_CODEC_AURORA 5
 #define BLK_CODEC_ZF5   6
 #define BLK_CODEC_ZF6   7
+#define BLK_CODEC_AURORA3 8
 #define BLK_VERSION     1
 
 static void blk_put32(uint8_t *p, uint32_t v) {
@@ -1252,6 +1254,38 @@ static uint8_t *block_encode(const uint8_t *in, size_t inlen, size_t *outlen,
             total += cl;
             if (stats)
                 fprintf(stderr, "blk %zu zf6=%zu pick=%u\n", b, cl, ent[b].codec);
+            off += n;
+        }
+        indep = 1;
+        goto assemble;
+    }
+
+    if (force_elza == 7) {
+        /* Aurora3 blocks: self-contained per block (v2 container), raw
+         * fallback when the coded block is not smaller than the input. */
+        size_t off = 0;
+        for (size_t b = 0; b < nblk; b++) {
+            size_t n = inlen - off;
+            if (n > bsize) n = bsize;
+            size_t cap = aurora3_raw_bound(n);
+            uint8_t *c = malloc(cap ? cap : 1);
+            if (!c) abort();
+            size_t cl = aurora3_raw_compress(in + off, n, c, cap);
+            if (!cl || cl > n) {
+                free(c);
+                c = malloc(n ? n : 1);
+                if (!c) abort();
+                if (n) memcpy(c, in + off, n);
+                cl = n;
+                ent[b].codec = BLK_CODEC_RAW;
+            } else {
+                ent[b].codec = BLK_CODEC_AURORA3;
+            }
+            ent[b].enc_len = (uint32_t)cl;
+            pay[b] = c;
+            total += cl;
+            if (stats)
+                fprintf(stderr, "blk %zu aurora3=%zu pick=%u\n", b, cl, ent[b].codec);
             off += n;
         }
         indep = 1;
@@ -1462,6 +1496,8 @@ static int blk_decode_fresh(const uint8_t *src, size_t cl, uint8_t codec,
         return ZF5_decompress(src, cl, dst, n) == n;
     if (codec == BLK_CODEC_ZF6)
         return ZF6_decompress(src, cl, dst, n) == n;
+    if (codec == BLK_CODEC_AURORA3)
+        return aurora3_raw_decompress(src, cl, dst, n) == n;
     if (cl != n) return 0;
     if (n) memcpy(dst, src, n);
     return 1;
@@ -1967,7 +2003,7 @@ static uint8_t *block_decode(const uint8_t *in, size_t inlen, size_t *outlen,
     size_t total = 0;
     for (size_t b = 0; b < nblk; b++) {
         uint8_t codec = in[9 + 5 * b];
-        if (codec > BLK_CODEC_ZF6) return NULL;
+        if (codec > BLK_CODEC_AURORA3) return NULL;
         total += blk_get32(in + 10 + 5 * b);
     }
     if (total != inlen - hdr) return NULL;
@@ -2017,6 +2053,11 @@ static uint8_t *block_decode(const uint8_t *in, size_t inlen, size_t *outlen,
                 echo_predictor_reset(&p);
             } else if (codec == BLK_CODEC_ZF6) {
                 if (ZF6_decompress(in + io, cl, out + ro, n) != n) {
+                    free(out); echo_predictor_free(&p); return NULL;
+                }
+                echo_predictor_reset(&p);
+            } else if (codec == BLK_CODEC_AURORA3) {
+                if (aurora3_raw_decompress(in + io, cl, out + ro, n) != n) {
                     free(out); echo_predictor_free(&p); return NULL;
                 }
                 echo_predictor_reset(&p);
@@ -2570,6 +2611,17 @@ int main(int argc, char **argv) {
                     blk_bsize = kb * 1024u;
             }
             else if (strcmp(argv[4], "zf6") == 0) profile = ECHO_PROFILE_ZF6;
+            else if (strcmp(argv[4], "aurora3") == 0) profile = ECHO_PROFILE_AURORA3;
+            else if (strncmp(argv[4], "aurora3blk", 10) == 0) {
+                profile = ECHO_PROFILE_BLOCK;
+                blk_indep = 1;
+                blk_force = 7;
+                blk_bsize = 8u << 20;
+                const char *opt = argv[4] + 10;
+                unsigned kb = 0;
+                if (opt[0] == ':' && sscanf(opt + 1, "%u", &kb) == 1 && kb)
+                    blk_bsize = kb * 1024u;
+            }
             else if (strncmp(argv[4], "zf6blk", 6) == 0) {
                 profile = ECHO_PROFILE_BLOCK;
                 blk_indep = 1;
@@ -2755,7 +2807,7 @@ int main(int argc, char **argv) {
             profile == ECHO_PROFILE_ADLZ || profile == 14u || profile == 15u ||
             profile == 16u || profile == ECHO_PROFILE_ZFAST || profile == ECHO_PROFILE_ZF4 ||
             profile == ECHO_PROFILE_ZFCA || profile == ECHO_PROFILE_ZF5 ||
-            profile == ECHO_PROFILE_ZF6 ||
+            profile == ECHO_PROFILE_ZF6 || profile == ECHO_PROFILE_AURORA3 ||
             profile == ECHO_PROFILE_O5 || profile == ECHO_PROFILE_AUTO ||
             profile == ECHO_PROFILE_SMALL || profile == ECHO_PROFILE_LONG ||
             profile == ECHO_PROFILE_AUTOFAST || profile == ECHO_PROFILE_LOCAL ||
@@ -2784,7 +2836,7 @@ int main(int argc, char **argv) {
             profile != 16u &&
             profile != ECHO_PROFILE_ZFAST && profile != ECHO_PROFILE_ZF4 &&
             profile != ECHO_PROFILE_ZFCA && profile != ECHO_PROFILE_ZF5 &&
-            profile != ECHO_PROFILE_ZF6 &&
+            profile != ECHO_PROFILE_ZF6 && profile != ECHO_PROFILE_AURORA3 &&
             profile != ECHO_PROFILE_BLOCK && profile != ECHO_PROFILE_ZFBLK &&
             profile != ECHO_PROFILE_PPM && profile != ECHO_PROFILE_PPMV2 &&
             profile != ECHO_PROFILE_PRISM &&
@@ -2865,6 +2917,12 @@ int main(int argc, char **argv) {
             /* ZF6: 64 KiB-window LZ77 + 4-stream token Huffman. */
             uint8_t *dst = malloc(ZF6_compressBound(inlen));
             size_t dl = ZF6_compress(in, inlen, dst, ZF6_compressBound(inlen));
+            LZ_OR_RAW(dl, dst);
+        } else if (profile == ECHO_PROFILE_AURORA3) {
+            size_t cap = aurora3_raw_bound(inlen);
+            uint8_t *dst = malloc(cap ? cap : 1);
+            if (!dst) abort();
+            size_t dl = aurora3_raw_compress(in, inlen, dst, cap);
             LZ_OR_RAW(dl, dst);
         } else if (profile == ECHO_PROFILE_ADLZ) {
             FLZParams prm;
@@ -4324,7 +4382,7 @@ int main(int argc, char **argv) {
             profile == 14u || profile == 15u || profile == 16u ||
             profile == ECHO_PROFILE_ZFAST || profile == ECHO_PROFILE_ZF4 ||
             profile == ECHO_PROFILE_ZFCA || profile == ECHO_PROFILE_ZF5 ||
-            profile == ECHO_PROFILE_ZF6 ||
+            profile == ECHO_PROFILE_ZF6 || profile == ECHO_PROFILE_AURORA3 ||
             profile == ECHO_PROFILE_BLOCK || profile == ECHO_PROFILE_ZFBLK ||
             profile == ECHO_PROFILE_PPM || profile == ECHO_PROFILE_PPMV2 ||
             profile == ECHO_PROFILE_PRISM || profile == ECHO_PROFILE_FWDELTA);
@@ -4350,7 +4408,7 @@ int main(int argc, char **argv) {
             profile != 16u &&
             profile != ECHO_PROFILE_ZFAST && profile != ECHO_PROFILE_ZF4 &&
             profile != ECHO_PROFILE_ZFCA && profile != ECHO_PROFILE_ZF5 &&
-            profile != ECHO_PROFILE_ZF6 &&
+            profile != ECHO_PROFILE_ZF6 && profile != ECHO_PROFILE_AURORA3 &&
             profile != ECHO_PROFILE_BLOCK && profile != ECHO_PROFILE_ZFBLK &&
             profile != ECHO_PROFILE_PPM && profile != ECHO_PROFILE_PPMV2 &&
             profile != ECHO_PROFILE_PRISM &&
@@ -4362,6 +4420,7 @@ int main(int argc, char **argv) {
                         profile == 16u || profile == ECHO_PROFILE_ZFAST ||
                         profile == ECHO_PROFILE_ZF4 || profile == ECHO_PROFILE_ZFCA ||
                         profile == ECHO_PROFILE_ZF5 || profile == ECHO_PROFILE_ZF6 ||
+                        profile == ECHO_PROFILE_AURORA3 ||
                         profile == 14u || profile == 15u ||
                         profile == ECHO_PROFILE_LZ || profile == ECHO_PROFILE_LZS ||
                         profile == ECHO_PROFILE_LZSF || profile == ECHO_PROFILE_BYTE ||
@@ -4371,6 +4430,8 @@ int main(int argc, char **argv) {
         uint8_t *out = NULL;
         uint8_t *zf5_scratch = NULL;
         size_t zf5_scratch_cap = 0;
+        uint8_t *a3_scratch = NULL;
+        size_t a3_scratch_cap = 0;
         if (flat_out) {
             outlen = (size_t)orig;
             out = malloc(outlen ? outlen : 1);
@@ -4385,6 +4446,16 @@ int main(int argc, char **argv) {
             if (!zf5_scratch) { fprintf(stderr, "out of memory\n"); return 1; }
             prefault_write(zf5_scratch, zf5_scratch_cap);
             ZF5_warm();
+        }
+        if (profile == ECHO_PROFILE_AURORA3) {
+            size_t csz = inlen - hdr_len;
+            a3_scratch_cap = aurora3_raw_scratch_size(csz);
+            a3_scratch = malloc(a3_scratch_cap ? a3_scratch_cap : 1);
+            if (!a3_scratch) { fprintf(stderr, "out of memory\n"); return 1; }
+            prefault_write(a3_scratch, a3_scratch_cap);
+            for (volatile uint8_t *q = a3_scratch; q < a3_scratch + a3_scratch_cap; q += 64) *q = 0;
+            for (volatile uint8_t *q = out; q < out + outlen; q += 64) *q = 0;
+            aurora3_raw_warm();
         }
         struct timespec dc0, dc1;
         clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &dc0);
@@ -4429,6 +4500,14 @@ int main(int argc, char **argv) {
             outlen = (size_t)orig;
             if (ZF6_decompress(in + hdr_len, inlen - hdr_len, out, outlen) != outlen) {
                 fprintf(stderr, "zf6 decode failed: %s\n", ZF6_error());
+                return 1;
+            }
+        } else if (profile == ECHO_PROFILE_AURORA3) {
+            outlen = (size_t)orig;
+            if (aurora3_raw_decompress_scratch(in + hdr_len, inlen - hdr_len, out, outlen,
+                                               a3_scratch, a3_scratch_cap) != outlen) {
+                fprintf(stderr, "aurora3 decode failed\n");
+                free(a3_scratch);
                 return 1;
             }
         } else if (profile == 14u || profile == 15u || profile == ECHO_PROFILE_LZ || profile == ECHO_PROFILE_LZS ||
@@ -4602,6 +4681,7 @@ int main(int argc, char **argv) {
         if (getenv("ECHO_CPU_TIME"))
             fprintf(stderr, "wall=%.6fs cpu=%.6fs\n", secs, dcpu);
         free(zf5_scratch);
+        free(a3_scratch);
         free(out); free(in);
         if (need_predictor) echo_predictor_free(&p);
         return 0;

@@ -93,6 +93,11 @@ def main():
         roundtrip(f"zf6blk {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="zf6blk:4")
     for n in range(1, 25):
+        roundtrip(f"aurora3 {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
+                  profile="aurora3")
+        roundtrip(f"aurora3blk {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
+                  profile="aurora3blk:4")
+    for n in range(1, 25):
         roundtrip(f"aurora {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="aurora:4")
         roundtrip(f"aurora fast {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
@@ -431,6 +436,55 @@ def main():
             print(f"FAIL zf6 {name}: rc={r.returncode}")
         else:
             print(f"ok   zf6 {name}")
+    # Aurora3 (profile 41 / block codec 8): text, repetitive, random-ish,
+    # multi-block, truncation and malformed block headers.
+    roundtrip("aurora3 text", b"the quick brown fox jumps over the lazy dog.\n" * 200,
+              profile="aurora3")
+    roundtrip("aurora3 repetitive", bytes(range(64)) * 100, profile="aurora3")
+    roundtrip("aurora3 random-ish", bytes((i * 73 + 19) & 0xFF for i in range(5000)),
+              profile="aurora3")
+    roundtrip("aurora3 multi-block", aurora_big, profile="aurora3")
+    roundtrip("aurora3blk multi-block", aurora_big, profile="aurora3blk:4")
+    a3src = os.path.join(TMP, "aurora3_trunc.in")
+    a3enc = os.path.join(TMP, "aurora3_trunc.echo")
+    with open(a3src, "wb") as f:
+        f.write(b"the quick brown fox jumps over the lazy dog.\n" * 200)
+    run([ECHO, "enc", a3src, a3enc, "aurora3"])
+    with open(a3enc, "rb") as f:
+        a3buf = f.read()
+    a3p = os.path.join(TMP, "aurora3_trunc.bad")
+    with open(a3p, "wb") as f:
+        f.write(a3buf[:len(a3buf) // 2])
+    r = subprocess.run([ECHO, "dec", a3p, os.path.join(TMP, "aurora3_trunc.out")],
+                       capture_output=True)
+    if r.returncode != 1:
+        FAILS += 1
+        print(f"FAIL aurora3 truncated: expected clean rejection, got rc={r.returncode}")
+    else:
+        print("ok   aurora3 truncated rejected")
+    # Locate the compact profile byte (41) after the b0 + varint(orig) header.
+    a3off = 1
+    while a3off < len(a3buf) and (a3buf[a3off] & 0x80):
+        a3off += 1
+    a3pay = a3off + 2
+    for name, mut in [
+        ("bad magic bits", lambda b: b.__setitem__(a3pay, b[a3pay] & 0xFC)),
+        ("bad flags2 combo", lambda b: b.__setitem__(a3pay + 6, 0x0A)),
+        ("bad nctx", lambda b: b.__setitem__(a3pay, (b[a3pay] & 0xE3) | (7 << 2))),
+    ]:
+        bad = bytearray(a3buf)
+        if a3pay + 6 < len(bad):
+            mut(bad)
+            bp = os.path.join(TMP, "aurora3_crafted.bad")
+            with open(bp, "wb") as f:
+                f.write(bad)
+            r = subprocess.run([ECHO, "dec", bp, os.path.join(TMP, "aurora3_crafted.out")],
+                               capture_output=True)
+            if r.returncode != 1:
+                FAILS += 1
+                print(f"FAIL aurora3 crafted {name}: expected clean rejection, got rc={r.returncode}")
+            else:
+                print(f"ok   aurora3 crafted {name} rejected")
     roundtrip("aurora fast multi-chunk", aurora_big, profile="aurora:fast")
     roundtrip("aurora fast block token", aurora_big, profile="aurora:4:fast")
     # Aurora malformed input: the four-slot distance flag (bit 2 of the block
