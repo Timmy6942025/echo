@@ -15,6 +15,7 @@
 #include "bcj.h"
 #include "ppm_lite.h"
 #include "elza.h"
+#include "prism.h"
 
 /* Text-tuned predictor (separate compiled model). */
 extern uint8_t *txt_encode_buf(const uint8_t *, size_t, size_t *);
@@ -271,6 +272,480 @@ static uint8_t *varint_max_encode(const uint8_t *in, size_t inlen, size_t *outle
     memcpy(out + vn, cb, cl);
     free(cb);
     *outlen = vn + cl;
+    return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* Fixed-width lane delta transform (profile 36, `fwdelta`).           */
+/*                                                                     */
+/* Fixed-width binary columns (timestamps, counters, telemetry         */
+/* records) have a sample width w in {2,4,8} and L interleaved lanes.  */
+/* Per-lane first- or second-order deltas are zigzag-varint coded in   */
+/* lane-major order, optionally byte-plane transposed when every      */
+/* varint has the same length k, then coded by the MAX or text-tuned  */
+/* CM predictor.  Payload:                                            */
+/*   u8 cfg0: bits 0-1 wcode (0=2,1=4,2=8), bits 2-5 L-1,             */
+/*            bit 6 order-1 (0=first,1=second), bit 7 backend (0=MAX,1=TEXT) */
+/*   u8 cfg1: transpose stride k (0 = none, 2..10 = byte-plane)        */
+/*   varint transformed length                                         */
+/*   coded transformed bytes                                           */
+/* The transform is lossless for any input (trailing bytes < stride   */
+/* are stored verbatim); auto admits it only when strictly smaller.    */
+#define FWDELTA_MAX_LANES 16u
+#define FWDELTA_MAX_STRIDE 64u
+#define FWDELTA_MIN_IN 4096u
+#define FWDELTA_SAMPLE 16384u
+#define FWDELTA_PREFIX 65536u
+
+static uint64_t fw_mask(unsigned w) {
+    return w == 8 ? ~(uint64_t)0 : (((uint64_t)1 << (8 * w)) - 1);
+}
+
+static int64_t fw_sign(uint64_t x, unsigned w) {
+    uint64_t m = fw_mask(w);
+    x &= m;
+    if (w == 8) return (int64_t)x;
+    uint64_t sb = (uint64_t)1 << (8 * w - 1);
+    return (x & sb) ? (int64_t)(x | ~m) : (int64_t)x;
+}
+
+static uint64_t fw_load(const uint8_t *p, unsigned w) {
+    uint64_t v = 0;
+    for (unsigned i = 0; i < w; i++) v |= (uint64_t)p[i] << (8 * i);
+    return v;
+}
+
+static void fw_store(uint8_t *p, uint64_t v, unsigned w) {
+    for (unsigned i = 0; i < w; i++) p[i] = (uint8_t)(v >> (8 * i));
+}
+
+static uint64_t fw_zigzag(int64_t d) {
+    return ((uint64_t)d << 1) ^ (uint64_t)(d >> 63);
+}
+
+static int64_t fw_unzigzag(uint64_t z) {
+    return (int64_t)(z >> 1) ^ -(int64_t)(z & 1);
+}
+
+static size_t fw_varint_len(uint64_t z) {
+    size_t n = 1;
+    while (z >= 0x80) { z >>= 7; n++; }
+    return n;
+}
+
+static size_t fw_put_varint(uint8_t *p, uint64_t z) {
+    size_t n = 0;
+    while (z >= 0x80) { p[n++] = (uint8_t)((z & 0x7F) | 0x80); z >>= 7; }
+    p[n++] = (uint8_t)z;
+    return n;
+}
+
+/* Two-pass transform: pass 1 computes the varint length (and whether all
+ * varints have the requested uniform length k), pass 2 writes lane-major
+ * varints, byte-plane transposed when k >= 2 and uniform.  Returns NULL
+ * when the transformed length would exceed cap. */
+static uint8_t *fwdelta_transform(const uint8_t *in, size_t n, unsigned w,
+                                  unsigned L, unsigned order, unsigned k,
+                                  size_t cap, size_t *outlen, unsigned *k_out) {
+    unsigned s = w * L;
+    size_t nrec = n / s;
+    size_t nfull = nrec * s;
+    size_t rem = n - nfull;
+    if (nrec == 0) {
+        if (n > cap) return NULL;
+        uint8_t *out = malloc(n ? n : 1);
+        if (!out) return NULL;
+        if (n) memcpy(out, in, n);
+        *outlen = n;
+        if (k_out) *k_out = 0;
+        return out;
+    }
+    size_t nvalues = (nrec - 1) * L;
+    uint64_t mask = fw_mask(w);
+    uint64_t prev[FWDELTA_MAX_LANES], prevd[FWDELTA_MAX_LANES];
+    size_t vlen = 0;
+    unsigned uniform = (k >= 2 && nvalues) ? k : 0;
+    for (unsigned lane = 0; lane < L; lane++) {
+        prev[lane] = fw_load(in + lane * w, w);
+        prevd[lane] = 0;
+    }
+    for (unsigned lane = 0; lane < L; lane++) {
+        for (size_t r = 1; r < nrec; r++) {
+            const uint8_t *p = in + r * s + lane * w;
+            uint64_t v = fw_load(p, w);
+            uint64_t d = (v - prev[lane]) & mask;
+            prev[lane] = v;
+            int64_t sd;
+            if (order == 2) {
+                uint64_t dd = (d - prevd[lane]) & mask;
+                prevd[lane] = d;
+                sd = fw_sign(dd, w);
+            } else {
+                sd = fw_sign(d, w);
+            }
+            size_t vl = fw_varint_len(fw_zigzag(sd));
+            if (uniform && vl != uniform) uniform = 0;
+            if (vl > cap || vlen > cap - vl) return NULL;
+            vlen += vl;
+        }
+    }
+    if (s > cap || vlen > cap - s || rem > cap - s - vlen) return NULL;
+    size_t total = s + vlen + rem;
+    uint8_t *out = malloc(total ? total : 1);
+    if (!out) return NULL;
+    memcpy(out, in, s);
+    for (unsigned lane = 0; lane < L; lane++) {
+        prev[lane] = fw_load(in + lane * w, w);
+        prevd[lane] = 0;
+    }
+    size_t pos = 0, idx = 0;
+    for (unsigned lane = 0; lane < L; lane++) {
+        for (size_t r = 1; r < nrec; r++, idx++) {
+            const uint8_t *p = in + r * s + lane * w;
+            uint64_t v = fw_load(p, w);
+            uint64_t d = (v - prev[lane]) & mask;
+            prev[lane] = v;
+            int64_t sd;
+            if (order == 2) {
+                uint64_t dd = (d - prevd[lane]) & mask;
+                prevd[lane] = d;
+                sd = fw_sign(dd, w);
+            } else {
+                sd = fw_sign(d, w);
+            }
+            uint8_t vb[10];
+            size_t vl = fw_put_varint(vb, fw_zigzag(sd));
+            if (uniform) {
+                for (size_t j = 0; j < vl; j++)
+                    out[s + j * nvalues + idx] = vb[j];
+            } else {
+                memcpy(out + s + pos, vb, vl);
+                pos += vl;
+            }
+        }
+    }
+    if (rem) memcpy(out + s + vlen, in + nfull, rem);
+    *outlen = total;
+    if (k_out) *k_out = uniform;
+    return out;
+}
+
+static int fwdelta_untransform(const uint8_t *buf, size_t blen, size_t orig,
+                               unsigned w, unsigned L, unsigned order,
+                               unsigned k, uint8_t *out) {
+    unsigned s = w * L;
+    size_t nrec = orig / s;
+    size_t nfull = nrec * s;
+    size_t rem = orig - nfull;
+    if (nrec == 0) {
+        if (blen != orig) return -1;
+        if (orig) memcpy(out, buf, orig);
+        return 0;
+    }
+    if (blen < s + rem) return -1;
+    size_t nvalues = (nrec - 1) * L;
+    size_t vlen = blen - s - rem;
+    if (k >= 2) {
+        if (k > 10) return -1;
+        if ((uint64_t)nvalues * k != (uint64_t)vlen) return -1;
+    }
+    uint64_t mask = fw_mask(w);
+    uint64_t prev[FWDELTA_MAX_LANES], prevd[FWDELTA_MAX_LANES];
+    memcpy(out, buf, s);
+    for (unsigned lane = 0; lane < L; lane++) {
+        prev[lane] = fw_load(buf + lane * w, w);
+        prevd[lane] = 0;
+    }
+    const uint8_t *vbuf = buf + s;
+    size_t pos = 0, idx = 0;
+    for (unsigned lane = 0; lane < L; lane++) {
+        for (size_t r = 1; r < nrec; r++, idx++) {
+            uint64_t z = 0;
+            if (k >= 2) {
+                unsigned shift = 0;
+                for (unsigned j = 0; j < k; j++) {
+                    uint8_t b = vbuf[(size_t)j * nvalues + idx];
+                    if (j + 1 < k) {
+                        if (!(b & 0x80)) return -1;
+                        z |= (uint64_t)(b & 0x7F) << shift;
+                        shift += 7;
+                    } else {
+                        if (b & 0x80) return -1;
+                        if (shift == 63 && (b & 0x7E)) return -1;
+                        z |= (uint64_t)b << shift;
+                    }
+                }
+            } else {
+                unsigned shift = 0;
+                int done = 0;
+                for (unsigned j = 0; j < 10; j++) {
+                    if (pos >= vlen) return -1;
+                    uint8_t b = vbuf[pos++];
+                    if (shift >= 64 || (shift == 63 && (b & 0x7E))) return -1;
+                    z |= (uint64_t)(b & 0x7F) << shift;
+                    if (!(b & 0x80)) { done = 1; break; }
+                    shift += 7;
+                }
+                if (!done) return -1;
+            }
+            if (w < 8 && z > mask) return -1;
+            int64_t sd = fw_unzigzag(z);
+            uint64_t d_bits;
+            if (order == 2) {
+                d_bits = (prevd[lane] + (uint64_t)sd) & mask;
+                prevd[lane] = d_bits;
+            } else {
+                d_bits = (uint64_t)sd & mask;
+            }
+            uint64_t v = (prev[lane] + d_bits) & mask;
+            prev[lane] = v;
+            fw_store(out + r * s + lane * w, v, w);
+        }
+    }
+    if (k < 2 && pos != vlen) return -1;
+    if (rem) memcpy(out + nfull, buf + s + vlen, rem);
+    return 0;
+}
+
+typedef struct {
+    unsigned w, L;
+    double score, avg1, avg2;
+    unsigned k1, k2;
+} FwCand;
+
+/* Sample the input for fixed-width lanes whose per-lane deltas are mostly
+ * no wider than the sample width (zigzag varint <= w bytes).  The smallest
+ * passing record stride is the primitive record size; every width that
+ * divides it (w in {2,4,8}, L = stride/w <= 16) is returned so the prefix
+ * trial can pick the best lane decomposition. */
+static int fwdelta_detect(const uint8_t *in, size_t inlen, FwCand *out, int maxout) {
+    size_t samp = inlen < FWDELTA_SAMPLE ? inlen : FWDELTA_SAMPLE;
+    for (unsigned s = 2; s <= FWDELTA_MAX_STRIDE; s += 2) {
+        int n = 0;
+        for (unsigned w = 2; w <= 8; w <<= 1) {
+            if (s % w) continue;
+            unsigned L = s / w;
+            if (L < 1 || L > FWDELTA_MAX_LANES) continue;
+            size_t nrec = samp / s;
+            if (nrec < 8) continue;
+            size_t nvalues = (nrec - 1) * L;
+            uint64_t mask = fw_mask(w);
+            uint64_t prev[FWDELTA_MAX_LANES], prevd[FWDELTA_MAX_LANES];
+            for (unsigned lane = 0; lane < L; lane++) {
+                prev[lane] = fw_load(in + lane * w, w);
+                prevd[lane] = 0;
+            }
+            size_t small = 0, sum1 = 0, sum2 = 0;
+            unsigned k1 = 0, k2 = 0;
+            int u1 = 1, u2 = 1;
+            uint32_t h1[128] = {0}, h2[128] = {0};
+            for (unsigned lane = 0; lane < L; lane++) {
+                for (size_t r = 1; r < nrec; r++) {
+                    const uint8_t *p = in + r * s + lane * w;
+                    uint64_t v = fw_load(p, w);
+                    uint64_t d = (v - prev[lane]) & mask;
+                    prev[lane] = v;
+                    uint64_t z1 = fw_zigzag(fw_sign(d, w));
+                    size_t vl1 = fw_varint_len(z1);
+                    if (vl1 <= w) small++;
+                    sum1 += vl1;
+                    h1[z1 & 0x7F]++;
+                    if (u1) { if (!k1) k1 = (unsigned)vl1; else if (k1 != vl1) u1 = 0; }
+                    uint64_t dd = (d - prevd[lane]) & mask;
+                    prevd[lane] = d;
+                    uint64_t z2 = fw_zigzag(fw_sign(dd, w));
+                    size_t vl2 = fw_varint_len(z2);
+                    sum2 += vl2;
+                    h2[z2 & 0x7F]++;
+                    if (u2) { if (!k2) k2 = (unsigned)vl2; else if (k2 != vl2) u2 = 0; }
+                }
+            }
+            double score = (double)small / (double)nvalues;
+            if (score < 0.90) continue;
+            if (n >= maxout) continue;
+            FwCand c;
+            c.w = w; c.L = L; c.score = score;
+            c.avg1 = (double)sum1 / (double)nvalues;
+            c.avg2 = (double)sum2 / (double)nvalues;
+            c.k1 = 0; c.k2 = 0;
+            unsigned ls = ilog2_q12((uint32_t)nvalues);
+            if (u1 && k1 >= 2) {
+                uint64_t hs = 0;
+                for (int i = 0; i < 128; i++) if (h1[i])
+                    hs += (uint64_t)h1[i] * (ls - ilog2_q12(h1[i]));
+                if ((unsigned)(hs / nvalues) >= 4096) c.k1 = k1;
+            }
+            if (u2 && k2 >= 2) {
+                uint64_t hs = 0;
+                for (int i = 0; i < 128; i++) if (h2[i])
+                    hs += (uint64_t)h2[i] * (ls - ilog2_q12(h2[i]));
+                if ((unsigned)(hs / nvalues) >= 4096) c.k2 = k2;
+            }
+            out[n++] = c;
+        }
+        if (n) return n;
+    }
+    return 0;
+}
+
+static uint8_t *fwdelta_backend_encode(const uint8_t *t, size_t tlen,
+                                       unsigned backend, size_t limit,
+                                       size_t *clen) {
+    if (backend == 0) {
+        EchoPredictor p;
+        echo_predictor_init(&p);
+        echo_predictor_set_profile(&p, ECHO_PROFILE_MAX);
+        uint8_t *c = echo_encode_limit(t, tlen, clen, &p, limit);
+        echo_predictor_free(&p);
+        return c;
+    }
+    return txt_encode_buf_limit(t, tlen, clen, limit);
+}
+
+static uint8_t *fwdelta_make_payload(unsigned w, unsigned L, unsigned order,
+                                     unsigned k, const uint8_t *t, size_t tlen,
+                                     size_t cur_len, size_t *outlen) {
+    size_t vn = fw_varint_len((uint64_t)tlen);
+    size_t hdr = 2 + vn;
+    if (hdr + 1 >= cur_len) return NULL;
+    size_t best_len = cur_len;
+    uint8_t *best = NULL;
+    for (unsigned be = 0; be < 2; be++) {
+        size_t limit = best_len - 1 - hdr;
+        size_t cl = 0;
+        uint8_t *c = fwdelta_backend_encode(t, tlen, be, limit, &cl);
+        if (!c) continue;
+        if (hdr + cl >= best_len) { free(c); continue; }
+        uint8_t *pay = malloc(hdr + cl);
+        if (!pay) { free(c); return NULL; }
+        unsigned wc = 0;
+        while ((2u << wc) != w) wc++;
+        pay[0] = (uint8_t)(wc | ((L - 1) << 2) | ((order - 1) << 6) | (be << 7));
+        pay[1] = (uint8_t)k;
+        uint8_t vh[10];
+        size_t vn2 = fw_put_varint(vh, (uint64_t)tlen);
+        memcpy(pay + 2, vh, vn2);
+        memcpy(pay + 2 + vn2, c, cl);
+        free(c);
+        free(best);
+        best = pay;
+        best_len = hdr + cl;
+    }
+    if (!best) return NULL;
+    *outlen = best_len;
+    return best;
+}
+
+/* Try the fixed-width lane delta transform.  Returns a payload strictly
+ * smaller than cur_len, or NULL.  Used by both the explicit profile and
+ * the auto trial (strict-< admission). */
+static uint8_t *fwdelta_encode_best(const uint8_t *in, size_t inlen,
+                                    size_t cur_len, size_t *outlen) {
+    if (inlen < 64 || cur_len < 8) return NULL;
+    FwCand cand[4];
+    int nc = fwdelta_detect(in, inlen, cand, 4);
+    if (!nc) return NULL;
+    size_t P = inlen < FWDELTA_PREFIX ? inlen : FWDELTA_PREFIX;
+    size_t best_pref = (size_t)-1;
+    unsigned bw = 0, bL = 0, border = 0, bk = 0;
+    for (int ci = 0; ci < nc; ci++) {
+        unsigned w = cand[ci].w, L = cand[ci].L;
+        unsigned s = w * L;
+        size_t Pc = (P / s) * s;
+        if (Pc < (size_t)s * 4) continue;
+        int try2 = (cand[ci].avg1 > 1.05 &&
+                    cand[ci].avg2 * 5.0 < cand[ci].avg1 * 4.0);
+        for (unsigned order = 1; order <= 2; order++) {
+            if (order == 2 && !try2) continue;
+            unsigned k = order == 1 ? cand[ci].k1 : cand[ci].k2;
+            size_t tl = 0;
+            unsigned kused = 0;
+            size_t cap = 2 * Pc + 1024;
+            uint8_t *t = fwdelta_transform(in, Pc, w, L, order, k, cap,
+                                           &tl, &kused);
+            if (!t) continue;
+            size_t cl = 0;
+            uint8_t *c = fwdelta_backend_encode(t, tl, 0, Pc, &cl);
+            free(t);
+            if (!c) continue;
+            size_t total = 2 + fw_varint_len((uint64_t)tl) + cl;
+            free(c);
+            if (total < best_pref) {
+                best_pref = total;
+                bw = w; bL = L; border = order; bk = kused;
+            }
+        }
+    }
+    if (!bw) return NULL;
+    size_t cap = inlen + inlen / 2 + 1024;
+    size_t tl = 0;
+    unsigned kused = 0;
+    uint8_t *t = fwdelta_transform(in, inlen, bw, bL, border, bk, cap,
+                                   &tl, &kused);
+    if (!t) return NULL;
+    uint8_t *pay = fwdelta_make_payload(bw, bL, border, kused, t, tl,
+                                        cur_len, outlen);
+    free(t);
+    return pay;
+}
+
+static uint8_t *fwdelta_decode_payload(const uint8_t *pay, size_t plen,
+                                       size_t orig, size_t *outlen) {
+    if (plen < 3) return NULL;
+    uint8_t cfg0 = pay[0], cfg1 = pay[1];
+    unsigned wcode = cfg0 & 3;
+    if (wcode > 2) return NULL;
+    unsigned w = 2u << wcode;
+    unsigned L = ((cfg0 >> 2) & 15) + 1;
+    unsigned order = ((cfg0 >> 6) & 1) ? 2 : 1;
+    unsigned backend = (cfg0 >> 7) & 1;
+    unsigned k = cfg1;
+    if (k == 1 || k > 10) return NULL;
+    unsigned s = w * L;
+    if (s > FWDELTA_MAX_STRIDE) return NULL;
+    uint64_t tlen64 = 0;
+    size_t vn = 0;
+    if (get_varint(pay + 2, plen - 2, &tlen64, &vn) != 0) return NULL;
+    size_t nrec = orig / s;
+    size_t rem = orig - nrec * s;
+    uint64_t max_tlen = 10ULL * (orig / w) + 2 * (uint64_t)s + 16;
+    if (tlen64 > max_tlen) return NULL;
+    size_t tlen = (size_t)tlen64;
+    if (nrec == 0) {
+        if (tlen != orig || k != 0) return NULL;
+    } else {
+        if (tlen < s + rem) return NULL;
+        if (k >= 2) {
+            size_t nvalues = (nrec - 1) * L;
+            if ((uint64_t)nvalues * k != (uint64_t)(tlen - s - rem)) return NULL;
+        }
+    }
+    const uint8_t *coded = pay + 2 + vn;
+    size_t clen = plen - 2 - vn;
+    uint8_t *t = NULL;
+    if (tlen == 0) {
+        t = malloc(1);
+        if (!t) return NULL;
+    } else if (backend == 0) {
+        EchoPredictor p;
+        echo_predictor_init(&p);
+        echo_predictor_set_profile(&p, ECHO_PROFILE_MAX);
+        size_t tl = 0;
+        t = echo_decode(coded, clen, &tl, &p, tlen);
+        echo_predictor_free(&p);
+        if (!t || tl != tlen) { free(t); return NULL; }
+    } else {
+        size_t tl = 0;
+        t = txt_decode_buf(coded, clen, &tl, tlen);
+        if (!t || tl != tlen) { free(t); return NULL; }
+    }
+    uint8_t *out = malloc(orig ? orig : 1);
+    if (!out) { free(t); return NULL; }
+    if (fwdelta_untransform(t, tlen, orig, w, L, order, k, out) != 0) {
+        free(t); free(out); return NULL;
+    }
+    free(t);
+    *outlen = orig;
     return out;
 }
 
@@ -1805,6 +2280,86 @@ static double now_s(void) {
     return ts.tv_sec + ts.tv_nsec * 1e-9;
 }
 
+/* Prism structured-data transform (profile 35): the transform turns
+ * CSV / key=value log / JSONL records into a columnar PZ2 stream, which
+ * is then coded by the NCI_SG backend.  Payload layout:
+ *   [u8 kind][u8 mode][varint tlen][payload]
+ * mode 0 = raw transformed stream, mode 1 = NCI_SG-coded transformed
+ * stream.  Returns NULL when the transform does not apply or (with a
+ * non-zero limit) when the payload cannot beat it. */
+static uint8_t *prism_try_encode(const uint8_t *in, size_t inlen,
+                                 size_t *out_len, size_t limit) {
+    size_t tlen = 0;
+    uint8_t *t = prism_transform_encode(in, inlen, &tlen);
+    if (!t) return NULL;
+    EchoPredictor bp;
+    echo_predictor_init(&bp);
+    echo_predictor_set_profile(&bp, ECHO_PROFILE_NCI_SG);
+    size_t blen = 0;
+    uint8_t *b = NULL;
+    if (limit) {
+        if (limit <= 16) { echo_predictor_free(&bp); free(t); return NULL; }
+        b = echo_encode_limit(t, tlen, &blen, &bp, limit - 16);
+    } else {
+        b = echo_encode(t, tlen, &blen, &bp);
+    }
+    echo_predictor_free(&bp);
+    uint8_t mode = 1;
+    if (!b || blen >= tlen) {
+        free(b);
+        b = malloc(tlen ? tlen : 1);
+        if (!b) { free(t); return NULL; }
+        if (tlen) memcpy(b, t, tlen);
+        blen = tlen;
+        mode = 0;
+    }
+    uint8_t vh[10];
+    size_t vn = put_varint(vh, (uint64_t)tlen);
+    size_t plen = 2 + vn + blen;
+    uint8_t *p = malloc(plen);
+    if (!p) { free(b); free(t); return NULL; }
+    p[0] = t[3];
+    p[1] = mode;
+    memcpy(p + 2, vh, vn);
+    memcpy(p + 2 + vn, b, blen);
+    free(b);
+    free(t);
+    *out_len = plen;
+    return p;
+}
+
+/* Decode a prism payload into the original bytes (malloc'd), or NULL. */
+static uint8_t *prism_decode_payload(const uint8_t *p, size_t plen,
+                                     size_t orig, size_t *outlen) {
+    if (plen < 3) return NULL;
+    unsigned mode = p[1];
+    uint64_t tlen = 0;
+    size_t vn = 0;
+    if (get_varint(p + 2, plen - 2, &tlen, &vn) != 0) return NULL;
+    if (tlen > ((uint64_t)orig << 20) + (1u << 20)) return NULL;
+    size_t blen = plen - 2 - vn;
+    uint8_t *t = NULL;
+    if (mode == 0) {
+        if (blen != (size_t)tlen) return NULL;
+        t = malloc(blen ? blen : 1);
+        if (!t) return NULL;
+        if (blen) memcpy(t, p + 2 + vn, blen);
+    } else if (mode == 1) {
+        EchoPredictor bp;
+        echo_predictor_init(&bp);
+        echo_predictor_set_profile(&bp, ECHO_PROFILE_NCI_SG);
+        size_t tl = (size_t)tlen;
+        t = echo_decode(p + 2 + vn, blen, &tl, &bp, (size_t)tlen);
+        echo_predictor_free(&bp);
+        if (!t || tl != (size_t)tlen) { free(t); return NULL; }
+    } else {
+        return NULL;
+    }
+    uint8_t *out = prism_transform_decode(t, (size_t)tlen, orig, outlen);
+    free(t);
+    return out;
+}
+
 int main(int argc, char **argv) {
     if (argc >= 4 && argc <= 5 && strcmp(argv[1], "enc") == 0) {
         unsigned profile = ECHO_PROFILE_AUTO, lanes = 1;
@@ -1839,6 +2394,7 @@ int main(int argc, char **argv) {
             else if (strcmp(argv[4], "long") == 0) profile = ECHO_PROFILE_LONG;
             else if (strcmp(argv[4], "nci") == 0) profile = ECHO_PROFILE_NCI;
             else if (strcmp(argv[4], "ncisg") == 0) profile = ECHO_PROFILE_NCI_SG;
+            else if (strcmp(argv[4], "prism") == 0) profile = ECHO_PROFILE_PRISM;
             else if (strcmp(argv[4], "small") == 0) profile = ECHO_PROFILE_SMALL;
             else if (strcmp(argv[4], "adlz") == 0) profile = ECHO_PROFILE_ADLZ;
             else if (strcmp(argv[4], "fastx") == 0) profile = 14u;
@@ -1855,6 +2411,7 @@ int main(int argc, char **argv) {
             else if (strcmp(argv[4], "zf4") == 0) profile = ECHO_PROFILE_ZF4;
             else if (strcmp(argv[4], "delta") == 0) profile = ECHO_PROFILE_DELTA;
             else if (strcmp(argv[4], "varint") == 0) profile = ECHO_PROFILE_VARINT;
+            else if (strcmp(argv[4], "fwdelta") == 0) profile = ECHO_PROFILE_FWDELTA;
             else if (strcmp(argv[4], "local") == 0) profile = ECHO_PROFILE_LOCAL;
             else if (strncmp(argv[4], "zfblk", 5) == 0) {
                 profile = ECHO_PROFILE_ZFBLK;
@@ -2006,7 +2563,8 @@ int main(int argc, char **argv) {
             profile == ECHO_PROFILE_AUTOFAST || profile == ECHO_PROFILE_LOCAL ||
             profile == ECHO_PROFILE_BLOCK || profile == ECHO_PROFILE_ZFBLK ||
             profile == ECHO_PROFILE_PPM || profile == ECHO_PROFILE_PPMV2 ||
-            profile == ECHO_PROFILE_NEURAL);
+            profile == ECHO_PROFILE_PRISM || profile == ECHO_PROFILE_NEURAL ||
+            profile == ECHO_PROFILE_FWDELTA);
         int predictor_ready = 0;
         if (need_predictor) { echo_predictor_init(&p); predictor_ready = 1; }
         if (profile != ECHO_PROFILE_NUMERIC && profile != ECHO_PROFILE_RAW &&
@@ -2021,6 +2579,7 @@ int main(int argc, char **argv) {
             profile != ECHO_PROFILE_ADLZ &&
             profile != ECHO_PROFILE_DELTA &&
             profile != ECHO_PROFILE_VARINT &&
+            profile != ECHO_PROFILE_FWDELTA &&
             profile != ECHO_PROFILE_LOCAL &&
             profile != 14u &&
             profile != 15u &&
@@ -2029,6 +2588,7 @@ int main(int argc, char **argv) {
             profile != ECHO_PROFILE_ZFCA &&
             profile != ECHO_PROFILE_BLOCK && profile != ECHO_PROFILE_ZFBLK &&
             profile != ECHO_PROFILE_PPM && profile != ECHO_PROFILE_PPMV2 &&
+            profile != ECHO_PROFILE_PRISM &&
             echo_predictor_set_profile(&p, profile) != 0) {
             fprintf(stderr, "unknown profile %u\n", profile);
             return 1;
@@ -2188,8 +2748,18 @@ int main(int argc, char **argv) {
             free(dbuf);
         } else if (profile == ECHO_PROFILE_VARINT) {
             enc = varint_max_encode(in, inlen, &enc_len);
+        } else if (profile == ECHO_PROFILE_FWDELTA) {
+            enc = fwdelta_encode_best(in, inlen, inlen, &enc_len);
+            if (!enc || enc_len >= inlen) {
+                free(enc);
+                enc = malloc(inlen ? inlen : 1);
+                if (inlen) memcpy(enc, in, inlen);
+                enc_len = inlen;
+                profile = ECHO_PROFILE_RAW;
+            }
         } else if (profile == ECHO_PROFILE_AUTO || profile == ECHO_PROFILE_AUTOFAST) {
             int autofast = (profile == ECHO_PROFILE_AUTOFAST);
+            int fw_text = 0;
             /* early prunes; refined once H/use_text exist */
             unsigned aprm = APR_FLZ_LATE | APR_NUM_TRANS;
             /* Cheap sample entropy decides whether to skip the costly modes.
@@ -2315,6 +2885,7 @@ int main(int argc, char **argv) {
                     }
                     use_text = printable * 100 > samp * 65;
                 }
+                fw_text = use_text;
                 if (!autofast && !use_text) {
                     echo_predictor_init(&p);
                     predictor_ready = 1;
@@ -2732,6 +3303,20 @@ int main(int argc, char **argv) {
                         profile = ECHO_PROFILE_NCI_SG; lanes = 1;
                     } else free(ncc);
                 }
+                /* Prism structured-data trial: reversible columnar
+                 * transform of CSV / key=value log / JSONL records,
+                 * coded by the NCI_SG backend.  Gated like the NCI trial
+                 * and bounded by the current best; strict-< admission
+                 * keeps every other file's bytes unchanged. */
+                if (!autofast && enc_len > 0 && use_text &&
+                    record_like(in, inlen)) {
+                    size_t pl = 0;
+                    uint8_t *pp = prism_try_encode(in, inlen, &pl, enc_len);
+                    if (pp && pl + 8 < enc_len) {
+                        free(enc); enc = pp; enc_len = pl;
+                        profile = ECHO_PROFILE_PRISM; lanes = 1;
+                    } else free(pp);
+                }
                 /* Cross-family text trial: the text CM is a different
                  * context set from MAX, and on some binary containers
                  * (Canterbury kennedy.xls, 17.6% printable - below random)
@@ -2751,6 +3336,17 @@ int main(int argc, char **argv) {
                 free(fastc);
             }
         have_encoding: ;
+            /* Fixed-width lane delta trial: gated by the sample detector
+             * and bounded by the current best, so it can only replace the
+             * encoding when strictly smaller; other files stay byte-identical. */
+            if (!autofast && !fw_text && enc && inlen >= FWDELTA_MIN_IN) {
+                size_t fl = 0;
+                uint8_t *fp = fwdelta_encode_best(in, inlen, enc_len, &fl);
+                if (fp && fl < enc_len) {
+                    free(enc); enc = fp; enc_len = fl;
+                    profile = ECHO_PROFILE_FWDELTA; lanes = 1;
+                } else free(fp);
+            }
             /* Stride-transpose trial: only replaces the current best when
              * strictly smaller, so other files stay byte-identical. */
             if (!autofast && enc && inlen >= STRIDE_MIN_IN &&
@@ -2796,6 +3392,31 @@ int main(int argc, char **argv) {
                 if (!pp) { fprintf(stderr, "ppm init failed\n"); return 1; }
                 enc = ppm_encode(pp, in, inlen, &enc_len);
                 ppm_free(pp);
+            }
+        } else if (profile == ECHO_PROFILE_PRISM) {
+            size_t pl = 0;
+            uint8_t *pp = prism_try_encode(in, inlen, &pl, 0);
+            if (!pp && inlen >= 64) {
+                /* Transform not applicable (binary, NUL bytes, or above
+                 * the transform size cap): fall back to the NCI_SG
+                 * backend directly instead of storing raw. */
+                EchoPredictor bp;
+                echo_predictor_init(&bp);
+                echo_predictor_set_profile(&bp, ECHO_PROFILE_NCI_SG);
+                enc = echo_encode(in, inlen, &enc_len, &bp);
+                echo_predictor_free(&bp);
+                profile = ECHO_PROFILE_NCI_SG;
+                lanes = 1;
+            } else if (!pp || pl + 16 >= inlen) {
+                free(pp);
+                enc = malloc(inlen ? inlen : 1);
+                if (inlen) memcpy(enc, in, inlen);
+                enc_len = inlen;
+                profile = ECHO_PROFILE_RAW;
+            } else {
+                enc = pp;
+                enc_len = pl;
+                lanes = 1;
             }
         } else {
             enc = echo_encode(in, inlen, &enc_len, &p);
@@ -3368,7 +3989,8 @@ int main(int argc, char **argv) {
             profile == ECHO_PROFILE_ZFAST || profile == ECHO_PROFILE_ZF4 ||
             profile == ECHO_PROFILE_ZFCA ||
             profile == ECHO_PROFILE_BLOCK || profile == ECHO_PROFILE_ZFBLK ||
-            profile == ECHO_PROFILE_PPM || profile == ECHO_PROFILE_PPMV2);
+            profile == ECHO_PROFILE_PPM || profile == ECHO_PROFILE_PPMV2 ||
+            profile == ECHO_PROFILE_PRISM || profile == ECHO_PROFILE_FWDELTA);
         EchoPredictor p;
         if (need_predictor) echo_predictor_init(&p);
         if (profile != ECHO_PROFILE_STRIDE &&
@@ -3384,6 +4006,7 @@ int main(int argc, char **argv) {
             profile != ECHO_PROFILE_ADLZ &&
             profile != ECHO_PROFILE_DELTA &&
             profile != ECHO_PROFILE_VARINT &&
+            profile != ECHO_PROFILE_FWDELTA &&
             profile != ECHO_PROFILE_LOCAL &&
             profile != 14u &&
             profile != 15u &&
@@ -3392,6 +4015,7 @@ int main(int argc, char **argv) {
             profile != ECHO_PROFILE_ZFCA &&
             profile != ECHO_PROFILE_BLOCK && profile != ECHO_PROFILE_ZFBLK &&
             profile != ECHO_PROFILE_PPM && profile != ECHO_PROFILE_PPMV2 &&
+            profile != ECHO_PROFILE_PRISM &&
             echo_predictor_set_profile(&p, profile) != 0) {
             fprintf(stderr, "unknown profile %u\n", profile);
             return 1;
@@ -3561,6 +4185,10 @@ int main(int argc, char **argv) {
                 return 1;
             }
             free(t);
+        } else if (profile == ECHO_PROFILE_FWDELTA) {
+            out = fwdelta_decode_payload(in + hdr_len, inlen - hdr_len,
+                                         (size_t)orig, &outlen);
+            if (!out) { fprintf(stderr, "fwdelta decode failed\n"); return 1; }
         } else if (profile == ECHO_PROFILE_BLOCK) {
             outlen = (size_t)orig;
             out = block_decode(in + hdr_len, inlen - hdr_len, &outlen, (size_t)orig,
@@ -3571,6 +4199,14 @@ int main(int argc, char **argv) {
             out = zfblk_decode(in + hdr_len, inlen - hdr_len, &outlen, (size_t)orig,
                                dec_threads);
             if (!out) { fprintf(stderr, "zfblk decode failed\n"); return 1; }
+        } else if (profile == ECHO_PROFILE_PRISM) {
+            out = prism_decode_payload(in + hdr_len, inlen - hdr_len,
+                                       (size_t)orig, &outlen);
+            if (!out || outlen != (size_t)orig) {
+                free(out);
+                fprintf(stderr, "prism decode failed\n");
+                return 1;
+            }
         } else {
             out = echo_decode(in + hdr_len, inlen - hdr_len, &outlen, &p, (size_t)orig);
             /* Corrupted payloads can fail before producing any output; the

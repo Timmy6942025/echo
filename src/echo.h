@@ -204,6 +204,19 @@
  * the NCI memory.  The frame header carries the original size, so the
  * encoder and the decoder derive the same table geometry. */
 #define ECHO_PROFILE_NCI_SG 33u
+/* Prism structured-data transform (opt-in, wire id 35, compact header
+ * only): CSV / key=value log / JSONL records are parsed into a columnar
+ * PZ2 stream (skeleton + typed columns) and coded by the NCI_SG backend.
+ * The transform is reversible; the decoder inverts the PZ2 stream after
+ * decoding the backend payload. */
+#define ECHO_PROFILE_PRISM 35u
+/* Fixed-width lane delta (opt-in, wire id 36, compact header only): samples
+ * the input for a fixed sample width w in {2,4,8} and lane count L, computes
+ * per-lane zigzag-varint deltas (order 1 or 2, optional byte-plane transpose
+ * for uniform varint lengths), and codes the lane-major transformed stream
+ * with the MAX or text-tuned CM predictor.  The payload carries the transform
+ * config so old streams are untouched; auto admits it strict-< only. */
+#define ECHO_PROFILE_FWDELTA 36u
 /* nci-profile table growth: the column/record-grammar contexts are opt-in,
  * so the profile pays for ECHO_NCI_SCALE extra entry-table bits on top of
  * the shipped size-gated geometry (see echo_predictor_set_profile). */
@@ -236,6 +249,8 @@
  *  32 ppmv2 (PPM with update exclusion; compact header only)
  *  33 nci_sg (NCI with size-gated tables; compact header only)
  *  34 neural (text CM + node x prev-nibble APM2 SSE; compact header only)
+ *  35 prism (structured-data transform + NCI_SG backend; compact only)
+ *  36 fwdelta (fixed-width lane delta + MAX/TEXT; compact header only)
  * The 5-bit 8-byte header is full; profiles 32+ always use the compact
  * container.  Keep this table current. */
 

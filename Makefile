@@ -8,12 +8,12 @@ LDFLAGS ?= -s
 
 all: echo echo_text
 
-echo: echo.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echonn.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o elza_fast.o elza64.o
+echo: echo.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echonn.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o elza_fast.o elza64.o prism.o
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS) -lpthread -lm
 	-strip --strip-section-headers $@ 2>/dev/null
 
 # Text-tuned build: smaller mixer, slower counter decay, shorter match scan.
-echo_text: echo_text.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echonn.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o elza_fast.o elza64.o
+echo_text: echo_text.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echonn.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o elza_fast.o elza64.o prism.o
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS) -lpthread -lm
 	-strip --strip-section-headers $@ 2>/dev/null
 
@@ -91,11 +91,14 @@ pturbo.o: $(SRC)/pturbo.c $(SRC)/pturbo.h $(SRC)/turbo.h
 pecho.o: $(SRC)/pecho.c $(SRC)/pecho.h $(SRC)/echo.h
 	$(CC) $(CFLAGS) -c -o $@ $(SRC)/pecho.c
 
-cli.o: $(SRC)/cli.c $(SRC)/echo.h $(SRC)/proto.h $(SRC)/session.h $(SRC)/turbo.h $(SRC)/pturbo.h $(SRC)/bcj.h $(SRC)/ppm_lite.h $(SRC)/elza.h
+cli.o: $(SRC)/cli.c $(SRC)/echo.h $(SRC)/proto.h $(SRC)/session.h $(SRC)/turbo.h $(SRC)/pturbo.h $(SRC)/bcj.h $(SRC)/ppm_lite.h $(SRC)/elza.h $(SRC)/prism.h
 	$(CC) $(CFLAGS) -c -o $@ $(SRC)/cli.c
 
 bcj.o: $(SRC)/bcj.c $(SRC)/bcj.h
 	$(CC) $(CFLAGS) -c -o $@ $(SRC)/bcj.c
+
+prism.o: $(SRC)/prism.c $(SRC)/prism.h
+	$(CC) $(CFLAGS) -c -o $@ $(SRC)/prism.c
 
 tables:
 	$(CC) -O2 -std=c11 -o /tmp/echo_dumptables tools/dumptables.c -lm
@@ -119,16 +122,21 @@ bcjtest: tests/bcj_test.c $(SRC)/bcj.c $(SRC)/bcj.h
 ppmtest: tests/ppmtest.c $(SRC)/ppm_lite.c $(SRC)/ppm_lite.h $(SRC)/echo.c $(SRC)/echo.h $(SRC)/tables.h
 	$(CC) $(CFLAGS) -o $@ tests/ppmtest.c $(SRC)/ppm_lite.c $(SRC)/echo.c $(LDFLAGS)
 
-test: echo codertest prototest sessiontest bcjtest ppmtest
+prismtest: tests/prismtest.c $(SRC)/prism.c $(SRC)/prism.h
+	$(CC) $(CFLAGS) -o $@ tests/prismtest.c $(SRC)/prism.c $(LDFLAGS)
+
+test: echo codertest prototest sessiontest bcjtest ppmtest prismtest
 	./codertest
 	./prototest
 	./sessiontest
 	./bcjtest
 	./ppmtest
+	./prismtest
 	python3 tests/test.py
 	python3 tests/hdr_fuzz.py
 	python3 tests/numeric_test.py
 	python3 tests/pturbo_test.py
+	python3 tests/prism_test.py
 
 socks-test: socks_cli
 	python3 tests/socks_test.py
@@ -147,7 +155,7 @@ numeric: echo
 	python3 bench/bench_numeric.py
 
 clean:
-	rm -f echo echo_text codertest prototest sessiontest bcjtest ppmtest socks_cli *.o *.enc *.out
+	rm -f echo echo_text codertest prototest sessiontest bcjtest ppmtest prismtest socks_cli *.o *.enc *.out
 
 .PHONY: all clean test tables socks-test stress messages numeric tear-test
 
