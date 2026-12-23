@@ -184,6 +184,116 @@ def main():
     ]:
         roundtrip("edge " + name, data, "prism", allow_raw=True)
 
+    # 4b. Review round-1 regressions: DELTA2, wide bitpack, decimal
+    #     powers, JSON whitespace after commas, multiline singleton
+    #     arrays, and >4096 JSONL shapes (must decline, not misencode).
+    quad = ["v"] + [str(i * i) for i in range(1, 401)]
+    roundtrip("quadratic DELTA2", ("\n".join(quad) + "\n").encode(), "prism",
+              expect_profile=35)
+    x = 88172645463325252
+    wide = []
+    for i in range(300):
+        x = (x * 6364136223846793005 + 1442695040888963407) & ((1 << 64) - 1)
+        v = x & ((1 << 62) - 1)
+        wide.append(str(-v if i & 1 else v))
+    roundtrip("wide bitpack", ("v\n" + "\n".join(wide) + "\n").encode(),
+              "prism", expect_profile=35)
+    dec = ["v"] + [str(10000000000 if i & 1 else i % 7) for i in range(300)]
+    roundtrip("decimal powers 1e10", ("\n".join(dec) + "\n").encode(),
+              "prism", expect_profile=35)
+    spaced = "".join('{"a":%d, "b":%d}\n' % (i, i % 5) for i in range(120))
+    roundtrip("jsonl space after comma", spaced.encode(), "prism",
+              expect_profile=35)
+    tabbed = "".join('{"a":%d,\t"b":%d}\n' % (i, i % 5) for i in range(120))
+    roundtrip("jsonl tab after comma", tabbed.encode(), "prism",
+              expect_profile=35)
+    arr = '[\n  {"a": "' + "xyz" * 80 + '"}\n]\n'
+    roundtrip("multiline singleton array", arr.encode(), "prism",
+              expect_profile=35)
+    many = "".join('{"k%d":%d}\n' % (i, i) for i in range(4100))
+    roundtrip("jsonl 4100 shapes", many.encode(), "prism", allow_raw=True)
+
+    # 4c. Malformed mode-0 prism payloads: decoder must reject cleanly
+    #     (exit 1, never crash) and DELTA2 heads 1,4 + second diff 2 -> 9.
+    def varint(v):
+        out = bytearray()
+        while v >= 0x80:
+            out.append((v & 0x7F) | 0x80)
+            v >>= 7
+        out.append(v)
+        return bytes(out)
+
+    def bstr(b):
+        return varint(len(b)) + b
+
+    def make_pz2(colblob, nvals=1):
+        b = bytearray(b"PZ2\x01\x00")
+        b += bstr(b"")
+        b += varint(1) + bstr(b"x" + b"\x00" * nvals)
+        b += varint(nvals)
+        for _ in range(nvals):
+            b += bytes([0]) + varint(0)
+        b += varint(1) + bytes([1, 0])
+        b += varint(0) + varint(1) + bstr(colblob)
+        return bytes(b)
+
+    def make_frame(orig_len, pz2):
+        payload = bytes([1, 0]) + varint(len(pz2)) + pz2
+        return bytes([0xB0]) + varint(orig_len) + bytes([35]) + payload
+
+    bad_cases = [
+        ("zpads width=255",
+         bytes([3, 1, 0, 255, 0, 0, 3]) + varint(1) + varint(0) + varint(0), 2),
+        ("raw nhead=2",
+         bytes([3, 0, 0, 0, 0, 0, 3]) + varint(3) + varint(2) +
+         varint(0) + varint(0) + varint(0), 2),
+        ("const 100M budget",
+         bytes([5]) + varint(100000000) + bstr(b"a"), 1),
+        ("bitpack w=64 truncated",
+         bytes([3, 0, 0, 0, 0, 0, 2]) + varint(2) + varint(0) + varint(0) +
+         varint(1) + bytes([64, 1, 2, 3, 4]), 4),
+    ]
+    for name, colblob, orig in bad_cases:
+        frame = make_frame(orig, make_pz2(colblob))
+        p = os.path.join(TMP, "bad.echo")
+        with open(p, "wb") as f:
+            f.write(frame)
+        r = subprocess.run([ECHO, "dec", p, os.path.join(TMP, "bad.out")],
+                           capture_output=True)
+        ok = r.returncode == 1
+        print(f"{'ok  ' if ok else 'FAIL'} malformed {name:24} rc={r.returncode}")
+        if not ok:
+            FAILS += 1
+    # 4097 shapes frame
+    b = bytearray(b"PZ2\x01\x00") + bstr(b"") + varint(4097)
+    for _ in range(4097):
+        b += bstr(b"a\x00") + varint(1) + bytes([0]) + varint(0)
+    b += varint(0) + bytes([1]) + varint(0) + varint(0)
+    frame = make_frame(2, bytes(b))
+    p = os.path.join(TMP, "bad.echo")
+    with open(p, "wb") as f:
+        f.write(frame)
+    r = subprocess.run([ECHO, "dec", p, os.path.join(TMP, "bad.out")],
+                       capture_output=True)
+    ok = r.returncode == 1
+    print(f"{'ok  ' if ok else 'FAIL'} malformed {'4097 shapes':24} rc={r.returncode}")
+    if not ok:
+        FAILS += 1
+    # DELTA2 valid: heads 1,4 + second diff 2 -> 1,4,9
+    colblob = (bytes([3, 0, 0, 0, 0, 2, 3]) + varint(3) + varint(2) +
+               varint(2) + varint(8) + varint(4))
+    frame = make_frame(4, make_pz2(colblob, 3))
+    p = os.path.join(TMP, "d2.echo")
+    with open(p, "wb") as f:
+        f.write(frame)
+    r = subprocess.run([ECHO, "dec", p, os.path.join(TMP, "d2.out")],
+                       capture_output=True)
+    got = open(os.path.join(TMP, "d2.out"), "rb").read() if r.returncode == 0 else b""
+    ok = r.returncode == 0 and got == b"x149"
+    print(f"{'ok  ' if ok else 'FAIL'} delta2 heads 1,4 -> {got!r}")
+    if not ok:
+        FAILS += 1
+
     # 5. Corruption fuzz: mutated/truncated prism frames must exit 0/1.
     if os.path.exists("tests/data/telemetry.txt"):
         raw = open("tests/data/telemetry.txt", "rb").read()

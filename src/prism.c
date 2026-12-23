@@ -491,6 +491,14 @@ static int render_num(int64_t mant, int mode, int S, int width, int d, Buf *out)
 /* Bit packing (LSB-first, matching the prototype)                     */
 /* ------------------------------------------------------------------ */
 static void pack_bits(Buf *out, const uint64_t *vals, size_t n, unsigned width) {
+    if (width > 56) {
+        /* Wide values cannot share the 64-bit accumulator safely: store
+         * each value as 8 little-endian bytes (decoder mirrors this). */
+        for (size_t i = 0; i < n; i++)
+            for (unsigned b = 0; b < 8; b++)
+                buf_put(out, (uint8_t)(vals[i] >> (8 * b)));
+        return;
+    }
     uint64_t acc = 0;
     unsigned nb = 0;
     for (size_t i = 0; i < n; i++) {
@@ -506,9 +514,20 @@ static void pack_bits(Buf *out, const uint64_t *vals, size_t n, unsigned width) 
 }
 
 static int unpack_bits(Rd *r, uint64_t *out, size_t n, unsigned width) {
+    if (width > 56) {
+        for (size_t i = 0; i < n; i++) {
+            uint64_t v = 0;
+            for (unsigned b = 0; b < 8; b++) {
+                if (r->pos >= r->len) { r->err = 1; return -1; }
+                v |= (uint64_t)r->p[r->pos++] << (8 * b);
+            }
+            out[i] = v;
+        }
+        return 0;
+    }
     uint64_t acc = 0;
     unsigned nb = 0;
-    uint64_t mask = width >= 64 ? ~(uint64_t)0 : ((1ULL << width) - 1);
+    uint64_t mask = width ? ((1ULL << width) - 1) : 0;
     for (size_t i = 0; i < n; i++) {
         while (nb < width) {
             if (r->pos >= r->len) { r->err = 1; return -1; }
@@ -628,13 +647,13 @@ static int num_encode(const SliceVec *vals, Buf *out, uint64_t *est_out) {
         buf_init(&dplanes);
         uint64_t dest = 0;
         for (int di = 0; di < ndig; di++) {
-            int pw = 1;
+            uint64_t pw = 1;
             for (int k = 0; k < ndig - 1 - di; k++) pw *= 10;
             int any = 0;
             Buf pl;
             buf_init(&pl);
             for (size_t i = 0; i < m; i++) {
-                uint8_t d = (uint8_t)((us[i] / (uint64_t)pw) % 10);
+                uint8_t d = (uint8_t)((us[i] / pw) % 10);
                 if (d) any = 1;
                 buf_put(&pl, d);
             }
@@ -660,7 +679,7 @@ static int num_encode(const SliceVec *vals, Buf *out, uint64_t *est_out) {
         cands[2].enc = ENC_BITPACK; cands[2].data = &packed;
         cands[2].est = (uint64_t)packed.len * 8 * 4096;
         cands[3].enc = ENC_DIGITS; cands[3].data = &digits;
-        cands[3].est = dest;
+        cands[3].est = ndig <= 19 ? dest : ((uint64_t)1 << 62);
         for (int ci = 0; ci < 4; ci++) {
             Buf body;
             buf_init(&body);
@@ -762,7 +781,7 @@ static int dcol_push_arena(DCol *c, uint32_t off, uint32_t len) {
     return 0;
 }
 
-static int num_decode(Rd *r, DCol *out) {
+static int num_decode(Rd *r, DCol *out, size_t budget) {
     uint8_t mode = rd_u8(r);
     uint8_t S = rd_u8(r);
     uint8_t width = rd_u8(r);
@@ -770,9 +789,11 @@ static int num_decode(Rd *r, DCol *out) {
     uint8_t pred = rd_u8(r);
     uint8_t enc = rd_u8(r);
     if (r->err || mode > 1 || S > 9 || pred > 2 || enc > 4) { r->err = 1; return -1; }
+    if (mode == NUM_MODE_ZPAD && (width == 0 || width > 32)) { r->err = 1; return -1; }
+    if (mode == NUM_MODE_DEC && width != 0) { r->err = 1; return -1; }
     uint64_t n64;
     if (rd_varint(r, &n64)) return -1;
-    if (n64 > (uint64_t)1 << 32) { r->err = 1; return -1; }
+    if (n64 > (uint64_t)1 << 32 || n64 > budget) { r->err = 1; return -1; }
     size_t n = (size_t)n64;
     const uint8_t *decs = NULL;
     if (has_decs) {
@@ -784,6 +805,9 @@ static int num_decode(Rd *r, DCol *out) {
     if (rd_varint(r, &nh64)) return -1;
     if (nh64 > 2 || nh64 > n) { r->err = 1; return -1; }
     size_t nhead = (size_t)nh64;
+    if (pred == PRED_RAW && nhead != 0) { r->err = 1; return -1; }
+    if (pred == PRED_DELTA && nhead != (n ? 1 : 0)) { r->err = 1; return -1; }
+    if (pred == PRED_DELTA2 && nhead != 2) { r->err = 1; return -1; }
     int64_t head[2] = {0, 0};
     for (size_t i = 0; i < nhead; i++) {
         uint64_t v;
@@ -864,7 +888,7 @@ static int num_decode(Rd *r, DCol *out) {
         }
     } else {
         for (size_t i = 0; i < nhead; i++) mants[i] = head[i];
-        int64_t p1 = nhead > 0 ? head[0] : 0;
+        int64_t p1 = nhead ? head[nhead - 1] : 0;
         int64_t p2 = nhead > 1 ? head[1] - head[0] : 0;
         for (size_t i = 0; i < m; i++) {
             int64_t d = (int64_t)zs[i] + p2;
@@ -937,11 +961,11 @@ static int col_text_encode(const SliceVec *vals, Buf *out, uint64_t *est) {
     return 0;
 }
 
-static int col_text_decode(Rd *r, DCol *out) {
+static int col_text_decode(Rd *r, DCol *out, size_t budget) {
     uint8_t hasnl = rd_u8(r);
     uint64_t n64;
     if (r->err || rd_varint(r, &n64)) return -1;
-    if (n64 > (uint64_t)1 << 32) { r->err = 1; return -1; }
+    if (n64 > (uint64_t)1 << 32 || n64 > budget) { r->err = 1; return -1; }
     size_t n = (size_t)n64;
     if (n == 0) return 0;
     if (hasnl) {
@@ -1005,7 +1029,7 @@ static int col_dict_encode(const SliceVec *vals, Buf *out, uint64_t *est) {
     return 0;
 }
 
-static int col_dict_decode(Rd *r, DCol *out) {
+static int col_dict_decode(Rd *r, DCol *out, size_t budget) {
     uint64_t nd64;
     if (rd_varint(r, &nd64)) return -1;
     if (nd64 > 65536) { r->err = 1; return -1; }
@@ -1023,7 +1047,7 @@ static int col_dict_decode(Rd *r, DCol *out) {
     }
     uint64_t n64;
     if (rd_varint(r, &n64)) { free(doff); free(dlen); return -1; }
-    if (n64 > (uint64_t)1 << 32) { free(doff); free(dlen); r->err = 1; return -1; }
+    if (n64 > (uint64_t)1 << 32 || n64 > budget) { free(doff); free(dlen); r->err = 1; return -1; }
     size_t n = (size_t)n64;
     uint8_t mode = rd_u8(r);
     if (r->err) { free(doff); free(dlen); return -1; }
@@ -1060,10 +1084,10 @@ static int col_hex_encode(const SliceVec *vals, Buf *out, uint64_t *est) {
     return 0;
 }
 
-static int col_hex_decode(Rd *r, DCol *out) {
+static int col_hex_decode(Rd *r, DCol *out, size_t budget) {
     uint64_t L64, n64;
     if (rd_varint(r, &L64) || rd_varint(r, &n64)) return -1;
-    if (L64 > 64 || n64 > (uint64_t)1 << 32) { r->err = 1; return -1; }
+    if (L64 > 64 || n64 > (uint64_t)1 << 32 || n64 > budget) { r->err = 1; return -1; }
     size_t L = (size_t)L64, n = (size_t)n64;
     size_t nb = (n * L + 1) / 2;
     if (nb > r->len - r->pos) { r->err = 1; return -1; }
@@ -1089,10 +1113,10 @@ static int col_const_encode(const SliceVec *vals, Buf *out, uint64_t *est) {
     return 0;
 }
 
-static int col_const_decode(Rd *r, DCol *out) {
+static int col_const_decode(Rd *r, DCol *out, size_t budget) {
     uint64_t n64;
     if (rd_varint(r, &n64)) return -1;
-    if (n64 > (uint64_t)1 << 32) { r->err = 1; return -1; }
+    if (n64 > (uint64_t)1 << 32 || n64 > budget) { r->err = 1; return -1; }
     const uint8_t *p; size_t len;
     if (rd_bytes(r, &p, &len)) return -1;
     if (out->arena.len + len > UINT32_MAX) { r->err = 1; return -1; }
@@ -1163,11 +1187,12 @@ static int col_keyrank_encode(const SliceVec *vals, unsigned k, Buf *out, uint64
     return 0;
 }
 
-static int col_keyrank_decode(Rd *r, DCol *out) {
+static int col_keyrank_decode(Rd *r, DCol *out, size_t budget) {
     uint64_t D64, k64, n64;
     if (rd_varint(r, &D64) || rd_varint(r, &k64) || rd_varint(r, &n64)) return -1;
     if (D64 > 64 || k64 > 8 || k64 == 0 || D64 < k64 || n64 > (uint64_t)1 << 32) { r->err = 1; return -1; }
     unsigned D = (unsigned)D64, k = (unsigned)k64;
+    if (n64 > budget / k) { r->err = 1; return -1; }
     size_t n = (size_t)n64;
     uint32_t *doff = malloc(D * sizeof(uint32_t));
     uint32_t *dlen = malloc(D * sizeof(uint32_t));
@@ -1267,7 +1292,7 @@ static int col_prefix_encode(const SliceVec *vals, Buf *out, uint64_t *est) {
     return 0;
 }
 
-static int col_prefix_decode(Rd *r, DCol *out) {
+static int col_prefix_decode(Rd *r, DCol *out, size_t budget) {
     const uint8_t *pre, *suf, *nbody;
     size_t pren, sufn, nbody_len;
     if (rd_bytes(r, &pre, &pren) || rd_bytes(r, &suf, &sufn) || rd_bytes(r, &nbody, &nbody_len))
@@ -1276,7 +1301,7 @@ static int col_prefix_decode(Rd *r, DCol *out) {
     rd_init(&nr, nbody, nbody_len);
     DCol mids;
     dcol_init(&mids);
-    if (num_decode(&nr, &mids) || nr.pos != nr.len) { dcol_free(&mids); r->err = 1; return -1; }
+    if (num_decode(&nr, &mids, budget) || nr.pos != nr.len) { dcol_free(&mids); r->err = 1; return -1; }
     for (size_t i = 0; i < mids.n; i++) {
         Buf tmp;
         buf_init(&tmp);
@@ -1402,20 +1427,21 @@ static uint8_t *encode_col(const SliceVec *vals, unsigned key_k, size_t *blob_le
     return best.data;
 }
 
-static int decode_col(const uint8_t *blob, size_t blob_len, DCol *out) {
+static int decode_col(const uint8_t *blob, size_t blob_len, DCol *out,
+                      size_t budget) {
     if (blob_len == 0) return -1;
     uint8_t cid = blob[0];
     Rd r;
     rd_init(&r, blob + 1, blob_len - 1);
     int rc = -1;
     switch (cid) {
-    case C_TEXT: rc = col_text_decode(&r, out); break;
-    case C_DICT: rc = col_dict_decode(&r, out); break;
-    case C_HEX: rc = col_hex_decode(&r, out); break;
-    case C_NUM: rc = num_decode(&r, out); break;
-    case C_PREFIX: rc = col_prefix_decode(&r, out); break;
-    case C_CONST: rc = col_const_decode(&r, out); break;
-    case C_KEYRANK: rc = col_keyrank_decode(&r, out); break;
+    case C_TEXT: rc = col_text_decode(&r, out, budget); break;
+    case C_DICT: rc = col_dict_decode(&r, out, budget); break;
+    case C_HEX: rc = col_hex_decode(&r, out, budget); break;
+    case C_NUM: rc = num_decode(&r, out, budget); break;
+    case C_PREFIX: rc = col_prefix_decode(&r, out, budget); break;
+    case C_CONST: rc = col_const_decode(&r, out, budget); break;
+    case C_KEYRANK: rc = col_keyrank_decode(&r, out, budget); break;
     default: return -1;
     }
     if (rc || r.err) return -1;
@@ -1967,7 +1993,14 @@ static int json_walk(const uint8_t *b, size_t len, size_t i, Buf *path, Buf *ske
             if (buf_append(skel, b + i, w2 - i)) return -1;
             i = w2;
             if (i >= len) return -1;
-            if (b[i] == ',') { if (buf_put(skel, ',')) return -1; i++; continue; }
+            if (b[i] == ',') {
+                if (buf_put(skel, ',')) return -1;
+                i++;
+                size_t w3 = jskip_ws(b, len, i);
+                if (buf_append(skel, b + i, w3 - i)) return -1;
+                i = w3;
+                continue;
+            }
             if (b[i] == '}') { if (buf_put(skel, '}')) return -1; return (int)(i + 1); }
             return -1;
         }
@@ -2007,7 +2040,9 @@ static int json_walk(const uint8_t *b, size_t len, size_t i, Buf *path, Buf *ske
     return (int)e;
 }
 
-static int json_parse_rec(const uint8_t *rec, size_t len, Parsed *P) {
+static int json_parse_rec_ex(const uint8_t *rec, size_t len, Parsed *P,
+                             const uint8_t *pre, size_t pre_len,
+                             const uint8_t *suf, size_t suf_len) {
     Buf path, skel;
     buf_init(&path);
     buf_init(&skel);
@@ -2019,12 +2054,30 @@ static int json_parse_rec(const uint8_t *rec, size_t len, Parsed *P) {
     size_t w = jskip_ws(rec, len, (size_t)e);
     if (w != len) goto fail;
     if (buf_append(&skel, rec + e, len - (size_t)e)) goto fail;
-    if (parsed_add_rec(P, skel.data, skel.len, fv.v, fv.n)) goto fail;
+    if (pre_len || suf_len) {
+        Buf full;
+        buf_init(&full);
+        if ((pre_len && buf_append(&full, pre, pre_len)) ||
+            buf_append(&full, skel.data, skel.len) ||
+            (suf_len && buf_append(&full, suf, suf_len))) {
+            buf_free(&full);
+            goto fail;
+        }
+        if (parsed_add_rec(P, full.data, full.len, fv.v, fv.n)) {
+            buf_free(&full);
+            goto fail;
+        }
+        buf_free(&full);
+    } else if (parsed_add_rec(P, skel.data, skel.len, fv.v, fv.n)) goto fail;
     buf_free(&path); buf_free(&skel); free(fv.v);
     return 0;
 fail:
     buf_free(&path); buf_free(&skel); free(fv.v);
     return -1;
+}
+
+static int json_parse_rec(const uint8_t *rec, size_t len, Parsed *P) {
+    return json_parse_rec_ex(rec, len, P, NULL, 0, NULL, 0);
 }
 
 static int parse_json(const uint8_t *in, size_t inlen, Parsed *P) {
@@ -2064,21 +2117,28 @@ static int parse_json(const uint8_t *in, size_t inlen, Parsed *P) {
     if (s >= inlen || in[s] != '[') {
         return json_parse_rec(in, inlen, P);
     }
-    /* top-level array: split elements, attach the comma to the previous */
+    /* top-level array: split elements, attach the comma to the previous;
+     * the opening bracket + leading whitespace rides on the first record
+     * and the closing bracket + trailing whitespace on the last, so the
+     * record skeletons concatenate back to the exact input. */
     size_t i = jskip_ws(in, inlen, s + 1);
     if (i < inlen && in[i] == ']') return json_parse_rec(in, inlen, P);
+    int first = 1;
     for (;;) {
         size_t st = i;
         size_t ee = jskip_value(in, inlen, i, 0);
         if (!ee) return -1;
         size_t j = jskip_ws(in, inlen, ee);
+        const uint8_t *pre = first ? in : NULL;
+        size_t pre_len = first ? st : 0;
         if (j < inlen && in[j] == ',') {
-            if (json_parse_rec(in + st, j + 1 - st, P)) return -1;
+            if (json_parse_rec_ex(in + st, j + 1 - st, P, pre, pre_len, NULL, 0)) return -1;
+            first = 0;
             i = j + 1;
             continue;
         }
         size_t k = jskip_ws(in, inlen, ee);
-        if (json_parse_rec(in + st, k - st, P)) return -1;
+        if (json_parse_rec_ex(in + st, k - st, P, pre, pre_len, in + k, inlen - k)) return -1;
         return 0;
     }
 }
@@ -2210,6 +2270,7 @@ static int build_bundle(Parsed *P, Buf *out, uint64_t *est_out) {
         if (group_push(&groups[ngroups - 1], idx[i])) { free(idx); goto fail_groups; }
     }
     free(idx);
+    if (ngroups > 4096) goto fail_groups;
     /* refine: split on binary fields that unlock a constant field or are keys */
     for (size_t gi = 0; gi < ngroups; gi++) {
         for (;;) {
@@ -2624,11 +2685,18 @@ static int parse_bundle(Rd *r, const uint8_t *pre, size_t pre_len,
         free(keymap); free(shape_ids); r->err = 1; goto done;
     }
     for (size_t ci = 0; ci < ncols; ci++) dcol_init(&cols[ci]);
+    /* Every column value expands to at least one output byte (or one
+     * separator), so the total element count is bounded by the declared
+     * output size; this stops a tiny frame from expanding a column to
+     * billions of entries before the output check runs. */
+    size_t budget = orig_len > (SIZE_MAX - 1024) / 2 ? SIZE_MAX : orig_len * 2 + 1024;
+    size_t used = 0;
     int cols_ok = 1;
     for (size_t ci = 0; ci < ncols; ci++) {
         const uint8_t *blob; size_t blen;
         if (rd_bytes(r, &blob, &blen)) { cols_ok = 0; break; }
-        if (decode_col(blob, blen, &cols[ci])) { cols_ok = 0; break; }
+        if (decode_col(blob, blen, &cols[ci], budget - used)) { cols_ok = 0; break; }
+        used += cols[ci].n;
     }
     if (!cols_ok) {
         for (size_t ci = 0; ci < ncols; ci++) dcol_free(&cols[ci]);
