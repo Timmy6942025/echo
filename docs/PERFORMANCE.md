@@ -337,6 +337,34 @@ box (73.9 MB/s aggregate, 0/42 >=200; echo raw dec enwik8 61 ms CPU vs
 zf5 88-97 ms, zstd -1 CLI dec 109-121 ms under the same load), so the
 B=200 tier still needs a CLI/I/O path that keeps >=200 MB/s end to end.
 
+ZF5 small-file decode overhead attempt (SPEC 69, lab
+/home/timmy/tmpbuild/echo23): gate NOT MET in the official replay under
+shared-box load; codec improvements verified but not shipped (docs-only).
+The lab decoder removes the per-call overhead (const ztab in .rodata,
+Kraft-complete table fill skip, workspace scratch for litbuf+tables,
+split seqMode 0/rANS stack frames 35,312 -> 3,536 B, no-tree-coalesce-vars
++ size_t ll/ml/off in the joint loop, CLI prefault + ZF5_warm) with no
+wire-format or encoder change.  Cachegrind enwik8_8m 84.62M Ir = 10.09
+Ir/byte (SPEC 66 87.12M / 10.39, -2.9%; old binary 89.84M, -5.8%);
+book1 9.42M Ir (old -O2 10.30M, -8.6%).  Official CLI decode-CPU
+replay: best 94/294 = 32.0% with 7/42 B=200 wins (echo_lto_new at load
+~10: book1 201.3, book2 226.2, enwik8 203.1, mr 218.2, ooffice 219.2,
+osdb 238.1, webster 234.8; plrabn12 197.3, reymont 184.2); the final
+binary at load 12.4 gave 92/294 = 31.3% (5/42 B=200 wins: book2 224.4,
+enwik8 208.2, mr 233.7, ooffice 202.4, osdb 206.4; book1 179.2,
+plrabn12 182.2, reymont 163.2, webster 181.3); earlier final-binary
+official-method runs under load 7.5-10 gave 2-5/9 targets >=200 (91/294
+at 4/42 wins; 4/9 at load 7.5) because the 5 borderline files (book1,
+plrabn12, ooffice, reymont, webster) moved between 163 and 202 MB/s;
+in-process replay remains 96/294 (9/9 targets).  VmHWM decode enwik8_8m
+13,840 KiB (was 13,416), webster 56,584 KiB (was 55,908).
+42/42 CLI roundtrip, encoder byte-identical, 300 mutations 132/168/0/0,
+make test + Tear 18/18 + UBSAN + valgrind clean.  Rejected: in-place
+tail literals (+9% enwik8 Ir), conditional reload (-0.45% book1 Ir),
+32-bit jtab (-2.2% Ir but +34% D1 misses / +105% LLd misses).  Code
+patch in /home/timmy/tmpbuild/echo23/zf5_overhead.patch; profile 38 /
+codec 6 unchanged.
+
 ## Streaming latency: session layer vs zstd streaming (SPEC 67)
 
 `bench/bench_stream.py` (`make stream-bench`) compares the ESP/2 session

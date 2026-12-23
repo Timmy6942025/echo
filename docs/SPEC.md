@@ -9353,6 +9353,156 @@ sources preserved in /home/timmy/tmpbuild/innov/):
      LD_PRELOAD=/tmp/echo22_hwm.so ./echo enc <corpus> /tmp/out.echo auto
      (full logs under /tmp/echo22_*.log)
 
+69. ZF5 small-file decode overhead: gate NOT MET in the official B5
+   replay under shared-box load; codec improvements verified but not
+   shipped (2026-12-23, lab /home/timmy/tmpbuild/echo23).  Reopens
+   SPEC 66's open item: the official B5 replay with zf5 (CLI decode-CPU
+   method) was 87/294 with 0/42 B=200 wins because the CLI path was
+   per-call overhead-bound (tables/malloc/page faults), while the
+   in-process replay was 96/294 (9/42 B=200 wins).  The lab decoder cuts
+   the per-call overhead and the sequence-loop Ir, and the official
+   replay improves to 94/294 (7/42 B=200 wins) in the best measured run,
+   but the >=96/294 official gate was not reached in a single run under
+   the shared Pi 4B load (7.5-10); the code is not shipped per the brief
+   (docs-only PR).  Existing profile 38 / block codec 6 and all streams
+   are untouched.
+
+   What was built and verified (lab/worktree, uncommitted patch
+   /home/timmy/tmpbuild/echo23/zf5_overhead.patch; no wire-format or
+   encoder change):
+   - ztab is a compile-time `static const uint64_t ztab[ZNLL+ZNML]` in
+     .rodata; zf_init_tables no longer writes it and seqMode 1 decode
+     skips zf_init_tables.
+   - huff_dec_init_rev/seq/joint skip the default table fill when the
+     Kraft sum == 1<<bits (all 42 streams are Kraft-complete; incomplete
+     tables still fill 0x001F/0x000F).
+   - Workspace API: ZF5_decompress_scratch(src,n,dst,cap,scratch,
+     scratch_cap) (ZF_decompress wrapper passes NULL,0), ZF5_totlit(src,n),
+     ZF5_warm(void), ZF5_SCRATCH_TABLES 20480 in zf5.h; zf5_rename.h adds
+     ZF_decompress_scratch/ZF_totlit/ZF_warm.  Scratch holds litbuf
+     (totlit+32) + decoder lens arrays/tables (litLens 256, ofLens 33,
+     jointLens 3172, ofExtra 33, litTab 4096, ofTab 4096, jtab 8192 =
+     19888 B); fallback malloc(ZF5_SCRATCH_TABLES) when scratch is too
+     small; all error paths free tabmem if owned.
+   - Split seqMode 0 into zf5_decode_fmt5_sep (noinline, 16,992 B stack)
+     and the rANS path into zf5_decode_rans (noinline, 31,856 B stack),
+     shrinking ZF_decompress_scratch's stack frame from 35,312 B to
+     3,536 B.
+   - zf5_decode_huff_joint: s_of != 0 branch made fall-through
+     (__builtin_expect(s_of != 0, 1)); function marked
+     __attribute__((optimize("no-tree-coalesce-vars"))) (GCC only) after
+     measuring -8.1% Ir on book1 (10,303,870 -> 9,472,457) and -7.9% on
+     the enwik8 mimic (92.94M -> 85.64M); ll/ml/off changed from
+     uint32_t to size_t (-1.1% more on book1: 9,472,492 -> 9,368,078).
+   - ZF5_warm() touches ztab[0], ztab[ZNLL+ZNML-1], zf5_mask[0],
+     zf5_mask[32] via volatile pointers, then decodes an embedded
+     1318-byte ZF5 stream (raw 4100, seq 132, totlit 972, seqMode 1,
+     litMode 1, jointMode 2, ofMode 1; diverse synthetic input) into
+     static zf_warm_out[4096] using static zf_warm_scratch to fault
+     code/stack/rodata pages before timing.
+   - cli.c: _DEFAULT_SOURCE, <sys/mman.h>, MADV_POPULATE_WRITE fallback
+     define 23, prefault_write() using madvise(MADV_POPULATE_WRITE) on
+     the page-aligned range with a memset fallback.  In the dec path
+     before dc0: preallocate+prefault `out` for flat-output profiles
+     (O5, ADLZ, 16u, ZFAST, ZF4, ZFCA, ZF5, 14u, 15u, LZ, LZS, LZSF,
+     BYTE, LOCAL, STRIDE, RAW, VARINT), removing their per-branch
+     malloc; for ZF5 allocate zf5_scratch = malloc(min(ZF5_totlit(...),
+     orig) + 32 + ZF5_SCRATCH_TABLES), prefault it, call ZF5_warm(),
+     call ZF5_decompress_scratch, free scratch on error and at end.
+
+   Measurements (final LTO binary sha256 ce8f3bb6..., 1,114,616 B,
+   built from merged master fc4b00ef + changes; build log
+   /home/timmy/tmpbuild/echo23/build_lto_final2.log):
+   - Cachegrind enwik8_8m decode: I refs 84,616,651 = 10.09 Ir/byte
+     (SPEC 66 87.12M / 10.39, -2.9%; old binary a70a8aa6 89,840,910 Ir,
+     -5.8%); D refs 13,139,468 (10,312,816 rd + 2,826,652 wr); D1
+     misses 1,188,094 (1,042,105 rd + 145,989 wr); LLd 226,003 (80,175
+     rd + 145,828 wr); branches 7,864,110; mispredicts 95,778 (old
+     binary 8,624,826 branches / 93,875 mispredicts).  book1: 9,417,381
+     Ir (old -O2 10,303,870, -8.6%); D1 misses 155,280 (141,001 rd +
+     14,279 wr); LLd 22,435 (8,243 rd + 14,192 wr); branches 910,929;
+     mispredicts 6,030.
+   - VmHWM (LD_PRELOAD bench_hwm.c, CLI, echo_lto_final before the
+     size_t change): enwik8_8m decode 13,840 KiB (SPEC 66 13,416),
+     webster decode 56,584 KiB (SPEC 66 55,908).
+   - Official CLI decode-CPU method (measure_zf5_official.py, existing
+     streams, ECHO_CPU_TIME=1, reps=3 for <=2 MB / 1 for >2 MB,
+     unpinned): final binary at load 12.40 -> 5/9 targets >=200 (book2
+     224.4, enwik8 208.2, mr 233.7, ooffice 202.4, osdb 206.4; book1
+     179.2, plrabn12 182.2, reymont 163.2, webster 181.3) -> 92/294 =
+     31.3% (5/42 B=200 wins; cache_zf5_official_f2.json).  Earlier
+     echo_lto_final (pre-size_t) runs: load 7.45 -> 2/9 (enwik8 200.1,
+     osdb 214.6; book1 156.1, book2 188.0, plrabn12 189.4, mr 197.2,
+     ooffice 166.0, reymont 135.5, webster 177.1); load 8.66 -> 2/9
+     (book2 247.8, osdb 223.4; enwik8 173.7, mr 199.2, ooffice 194.1,
+     webster 189.1, book1 192.5, reymont 178.6, plrabn12 170.0); reps=5/3
+     at load 7.47 -> 4/9 (book2 243.2, enwik8 225.0, mr 273.4, osdb
+     212.8; book1 191.7, plrabn12 181.8, ooffice 184.1, reymont 193.3,
+     webster 183.6); pinned CPU 0, reps=5, load ~10 -> 4/9 (book2 217.9,
+     plrabn12 215.6, enwik8 203.7, osdb 230.9; book1 167.1, mr 191.2,
+     ooffice 183.7, reymont 139.1, webster 160.4).  Caches
+     cache_zf5_official_f2.json, cache_zf5_official.json,
+     cache_zf5_official5.json, cache_zf5_final.json,
+     cache_zf5_final_c0.json.
+   - Best official replay: echo_lto_new (pre-no-coalesce, sha256
+     67586f6d...) at load ~10 gave 7/9 targets >=200 (book1 201.3,
+     book2 226.2, enwik8 203.1, mr 218.2, ooffice 219.2, osdb 238.1,
+     webster 234.8; plrabn12 197.3, reymont 184.2) -> B=200 7/42 wins,
+     total 94/294 = 32.0% (cache_zf5_new.json; B=1..10 20/42 each, B=50
+     7/42, B=200 7/42, B=600 0/42).  The final binary has 5.1% fewer Ir
+     on book1 than echo_lto_new (9,923,169 -> 9,417,381), but the
+     shared-box load (7.5-12.4, sibling ECHO-22/24 verification jobs)
+     moved the 5 borderline files (book1, plrabn12, ooffice, reymont,
+     webster) between 163 and 202 MB/s in the official-method runs; at
+     load ~7 in SPEC 66 the slower shipped decoder measured 211-226
+     MB/s on those files.  The official gate (>=96/294) is therefore
+     not demonstrated in a single run; the in-process replay remains
+     96/294 (9/9 targets).
+   - Warm in-process (cli_mimic_lto linking the echo_lto_final zf5.o,
+     CPU 3, load ~10, 3x5 reps min): book1 162.1, book2 199.3, plrabn12
+     179.5, enwik8 204.0, mr 246.5, ooffice 208.9, osdb 251.7, reymont
+     204.7, webster 204.9 MB/s.
+   - Correctness: 42/42 CLI roundtrip byte-identical (final LTO binary);
+     encoder output byte-identical on book1/plrabn12/fields.c vs the
+     SPEC 66 streams; 300 payload mutations of a zf5 stream: 132
+     accepted, 168 rejected, 0 crash, 0 hang; make test (non-LTO CFLAGS)
+     all C tests + test.py + hdr_fuzz + numeric_test + pturbo_test +
+     prism_test pass; Tear 18 pass / 0 fail / 2,596 expect calls; UBSAN
+     (zf5.c -O1 -fsanitize=undefined -fno-sanitize-recover=all) clean on
+     tiny/text/rep/random/mix/alice29 and 42/42 CLI streams; valgrind
+     memcheck 0 errors / 0 leaks on enwik8_8m decode.
+
+   Rejected experiments (measured on the lab decoder):
+   - In-place tail literals (no litbuf): +9% Ir on enwik8 (297.5M vs
+     281.4M for 2 decodes), violating the no-large-file-regression
+     constraint; kept the workspace scratch API.
+   - Prefault via memset fallback: GCC optimized malloc+memset to calloc
+     (lazy zero pages), so the scratch still faulted 456 pages in the
+     timed region; fixed by defining MADV_POPULATE_WRITE=23 and
+     _DEFAULT_SOURCE.
+   - Warmup with a tiny 107-byte stream: left 2-3 code page faults; the
+     4 KB diverse stream reduced the timed-region minflt to 2-3.
+   - Conditional reload (if (consumed >= 32) zf5_br_reload): book1 Ir
+     9,472,492 -> 9,429,388 (-0.45%), not worth the complexity; reverted.
+   - 32-bit jtab with s_ml pre-offset by ZNLL: book1 Ir 9,368,078 ->
+     9,160,042 (-2.2%) but D1 misses 155,293 -> 208,151 (+34%) and LLd
+     22,433 -> 46,035 (+105%) from the 16 KB table's L1 pressure;
+     rejected.
+   - no-tree-coalesce-vars: kept (-8.1% book1 Ir, -7.9% enwik8 mimic);
+     size_t ll/ml/off: kept (-1.1% book1 Ir).
+
+   Commands (lab /home/timmy/tmpbuild/echo23):
+     python3 measure_zf5_official.py ./echo_lto_final 3 1 cache_zf5_official.json
+     python3 measure_zf5_dec_new.py ./echo_lto_final 5 cache_zf5_final_c0.json
+     python3 mut_zf5_new.py
+     taskset -c 3 valgrind --tool=cachegrind --cache-sim=yes --branch-sim=yes \
+       ./echo_lto_final dec /home/timmy/tmpbuild/echo20/cli_zf5/enwik8_enwik8_8m.echo /tmp/cg_out.bin
+     LD_PRELOAD=/tmp/echo_hwm.so ./echo_lto_final dec <stream> /tmp/out.bin
+     python3 bench/bench_budget.py --corpora-root /home/timmy/echo/corpora \
+       --cache cache_zf5_new.json --workdir work --no-echo --no-zstd --offline \
+       --echo-profiles raw turbo lz lzsf lzs zfast zf4 zfca elzaf:2048 elza auto \
+       ppmv2 aurora zf5 --speed cpu --budgets 1 2 5 10 50 200 600
+
 71. ESP32/embedded refresh: host build fixed and re-measured on master
    8414672c (2026-12-23, SPEC 71).  Refreshed `esp32/` (README.md,
    RESULTS.md, build.sh, bench.sh, echo_mcu_config.h) against the current

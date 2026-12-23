@@ -128,7 +128,15 @@ reymont, webster), 33/42 served vs zstd 38/42 (96/294 = 32.7%; range
 7-9/42 wins, 94-96/294 depending on near-200 files).  CLI decode CPU is
 I/O+startup bound on the shared Pi (73.9 MB/s aggregate; echo raw dec
 enwik8 61 ms CPU vs zf5 88-97 ms, zstd -1 CLI dec 109-121 ms under the
-same load).
+same load).  A lab decoder that cuts the per-call overhead and sequence
+Ir (const ztab, Kraft-complete table skip, workspace scratch, split
+stack frames, no-tree-coalesce-vars, CLI prefault + warmup; no format or
+encoder change) measured 10.09 Ir/byte on enwik8 (was 10.39) and
+improved the official replay to 94/294 (7/42 B=200 wins) in its best run
+at load ~10 (92/294 = 5/42 wins for the final binary at load 12.4), but
+did not reach the >=96/294 official gate in a single run under
+shared-box load (2-5/9 targets >=200 at load 7.5-12.4; in-process replay
+96/294); it is recorded as a negative result in SPEC 69 and not shipped.
 
 ### Speed
 
@@ -525,7 +533,12 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
   wins still 7/42), B=200 is still 0/42 (CLI decode 22.3-283.1 MB/s,
   median 118.0, >=200 on 2/42) and the total is 87/294 = 29.6%; with the
   in-process zf5 speeds B=200 is 9/42 wins and 33/42 served (96/294 =
-  32.7%). B=600 still has no Echo profile.
+  32.7%). A lab decoder cutting ZF5's per-call overhead (SPEC 69) reached
+  94/294 = 32.0% official (7/42 B=200 wins) in its best run at load ~10
+  (92/294 = 5/42 wins for the final binary at load 12.4) and 10.09
+  Ir/byte on enwik8 (was 10.39), but not the >=96/294 official gate in a
+  single run under shared-box load; recorded as a negative result and
+  not shipped. B=600 still has no Echo profile.
 - **Known losses and costs.** Calgary is 18/18 vs zstd's best point:
   obj1 8,800 vs 9,832 B via the a.out VAX BCJ filter and obj2 66,281 vs
   70,217 B via the bounded `elzaf` auto trial, which costs +44% encode CPU

@@ -132,8 +132,34 @@ the owner's all-areas directive and is achieved (SPEC 52); B6 was closed
       lazy predictor init cut first-byte latency 30-100x and VmHWM 4-5x;
       echo-fast beats zstd -19 flush at every size but loses to zstd -19
       continuous stream at 64 B (+52%) and 256 B (+6%), wins at 1 KiB+
-      (-11% to -37%).  B5 overall remains NOT MET (needs the selector
-      tokens landed and the B=600 tier).
+      (-11% to -37%).  ZF5 small-file decode overhead attempt 2026-12-23
+      (lab /home/timmy/tmpbuild/echo23, SPEC 69): official gate NOT MET
+      under shared-box load; codec improvements verified but not shipped
+      (docs-only).  Lab decoder (const ztab, Kraft-complete table skip,
+      workspace scratch, split stack frames 35,312 -> 3,536 B,
+      no-tree-coalesce-vars + size_t ll/ml/off, CLI prefault + ZF5_warm;
+      no format/encoder change) reaches 10.09 Ir/byte on enwik8 (was
+      10.39; old binary 89.84M Ir, -5.8%) and 9.42M Ir on book1 (old -O2
+      10.30M, -8.6%).  Official CLI decode-CPU replay: best 94/294 =
+      32.0% with 7/42 B=200 wins (echo_lto_new at load ~10: book1 201.3,
+      book2 226.2, enwik8 203.1, mr 218.2, ooffice 219.2, osdb 238.1,
+      webster 234.8; plrabn12 197.3, reymont 184.2); the final binary at
+      load 12.4 gave 92/294 = 31.3% (5/42 B=200 wins: book2 224.4,
+      enwik8 208.2, mr 233.7, ooffice 202.4, osdb 206.4; book1 179.2,
+      plrabn12 182.2, reymont 163.2, webster 181.3); earlier final-binary
+      official-method runs under load 7.5-10 gave 2-5/9 targets >=200
+      (91/294 at 4/42 wins; 4/9 at load 7.5) because the 5 borderline
+      files moved between 163 and 202 MB/s; in-process replay remains
+      96/294 (9/9 targets).  VmHWM decode enwik8_8m 13,840 KiB (was
+      13,416), webster 56,584 KiB (was 55,908).  42/42 CLI
+      roundtrip, encoder byte-identical, 300 mutations 132/168/0/0,
+      make test + Tear 18/18 + UBSAN + valgrind clean.  Rejected:
+      in-place tail literals (+9% enwik8 Ir), conditional reload (-0.45%
+      book1 Ir), 32-bit jtab (-2.2% Ir but +34% D1 misses / +105% LLd
+      misses).  Code patch in /home/timmy/tmpbuild/echo23/
+      zf5_overhead.patch; profile 38 / codec 6 unchanged.  B5 overall
+      remains NOT MET (needs the selector tokens landed and the B=600
+      tier).
 - [x] B0. Research infrastructure: core-pinned reproducible benchmark
       matrix, thermal logging, Tear PTB1 block-independence and structured
       corruption properties, and an experiment ledger entry for every
