@@ -38,7 +38,9 @@ rejected, is in [docs/SPEC.md](docs/SPEC.md).
   threads at +0.34% vs `zfast`.
 - **Machine data:** 10x-5,183x smaller than zstd -22 on regular-interval
   timestamps and fixed-size telemetry records (class-specific; 22 workloads,
-  [docs/HUNT.md](docs/HUNT.md)).
+  [docs/HUNT.md](docs/HUNT.md)); the `fwdelta` profile (36) extends this to
+  64-bit/jittered lanes and 12/16-byte records (ts64_gaps 7,983 B = 57.0x;
+  PCM audio 517,769 B = 1.76x).
 
 ## Quick start
 
@@ -76,14 +78,13 @@ profiles when you know what you want:
 | enwik8 (8 MB) | 2,082,697 B (`auto`) | 2,365,824 B (-22) | **-12.0%** |
 | enwik9 (1 GB) | 186,371,543 B (`ppmv2`) | 213,721,214 B (-22) | **-12.8%** |
 | enwik9 (1 GB) | 202,611,221 B (`long`) | 213,721,214 B (-22) | **-5.2%** |
-| numeric sensor streams (5 files) | 285,450 B (`auto`) | 588,193 B (-19) | **-51.5%** |
+| numeric sensor streams (5 files) | 285,435 B (`auto`) | 588,193 B (-19) | **-51.5%** |
 | project scorecard | 16 wins, 0 losses, 1 tie | | 17 dimensions |
 
 Calgary's two losses are obj1 (+265 B) and obj2 (+1,520 B); no single
 profile wins those two. The scorecard tie is determinism (both tools are
-deterministic). The numeric row is the five-file scorecard total from
-[docs/SPEC.md](docs/SPEC.md) section 8.3; the scorecard tally was re-run
-2026-12-22 ([docs/STATUS.md](docs/STATUS.md)).
+deterministic). The numeric row is the five-file scorecard total; the
+scorecard was re-run 2026-12-22 ([docs/STATUS.md](docs/STATUS.md)).
 
 ### Speed
 
@@ -132,6 +133,21 @@ zstd is 2-8x above raw; high-entropy fields or non-ramp float columns dilute
 it below 10x (telemetry_col 6.3x, logrec16 8.0x, f32_sine 1.75x). Full table
 and negative classes in [docs/HUNT.md](docs/HUNT.md).
 
+The `fwdelta` profile (36, auto trial) extends this to 64-bit/jittered lanes
+and 12/16-byte records (1 MiB, zstd -22, roundtrip verified): ts64_gaps
+455,207 -> 7,983 B (57.0x), ts64_1hz 450,041 -> 74 B (6,082x), ts32_ms_jit1
+769,141 -> 58,481 B (13.15x), ts32_ms_jit05 759,578 -> 56,217 B (13.51x),
+ts32_ms 466,403 -> 114 B (4,091x), ts32_10hz_ms 464,139 -> 114 B (4,071x),
+ts32_1khz_us 560,614 -> 112 B (5,006x), ts32_gaps 267,179 -> 13,976 B
+(19.12x), ts32_gaps10 267,723 -> 23,072 B (11.60x), sensor_frame12
+124,254 -> 6,472 B (19.20x), telemetry_frame16 142,098 -> 8,581 B (16.56x),
+telemetry_col 91,315 -> 8,557 B (10.67x), tsrec8_ts_temp_status 233,834 ->
+18,443 B (12.68x), f32_linear 108,693 -> 742 B (146.5x), f64_linear 45,545
+-> 670 B (68.0x), pcm16_audio 912,531 -> 517,769 B (1.76x). Rows where the
+old winner was already better (ts32_1hz 41 B, tsrec8 52 B, etc.) keep their
+old encoding under strict-< admission. Details in
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md) and SPEC 54.
+
 ## Profiles
 
 `auto` is the default and the right choice for most inputs: it runs bounded
@@ -147,6 +163,7 @@ regresses. Explicit profiles when you know the data or the trade-off:
 | large input, faster encode | | `elzaf:KB` |
 | executables | best ratio | `elzaib:KB` (fast decode) or `bin` (slower CM) |
 | fixed-column records | | `nci` / `ncisg` (`auto` trials it on record-like text) |
+| fixed-width timestamps/counters, 12/16-byte records | smallest | `auto` (bounded `fwdelta` trial) or explicit `fwdelta` |
 | smooth 16-bit sensor streams | | `numeric`, `delta`, `varint` |
 | speed | | `zfast` / `zf4`; `turbo` + `encpt`/`decpt` parallel |
 | parallel fast decode | | `helix:KB` (v5 ZF4 sub-blocks; 4.33x critical-path scaling at +0.34% vs zfast) |
@@ -162,7 +179,7 @@ regresses. Explicit profiles when you know the data or the trade-off:
 | `lite` (2) | minimal CM model set | MCU / very slow CPU |
 | `numeric` (3) | 16-bit LE delta coder, 1/2/4 lanes | smooth sensor streams: 2.14x-4.60x smaller than zstd -19 at 30-40 MB/s |
 | `raw` (4) | store bytes verbatim (compact 1-4 B frame) | incompressible data; `auto` fallback |
-| `auto` (5) | bounded portfolio selector: numeric/delta/varint, FLZ, PPM v2, text/MAX CM, FAST, small, NCI on record-like text, text on compressible binaries, stride, local/turbo on high-entropy, BCJ on executables; strict-< admission; raw fallback | default for everything |
+| `auto` (5) | bounded portfolio selector: numeric/delta/varint, fwdelta, FLZ, PPM v2, text/MAX CM, FAST, small, NCI on record-like text, text on compressible binaries, stride, local/turbo on high-entropy, BCJ on executables; strict-< admission; raw fallback | default for everything |
 | `byte` (6) | order-3 adaptive byte-level CDF coder | small/telemetry speed option (~22 MB/s) |
 | `lz` (7) | LZ77 + canonical Huffman | fast LZ (12-25 MB/s) |
 | `autofast` (8) | speed-priority auto, no predictor | fast general-purpose path |
@@ -184,7 +201,7 @@ regresses. Explicit profiles when you know the data or the trade-off:
 | `zfblk:KB` (23) | block-parallel ZF4 container | parallel fast decode |
 | `zf4` (24) | ZF4 shared-bit-container tANS codec | fastest tier (123 MB/s decode on 8 MB enwik8; +17-204 B vs zfast) |
 | `bin` (25) | binary-tuned CM (alignment-aware contexts) | executables/binaries: ooffice 2,356,012 B (-9.2% vs zstd -22); `auto` uses it with BCJ on detected ELFs (binary.bin 110,364 B, 1.16x over zstd -22) |
-| `stride` (26) | stride-transposed MAX predictor | fixed-width records / tile data (`auto` trial) |
+| `stride` (26; internal to `auto`) | stride-transposed MAX predictor | fixed-width records / tile data (`auto` trial; not an explicit CLI token) |
 | `bcj` (27) | executable filter wrapper (`maxbcj`, `zfastbcj` force the base) | x86/ARM/ARM-Thumb/ARM64 filters; `auto` applies it to detected executables |
 | `zfca` (28) | cache-aware MAXDEC zfast (ca256) | opt-in fast tier variant |
 | `ppm` (29) | original PPM (no update exclusion) | compatibility / comparison |
@@ -193,6 +210,7 @@ regresses. Explicit profiles when you know the data or the trade-off:
 | `ppmv2` (32) | PPM with update exclusion + second escape APM; geometry scales with input | best text ratio: enwik9 186,371,543 B (-12.8% vs zstd -22), 8 MB enwik8 2,082,697 B; decode 1.96 MB/s (8 MB) / 1.19 MB/s (1 GB) |
 | `ncisg` (33) | NCI with size-gated tables | `auto`'s NCI trial on record-like text |
 | `neural` (34) | text CM + nonlinear SSE stage (APM2 keyed on partial-byte tree node x previous-byte high nibble, 4096 rows; APM1 blend 2/4) | smallest text CM: -3.49% vs `text` on text.txt, -3.39% on 8 MB enwik8, -3.19% on 1 MB; decode Ir +0.01%; opt-in, compact container only |
+| `fwdelta` (36) | fixed-width lane delta: sample detector finds record stride s in {2..64} and widths w in {2,4,8} dividing s (L=s/w <= 16 lanes); per-lane order-1/2 zigzag-varint deltas, first record raw, optional byte-plane transpose, MAX/text CM backend | 32/64-bit timestamp/counter lanes and 12/16-byte records: ts64_gaps 7,983 B (57.0x vs zstd -22), ts64_1hz 74 B (6,082x), ts32_ms_jit1 58,481 B (13.15x), sensor_frame12 6,472 B (19.20x), telemetry_frame16 8,581 B (16.56x), PCM audio 517,769 B (1.76x); `auto` runs it as a bounded strict-< trial for non-text inputs >= 4 KiB; compact header only |
 
 ### Block codecs (profile 22)
 
@@ -266,8 +284,8 @@ unauthenticated, so it is a local demo only.
   independently decodable sub-blocks and per-block codec/entropy ids; v1/v2
   block containers and `zfblk` v1 are untouched.
 - **Transforms** (`src/numeric.c`, `src/bcj.c`, `src/cli.c`): 16-bit
-  delta/varint/numeric, stride transpose, local block coder, executable BCJ
-  filters.
+  delta/varint/numeric, fixed-width lane delta (`fwdelta`), stride
+  transpose, local block coder, executable BCJ filters.
 - **Session** (`src/session.c`, `src/proto.c`): ESP/2 framing, sequence
   numbers, 64-slot reorder window, CRC32C + periodic 64-bit transcript
   digests, explicit resync, XOR/GF(256) FEC, lean v4 header.
@@ -406,7 +424,9 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
   because enwik8 is +12.2%. Helix v5's shared-dictionary paths for elza and
   CM miss the <=1% size gate (+4.0% elza 2 MB blocks with a 64 KB ZF4
   dictionary; +5.5% CM 2 MB blocks); the ZF4 fast tier is what meets the
-  gate.
+  gate. `fwdelta` targets fixed-width binary columns and is not a general
+  text codec; on hunt rows where the old winner was already better
+  (ts32_1hz 41 B, tsrec8 52 B, etc.) strict-< keeps the old encoding.
 - **Security.** No encryption or authentication; run under TLS/QUIC. The
   compact profile has no integrity field and assumes reliable transport; use
   robust/ESP/2 on untrusted links. CRC is verified after the decoder has
