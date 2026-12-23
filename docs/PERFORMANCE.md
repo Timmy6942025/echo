@@ -508,6 +508,30 @@ the harness:
 | logs 64 B x 1000 | 18,693 | 36,221 | 25,014 |
 | logs 1 KiB x 100 | 18,172 | 23,178 | 19,210 |
 
+## Embedded / ESP32-S3 profiles (host-measured, SPEC 71)
+
+`esp32/` builds the MCU profiles tiny/balanced/max/full from the same
+sources and measures them on the Pi 4B (no ESP32 hardware; no ESP32 timing
+claimed).  Refreshed 2026-12-23 on master 8414672c, explicit `max` runtime
+profile, CPU time = CLOCK_PROCESS_CPUTIME_ID (`ECHO_CPU_TIME=1`), median of
+two runs under load ~12; 12/12 roundtrip PASS:
+
+| profile | tables/predictor | telemetry / tele2 / json (B) | encode CPU MB/s | vs full size |
+|---|---:|---|---:|---|
+| tiny | 0.78 MiB | 16,177 / 69,208 / 40,358 | 0.44–0.50 | +11.7 / +31.6 / +32.0 % |
+| balanced | 1.68 MiB | 14,710 / 54,681 / 32,582 | 0.31–0.36 | +1.6 / +3.9 / +6.5 % |
+| max | 3.20 MiB | 14,480 / 53,472 / 31,232 | 0.28–0.33 | +0.0 / +1.6 / +2.1 % |
+| full | 22.83 MiB | 14,477 / 52,605 / 30,582 | 0.21–0.26 | baseline |
+
+`balanced` keeps 93.5–98.4 % of full compression at 1/13.6 of the memory
+and 1.42–1.51× the CPU speed; `full` does not fit 8 MiB PSRAM.  The new
+codecs/profiles (neural/prism/fwdelta/zf5/elza64/aurora/Helix/BCJ) are
+linked and reachable in the host MCU build but are not governed by the MCU
+table macros; `auto` now picks them (telemetry 12,051 B on balanced), so
+the MCU benchmark uses the explicit `max` profile.  Scaling arithmetic only:
+balanced ~50–58 KB/s clock-only, 25–29 KB/s at 2× PSRAM/soft-mul penalty,
+8–10 KB/s at 6×.  Details and commands: `esp32/RESULTS.md`, SPEC 71.
+
 ## Incompressible data (10 MiB urandom)
 
 echo falls back to raw: 10,485,765 B at ~315 MB/s (zstd -1: 10,486,014 B).

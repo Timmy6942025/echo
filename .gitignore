@@ -33,3 +33,4 @@ __pycache__/
 /esp32/echo_full
 /esp32/echo_max
 /esp32/echo_mcu
+/esp32/echo_tiny
