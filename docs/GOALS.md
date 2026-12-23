@@ -18,11 +18,12 @@ stated gate; a lab prototype is evidence, not completion.
 
 Focus (2026-12-22): two tracks are active - **B1 Aurora** (the fast
 high-ratio engine) and **B5 Envelope selector** (the speed/ratio
-interface).  B0 is the supporting infrastructure.  B2, B3 and B6 are
-parked until B1 and B5 have shipped or been closed with evidence; they
-stay in the ledger below so the work is not lost, but they are not
-picked up by the heartbeat automation.  B4 Helix was attacked in Wave 1
-under the owner's all-areas directive and is achieved (SPEC 52).
+interface).  B0 is the supporting infrastructure.  B2 and B3 are parked
+until B1 and B5 have shipped or been closed with evidence; they stay in
+the ledger below so the work is not lost, but they are not picked up by
+the heartbeat automation.  B4 Helix was attacked in Wave 1 under the
+owner's all-areas directive and is achieved (SPEC 52); B6 was closed
+2026-12-22 by a nonlinear SSE stage (profile 34 `neural`, SPEC 51).
 
 ### Active
 
@@ -64,10 +65,6 @@ under the owner's all-areas directive and is achieved (SPEC 52).
       2.82 MB/s under load (~45 Ir/byte, est. 7.5-10 MB/s idle) but has
       no model source within the size budget.  Reopen only with a
       <50 KB model seed or a ~350 cycles/byte adaptive decoder.
-- [ ] B6. Neural mixer: a tiny quantized MLP or nonlinear SSE stage.
-      Gate: >= 3% ratio at <= 10% decode cost on text + enwik8; otherwise
-      record the negative result and close the direction.
-
 ## Achieved
 
 - [x] B4. Helix: v5 block container with independently decodable sub-blocks
@@ -82,6 +79,16 @@ under the owner's all-areas directive and is achieved (SPEC 52).
       paths are implemented and measured but miss the <=1% size gate
       (+4.0% elza 2 MB blocks with 64 KB ZF4 dict; +5.5% CM 2 MB blocks);
       evidence in SPEC 52.
+- [x] B6. Neural mixer: a tiny quantized MLP or nonlinear SSE stage.
+      Gate: >= 3% ratio at <= 10% decode cost on text + enwik8; otherwise
+      record the negative result and close the direction.  ACHIEVED
+      (2026-12-22) by a nonlinear SSE stage, not an MLP: opt-in profile
+      34 `neural` (SPEC 51) re-keys APM2 to partial-byte tree node x
+      previous-byte high nibble (4096 rows, rate 10, blend 2/4) and
+      rebalances APM1 to 2/4.  text.txt 40,511 B vs 41,978 (-3.49%),
+      enwik8 8 MB 2,301,467 vs 2,382,213 (-3.39%), enwik8 1 MB -3.19%;
+      decode Ir +0.01% (2,208,533,065 vs 2,208,304,679).  MLP/feature
+      expansion rejected with numbers in SPEC 51.
 - [x] A5. Thermal/frequency/throttle monitoring around benchmarks:
       `bench/bench_monitor.py` shipped and verified on the Pi 4B
       (32.6 C, 1800 MHz, no throttle flags).

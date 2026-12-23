@@ -7125,6 +7125,70 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    with exact sizes, Ir, VmHWM, an equivalent zstd comparison, the
    command, and a Tear roundtrip + corruption case; new codecs are added
    to ALL_PROFILES in tests/tear/infra.prop.test.ts.
+
+51. Neural mixer trial: nonlinear SSE stage integrated as opt-in profile
+   34 `neural`; MLP/feature expansion rejected (2026-12-22).  Gate:
+   >= 3% ratio at <= 10% decode cost on text.txt + enwik8 8 MB.  The
+   gate is met by a nonlinear SSE stage, not by an MLP.  The text CM's
+   APM2 stage is re-keyed from match state x match length (ctx 28,
+   1024 rows) to the classic PAQ SSE context - partial-byte tree node
+   x previous-byte high nibble,
+   `(((1<<j)|byte_so_far)<<4)|(pv>>4)`, 4096 rows - at rate 10 and
+   blend 2/4 (was 1/4), and APM1's blend is rebalanced 3/4 -> 2/4.
+   Measured (payload bytes; the CLI adds the 5-byte compact header):
+   text.txt 40,506 vs 41,973 = -3.50% (CLI 40,511 vs 41,978);
+   enwik8 1 MB 293,808 vs 303,496 = -3.19%; enwik8 8 MB 2,301,467 vs
+   2,382,213 = -3.39% (-80,746 B; CLI 2,301,473, roundtrip exact).
+   Decode Ir on text.txt (cachegrind,
+   -O2 -g harness): 2,208,533,065 vs 2,208,304,679 = +0.01% (the
+   ctx-64 build adds ~1.45M Ir; the 11/10 APM rate split keeps the
+   variable-shift NEON path, while the rate-11 variant measured
+   2,197,482,601 = -0.49% but is 544 B larger on text.txt).  Peak RSS:
+   the 4096-row APM2 table is +198 KiB (4096 vs 1024 rows x 33 x 2 B);
+   measured VmHWM text.txt enc 10,216 vs 10,660 KiB, dec 10,200 vs
+   10,020 KiB; enwik8 1 MB enc 11,880 vs 12,196 KiB, dec 11,868 vs
+   11,536 KiB (delta within +-0.3 MB).  Wall medians (3 runs, core 3,
+   box load ~16-22): text.txt enc 4.285 -> 4.681 s, dec 5.186 -> 5.211
+   s; enwik8 1 MB enc 16.708 -> 19.531 s, dec 23.837 -> 20.758 s -
+   ranges overlap under contention; Ir is the arbiter.  Corpora (CLI
+   sizes, vs `text`): Canterbury 11/11 smaller, aggregate 447,727 vs
+   459,203 (-2.50%); Calgary 18/18 smaller, aggregate 868,915 vs
+   893,662 (-2.77%); tests/data 13-file aggregate 1,485,709 vs
+   1,508,358 (-1.50%), with logs.txt -4.97%, source.txt -3.60%,
+   text.txt -3.49%, tele2.txt -2.96%, binary.bin -2.71%; only
+   bitstream.bin loses (+664 B, +0.42%).  zstd -19: text.txt 44,173 B
+   (neural -8.3%), enwik8 1 MB 312,705 B (neural -6.0%).  Rejected
+   with numbers (all on top of the APM2=64 base 41,050 B text.txt /
+   294,970 B enwik8 1 MB): feature-expansion mixer inputs (8 product
+   features 41,092 / 297,768; 4 sigmoid 41,398 / 299,159; 6 mixed
+   41,175 / 297,768; 6 sigmoid 41,589 / 300,387), residual MLP H=2
+   fixed 41,182, H=4 fixed 41,412, H=2 trained 42,539, H=4 trained
+   44,100; logit blend 40,863; dynamic APM2 rate 9->10 40,634-40,650;
+   third APM stage 40,509 (ctx 4) to 40,784 (ctx 6); APM2 rate 11
+   41,050, rate 9 40,715 (enwik8 1 MB 295,945 worse), blend 3 40,826,
+   blend 4 41,693, 5-bit prev 40,784, 6-bit 40,834; APM1 blend 4
+   41,303, rate 10 40,917, rate 12 40,892, ctx 64 40,790, ctx 65
+   40,548, ctx 66 40,697.  Integrated as opt-in profile 34 `neural`
+   (separate echonn.o object, nn_rename.h, compact container only);
+   existing profiles are byte-identical (verified against the
+   pre-change binary: text.txt text/max/auto, source.txt text/auto,
+   json.txt auto, binary.bin auto, english.txt text, enwik8 1 MB
+   text), old decoders reject profile 34 cleanly ("unknown profile
+   34").  make test and Tear pass; UBSAN and valgrind clean.
+   Reproduce (lab /home/timmy/tmpbuild/neural; bench_txt.c drives the
+   predictor directly): build the final harness with
+   `OPT="-O2 -g" ./build_var.sh final_g -DECHO_APM_BLEND1=2
+   -DECHO_APM2_CTX=64 -DECHO_APM2_ROWS=4096 -DECHO_APM2_RATE=10
+   -DECHO_APM_BLEND2=2`, encode with `./final_g data/text.txt enc
+   text_final.e` (40,506 B), and measure decode with `valgrind
+   --tool=cachegrind --cachegrind-out-file=cg_final_text.out ./final_g
+   data/text.txt dec text_final.e` (2,208,533,065 Ir); the baseline is
+   `OPT="-O2 -g" ./build_var.sh base_txt_g` (2,208,304,679 Ir).  CLI
+   sizes: `./echo enc tests/data/text.txt out neural` (40,511) vs
+   `text` (41,978); enwik8 8 MB `./echo enc enwik8_8m out neural`
+   (2,301,473, roundtrip exact).  Corpora and byte-identity checks:
+   verify1.sh and verify2.sh in the same lab.
+
 52. Helix v5 block container (opt-in `helix:KB[:zf4|elza|cm[:DICT_KB[:z]]]`;
    2026-12-22, INTEGRATED).  A new block-container version (version byte 5)
    in profile 22 with independently decodable sub-blocks, a manifest for

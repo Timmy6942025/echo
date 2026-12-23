@@ -22,6 +22,8 @@ extern uint8_t *txt_encode_buf_limit(const uint8_t *, size_t, size_t *, size_t);
 extern uint8_t *txt_decode_buf(const uint8_t *, size_t, size_t *, size_t);
 extern uint8_t *txt_encode_buf_long(const uint8_t *, size_t, size_t *, size_t);
 extern uint8_t *txt_decode_buf_long(const uint8_t *, size_t, size_t *, size_t);
+extern uint8_t *nn_encode_buf(const uint8_t *, size_t, size_t *);
+extern uint8_t *nn_decode_buf(const uint8_t *, size_t, size_t *, size_t);
 extern EchoEncCont *txt_cont_begin(const uint8_t *, size_t, size_t, size_t *);
 extern uint8_t *txt_cont_finish(EchoEncCont *, const uint8_t *, size_t, size_t *, size_t);
 extern void txt_cont_abandon(EchoEncCont *);
@@ -1821,6 +1823,7 @@ int main(int argc, char **argv) {
             else if (strcmp(argv[4], "o5") == 0) profile = ECHO_PROFILE_O5;
             else if (strcmp(argv[4], "lzsf") == 0) profile = ECHO_PROFILE_LZSF;
             else if (strcmp(argv[4], "text") == 0) profile = ECHO_PROFILE_TEXT;
+            else if (strcmp(argv[4], "neural") == 0) profile = ECHO_PROFILE_NEURAL;
             else if (strcmp(argv[4], "long") == 0) profile = ECHO_PROFILE_LONG;
             else if (strcmp(argv[4], "nci") == 0) profile = ECHO_PROFILE_NCI;
             else if (strcmp(argv[4], "ncisg") == 0) profile = ECHO_PROFILE_NCI_SG;
@@ -1979,7 +1982,8 @@ int main(int argc, char **argv) {
             profile == ECHO_PROFILE_SMALL || profile == ECHO_PROFILE_LONG ||
             profile == ECHO_PROFILE_AUTOFAST || profile == ECHO_PROFILE_LOCAL ||
             profile == ECHO_PROFILE_BLOCK || profile == ECHO_PROFILE_ZFBLK ||
-            profile == ECHO_PROFILE_PPM || profile == ECHO_PROFILE_PPMV2);
+            profile == ECHO_PROFILE_PPM || profile == ECHO_PROFILE_PPMV2 ||
+            profile == ECHO_PROFILE_NEURAL);
         int predictor_ready = 0;
         if (need_predictor) { echo_predictor_init(&p); predictor_ready = 1; }
         if (profile != ECHO_PROFILE_NUMERIC && profile != ECHO_PROFILE_RAW &&
@@ -1988,6 +1992,7 @@ int main(int argc, char **argv) {
             profile != ECHO_PROFILE_LZS && profile != ECHO_PROFILE_O5 &&
             profile != ECHO_PROFILE_LZSF &&
             profile != ECHO_PROFILE_TEXT &&
+            profile != ECHO_PROFILE_NEURAL &&
             profile != ECHO_PROFILE_LONG &&
             profile != ECHO_PROFILE_SMALL &&
             profile != ECHO_PROFILE_ADLZ &&
@@ -2738,6 +2743,8 @@ int main(int argc, char **argv) {
             enc = echo_encode_numeric_auto(in, inlen, &enc_len, &lanes);
         } else if (profile == ECHO_PROFILE_TEXT) {
             enc = txt_encode_buf(in, inlen, &enc_len);
+        } else if (profile == ECHO_PROFILE_NEURAL) {
+            enc = nn_encode_buf(in, inlen, &enc_len);
         } else if (profile == ECHO_PROFILE_LONG) {
             /* Long-range profile: PPM-lite and the long-range text CM
              * race; the smaller payload wins and the header lanes field
@@ -2777,6 +2784,7 @@ int main(int argc, char **argv) {
          * plain malloc'd enc buffer at this point; lanes stay 1. */
         if ((profile == ECHO_PROFILE_MAX || profile == ECHO_PROFILE_FAST ||
              profile == ECHO_PROFILE_LITE || profile == ECHO_PROFILE_TEXT ||
+             profile == ECHO_PROFILE_NEURAL ||
              profile == ECHO_PROFILE_SMALL || profile == ECHO_PROFILE_LONG ||
              profile == ECHO_PROFILE_NCI ||
              profile == ECHO_PROFILE_NCI_SG ||
@@ -3322,6 +3330,7 @@ int main(int argc, char **argv) {
             profile == ECHO_PROFILE_BYTE || profile == ECHO_PROFILE_LZ ||
             profile == ECHO_PROFILE_LZS || profile == ECHO_PROFILE_LZSF ||
             profile == ECHO_PROFILE_ADLZ || profile == ECHO_PROFILE_TEXT ||
+            profile == ECHO_PROFILE_NEURAL ||
             profile == ECHO_PROFILE_SMALL || profile == ECHO_PROFILE_LONG ||
             profile == ECHO_PROFILE_O5 ||
             profile == ECHO_PROFILE_LOCAL ||
@@ -3339,6 +3348,7 @@ int main(int argc, char **argv) {
             profile != ECHO_PROFILE_LZS && profile != ECHO_PROFILE_O5 &&
             profile != ECHO_PROFILE_LZSF &&
             profile != ECHO_PROFILE_TEXT &&
+            profile != ECHO_PROFILE_NEURAL &&
             profile != ECHO_PROFILE_LONG &&
             profile != ECHO_PROFILE_SMALL &&
             profile != ECHO_PROFILE_ADLZ &&
@@ -3439,6 +3449,10 @@ int main(int argc, char **argv) {
             outlen = (size_t)orig;
             out = txt_decode_buf(in + hdr_len, inlen - hdr_len, &outlen, outlen);
             if (!out) { fprintf(stderr, "text decode failed\n"); return 1; }
+        } else if (profile == ECHO_PROFILE_NEURAL) {
+            outlen = (size_t)orig;
+            out = nn_decode_buf(in + hdr_len, inlen - hdr_len, &outlen, outlen);
+            if (!out) { fprintf(stderr, "neural decode failed\n"); return 1; }
         } else if (profile == ECHO_PROFILE_SMALL) {
             outlen = (size_t)orig;
             out = sm_decode_buf(in + hdr_len, inlen - hdr_len, &outlen, outlen);

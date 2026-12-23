@@ -74,6 +74,8 @@ def main():
                   profile="elzai:4")
         roundtrip(f"helix {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="helix:4")
+        roundtrip(f"neural {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
+                  profile="neural")
     roundtrip("helix empty", b"", profile="helix:4")
     roundtrip("helix empty elza z", b"", profile="helix:4:elza:2:1")
 
@@ -168,6 +170,7 @@ def main():
         roundtrip("o5 profile: " + name, data, profile="o5")
         roundtrip("lzsf profile: " + name, data, profile="lzsf")
         roundtrip("elzai profile: " + name, data, profile="elzai:4")
+        roundtrip("neural profile: " + name, data, profile="neural")
 
     # 1d. Delta-transform profile (16-bit deltas + MAX predictor)
     import math
