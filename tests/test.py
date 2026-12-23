@@ -89,6 +89,21 @@ def main():
         roundtrip("helix elza z: " + name, data, profile="helix:4:elza:4:1")
         roundtrip("helix elza z token: " + name, data, profile="helix:4:elza:4:z")
         roundtrip("helix cm: " + name, data, profile="helix:4:cm:4")
+    # The :z token must select the compressed dictionary: same bytes as :1.
+    zsrc = os.path.join(TMP, "v5z.in")
+    with open(zsrc, "wb") as f:
+        f.write(b"the quick brown fox jumps over the lazy dog.\n" * 200)
+    zout = {}
+    for tok in ("1", "z"):
+        p = os.path.join(TMP, "v5z_" + tok + ".echo")
+        run([ECHO, "enc", zsrc, p, "helix:4:elza:4:" + tok])
+        with open(p, "rb") as f:
+            zout[tok] = f.read()
+    if zout["1"] != zout["z"]:
+        FAILS += 1
+        print("FAIL helix :z differs from :1")
+    else:
+        print("ok   helix :z == :1")
     for prof in ("helix:4", "helix:4:elza:2", "helix:4:cm:2"):
         data = (b"Helix v5 parallel decode test line.\n" * 700)
         src = os.path.join(TMP, "v5.in")

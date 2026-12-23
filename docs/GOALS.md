@@ -52,6 +52,18 @@ under the owner's all-areas directive and is achieved (SPEC 52).
 - [ ] B3. Crystal: semi-static / two-pass CM or PPM + rANS.  Gate:
       <= 2,150,000 B on 8 MB enwik8 (within 3% of PPM) at >= 5 MB/s
       single-thread decode, exact roundtrip.
+      Measured 2026-12-22 (lab /home/timmy/tmpbuild/crystal, SPEC 56):
+      NOT MET.  Adaptive PPM meets size (crystal4 8 MB 2,111,284 B,
+      exact roundtrip) but decodes at 1.42 MB/s CPU (1216 cycles/byte,
+      575 inst/byte, 7.3 branch mispredicts/byte, 10.2 L2 refills/byte;
+      shipped ppmv2 0.93 MB/s CPU and 7z PPMd order 6 1.37 MB/s on the
+      same box).  Every semi-static model source fails size: transmitted
+      pruned model T>=16 residual 1,962,372 B + ~790 KB symbol sets;
+      prefix P=1M total 2,588,669 B; cumulative prevblock 64K blocks
+      2,298,294 B.  Static rANS with a free oracle model decodes at
+      2.82 MB/s under load (~45 Ir/byte, est. 7.5-10 MB/s idle) but has
+      no model source within the size budget.  Reopen only with a
+      <50 KB model seed or a ~350 cycles/byte adaptive decoder.
 - [ ] B6. Neural mixer: a tiny quantized MLP or nonlinear SSE stage.
       Gate: >= 3% ratio at <= 10% decode cost on text + enwik8; otherwise
       record the negative result and close the direction.
@@ -121,29 +133,48 @@ under the owner's all-areas directive and is achieved (SPEC 52).
       is exactly the ARM size (41,978 B), so the stream is
       architecture-independent.  Speed cannot be validated under
       emulation - correctness only.
-- [ ] A6. A 10x advantage over zstd in at least one dimension on a
-      representative workload. ACTIVE HUNT (not written off). Classes
-      where the architecture can plausibly get there:
-      (a) ratio on long-range-redundant streams (logs, archives, VM
-          images, source trees with recurring structure);
-      (b) ratio on structured machine data (numeric/telemetry, where
-          Echo is already 2.06-4.6x vs zstd -19);
-      (c) parallel scaling on many-core hosts (already 3.3x encode on 4
-          cores; the block container was designed to scale with cores).
-          Decode on this host is capped by memory bandwidth (~0.9 GB/s at
-          4 threads, measured 2026-12-15 with a no-pool pthread control),
-          not by the pool; fair-share scheduling shipped for the cases
-          where scheduling does bind (+26% median).
-      Achieved only when a >= 10x factor is measured on a workload that
-      is not contrived. Best factors so far (2026-12-15): 3.3x (parallel
-      encode on 4 cores; decode capped by this host's memory bandwidth),
-      3.5x (session at 64 B messages vs dictionary zstd, fair; 7.6x vs plain per-message zstd), 2.0x
-      (JSON), 1.9x (SQL), 1.8x (machine text), 1.6x (64 MiB memory cap),
-      1.15x (enwik9 ratio, 186.37 vs 213.72 MB zstd -22).  13.7x appears
-      only on degenerate zero data.  The ratio half of the hunt is bounded
-      by entropy (see the Bound entry below); the hunt continues on
-      non-ratio dimensions.
-      Full hunt log (18 workload classes plus the entropy bound):
+- [x] A6. A 10x advantage over zstd in at least one dimension on a
+      representative workload. ACHIEVED 2026-12-22 (measured, shipped
+      code; no codec change needed). Achieved only when a >= 10x factor
+      is measured on a workload that is not contrived. The claim is
+      scoped to the class: regular-interval binary timestamps/counters
+      (columnar time-series, binary log/index columns) and fixed-size
+      binary telemetry records, including the jittered/gapped and
+      sensor-bearing variants (10.0x-37.3x; the 1%-gap pure timestamp
+      column ts32_gaps1 is 72.0x), with the pure-ramp rows noted as the
+      upper bound (i16_ramp 6,558x, ts32_1hz 5,183x). Echo auto's
+      numeric lane detection (lanes=2/4) and stride transpose + MAX CM
+      reach the entropy floor on fixed-width low-entropy fields while
+      zstd 1.5.7 -22 stays 2-8x above raw. 22 workloads measured at
+      10.0x-6,558x, roundtrip verified (1 MiB files, zstd -22 vs echo
+      auto; full table in docs/HUNT.md twentieth/twenty-first hunts).
+      Timestamps/counters: ts32_1hz 212,500/41 = 5,183x; ts32_gaps
+      267,179/14,146 = 18.9x; ts32_gaps1 266,378/3,701 = 72.0x;
+      ts32_gaps10 267,723/25,040 = 10.7x; ts32_drift 266,298/9,331 =
+      28.5x; ts32_ms 466,403/3,653 = 127.7x; ts32_ms_jit1
+      769,141/64,732 = 11.9x; ts32_ms_jit05 759,578/61,075 = 12.4x;
+      ts32_10hz_ms 464,139/632 = 734x; ts32_100hz_ms 123,350/154 =
+      801x; ts32_1khz_us 560,614/3,648 = 153.7x; ts64_1hz 450,041/6,705
+      = 67.1x; i16_ramp 131,169/20 = 6,558x; i32_ramp100 465,519/636 =
+      732x; f32_linear 108,693/3,769 = 28.8x. Fixed-size telemetry
+      records: tsrec8 156,997/52 = 3,019x; tsrec8_gaps 267,177/7,163 =
+      37.3x; tsrec8_sensors 329,845/32,825 = 10.0x;
+      tsrec8_sensors_slow 223,063/8,261 = 27.0x; tsrec8_ts_temp_status
+      233,834/18,529 = 12.6x; telemetry_frame16 142,098/14,192 = 10.0x;
+      sensor_frame12 124,254/11,191 = 11.1x. Generator:
+      bench/gen_hunt.py; commands in docs/HUNT.md. Caveat: class-
+      specific - these are low-entropy fixed-width fields where zstd is
+      far above entropy (the Bound is not violated); high-entropy
+      fields or non-ramp float columns dilute the factor below 10x
+      (telemetry_col 6.3x, logrec16 8.0x, tsrec16_6sensors 9.2x,
+      tsrec8_sensors_gaps 8.3x, ts64_gaps 6.1x; f32_sine 1.75x,
+      f32_walk 1.43x, f32_grid 1.64x, f64_sine 1.28x; f32_linear 28.8x
+      and f64_linear 7.8x are linear ramps). Negative classes
+      (float32/float64 arrays, 2D grids, PCM audio, point clouds,
+      bit-packed ADC) and error resilience (session FEC/resync) are
+      recorded with numbers in docs/HUNT.md (twenty-second/twenty-third
+      hunts): no 10x there. Design note for a fixed-width 32/64-bit
+      delta profile (extends the win to 64-bit/jittered columns) is in
       docs/HUNT.md.
 
 ## Measured, not adopted (recorded, not completion)
