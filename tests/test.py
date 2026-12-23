@@ -194,6 +194,29 @@ def main():
                        ("varint empty", b"")]:
         roundtrip(name, data, profile="varint")
 
+    # 1f. Fixed-width lane delta profile (profile 36)
+    fw_ts32 = b"".join(
+        ((1700000000 + i * 1000 + ((i * 7) % 3) - 1) & 0xFFFFFFFF).to_bytes(4, "little")
+        for i in range(4000))
+    fw_ts64 = b"".join(
+        (1700000000000000000 + i * 1000000000).to_bytes(8, "little")
+        for i in range(1000))
+    fw_rec12 = b"".join(
+        ((1700000000 + i) & 0xFFFFFFFF).to_bytes(4, "little") +
+        (((i // 4) % 7 - 3) & 0xFFFF).to_bytes(2, "little") +
+        (((i // 4) % 5 - 2) & 0xFFFF).to_bytes(2, "little") +
+        (((i // 8) % 3 - 1) & 0xFFFF).to_bytes(2, "little") +
+        ((i % 4) & 0xFFFF).to_bytes(2, "little")
+        for i in range(1000))
+    for name, data in [("fwdelta ts32 jitter", fw_ts32),
+                       ("fwdelta ts64", fw_ts64),
+                       ("fwdelta rec12", fw_rec12),
+                       ("fwdelta text", b"the quick brown fox\n" * 300),
+                       ("fwdelta odd", bytes((i * 91 + 7) & 0xFF for i in range(1001))),
+                       ("fwdelta empty", b"")]:
+        roundtrip(name, data, profile="fwdelta")
+    roundtrip("auto fwdelta ts32", fw_ts32)
+
     # 1c. Parallel stateless LZ
     for name, data in [("plz text", b"the quick brown fox\n"*500),
                        ("plz random", bytes((i*97+13)&0xFF for i in range(5000)))]:
@@ -304,7 +327,37 @@ def main():
     else:
         print("ok   varint fuzz          80 mutated frames")
 
-    # 3d. elza64 block frames: mutations must never crash.
+    # 3d. Fixed-width lane delta frames: mutations must never crash.
+    src = os.path.join(TMP, "fwfuzz.bin")
+    with open(src, "wb") as f:
+        f.write(fw_ts32)
+    enc = os.path.join(TMP, "fwfuzz.echo")
+    run([ECHO, "enc", src, enc, "fwdelta"])
+    with open(enc, "rb") as f:
+        base = f.read()
+    crashes = 0
+    for t in range(80):
+        buf = bytearray(base)
+        if t % 2 == 0:
+            buf = buf[:rng.randrange(0, len(buf))]
+        else:
+            for _ in range(1 + rng.randrange(4)):
+                i = rng.randrange(len(buf))
+                buf[i] ^= 1 << rng.randrange(8)
+        p = os.path.join(TMP, "fwfuzz.in")
+        with open(p, "wb") as f:
+            f.write(buf)
+        r = subprocess.run([ECHO, "dec", p, os.path.join(TMP, "fwfuzz.out")],
+                           capture_output=True)
+        if r.returncode not in (0, 1):
+            crashes += 1
+    if crashes:
+        FAILS += 1
+        print(f"FAIL fwdelta fuzz: {crashes} crashes")
+    else:
+        print("ok   fwdelta fuzz         80 mutated frames")
+
+    # 3e. elza64 block frames: mutations must never crash.
     src = os.path.join(TMP, "e64fuzz.bin")
     with open(src, "wb") as f:
         f.write((b"the quick brown fox jumps over the lazy dog\n" * 400) +
