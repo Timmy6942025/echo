@@ -467,6 +467,12 @@ extern uint16_t echo_rate_lut[ECHO_COUNT_MAX + 1];
 void echo_init_tables(void);
 
 void echo_predictor_init(EchoPredictor *p);
+/* Same fresh state as echo_predictor_init followed by the first-message
+ * sparse conversion when hint <= ECHO_SPARSE_MAX, without allocating the
+ * dense tables only to free them.  Byte-identical output; used by the
+ * session layer to defer predictor setup until the first message length
+ * is known. */
+void echo_predictor_init_hint(EchoPredictor *p, size_t hint);
 void echo_predictor_free(EchoPredictor *p);
 /* Size-gated entry-table scaling: enlarge the byte-context entry tables
  * for an input of inlen bytes.  Must be called before the first byte is

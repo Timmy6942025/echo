@@ -22,6 +22,7 @@
 #define echo_predictor_drop_mask txt_predictor_drop_mask
 #define echo_predictor_free txt_predictor_free
 #define echo_predictor_init txt_predictor_init
+#define echo_predictor_init_hint txt_predictor_init_hint
 #define echo_predictor_predict txt_predictor_predict
 #define echo_predictor_push_byte txt_predictor_push_byte
 #define echo_predictor_set_mask txt_predictor_set_mask

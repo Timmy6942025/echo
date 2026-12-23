@@ -858,6 +858,7 @@ int echo_predictor_set_profile(EchoPredictor *p, unsigned profile) {
             EchoEntryTable *t = &p->et[k];
             if (mask & (1u << k)) {
                 if (t->e && !t->cap) { tbl_free(t->e); t->e = NULL; }
+                if (t->cap) etable_sparse_free(t);
             } else if (!t->e && !t->map) {
                 etable_init(t, entry_bits[k]);
             }
@@ -870,6 +871,8 @@ int echo_predictor_set_profile(EchoPredictor *p, unsigned profile) {
                 ftable_init(t, flat_bits[k]);
             }
         }
+        p->sparse_any = 0;
+        for (int j = 0; j < ECHO_NENTRY; j++) if (p->et[j].cap) { p->sparse_any = 1; break; }
     }
     return 0;
 }
@@ -1006,6 +1009,94 @@ void echo_predictor_init(EchoPredictor *p) {
     apm_init(&p->apm3, ECHO_APM3_ROWS);
 #endif
 
+    memset(&p->bs, 0, sizeof(p->bs));
+    p->stream_digest = 0xcbf29ce484222325ULL;
+    echo_predictor_set_mask(p, ECHO_DROP);
+}
+
+void echo_predictor_init_hint(EchoPredictor *p, size_t hint) {
+    if (hint > (size_t)ECHO_SPARSE_MAX) {
+        echo_predictor_init(p);
+        return;
+    }
+    echo_init_tables();
+    for (int k = 0; k < ECHO_NENTRY; k++) {
+        size_t slots = (size_t)1 << entry_bits[k];
+        if (slots <= 1024) {
+            etable_init(&p->et[k], entry_bits[k]);
+        } else {
+            EchoEntryTable *t = &p->et[k];
+            t->mask = (uint32_t)(slots - 1);
+            t->bits = (uint8_t)entry_bits[k];
+            t->shift = (uint8_t)(64 - entry_bits[k]);
+            t->shift2 = (uint8_t)(entry_bits[k] <= 32 ? 64 - 2 * entry_bits[k] : 0);
+            t->e = NULL;
+            etable_sparse_init(t, 256, 512);
+        }
+    }
+    p->sparse_any = 0;
+    for (int j = 0; j < ECHO_NENTRY; j++) if (p->et[j].cap) { p->sparse_any = 1; break; }
+    for (int k = 0; k < ECHO_NFLAT; k++)
+        ftable_init(&p->ft[k], flat_bits[k]);
+#if ECHO_FLATFAST && !ECHO_SMALL_FLAT
+    for (int m = 0; m < ECHO_NFLAT; m++) {
+        size_t sz = (size_t)1 << flat_bits[m];
+        for (size_t i = 0; i < sz; i++) {
+            p->ft[m].s[i].t = ECHO_P_INIT;
+            p->ft[m].s[i].chk = (uint32_t)i | 1u;
+        }
+    }
+#endif
+    for (int c = 0; c < ECHO_MIXCTX; c++) {
+        for (int k = 0; k < ECHO_NMODELS; k++)
+            p->w[c][k] = ECHO_MIX_PRIOR / ECHO_NMODELS;
+        p->w[c][ECHO_NMODELS] = ECHO_MIX_BIAS;
+    }
+    memset(p->prev, 0, sizeof(p->prev));
+    p->pos = 0;
+    p->hist8 = 0;
+    memset(p->ctx_h, 0, sizeof(p->ctx_h));
+    p->hist = NULL;
+    p->hist_len = 0;
+    p->hist_cap = 0;
+    p->match_tab = NULL;
+    p->match_tab2 = NULL;
+    p->match_tab3 = NULL;
+    p->match_tab_s = NULL;
+    for (int t = 0; t < 4; t++) {
+        p->match_map[t] = calloc(1024, sizeof(uint32_t));
+        if (!p->match_map[t]) abort();
+        p->match_cap[t] = 1024;
+        p->match_nused[t] = 0;
+    }
+    p->match_mask = ECHO_MATCH_SIZE - 1;
+    p->match_bits = ECHO_MATCH_BITS;
+    p->match_target_bits = ECHO_MATCH_BITS_BIG;
+    p->match_gate = ECHO_MATCH_GATE;
+    p->match_vmax = ECHO_MATCH_VMAX;
+    p->hist_max = ECHO_HIST_MAX;
+    p->match_pos = 0; p->match_len = 0; p->match_valid = 0; p->match_agree = 0;
+    p->match_pos_s = 0; p->match_len_s = 0; p->match_valid_s = 0;
+    p->match_agree_s = 0;
+    p->word_hash = 0;
+    p->run_zero = 0;
+    p->bin_mode = 0;
+    p->nci_mode = 0;
+    p->nci_sg = 0;
+    p->nci_col = 0; p->nci_prev_len = 0; p->nci_prev2_len = 0;
+    memset(p->nci_cur, 0, sizeof(p->nci_cur));
+    memset(p->nci_prev, 0, sizeof(p->nci_prev));
+    memset(p->nci_prev2, 0, sizeof(p->nci_prev2));
+    p->ind_tab = NULL;
+    p->ind_map = calloc(1024, sizeof(uint32_t));
+    if (!p->ind_map) abort();
+    p->ind_cap = 1024; p->ind_nused = 0;
+    p->ind_pred = 0;
+    apm_init(&p->apm1, ECHO_APM1_ROWS);
+    apm_init(&p->apm2, ECHO_APM2_ROWS);
+#if ECHO_APM3_BLEND > 0
+    apm_init(&p->apm3, ECHO_APM3_ROWS);
+#endif
     memset(&p->bs, 0, sizeof(p->bs));
     p->stream_digest = 0xcbf29ce484222325ULL;
     echo_predictor_set_mask(p, ECHO_DROP);

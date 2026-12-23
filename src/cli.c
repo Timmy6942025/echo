@@ -3892,11 +3892,6 @@ int main(int argc, char **argv) {
         }
         if (nstreams < 1 || nstreams > 65535) nstreams = 4;
 
-        EchoBuf in; echo_buf_init(&in);
-        uint8_t tmp[65536];
-        size_t n;
-        while ((n = fread(tmp, 1, sizeof(tmp), stdin)) > 0) echo_buf_append(&in, tmp, n);
-
         EchoSessionEncoder s;
         echo_session_enc_init(&s, ECHO_PROFILE_COMPACT, profile, sync, digest);
         echo_session_enc_set_fec(&s, fec);
@@ -3905,61 +3900,119 @@ int main(int argc, char **argv) {
         echo_session_enc_set_compact_hdr(&s, chdr);
         echo_session_enc_set_perframe(&s, smart);
         EchoBuf out; echo_buf_init(&out);
+        uint8_t *msg = malloc(msgsize);
+        if (!msg) { fprintf(stderr, "out of memory\n"); return 1; }
         double t0 = now_s();
-        if (in.len == 0) {
-            echo_session_send(&s, 0, (const uint8_t *)"", 0, &out);
-        } else {
-            size_t off = 0;
-            for (uint32_t i = 0; off < in.len; i++) {
-                size_t m = in.len - off;
-                if (m > msgsize) m = msgsize;
-                echo_session_send(&s, (uint16_t)(i % (unsigned)nstreams),
-                                  in.data + off, m, &out);
-                off += m;
+        size_t total_in = 0, total_out = 0;
+        uint32_t i = 0;
+        for (;;) {
+            size_t m = 0;
+            while (m < msgsize) {
+                size_t n = fread(msg + m, 1, msgsize - m, stdin);
+                if (n == 0) break;
+                m += n;
             }
+            if (m == 0) {
+                if (total_in == 0) {
+                    echo_session_send(&s, 0, (const uint8_t *)"", 0, &out);
+                    if (out.len) {
+                        fwrite(out.data, 1, out.len, stdout);
+                        fflush(stdout);
+                        total_out += out.len;
+                        echo_buf_clear(&out);
+                    }
+                }
+                break;
+            }
+            total_in += m;
+            size_t before = out.len;
+            echo_session_send(&s, (uint16_t)(i % (unsigned)nstreams), msg, m, &out);
+            i++;
+            if (out.len > before) {
+                fwrite(out.data + before, 1, out.len - before, stdout);
+                fflush(stdout);
+                total_out += out.len - before;
+            }
+            echo_buf_clear(&out);
+            if (m < msgsize) break;
         }
         echo_session_enc_flush_parity(&s, &out);
+        if (out.len) {
+            fwrite(out.data, 1, out.len, stdout);
+            fflush(stdout);
+            total_out += out.len;
+        }
         double secs = now_s() - t0;
-        fwrite(out.data, 1, out.len, stdout);
         fprintf(stderr, "session: %zu bytes in %u frames / %d streams -> %zu "
                 "(%.3f) profile=%u fec=%u time=%.3fs\n",
-                in.len, s.frames, nstreams, out.len,
-                in.len ? (double)out.len / in.len : 0.0, profile, fec, secs);
+                total_in, s.frames, nstreams, total_out,
+                total_in ? (double)total_out / total_in : 0.0, profile, fec, secs);
         if (smart)
             fprintf(stderr, "perframe: cm=%u zfast=%u raw=%u cm-regret=%llu\n",
                     s.pf_cm, s.pf_zf, s.pf_raw,
                     (unsigned long long)s.pf_regret);
-        echo_buf_free(&in); echo_buf_free(&out); echo_session_enc_free(&s);
+        free(msg); echo_buf_free(&out); echo_session_enc_free(&s);
         return 0;
     }
 
     if (argc >= 2 && strcmp(argv[1], "sdec2") == 0) {
-        EchoBuf in; echo_buf_init(&in);
-        uint8_t tmp[65536];
-        size_t n;
-        while ((n = fread(tmp, 1, sizeof(tmp), stdin)) > 0) echo_buf_append(&in, tmp, n);
-
         EchoSessionDecoder s;
         echo_session_dec_init(&s, ECHO_PROFILE_COMPACT);
         EchoBuf out; echo_buf_init(&out);
-        size_t off = 0;
+        EchoBuf in; echo_buf_init(&in);
+        uint8_t rbuf[65536];
+        size_t off = 0, total_out = 0;
         unsigned ok = 0, bad = 0;
+        int eof = 0, stop = 0;
         double t0 = now_s();
-        while (off < in.len) {
-            size_t flen = 0;
-            EchoStatus st = echo_session_frame_length(in.data + off, in.len - off, &flen);
-            if (st != ECHO_OK || flen == 0) { bad++; break; }
-            st = echo_session_recv(&s, in.data + off, flen, &out, NULL);
-            if (st == ECHO_OK) ok++; else bad++;
-            EchoStatus fs;
-            while ((fs = echo_session_flush(&s, &out, NULL)) == ECHO_OK) ok++;
-            if (fs != ECHO_OK && fs != ECHO_ERR_WAIT) bad++;
-            off += flen;
+        while (!eof && !stop) {
+            size_t n = fread(rbuf, 1, sizeof(rbuf), stdin);
+            if (n > 0) echo_buf_append(&in, rbuf, n);
+            if (n < sizeof(rbuf)) eof = 1;
+            for (;;) {
+                size_t avail = in.len - off;
+                if (avail == 0) break;
+                size_t flen = 0;
+                EchoStatus st = echo_session_frame_length(in.data + off, avail, &flen);
+                if (st == ECHO_ERR_TRUNCATED) {
+                    if (!eof) break;
+                    bad++;
+                    off = in.len;
+                    break;
+                }
+                if (st != ECHO_OK || flen == 0) { bad++; stop = 1; break; }
+                if (avail < flen) {
+                    if (!eof) break;
+                    bad++;
+                    off = in.len;
+                    break;
+                }
+                size_t before = out.len;
+                st = echo_session_recv(&s, in.data + off, flen, &out, NULL);
+                if (st == ECHO_OK) ok++; else bad++;
+                EchoStatus fs;
+                while ((fs = echo_session_flush(&s, &out, NULL)) == ECHO_OK) ok++;
+                if (fs != ECHO_OK && fs != ECHO_ERR_WAIT) bad++;
+                if (out.len > before) {
+                    fwrite(out.data + before, 1, out.len - before, stdout);
+                    fflush(stdout);
+                    total_out += out.len - before;
+                }
+                echo_buf_clear(&out);
+                off += flen;
+            }
+            if (off > 0) {
+                if (off == in.len) { in.len = 0; off = 0; }
+                else {
+                    memmove(in.data, in.data + off, in.len - off);
+                    in.len -= off;
+                    off = 0;
+                }
+            }
         }
         double secs = now_s() - t0;
-        fwrite(out.data, 1, out.len, stdout);
         fprintf(stderr, "session: %u frames ok, %u bad -> %zu bytes time=%.3fs\n",
-                ok, bad, out.len, secs);
+                ok, bad, total_out, secs);
         echo_buf_free(&in); echo_buf_free(&out); echo_session_dec_free(&s);
         return 0;
     }

@@ -23,6 +23,7 @@
 #define echo_predictor_drop_mask nn_predictor_drop_mask
 #define echo_predictor_free nn_predictor_free
 #define echo_predictor_init nn_predictor_init
+#define echo_predictor_init_hint nn_predictor_init_hint
 #define echo_predictor_predict nn_predictor_predict
 #define echo_predictor_push_byte nn_predictor_push_byte
 #define echo_predictor_set_mask nn_predictor_set_mask

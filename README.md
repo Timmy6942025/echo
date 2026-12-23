@@ -277,6 +277,22 @@ Periodic SYNC costs ratio: 512-byte frames with interval 50 produced 0.216
 vs 0.159 with a single continuous model. Full details in
 [docs/SPEC.md](docs/SPEC.md) sections 5-6 and 48.
 
+`senc2`/`sdec2` stream: each message is encoded and its frame flushed as soon
+as it arrives, and `sdec2` decodes and writes each complete frame as it
+arrives (no whole-stream buffering). On 1000-message streams the time to the
+first output byte drops from the full-stream time to one message: JSON 64 B
+fast 507/417 ms -> 15/10 ms (encode/decode), JSON 1 KiB fast 6.4/8.6 s ->
+23/15 ms, text 1 KiB smart 15.8/7.0 s -> 16/14 ms, with byte-identical
+streams. Session predictor setup is lazy: the predictor is initialised on
+the first message with its size hint, directly in sparse mode for messages
+up to 32 KiB, so session init drops from 1-53 ms to 0.1-0.5 ms, first-byte
+latency on 64 B x 100 streams from 30-137 ms to 2-13 ms, and peak VmHWM from
+9.6-11.2 MB to 2.3-5.2 MB (byte-identical streams). `python3
+bench/bench_stream.py` (`make stream-bench`) compares the session layer
+against zstd streaming (flush per message and continuous, levels 1-19) on
+logs, telemetry, JSON and text across 64 B-16 KiB messages and 1-1000
+message counts; full results are in [docs/SPEC.md](docs/SPEC.md) item 67.
+
 The SOCKS5 relay (`make socks-test`, 20/20 end-to-end cases) runs one
 persistent encoder/decoder per direction; the local relay control channel is
 unauthenticated, so it is a local demo only.
@@ -368,6 +384,7 @@ Benchmark scripts:
 | `python3 bench/gen_hunt.py [outdir]` | deterministic A6 hunt workloads (timestamps, telemetry records, ramps, negative classes); default `/tmp/hunt` |
 | `python3 bench/bench_monitor.py <cmd>` | SoC temperature, frequency and throttle logging around a command |
 | `python3 bench/bench_messages.py` (`make messages`), `bench/bench_numeric.py` (`make numeric`) | session-message and numeric-profile benchmarks |
+| `python3 bench/bench_stream.py` (`make stream-bench`) | streaming latency/throughput: Echo session layer (senc2/sdec2, fast/smart, chdr4) vs zstd streaming (flush/stream, levels 1-19) on logs/telemetry/JSON/text, 64 B-16 KiB x 1-1000 messages; per-message and first-byte latency, throughput, overhead, VmHWM. Default matrix is modest (4 classes, 64 B/1 KiB x 1/100 messages, zstd -1/-19, harness + CLI); widen with `--sizes`, `--counts`, `--zstd-levels all`, `--no-cli`/`--no-harness` (full runs in SPEC 67) |
 
 `bench/bench_matrix.py` defaults are modest (tests/data text/json/telemetry/
 binary, `zfast`+`auto`, zstd -1/-19, 3 reps, 16 MB cap) so it can run

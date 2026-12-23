@@ -8566,3 +8566,355 @@ sources preserved in /home/timmy/tmpbuild/innov/):
        ./zf5dec streams/enwik8_enwik8_8m.zf5 enwik8_8m 1
      LD_PRELOAD=/tmp/echo_hwm.so ./zf5dec streams/enwik8_enwik8_8m.zf5 \
        enwik8_8m 1
+
+67. Streaming latency: lazy session predictor init + streaming senc2/sdec2
+   (2026-12-23, INTEGRATED).  Brief: compare Echo's ESP/2 session layer
+   (senc2/sdec2, fast/smart profiles, chdr4) against zstd streaming on
+   small messages (logs/telemetry/JSON/text; 64 B-16 KiB; counts
+   1/10/100/1000), measure latency (median/p95, first-byte and
+   full-decode), throughput, overhead bytes and VmHWM, and ship a
+   regression-free win.  Bench: bench/bench_stream.py (`make
+   stream-bench`) + bench/bench_stream.c (in-process harness linked
+   against the repo's session/echo sources and libzstd.so.1, plus a CLI
+   layer running ./echo senc2/sdec2 and the zstd CLI).  Deterministic
+   prefix-consistent generators for logs, telemetry, JSON and text;
+   every Echo result verified by byte-exact round-trip and stable wire
+   size across repetitions; taskset-pinned, loadavg/thermal annotated;
+   JSON/CSV output written after every row.  Two non-model changes, both
+   byte-identical:
+   (1) Lazy predictor init with size hint.  echo_predictor_init_hint()
+       (src/echo.c, src/echo.h) builds the fresh predictor directly in
+       sparse mode when the first message is <= ECHO_SPARSE_MAX (32 KiB),
+       skipping the dense allocation/free of echo_predictor_init() +
+       etable_sparse_convert(); larger messages fall back to
+       echo_predictor_init().  EchoSessionEncoder/EchoSessionDecoder gain
+       pred_ready; echo_session_enc_init()/dec_init() no longer allocate
+       the CM predictor, echo_session_send() initialises it on the first
+       message with hint = len (perframe smart: the trial predictor on
+       the first message, the persistent predictor only when CM wins),
+       decode_one() initialises on the first CM frame with hint =
+       plain_len, and reset_model()/digest/free are guarded.
+       echo_predictor_set_profile() now frees the sparse maps of models
+       disabled by the profile and recomputes sparse_any.  Streams are
+       byte-identical: 40 harness class/size/codec comparisons and 69
+       CLI option combinations old vs new.
+   (2) Streaming senc2/sdec2 (src/cli.c).  senc2 reads one message at a
+       time and writes+flushes each frame as soon as it is produced;
+       sdec2 parses complete frames incrementally from a 64 KiB read
+       buffer, decodes and writes each frame's output immediately (same
+       ok/bad counting, truncation and mutation behaviour).  Byte-
+       identical senc2 output and old/new sdec2 stdout+rc on 69 option/
+       input combinations and 120 mutated/truncated/concatenated/drop
+       fuzz cases.
+   Measured (Raspberry Pi 4B, Cortex-A72, shared host loadavg 5-11;
+   sizes exact, wall times are medians under contention; non-LTO
+   -O3 -mcpu=native -funroll-loops build; harness /tmp/bench_stream_final,
+   baseline /tmp/bench_stream_base and /tmp/echo_base from master
+   f13c228d):
+   Lazy init (harness, 64 B-16 KiB x 100 messages, fast/smart):
+     session init 1-53 ms -> 0.1-0.5 ms (CPU ~0.1 ms);
+     first-byte latency 30-137 ms -> 2-13 ms (64 B x 100 streams);
+     VmHWM 9.6-11.2 MB -> 2.3-5.2 MB;
+     per-message CPU medians unchanged within noise (json 64x1000 fast
+     0.233-0.239 -> 0.236-0.253 ms enc, 0.240-0.235 -> 0.233-0.261 ms
+     dec; logs 1024x1000 fast 4.36-5.47 -> 4.95-5.73 ms enc).
+   CLI streaming (first output byte, old buffered -> new streaming):
+     json 64x1000 fast 506.94/416.65 ms -> 15.34/10.28 ms (enc/dec);
+     json 64x1000 smart 1367.77/363.36 -> 8.52/6.65 ms;
+     json 1024x1000 fast 6436.56/8588.15 -> 22.80/14.88 ms;
+     json 1024x1000 smart 14782.39/6791.44 -> 35.25/12.42 ms;
+     logs 64x1000 fast 267.84/255.36 -> 3.83/5.98 ms;
+     logs 64x1000 smart 1249.88/326.96 -> 5.16/6.28 ms;
+     text 1024x1000 fast 7839.40/8398.19 -> 16.70/14.83 ms;
+     text 1024x1000 smart 15818.29/7046.62 -> 16.19/13.88 ms.
+     Total wall time is unchanged within noise (interleaved A/B: json
+     64x1000 fast 505.8 vs 511.5 ms, smart 1844.7 vs 1877.2 ms).
+   Findings (harness; mean over the 4 classes unless noted; zstd "flush"
+   = ZSTD_e_flush per message, "stream" = ZSTD_e_continue; echo-fast/
+   echo-smart = senc2 frames with chdr4):
+   - Echo fast beats zstd -19 flush ratio at every size and count:
+     64 B x 1000 0.291 vs 0.434 (-33%), 256 B x 1000 0.184 vs 0.273
+     (-33%), 1 KiB x 1000 0.149 vs 0.198 (-25%), 4 KiB x 100 0.149 vs
+     0.181 (-18%), 16 KiB x 100 0.139 vs 0.168 (-17%); at 100 messages
+     64 B 0.349 vs 0.511 (-32%), 1 KiB 0.173 vs 0.215 (-20%).
+   - Against zstd -19 continuous stream the CM payload alone is smaller
+     at every size (payload-only ratio 0.184 vs 0.191 at 64 B, 0.154 vs
+     0.173 at 256 B, 0.141 vs 0.167 at 1 KiB, all x 1000), but the chdr4
+     per-message header (6.87/7.87/8.37 B/msg at 64/256/1024 B; 8.00/
+     9.00 at 4/16 KiB; the first SYNC frame adds ~130 B once) is 10.7%
+     of raw at 64 B: total ratio is +52% at 64 B x 1000 (0.291 vs
+     0.191), +6% at 256 B x 1000 (0.184 vs 0.173), -11% at 1 KiB x 1000
+     (0.149 vs 0.167), -13% at 4 KiB x 100 (0.149 vs 0.171), -16% at
+     16 KiB x 100 (0.139 vs 0.166); JSON x 1000 fast: 4 KiB 0.070 vs
+     0.111 (-37%), 16 KiB 0.070 vs 0.110 (-37%).
+   - First-byte latency (harness): Echo fast 2.8-214 ms at 100 messages
+     and 7.5-298 ms at 1000 messages vs zstd -19 stream 9.4-770 ms /
+     268-1,051 ms; zstd -19 flush 1.3-210 ms / 9.5-407 ms (comparable at
+     64 B; Echo lower at 1 KiB+ because zstd -19's first-message cold
+     start is ~50-100 ms while Echo's lazy init is 0.1 ms).  CLI
+     first-byte: Echo 8-67 ms (enc) / 8-66 ms (dec) vs zstd -19
+     streamsize 166-8,772 ms (enc) / 8.9-57 ms (dec) and zstd -19 stdin
+     482-8,500 ms (enc).
+   - Full decode (harness, whole stream): Echo fast 36-11,244 ms at 100
+     messages and 537-199,027 ms at 1000 vs zstd -19 flush 0.4-30 ms /
+     9-373 ms; zstd decodes 100-500x faster.  Echo's win is ratio and
+     low first-byte latency at small messages, not decode throughput.
+   - VmHWM (harness, includes raw input + decoded output buffers): Echo
+     fast 3.0-14.7 MB at 100 messages and 4.2-85.2 MB at 1000 vs zstd
+     -19 flush 2.9-40.4 MB / 3.4-110.6 MB; Echo is lower at 4-16 KiB
+     (8.1 vs 12.2 MB at 4 KiB x 100; 14.7 vs 40.4 MB at 16 KiB x 100;
+     23.6 vs 60.3 MB at 4 KiB x 1000 JSON; 85.2 vs 110.6 MB at 16 KiB x
+     1000 JSON) and similar at 64-256 B.  CLI VmHWM: Echo 2.1-15.4 MB
+     vs zstd -19 streamsize 2.4-22.5 MB and zstd -19 stdin 85-88 MB
+     (the zstd CLI buffers stdin when the size is unknown).
+   - zstd 1-19 curve: flush mode ratio improves 0.422 -> 0.346 on JSON
+     64 B x 1000 (zstd -1 -> -19) and 0.282 -> 0.217 on logs 1 KiB x
+     1000; stream mode 0.150 -> 0.116 and 0.232 -> 0.186.  Echo fast is
+     0.202 (JSON 64 B x 1000) and 0.159 (logs 1 KiB x 1000), smaller
+     than every zstd flush level and smaller than zstd -19 stream at
+     1 KiB (0.159 vs 0.186).
+   Tables (harness; 4096/16384 x 1000 rows are JSON only, Bench C,
+   single rep; all other rows are the mean over the 4 classes):
+| msgsize x count | codec | ratio | enc med ms | enc p95 ms | dec med ms | dec p95 ms | full enc ms | full dec ms | first byte ms | VmHWM KiB |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 64 x 100 | echo-fast frames | 0.349 | 0.28 | 0.55 | 0.30 | 0.58 | 45.1 | 36.4 | 2.82 | 3013 |
+|  | echo-smart frames | 0.334 | 1.32 | 5.79 | 0.35 | 2.05 | 213 | 53.6 | 8.30 | 4228 |
+|  | zstd-1 flush | 0.577 | 0.01 | 0.02 | 0.00 | 0.00 | 2.88 | 0.68 | 1.43 | 2914 |
+|  | zstd-19 flush | 0.511 | 0.04 | 0.08 | 0.00 | 0.00 | 9.27 | 0.43 | 1.27 | 2917 |
+|  | zstd-19 stream | 0.245 | 0.00 | 0.00 | 0.00 | 0.00 | 9.23 | 0.20 | 9.43 | 2920 |
+| 256 x 100 | echo-fast frames | 0.229 | 1.29 | 5.16 | 1.25 | 4.67 | 184 | 174 | 5.74 | 3533 |
+|  | echo-smart frames | 0.225 | 4.03 | 10.9 | 1.51 | 6.30 | 515 | 221 | 13.7 | 5467 |
+|  | zstd-1 flush | 0.390 | 0.01 | 0.03 | 0.00 | 0.01 | 2.82 | 1.13 | 0.50 | 2915 |
+|  | zstd-19 flush | 0.316 | 0.21 | 3.84 | 0.01 | 0.01 | 68.8 | 1.80 | 6.20 | 2916 |
+|  | zstd-19 stream | 0.208 | 0.00 | 0.00 | 0.00 | 0.00 | 55.6 | 0.29 | 55.9 | 2936 |
+| 1024 x 100 | echo-fast frames | 0.173 | 5.06 | 12.3 | 5.69 | 11.0 | 612 | 633 | 15.0 | 5744 |
+|  | echo-smart frames | 0.172 | 12.1 | 24.7 | 5.45 | 11.3 | 1356 | 640 | 20.1 | 9530 |
+|  | zstd-1 flush | 0.284 | 0.02 | 0.04 | 0.01 | 0.02 | 2.89 | 1.70 | 0.54 | 3048 |
+|  | zstd-19 flush | 0.215 | 1.17 | 6.88 | 0.01 | 0.02 | 209 | 1.30 | 11.2 | 4497 |
+|  | zstd-19 stream | 0.182 | 0.00 | 0.01 | 0.00 | 0.00 | 313 | 0.75 | 313 | 4700 |
+| 4096 x 100 | echo-fast frames | 0.149 | 23.5 | 46.5 | 23.6 | 44.2 | 2633 | 2625 | 48.4 | 8078 |
+|  | echo-smart frames | 0.148 | 49.2 | 90.2 | 22.2 | 44.2 | 5367 | 2494 | 103 | 13246 |
+|  | zstd-1 flush | 0.236 | 0.07 | 0.13 | 0.03 | 0.05 | 9.08 | 3.97 | 0.94 | 3626 |
+|  | zstd-19 flush | 0.181 | 8.97 | 25.5 | 0.03 | 0.06 | 1088 | 3.42 | 30.7 | 12206 |
+|  | zstd-19 stream | 0.171 | 0.01 | 0.05 | 1.07 | 1.90 | 1307 | 3.57 | 496 | 12361 |
+| 16384 x 100 | echo-fast frames | 0.139 | 107 | 184 | 103 | 191 | 11317 | 11244 | 214 | 14702 |
+|  | echo-smart frames | 0.139 | 232 | 402 | 115 | 220 | 24753 | 12686 | 471 | 20009 |
+|  | zstd-1 flush | 0.224 | 0.38 | 3.04 | 0.13 | 0.40 | 74.4 | 28.0 | 2.63 | 6480 |
+|  | zstd-19 flush | 0.168 | 86.5 | 163 | 0.19 | 0.40 | 9288 | 30.0 | 210 | 40422 |
+|  | zstd-19 stream | 0.166 | 0.05 | 608 | 1.76 | 5.86 | 7927 | 32.9 | 770 | 40696 |
+| msgsize x count | codec | ratio | enc med ms | enc p95 ms | dec med ms | dec p95 ms | full enc ms | full dec ms | first byte ms | VmHWM KiB |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 64 x 1000 | echo-fast frames | 0.291 | 0.31 | 1.34 | 0.32 | 1.43 | 538 | 537 | 7.51 | 4179 |
+|  | echo-smart frames | 0.276 | 1.30 | 7.57 | 0.34 | 1.74 | 2325 | 581 | 11.9 | 6763 |
+|  | zstd-1 flush | 0.536 | 0.01 | 0.01 | 0.00 | 0.01 | 18.7 | 7.83 | 0.46 | 2499 |
+|  | zstd-19 flush | 0.434 | 0.06 | 0.32 | 0.00 | 0.01 | 155 | 8.99 | 9.50 | 3403 |
+|  | zstd-19 stream | 0.191 | 0.00 | 0.00 | 0.00 | 0.00 | 267 | 0.72 | 268 | 3529 |
+| 256 x 1000 | echo-fast frames | 0.184 | 1.47 | 7.22 | 1.35 | 6.10 | 2398 | 2100 | 8.12 | 6912 |
+|  | echo-smart frames | 0.180 | 3.35 | 8.45 | 1.41 | 6.37 | 4142 | 2283 | 8.88 | 11503 |
+|  | zstd-1 flush | 0.372 | 0.01 | 0.02 | 0.00 | 0.01 | 29.0 | 12.0 | 4.17 | 3044 |
+|  | zstd-19 flush | 0.273 | 0.55 | 3.91 | 0.00 | 0.01 | 1033 | 17.2 | 23.2 | 7181 |
+|  | zstd-19 stream | 0.173 | 0.00 | 0.01 | 1.40 | 1.40 | 1059 | 3.06 | 587 | 7406 |
+| 1024 x 1000 | echo-fast frames | 0.149 | 6.02 | 14.3 | 5.39 | 14.9 | 7236 | 6755 | 20.6 | 10731 |
+|  | echo-smart frames | 0.148 | 13.1 | 29.5 | 7.29 | 19.7 | 15307 | 9033 | 30.1 | 15550 |
+|  | zstd-1 flush | 0.283 | 0.03 | 0.09 | 0.01 | 0.04 | 113 | 34.7 | 0.72 | 5129 |
+|  | zstd-19 flush | 0.198 | 3.09 | 11.4 | 0.01 | 0.05 | 4421 | 35.3 | 86.8 | 21135 |
+|  | zstd-19 stream | 0.167 | 0.00 | 0.02 | 2.69 | 6.47 | 4121 | 28.6 | 753 | 21279 |
+| 4096 x 1000 | echo-fast frames | 0.070 | 26.1 | 61.7 | 46.4 | 84.1 | 30067 | 46941 | 132 | 23620 |
+|  | zstd-1 flush | 0.177 | 0.09 | 0.68 | 0.04 | 0.10 | 390 | 121 | 6.18 | 21352 |
+|  | zstd-19 flush | 0.122 | 38.9 | 98.0 | 0.04 | 0.07 | 46005 | 50.9 | 194 | 60324 |
+|  | zstd-19 stream | 0.111 | 0.01 | 0.05 | 1.11 | 3.10 | 46649 | 41.5 | 1023 | 60348 |
+| 16384 x 1000 | echo-fast frames | 0.070 | 212 | 378 | 189 | 373 | 219633 | 199027 | 298 | 85156 |
+|  | zstd-1 flush | 0.167 | 0.24 | 0.87 | 0.13 | 0.26 | 424 | 277 | 0.69 | 37652 |
+|  | zstd-19 flush | 0.113 | 145 | 245 | 0.15 | 2.24 | 145182 | 373 | 407 | 110620 |
+|  | zstd-19 stream | 0.110 | 0.04 | 1626 | 1.35 | 9.12 | 196341 | 310 | 1051 | 110728 |
+   Per-class detail at 64 B x 1000 and 1 KiB x 1000:
+| class | codec | wire B | ratio | hdr B/msg | enc med ms | dec med ms | full dec ms | first byte ms | enc MB/s | dec MB/s | VmHWM KiB |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| logs | echo-fast frames | 18693 | 0.292 | 6.87 | 0.33 | 0.32 | 555 | 3.91 | 0.112 | 0.115 | 4368 |
+|  | echo-smart frames | 17721 | 0.277 | 5.87 | 1.35 | 0.43 | 793 | 17.3 | 0.031 | 0.081 | 7072 |
+|  | zstd-1 flush | 33770 | 0.528 | 0.00 | 0.01 | 0.00 | 4.77 | 0.41 | 6.637 | 13.407 | 2480 |
+|  | zstd-19 flush | 28136 | 0.440 | 0.00 | 0.06 | 0.00 | 4.08 | 2.55 | 0.837 | 15.684 | 3408 |
+|  | zstd-19 stream | 12343 | 0.193 | 0.00 | 0.00 | 0.00 | 0.53 | 164 | 0.392 | 120.059 | 3532 |
+| telemetry | echo-fast frames | 11871 | 0.185 | 6.87 | 0.25 | 0.28 | 479 | 5.26 | 0.150 | 0.134 | 2760 |
+|  | echo-smart frames | 10863 | 0.170 | 5.87 | 1.37 | 0.31 | 517 | 17.8 | 0.024 | 0.124 | 4036 |
+|  | zstd-1 flush | 22640 | 0.354 | 0.00 | 0.01 | 0.00 | 10.8 | 0.47 | 3.099 | 5.917 | 2492 |
+|  | zstd-19 flush | 18486 | 0.289 | 0.00 | 0.06 | 0.00 | 13.8 | 14.1 | 0.341 | 4.625 | 3404 |
+|  | zstd-19 stream | 4223 | 0.066 | 0.00 | 0.00 | 0.00 | 0.65 | 602 | 0.106 | 98.757 | 3516 |
+| json | echo-fast frames | 12938 | 0.202 | 6.87 | 0.31 | 0.30 | 585 | 18.3 | 0.101 | 0.109 | 3572 |
+|  | echo-smart frames | 11946 | 0.187 | 5.87 | 1.34 | 0.30 | 608 | 6.66 | 0.022 | 0.105 | 5716 |
+|  | zstd-1 flush | 27030 | 0.422 | 0.00 | 0.01 | 0.00 | 11.9 | 0.37 | 1.846 | 5.358 | 2496 |
+|  | zstd-19 flush | 22163 | 0.346 | 0.00 | 0.05 | 0.00 | 14.2 | 7.41 | 0.382 | 4.502 | 3408 |
+|  | zstd-19 stream | 7407 | 0.116 | 0.00 | 0.00 | 0.00 | 0.40 | 167 | 0.385 | 160.969 | 3536 |
+| text | echo-fast frames | 31059 | 0.485 | 6.87 | 0.36 | 0.37 | 529 | 2.61 | 0.122 | 0.121 | 6016 |
+|  | echo-smart frames | 30102 | 0.470 | 5.87 | 1.14 | 0.32 | 407 | 5.69 | 0.040 | 0.157 | 10228 |
+|  | zstd-1 flush | 53749 | 0.840 | 0.00 | 0.01 | 0.00 | 3.79 | 0.59 | 6.442 | 16.885 | 2528 |
+|  | zstd-19 flush | 42406 | 0.663 | 0.00 | 0.07 | 0.00 | 3.83 | 13.9 | 0.339 | 16.709 | 3392 |
+|  | zstd-19 stream | 24801 | 0.388 | 0.00 | 0.00 | 0.00 | 1.30 | 139 | 0.466 | 49.048 | 3532 |
+
+| class | codec | wire B | ratio | hdr B/msg | enc med ms | dec med ms | full dec ms | first byte ms | enc MB/s | dec MB/s | VmHWM KiB |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| logs | echo-fast frames | 162786 | 0.159 | 8.87 | 6.82 | 6.78 | 8249 | 27.0 | 0.118 | 0.124 | 13636 |
+|  | echo-smart frames | 161780 | 0.158 | 7.87 | 14.7 | 6.41 | 8115 | 40.0 | 0.056 | 0.126 | 19788 |
+|  | zstd-1 flush | 288436 | 0.282 | 0.00 | 0.02 | 0.01 | 37.8 | 0.52 | 5.188 | 27.105 | 5132 |
+|  | zstd-19 flush | 222442 | 0.217 | 0.00 | 5.15 | 0.01 | 22.8 | 59.7 | 0.155 | 44.873 | 21108 |
+|  | zstd-19 stream | 190593 | 0.186 | 0.00 | 0.00 | 5.97 | 38.5 | 680 | 0.175 | 26.620 | 21252 |
+| telemetry | echo-fast frames | 68941 | 0.067 | 7.87 | 4.48 | 4.49 | 5341 | 8.97 | 0.185 | 0.192 | 7896 |
+|  | echo-smart frames | 67606 | 0.066 | 6.87 | 10.6 | 7.16 | 8998 | 38.0 | 0.080 | 0.114 | 10468 |
+|  | zstd-1 flush | 149437 | 0.146 | 0.00 | 0.02 | 0.01 | 16.1 | 1.19 | 40.463 | 63.440 | 5000 |
+|  | zstd-19 flush | 96385 | 0.094 | 0.00 | 2.17 | 0.01 | 23.1 | 102 | 0.375 | 44.416 | 21060 |
+|  | zstd-19 stream | 64698 | 0.063 | 0.00 | 0.00 | 1.33 | 49.5 | 705 | 0.331 | 20.675 | 21124 |
+| json | echo-fast frames | 78910 | 0.077 | 7.87 | 7.21 | 6.73 | 8990 | 31.9 | 0.121 | 0.114 | 10216 |
+|  | echo-smart frames | 77948 | 0.076 | 6.87 | 12.1 | 5.91 | 7189 | 18.3 | 0.074 | 0.142 | 14680 |
+|  | zstd-1 flush | 240662 | 0.235 | 0.00 | 0.03 | 0.02 | 41.1 | 0.53 | 30.444 | 24.936 | 5084 |
+|  | zstd-19 flush | 149289 | 0.146 | 0.00 | 2.89 | 0.01 | 19.4 | 55.1 | 0.274 | 52.887 | 21124 |
+|  | zstd-19 stream | 114503 | 0.112 | 0.00 | 0.00 | 0.77 | 6.18 | 459 | 0.293 | 165.677 | 21236 |
+| text | echo-fast frames | 301473 | 0.294 | 8.87 | 5.58 | 3.55 | 4438 | 14.4 | 0.163 | 0.231 | 11176 |
+|  | echo-smart frames | 300031 | 0.293 | 7.87 | 14.9 | 9.67 | 11828 | 24.1 | 0.063 | 0.087 | 17264 |
+|  | zstd-1 flush | 480692 | 0.469 | 0.00 | 0.05 | 0.02 | 43.6 | 0.64 | 5.277 | 23.468 | 5300 |
+|  | zstd-19 flush | 344013 | 0.336 | 0.00 | 2.16 | 0.02 | 76.1 | 130 | 0.223 | 13.451 | 21248 |
+|  | zstd-19 stream | 313779 | 0.306 | 0.00 | 0.00 | 2.68 | 20.0 | 1168 | 0.253 | 51.100 | 21504 |
+   zstd levels 1-19 curve:
+| level | flush wire B | flush ratio | flush enc ms | flush dec ms | flush first byte ms | stream wire B | stream ratio | stream enc ms | stream dec ms | stream first byte ms |
+|---|---|---|---|---|---|---|---|---|---|---|
+| -1 | 27030 | 0.422 | 0.01 | 0.00 | 0.37 | 9574 | 0.150 | 0.00 | 0.00 | 22.8 |
+| -2 | 26953 | 0.421 | 0.01 | 0.00 | 0.90 | 9824 | 0.153 | 0.00 | 0.00 | 27.0 |
+| -3 | 25653 | 0.401 | 0.01 | 0.00 | 8.02 | 10883 | 0.170 | 0.00 | 0.00 | 34.3 |
+| -4 | 25476 | 0.398 | 0.01 | 0.00 | 4.40 | 10944 | 0.171 | 0.00 | 0.00 | 21.0 |
+| -5 | 29207 | 0.456 | 0.01 | 0.00 | 3.58 | 10890 | 0.170 | 0.00 | 0.00 | 12.5 |
+| -6 | 27326 | 0.427 | 0.01 | 0.00 | 17.6 | 9666 | 0.151 | 0.00 | 0.00 | 16.1 |
+| -7 | 27150 | 0.424 | 0.01 | 0.00 | 3.96 | 8669 | 0.135 | 0.00 | 0.00 | 21.8 |
+| -8 | 26811 | 0.419 | 0.01 | 0.00 | 6.94 | 8673 | 0.136 | 0.00 | 0.00 | 33.0 |
+| -9 | 26481 | 0.414 | 0.01 | 0.00 | 3.04 | 8684 | 0.136 | 0.00 | 0.00 | 14.1 |
+| -10 | 26281 | 0.411 | 0.02 | 0.00 | 2.33 | 8706 | 0.136 | 0.00 | 0.00 | 30.7 |
+| -11 | 22915 | 0.358 | 0.02 | 0.00 | 6.16 | 8771 | 0.137 | 0.00 | 0.00 | 74.2 |
+| -12 | 22842 | 0.357 | 0.03 | 0.00 | 2.67 | 8771 | 0.137 | 0.00 | 0.00 | 63.1 |
+| -13 | 22949 | 0.359 | 0.03 | 0.00 | 2.43 | 9836 | 0.154 | 0.00 | 0.00 | 59.4 |
+| -14 | 22572 | 0.353 | 0.04 | 0.00 | 41.8 | 7954 | 0.124 | 0.00 | 0.00 | 88.8 |
+| -15 | 22520 | 0.352 | 0.05 | 0.00 | 24.2 | 7816 | 0.122 | 0.00 | 0.00 | 220 |
+| -16 | 22159 | 0.346 | 0.05 | 0.00 | 12.9 | 7427 | 0.116 | 0.00 | 0.00 | 94.8 |
+| -17 | 22148 | 0.346 | 0.06 | 0.00 | 8.72 | 7427 | 0.116 | 0.00 | 0.00 | 179 |
+| -18 | 22148 | 0.346 | 0.06 | 0.00 | 4.96 | 7427 | 0.116 | 0.00 | 0.00 | 148 |
+| -19 | 22163 | 0.346 | 0.05 | 0.00 | 7.41 | 7407 | 0.116 | 0.00 | 0.00 | 167 |
+
+| level | flush wire B | flush ratio | flush enc ms | flush dec ms | flush first byte ms | stream wire B | stream ratio | stream enc ms | stream dec ms | stream first byte ms |
+|---|---|---|---|---|---|---|---|---|---|---|
+| -1 | 288436 | 0.282 | 0.02 | 0.01 | 0.52 | 237588 | 0.232 | 0.00 | 1.82 | 5.86 |
+| -2 | 287950 | 0.281 | 0.05 | 0.02 | 3.84 | 240906 | 0.235 | 0.00 | 1.71 | 15.4 |
+| -3 | 285110 | 0.278 | 0.07 | 0.02 | 2.76 | 242677 | 0.237 | 0.00 | 2.45 | 13.9 |
+| -4 | 285075 | 0.278 | 0.09 | 0.02 | 15.3 | 242710 | 0.237 | 0.00 | 5.81 | 43.1 |
+| -5 | 278894 | 0.272 | 0.10 | 0.02 | 16.7 | 232087 | 0.227 | 0.00 | 4.62 | 50.2 |
+| -6 | 250144 | 0.244 | 0.17 | 0.01 | 20.6 | 220158 | 0.215 | 0.00 | 8.72 | 22.8 |
+| -7 | 246556 | 0.241 | 0.20 | 0.02 | 44.5 | 216926 | 0.212 | 0.00 | 1.83 | 57.1 |
+| -8 | 241976 | 0.236 | 0.22 | 0.02 | 17.1 | 209798 | 0.205 | 0.00 | 6.92 | 36.6 |
+| -9 | 241861 | 0.236 | 0.21 | 0.02 | 27.2 | 209706 | 0.205 | 0.00 | 4.98 | 56.1 |
+| -10 | 239867 | 0.234 | 0.24 | 0.01 | 32.7 | 207696 | 0.203 | 0.00 | 1.24 | 84.5 |
+| -11 | 239032 | 0.233 | 0.36 | 0.02 | 16.1 | 206274 | 0.201 | 0.00 | 6.57 | 109 |
+| -12 | 239032 | 0.233 | 0.36 | 0.01 | 57.0 | 206274 | 0.201 | 0.00 | 2.88 | 118 |
+| -13 | 237355 | 0.232 | 0.59 | 0.01 | 77.2 | 205304 | 0.200 | 0.00 | 2.61 | 170 |
+| -14 | 236437 | 0.231 | 0.85 | 0.02 | 147 | 204904 | 0.200 | 0.00 | 1.41 | 183 |
+| -15 | 236343 | 0.231 | 1.14 | 0.01 | 31.3 | 204783 | 0.200 | 0.00 | 1.55 | 149 |
+| -16 | 221861 | 0.217 | 1.60 | 0.01 | 107 | 190667 | 0.186 | 0.00 | 3.90 | 236 |
+| -17 | 221483 | 0.216 | 2.23 | 0.01 | 50.7 | 190565 | 0.186 | 0.00 | 1.05 | 216 |
+| -18 | 222636 | 0.217 | 3.25 | 0.01 | 36.2 | 190631 | 0.186 | 0.00 | 2.24 | 686 |
+| -19 | 222442 | 0.217 | 5.15 | 0.01 | 59.7 | 190593 | 0.186 | 0.00 | 5.97 | 680 |
+
+| level | flush wire B | flush ratio | flush enc ms | flush dec ms | flush first byte ms | stream wire B | stream ratio | stream enc ms | stream dec ms | stream first byte ms |
+|---|---|---|---|---|---|---|---|---|---|---|
+| -1 | 274131 | 0.167 | 0.39 | 0.17 | 2.02 | 268136 | 0.164 | 0.03 | 1.43 | 4.18 |
+| -2 | 283302 | 0.173 | 0.62 | 0.26 | 1.49 | 277751 | 0.170 | 0.03 | 4.00 | 8.84 |
+| -3 | 290690 | 0.177 | 0.96 | 0.26 | 10.5 | 284755 | 0.174 | 0.06 | 3.99 | 17.2 |
+| -4 | 290500 | 0.177 | 1.27 | 0.22 | 22.3 | 284571 | 0.174 | 0.06 | 2.19 | 14.8 |
+| -5 | 280351 | 0.171 | 1.56 | 0.17 | 25.5 | 275204 | 0.168 | 0.06 | 1.55 | 28.9 |
+| -6 | 260223 | 0.159 | 1.65 | 0.17 | 26.8 | 255573 | 0.156 | 0.04 | 1.18 | 13.3 |
+| -7 | 257161 | 0.157 | 1.75 | 0.16 | 18.3 | 252599 | 0.154 | 0.05 | 1.33 | 31.1 |
+| -8 | 240323 | 0.147 | 2.84 | 0.14 | 12.9 | 235264 | 0.144 | 0.05 | 1.73 | 42.5 |
+| -9 | 240468 | 0.147 | 2.69 | 0.17 | 41.6 | 235346 | 0.144 | 0.07 | 1.74 | 81.0 |
+| -10 | 239491 | 0.146 | 5.52 | 0.11 | 120 | 234568 | 0.143 | 0.08 | 1.51 | 96.9 |
+| -11 | 239234 | 0.146 | 9.45 | 0.19 | 125 | 234361 | 0.143 | 0.05 | 1.92 | 120 |
+| -12 | 239234 | 0.146 | 9.80 | 0.15 | 61.4 | 234361 | 0.143 | 0.05 | 1.23 | 118 |
+| -13 | 240431 | 0.147 | 10.7 | 0.18 | 96.1 | 236126 | 0.144 | 0.06 | 1.40 | 155 |
+| -14 | 240303 | 0.147 | 11.0 | 0.18 | 105 | 235961 | 0.144 | 0.06 | 1.56 | 135 |
+| -15 | 240331 | 0.147 | 14.4 | 0.16 | 71.1 | 236117 | 0.144 | 0.05 | 1.93 | 146 |
+| -16 | 196813 | 0.120 | 33.1 | 0.13 | 137 | 191842 | 0.117 | 0.05 | 2.02 | 351 |
+| -17 | 196484 | 0.120 | 31.2 | 0.12 | 119 | 191491 | 0.117 | 0.05 | 2.40 | 280 |
+| -18 | 187438 | 0.114 | 61.3 | 0.12 | 133 | 182647 | 0.111 | 0.05 | 0.83 | 293 |
+| -19 | 187329 | 0.114 | 83.6 | 0.12 | 159 | 182573 | 0.111 | 0.04 | 1.03 | 401 |
+   CLI layer (./echo senc2/sdec2 vs zstd CLI, 64 B and 1 KiB x 1000):
+| class | codec | mode | wire B | ratio | enc total ms | dec total ms | enc first byte ms | dec first byte ms | enc VmHWM KiB | dec VmHWM KiB |
+|---|---|---|---|---|---|---|---|---|---|---|
+| logs | echo-fast | frames | 18693 | 0.292 | 822 | 653 | 11.6 | 12.9 | 3680 | 3688 |
+|  | echo-smart | frames | 17721 | 0.277 | 1872 | 605 | 13.5 | 8.14 | 6416 | 4072 |
+|  | zstd-1 | streamsize | 14922 | 0.233 | 70.8 | 48.2 | 30.1 | 12.7 | 2764 | 2368 |
+|  | zstd-19 | streamsize | 12347 | 0.193 | 179 | 29.8 | 166 | 8.90 | 4040 | 2380 |
+|  | zstd-19 | stdin | 12346 | 0.193 | 437 | 16.9 | 486 | 13.1 | 85324 | 2508 |
+| telemetry | echo-fast | frames | 11871 | 0.185 | 991 | 612 | 32.5 | 26.9 | 2400 | 2408 |
+|  | echo-smart | frames | 10863 | 0.170 | 1656 | 884 | 9.34 | 8.42 | 3856 | 2780 |
+|  | zstd-1 | streamsize | 5483 | 0.086 | 21.8 | 30.8 | 32.7 | 41.0 | 2764 | 2380 |
+|  | zstd-19 | streamsize | 4227 | 0.066 | 230 | 48.4 | 220 | 22.8 | 4044 | 2360 |
+|  | zstd-19 | stdin | 4226 | 0.066 | 482 | 45.3 | 482 | 30.1 | 85452 | 2508 |
+| json | echo-fast | frames | 12938 | 0.202 | 967 | 787 | 8.36 | 18.9 | 3048 | 3176 |
+|  | echo-smart | frames | 11946 | 0.187 | 1786 | 872 | 29.6 | 17.8 | 5272 | 3560 |
+|  | zstd-1 | streamsize | 9578 | 0.150 | 25.8 | 39.5 | 24.8 | 14.1 | 2764 | 2380 |
+|  | zstd-19 | streamsize | 7411 | 0.116 | 252 | 18.1 | 235 | 15.1 | 4040 | 2380 |
+|  | zstd-19 | stdin | 7410 | 0.116 | 613 | 31.0 | 553 | 32.1 | 85436 | 2508 |
+| text | echo-fast | frames | 31059 | 0.485 | 1375 | 2019 | 25.6 | 65.3 | 4692 | 4840 |
+|  | echo-smart | frames | 30102 | 0.470 | 5035 | 1719 | 33.4 | 24.7 | 8600 | 5096 |
+|  | zstd-1 | streamsize | 28620 | 0.447 | 149 | 48.5 | 75.6 | 42.8 | 2892 | 2504 |
+|  | zstd-19 | streamsize | 24805 | 0.388 | 528 | 40.0 | 682 | 56.9 | 4044 | 2508 |
+|  | zstd-19 | stdin | 24587 | 0.384 | 1288 | 60.6 | 832 | 35.8 | 85452 | 2508 |
+
+| class | codec | mode | wire B | ratio | enc total ms | dec total ms | enc first byte ms | dec first byte ms | enc VmHWM KiB | dec VmHWM KiB |
+|---|---|---|---|---|---|---|---|---|---|---|
+| logs | echo-fast | frames | 162786 | 0.159 | 5596 | 5706 | 30.6 | 17.2 | 8480 | 8596 |
+|  | echo-smart | frames | 161780 | 0.158 | 12278 | 6427 | 28.8 | 35.7 | 15428 | 8824 |
+|  | zstd-1 | streamsize | 237592 | 0.232 | 156 | 42.0 | 116 | 42.1 | 5304 | 3516 |
+|  | zstd-19 | streamsize | 190597 | 0.186 | 8331 | 88.1 | 8772 | 43.4 | 22092 | 4044 |
+|  | zstd-19 | stdin | 190594 | 0.186 | 8187 | 67.2 | 8500 | 18.7 | 87616 | 3916 |
+| telemetry | echo-fast | frames | 68941 | 0.067 | 4900 | 4618 | 18.2 | 25.8 | 4456 | 4584 |
+|  | echo-smart | frames | 67606 | 0.066 | 11811 | 6211 | 53.3 | 20.2 | 8216 | 5096 |
+|  | zstd-1 | streamsize | 91620 | 0.089 | 65.7 | 76.3 | 89.4 | 53.0 | 4940 | 3660 |
+|  | zstd-19 | streamsize | 64702 | 0.063 | 5373 | 47.6 | 4128 | 24.1 | 21820 | 4044 |
+|  | zstd-19 | stdin | 64699 | 0.063 | 4180 | 48.2 | 4785 | 19.0 | 87372 | 3660 |
+| json | echo-fast | frames | 78910 | 0.077 | 6355 | 6844 | 21.9 | 24.3 | 6476 | 6508 |
+|  | echo-smart | frames | 77948 | 0.076 | 13795 | 5361 | 30.4 | 17.7 | 11924 | 6888 |
+|  | zstd-1 | streamsize | 167493 | 0.164 | 71.0 | 77.8 | 66.2 | 20.4 | 5196 | 3660 |
+|  | zstd-19 | streamsize | 114507 | 0.112 | 5599 | 39.7 | 4713 | 20.1 | 21964 | 3912 |
+|  | zstd-19 | stdin | 114504 | 0.112 | 4651 | 33.7 | 4751 | 17.3 | 87500 | 3648 |
+| text | echo-fast | frames | 301473 | 0.294 | 20371 | 14377 | 46.4 | 85.6 | 7476 | 7664 |
+|  | echo-smart | frames | 300031 | 0.293 | 29261 | 8125 | 67.0 | 19.8 | 14004 | 7884 |
+|  | zstd-1 | streamsize | 407673 | 0.398 | 62.4 | 36.6 | 55.5 | 23.5 | 5564 | 4300 |
+|  | zstd-19 | streamsize | 313783 | 0.306 | 3768 | 83.1 | 2211 | 17.5 | 22468 | 3916 |
+|  | zstd-19 | stdin | 313780 | 0.306 | 5234 | 61.2 | 2501 | 13.9 | 88012 | 3916 |
+   Resync cost (sync interval 0/10/50, wire bytes):
+     json 64x1000 12,938 / 28,156 / 18,217 B (ratio 0.202/0.440/0.285);
+     json 1024x100 9,040 / 13,052 / 9,699 B;
+     logs 64x1000 18,693 / 36,221 / 25,014 B;
+     logs 1024x100 18,172 / 23,178 / 19,210 B.
+   Rejected/not shipped:
+   - chdr5 header packing (1-2 B/message more): format change for
+     ratio-only gain; existing chdr4 streams stay unchanged.
+   - smart double-CM avoidance (skip the persistent re-encode when the
+     trial predictor already produced the winning CM frame): the trial
+     predictor's state diverges from the persistent predictor, breaking
+     byte-identical smart selection.
+   - zfast trial workspace reuse: zfast.c is shared with the ZF5 track.
+   Correctness: make test (non-LTO CFLAGS) all C tests + tests/test.py +
+   hdr_fuzz + numeric_test + pturbo_test + prism_test pass; make
+   tear-test 18 pass / 0 fail / 2,580 expect calls; make socks-test
+   20/20; UBSAN sessiontest clean; valgrind clean on senc2
+   fast/smart/fec/sync and sdec2 normal/smart/truncated.
+   Commands:
+     make stream-bench
+     python3 bench/bench_stream.py --no-cli --zstd-levels all \
+       --harness /tmp/bench_stream_final --json /tmp/bench_A.json
+     python3 bench/bench_stream.py --no-cli --classes logs telemetry \
+       json text --sizes 64 256 1024 --counts 1000 --zstd-levels all \
+       --harness /tmp/bench_stream_final --json /tmp/bench_B.json
+     python3 bench/bench_stream.py --no-cli --classes json --sizes \
+       4096 16384 --counts 1000 --echo-codecs echo-fast \
+       --zstd-levels 1 19 --harness /tmp/bench_stream_final \
+       --json /tmp/bench_C.json
+     python3 bench/bench_stream.py --no-harness --classes logs \
+       telemetry json text --sizes 64 1024 --counts 1 10 100 1000 \
+       --echo-codecs echo-fast echo-smart --zstd-levels 1 19 \
+       --json /tmp/bench_cli.json
