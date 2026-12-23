@@ -1299,7 +1299,7 @@ const ALL_PROFILES = [
   "small", "numeric", "delta", "varint", "text", "long", "nci", "ncisg", "bin",
   "ppm", "ppmv2", "zf4", "zfca", "o5", "lzs", "lzsf", "adlz", "autofast",
   "elzaf:1024", "elzai:1024", "elzaib:1024", "zfblk:64", "bcj", "maxbcj", "zfastbcj",
-  "neural",
+  "neural", "prism",
 ];
 
 function makeElfHeader(): Buffer {

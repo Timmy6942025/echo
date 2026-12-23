@@ -67,10 +67,19 @@ owner's all-areas directive and is achieved (SPEC 52); B6 was closed
 
 ### Parked (revisit after B1/B5)
 
-- [ ] B2. Prism: reversible structured-data transforms (JSON/JSONL, CSV,
+- [x] B2. Prism: reversible structured-data transforms (JSON/JSONL, CSV,
       SQL, logs, telemetry).  Gate: >= 30% smaller than Echo `auto` on at
       least two structured files, or >= 5x smaller than zstd -19 on one,
       with exact roundtrip and a decode cost no worse than the backend.
+      ACHIEVED 2026-12-22 (SPEC 53, profile 35 `prism`): tele2 48,673 ->
+      33,718 B (-30.73%) and numeric.bin 71,738 -> 46,912 B (-34.61%)
+      vs old auto (gate met on two files); json -23.82%, logs -23.06%,
+      csv -8.08%, telemetry -7.90%; exact roundtrip; prism decode is
+      1.8-12.2x faster than old auto decode and the inverse transform
+      adds 7-103 ms over the NCI_SG backend.  The 5x-vs-zstd-19
+      alternative is out of reach (zstd -19 is 1.8-3.5x above the
+      per-column entropy floor).  Auto runs a bounded record_like()-gated
+      trial with strict-< admission; old streams unchanged.
 - [ ] B3. Crystal: semi-static / two-pass CM or PPM + rANS.  Gate:
       <= 2,150,000 B on 8 MB enwik8 (within 3% of PPM) at >= 5 MB/s
       single-thread decode, exact roundtrip.
