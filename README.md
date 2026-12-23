@@ -116,20 +116,22 @@ byte-identical (SPEC 65).
 
 ZF5 (profile 38, `zf5`; block codec 6, `zf5blk[:KB]`) is the zstd -1-class
 speed point: 42-file portfolio 70,438,495 B aggregate (-10.3% vs zstd -1
-78,523,202 B; 39/42 files smaller) at 233.9 MB/s aggregate in-process
-decode (shipped decoder, min of 3-5 reps per file, pinned core 1, load
-~7; three runs 217.2/246.1/233.9 MB/s, 24/32/30 files >=200 MB/s; fresh
-re-check on merged master under load ~9-10: 204.6-213.9 MB/s, 24-26/42
->=200), 30/42 files >=200 MB/s; enwik8 210.1, x-ray 150.9, sao 169.0,
-webster 224.1, mozilla 230.2, nci 319.2, samba 323.7, xml 370.3 MB/s;
-10.39 Ir/byte decode-only on enwik8 (fresh CLI cachegrind 91.29M total =
-10.88 Ir/byte incl. startup/I/O).  B=200 replay with the in-process
-speeds: 9/42 wins (book1, book2, plrabn12, enwik8_8m, mr, ooffice, osdb,
-reymont, webster), 33/42 served vs zstd 38/42 (96/294 = 32.7%; range
-7-9/42 wins, 94-96/294 depending on near-200 files).  CLI decode CPU is
-I/O+startup bound on the shared Pi (73.9 MB/s aggregate; echo raw dec
-enwik8 61 ms CPU vs zf5 88-97 ms, zstd -1 CLI dec 109-121 ms under the
-same load).
+78,523,202 B; 39/42 files smaller) at 256.2 MB/s aggregate in-process
+decode (shipped decoder, SPEC 69: min of 3 reps per file, pinned core 3,
+load 13.06; 30/42 files >=200 MB/s; SPEC 66's 233.9 MB/s was at load ~7
+with the pre-SPEC-69 decoder), 30/42 files >=200 MB/s; enwik8 223.7,
+x-ray 183.6, sao 188.5, webster 206.4, mozilla 282.0, nci 383.6, samba
+331.3, xml 542.2 MB/s; 10.09 Ir/byte decode-only on enwik8 (was 10.39;
+old binary 89.84M Ir).  B=200 replay with the in-process speeds: 9/42
+wins (book1, book2, plrabn12, enwik8_8m, mr, ooffice, osdb, reymont,
+webster), 33/42 served vs zstd 38/42 (96/294 = 32.7% at load ~7; at load
+13 the 9 targets are 7/9 >=200 -> 94/294).  Official CLI decode-CPU
+replay (SPEC 69): 87/294 (0/42 B=200 wins) -> 92-94/294 (5-7/42 B=200
+wins; best 94/294 at load ~10, 92/294 at load 12.4); the >=96/294
+official gate was not reached in a single run under shared-box load (the
+5 borderline files moved 163-202 MB/s), but the decoder is a verified
+strict improvement (Ir -2.9%, official replay +5-7 points, no size
+change) and shipped in profile 38 / codec 6 (SPEC 69).
 
 ZF6 (profile 39, `zf6`; block codec 7, `zf6blk[:KB]`) is the ultra-fast
 opt-in point: 42-file portfolio 76,367,733 B aggregate (-2.75% vs zstd -1
@@ -160,7 +162,7 @@ zstd 0/42).
 | elza64 decode (codec 4) | 85.6 MB/s text.txt / 29.9 MB/s enwik256k CPU-time; 42,915 / 79,855 B | 146.4 / 36.9 MB/s; 44,173 / 81,805 B (-19) |
 | aurora decode (codec 5, 8 MB enwik8) | **105.4 MB/s median CPU (range 91.7-108.4) at 2,368,945 B**; 11.96 Ir/byte; text.txt 43,936 B at 228-261 MB/s; `aurora:fast` 110.97 MB/s median CPU at 2,380,221 B (13.04 Ir/byte) | 84.7 MB/s at 2,365,824 B (-19) |
 | aurora encode (codec 5, 8 MB enwik8) | `aurora` 231 s wall (SPEC 61, load 12-14); `aurora:fast` **44.3 s wall median (<=77 s gate), 33.28 s CPU median at 2,380,221 B (+0.48%)** | 1.3 MB/s (zstd -19) |
-| zf5 decode (profile 38, 42-file portfolio) | **233.9 MB/s aggregate in-process (shipped decoder, min of 3-5 reps per file, pinned core 1, load ~7; three runs 217.2/246.1/233.9, 24/32/30 files >=200 MB/s; fresh re-check on merged master under load ~9-10: 204.6-213.9 MB/s, 24-26/42 >=200), 30/42 files >=200 MB/s at 70,438,495 B aggregate** (-10.3% vs zstd -1); enwik8 210.1, x-ray 150.9, sao 169.0, webster 224.1, mozilla 230.2, nci 319.2, samba 323.7, xml 370.3 MB/s; 10.39 Ir/byte enwik8 | zstd -1 78,523,202 B |
+| zf5 decode (profile 38, 42-file portfolio) | **256.2 MB/s aggregate in-process (shipped decoder, SPEC 69: min of 3 reps per file, pinned core 3, load 13.06; 30/42 files >=200 MB/s; SPEC 66 233.9 MB/s at load ~7), 30/42 files >=200 MB/s at 70,438,495 B aggregate** (-10.3% vs zstd -1); enwik8 223.7, x-ray 183.6, sao 188.5, webster 206.4, mozilla 282.0, nci 383.6, samba 331.3, xml 542.2 MB/s; 10.09 Ir/byte enwik8; official CLI replay 92-94/294 (5-7/42 B=200 wins, was 87/294 0/42) | zstd -1 78,523,202 B |
 | zf6 decode (profile 39, 42-file portfolio) | **451.3 MB/s aggregate in-process (shipped decoder, min of 5-7 reps per file, pinned core 2/3, load 7.8-10.6; four runs 435.3/486.8/399.6/467.3, 2-5/42 files >=600 MB/s, 41/42 >=200), 76,367,733 B aggregate** (-2.75% vs zstd -1); enwik8 3,297,343 B at 452-467 MB/s; 4.61 Ir/byte enwik8_8m | zstd -1 78,523,202 B at 257.9-342.4 MB/s same-method (median 271.5; B5 cache 264.4 MB/s) |
 | elza encode | `elzai` 0.037 MB/s (4T, 2 MB blocks); `elzaf` 0.215 MB/s at +1.4% size | 1.3 MB/s (-19) |
 | parallel decode (4 threads, `pturbo`) | **1,005 MB/s** | 344 MB/s (single-threaded decoder) |
@@ -278,7 +280,7 @@ regresses. Explicit profiles when you know the data or the trade-off:
 | `stride` (26; internal to `auto`) | stride-transposed MAX predictor | fixed-width records / tile data (`auto` trial; not an explicit CLI token) |
 | `bcj` (27) | executable filter wrapper (`maxbcj`, `zfastbcj` force the base) | x86/ARM/ARM-Thumb/ARM64/a.out VAX filters; `auto` applies it to detected executables |
 | `zfca` (28) | cache-aware MAXDEC zfast (ca256) | opt-in fast tier variant |
-| `zf5` (38) | LZ77 + 4-stream static Huffman, joint (LL,ML) sequence table, 32 KiB match window; separate object (`src/zf5.c`) | zstd -1-class speed point: 42-file portfolio 70,438,495 B (-10.3% vs zstd -1) at 233.9 MB/s aggregate in-process decode (three runs 217.2/246.1/233.9; 30/42 files >=200 MB/s); enwik8 2,992,862 B at 210.1 MB/s; `auto` runs a bounded strict-< trial only when the current best is a fast LZ/raw/block candidate with enc_len > inlen/4 in [64 KiB, 16 MiB] |
+| `zf5` (38) | LZ77 + 4-stream static Huffman, joint (LL,ML) sequence table, 32 KiB match window; separate object (`src/zf5.c`); SPEC 69 decoder overhead reductions (const ztab, Kraft-complete table skip, workspace scratch, split stack frames, no-tree-coalesce-vars, CLI prefault + warmup; no format/encoder change) | zstd -1-class speed point: 42-file portfolio 70,438,495 B (-10.3% vs zstd -1) at 256.2 MB/s aggregate in-process decode (SPEC 69, load 13.06; 30/42 files >=200 MB/s); enwik8 2,992,862 B at 223.7 MB/s; 10.09 Ir/byte; official CLI replay 92-94/294 (5-7/42 B=200 wins, was 87/294 0/42); `auto` runs a bounded strict-< trial only when the current best is a fast LZ/raw/block candidate with enc_len > inlen/4 in [64 KiB, 16 MiB] |
 | `zf6` (39) | LZ77 + 4-stream token Huffman, 64 KiB window, full ntok candidate search {32..2048}, dual-width decoder; separate object (`src/zf6.c`) | ultra-fast opt-in: 42-file portfolio 76,367,733 B (-2.75% vs zstd -1) at 451.3 MB/s aggregate in-process decode (four runs 435.3/486.8/399.6/467.3; 41/42 files >=200 MB/s, 2-5/42 >=600); enwik8 3,297,343 B at 452-467 MB/s; 1.27-1.80x zstd -1 decode on the same box; no auto trial |
 | `ppm` (29) | original PPM (no update exclusion) | compatibility / comparison |
 | `long` (30) | long-range CM racing PPM (128 MB history, 2^21 match tables, 128 MiB PPM pool) | very large text / long-range duplicates: enwik9 202,611,221 B (-5.2% vs zstd -22); up to ~220 MB more table memory |
@@ -546,16 +548,25 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
   wins still 7/42), B=200 is still 0/42 (CLI decode 22.3-283.1 MB/s,
   median 118.0, >=200 on 2/42) and the total is 87/294 = 29.6%; with the
   in-process zf5 speeds B=200 is 9/42 wins and 33/42 served (96/294 =
-  32.7%). ZF6 (SPEC 70) ships as an opt-in profile 39 (`zf6`) / block
-  codec 7 (`zf6blk[:KB]`): 76,367,733 B (-2.75% vs zstd -1) at 451.3 MB/s
+  32.7%). The SPEC 69 ZF5 decoder overhead reductions shipped in profile
+  38 / codec 6: official replay 87/294 (0/42 B=200 wins) -> 92-94/294
+  (5-7/42 B=200 wins; best 94/294 at load ~10, 92/294 at load 12.4),
+  in-process 256.2 MB/s aggregate / 10.09 Ir/byte on enwik8 (was 10.39);
+  the >=96/294 official gate was not reached in a single run under
+  shared-box load (the 5 borderline files moved 163-202 MB/s). ZF6
+  (SPEC 70) ships as an opt-in profile 39 (`zf6`) / block codec 7
+  (`zf6blk[:KB]`): 76,367,733 B (-2.75% vs zstd -1) at 451.3 MB/s
   aggregate in-process decode (four runs 435.3/486.8/399.6/467.3; 41/42
   >=200, 2-5/42 >=600) vs same-method zstd -1 257.9-342.4 MB/s (median
   271.5; B5 cache 264.4 MB/s, 0/42 >=600); the absolute >=600 MB/s gate
   is not met under the shared-box load, so ZF6 is opt-in (no auto trial).
-  B5 replay with zf5+zf6: official CLI decode-CPU 91/294 = 31.0% (B=200
-  4/42 wins: book1, mr, reymont, webster; B=600 0/42, both tools serve
-  0), in-process 98/294 = 33.3% (B=200 11/42 wins incl. sao and x-ray;
-  B=600 0/42 wins, Echo serves 4/42 vs zstd 0/42).
+  B5 replay with zf5+zf6 (measured on the pre-SPEC-69 tree, zf5 at SPEC
+  66 speeds): official CLI decode-CPU 91/294 = 31.0% (B=200 4/42 wins:
+  book1, mr, reymont, webster; B=600 0/42, both tools serve 0),
+  in-process 98/294 = 33.3% (B=200 11/42 wins incl. sao and x-ray; B=600
+  0/42 wins, Echo serves 4/42 vs zstd 0/42); with SPEC 69's faster zf5
+  the merged replay is at least SPEC 69's 92-94/294 official / 96/294
+  in-process plus the ZF6-only wins.
 - **Known losses and costs.** Calgary is 18/18 vs zstd's best point:
   obj1 8,800 vs 9,832 B via the a.out VAX BCJ filter and obj2 66,281 vs
   70,217 B via the bounded `elzaf` auto trial, which costs +44% encode CPU

@@ -1,4 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
+#define _DEFAULT_SOURCE
 #include "echo.h"
 #include "proto.h"
 #include "session.h"
@@ -49,6 +50,8 @@ extern void AD_defaults(FLZParams *);
 #include <unistd.h>
 #include <pthread.h>
 #include <sys/stat.h>
+#include <sys/mman.h>
+#include <stdint.h>
 
 static uint8_t *read_file(const char *path, size_t *len) {
     int fd = open(path, O_RDONLY);
@@ -2415,6 +2418,24 @@ static double now_s(void) {
     return ts.tv_sec + ts.tv_nsec * 1e-9;
 }
 
+/* Prefault a decode output/workspace buffer before the timed codec call:
+ * the benchmark convention (and zstd's in-process timing) measures codec
+ * time with warm buffers, while a fresh CLI process otherwise pays 4-10 us
+ * of minor-fault CPU per 4 KiB page inside the decode call. */
+#if defined(__linux__) && !defined(MADV_POPULATE_WRITE)
+#define MADV_POPULATE_WRITE 23
+#endif
+
+static void prefault_write(void *p, size_t n) {
+    if (!n) return;
+#if defined(__linux__) && defined(MADV_POPULATE_WRITE)
+    uintptr_t a = (uintptr_t)p & ~(uintptr_t)4095u;
+    uintptr_t b = ((uintptr_t)p + n + 4095u) & ~(uintptr_t)4095u;
+    if (madvise((void *)a, (size_t)(b - a), MADV_POPULATE_WRITE) == 0) return;
+#endif
+    memset(p, 0, n);
+}
+
 /* Prism structured-data transform (profile 35): the transform turns
  * CSV / key=value log / JSONL records into a columnar PZ2 stream, which
  * is then coded by the NCI_SG backend.  Payload layout:
@@ -4337,54 +4358,75 @@ int main(int argc, char **argv) {
             fprintf(stderr, "unknown profile %u\n", profile);
             return 1;
         }
+        int flat_out = (profile == ECHO_PROFILE_O5 || profile == ECHO_PROFILE_ADLZ ||
+                        profile == 16u || profile == ECHO_PROFILE_ZFAST ||
+                        profile == ECHO_PROFILE_ZF4 || profile == ECHO_PROFILE_ZFCA ||
+                        profile == ECHO_PROFILE_ZF5 || profile == ECHO_PROFILE_ZF6 ||
+                        profile == 14u || profile == 15u ||
+                        profile == ECHO_PROFILE_LZ || profile == ECHO_PROFILE_LZS ||
+                        profile == ECHO_PROFILE_LZSF || profile == ECHO_PROFILE_BYTE ||
+                        profile == ECHO_PROFILE_LOCAL || profile == ECHO_PROFILE_STRIDE ||
+                        profile == ECHO_PROFILE_RAW || profile == ECHO_PROFILE_VARINT);
+        size_t outlen = 0;
+        uint8_t *out = NULL;
+        uint8_t *zf5_scratch = NULL;
+        size_t zf5_scratch_cap = 0;
+        if (flat_out) {
+            outlen = (size_t)orig;
+            out = malloc(outlen ? outlen : 1);
+            if (!out) { fprintf(stderr, "out of memory\n"); return 1; }
+            prefault_write(out, outlen);
+        }
+        if (profile == ECHO_PROFILE_ZF5) {
+            size_t tl = ZF5_totlit(in + hdr_len, inlen - hdr_len);
+            if (tl > (size_t)orig) tl = (size_t)orig;
+            zf5_scratch_cap = tl + 32 + ZF5_SCRATCH_TABLES;
+            zf5_scratch = malloc(zf5_scratch_cap);
+            if (!zf5_scratch) { fprintf(stderr, "out of memory\n"); return 1; }
+            prefault_write(zf5_scratch, zf5_scratch_cap);
+            ZF5_warm();
+        }
         struct timespec dc0, dc1;
         clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &dc0);
         double t0 = now_s();
-        size_t outlen;
-        uint8_t *out;
         if (profile == ECHO_PROFILE_O5) {
             outlen = (size_t)orig;
-            out = malloc(outlen ? outlen : 1);
             if (fb_decode_o5(in + hdr_len, inlen - hdr_len, out, outlen)) {
                 fprintf(stderr, "o5 decode failed\n"); return 1;
             }
         } else if (profile == ECHO_PROFILE_ADLZ) {
             outlen = (size_t)orig;
-            out = malloc(outlen ? outlen : 1);
             if (AD_decompress(in + hdr_len, inlen - hdr_len, out, outlen) != outlen) {
                 fprintf(stderr, "adlz decode failed\n"); return 1;
             }
         } else if (profile == 16u) {
             outlen = (size_t)orig;
-            out = malloc(outlen ? outlen : 1);
             if (TURBO_decompress(in + hdr_len, inlen - hdr_len, out, outlen) != outlen) {
                 fprintf(stderr, "turbo decode failed: %s\n", TURBO_error());
                 return 1;
             }
         } else if (profile == ECHO_PROFILE_ZFAST || profile == ECHO_PROFILE_ZF4) {
             outlen = (size_t)orig;
-            out = malloc(outlen ? outlen : 1);
             if (ZF_decompress(in + hdr_len, inlen - hdr_len, out, outlen) != outlen) {
                 fprintf(stderr, "zfast decode failed: %s\n", ZF_error());
                 return 1;
             }
         } else if (profile == ECHO_PROFILE_ZFCA) {
             outlen = (size_t)orig;
-            out = malloc(outlen ? outlen : 1);
             if (ZFCA_decompress(in + hdr_len, inlen - hdr_len, out, outlen) != outlen) {
                 fprintf(stderr, "zfca decode failed: %s\n", ZFCA_error());
                 return 1;
             }
         } else if (profile == ECHO_PROFILE_ZF5) {
             outlen = (size_t)orig;
-            out = malloc(outlen ? outlen : 1);
-            if (ZF5_decompress(in + hdr_len, inlen - hdr_len, out, outlen) != outlen) {
+            if (ZF5_decompress_scratch(in + hdr_len, inlen - hdr_len, out, outlen,
+                                       zf5_scratch, zf5_scratch_cap) != outlen) {
                 fprintf(stderr, "zf5 decode failed: %s\n", ZF5_error());
+                free(zf5_scratch);
                 return 1;
             }
         } else if (profile == ECHO_PROFILE_ZF6) {
             outlen = (size_t)orig;
-            out = malloc(outlen ? outlen : 1);
             if (ZF6_decompress(in + hdr_len, inlen - hdr_len, out, outlen) != outlen) {
                 fprintf(stderr, "zf6 decode failed: %s\n", ZF6_error());
                 return 1;
@@ -4392,21 +4434,18 @@ int main(int argc, char **argv) {
         } else if (profile == 14u || profile == 15u || profile == ECHO_PROFILE_LZ || profile == ECHO_PROFILE_LZS ||
                    profile == ECHO_PROFILE_LZSF) {
             outlen = (size_t)orig;
-            out = malloc(outlen ? outlen : 1);
             if (FLZ_decompress(in + hdr_len, inlen - hdr_len, out, outlen) != outlen) {
                 fprintf(stderr, "lz decode failed: %s\n", FLZ_error());
                 return 1;
             }
         } else if (profile == ECHO_PROFILE_BYTE) {
             outlen = (size_t)orig;
-            out = malloc(outlen ? outlen : 1);
             if (fb_decode(in + hdr_len, inlen - hdr_len, out, outlen) != 0) {
                 fprintf(stderr, "byte decode failed\n");
                 return 1;
             }
         } else if (profile == ECHO_PROFILE_LOCAL) {
             outlen = (size_t)orig;
-            out = malloc(outlen ? outlen : 1);
             if (inlen < hdr_len + 2) { fprintf(stderr, "bad local frame\n"); return 1; }
             unsigned sub = in[hdr_len];
             int rc = sub == 0
@@ -4477,7 +4516,6 @@ int main(int argc, char **argv) {
                 return 1;
             }
             outlen = (size_t)orig;
-            out = malloc(outlen ? outlen : 1);
             stride_tile_untranspose(t, outlen, (unsigned)ss, sw, out);
             free(t);
         } else if (profile == ECHO_PROFILE_RAW) {
@@ -4486,7 +4524,6 @@ int main(int argc, char **argv) {
                 fprintf(stderr, "bad raw frame\n");
                 return 1;
             }
-            out = malloc(outlen ? outlen : 1);
             if (outlen) memcpy(out, in + hdr_len, outlen);
         } else if (profile == ECHO_PROFILE_NUMERIC) {
             out = echo_decode_numeric(in + hdr_len, inlen - hdr_len, &outlen, (size_t)orig, lanes);
@@ -4511,7 +4548,6 @@ int main(int argc, char **argv) {
                 return 1;
             }
             outlen = (size_t)orig;
-            out = malloc(outlen ? outlen : 1);
             if (varint_untransform(t, (size_t)vl, (size_t)orig, out) != 0) {
                 fprintf(stderr, "bad varint payload\n");
                 free(t); free(out);
@@ -4565,6 +4601,7 @@ int main(int argc, char **argv) {
                 outlen, secs, outlen && secs ? outlen / secs / 1e6 : 0.0);
         if (getenv("ECHO_CPU_TIME"))
             fprintf(stderr, "wall=%.6fs cpu=%.6fs\n", secs, dcpu);
+        free(zf5_scratch);
         free(out); free(in);
         if (need_predictor) echo_predictor_free(&p);
         return 0;

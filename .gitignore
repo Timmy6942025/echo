@@ -12,6 +12,7 @@ __pycache__/
 /bcjtest
 /ppmtest
 /prismtest
+/zf5test
 /socks_cli
 *.enc
 *.out

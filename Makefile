@@ -150,13 +150,17 @@ ppmtest: tests/ppmtest.c $(SRC)/ppm_lite.c $(SRC)/ppm_lite.h $(SRC)/echo.c $(SRC
 prismtest: tests/prismtest.c $(SRC)/prism.c $(SRC)/prism.h
 	$(CC) $(CFLAGS) -o $@ tests/prismtest.c $(SRC)/prism.c $(LDFLAGS)
 
-test: echo codertest prototest sessiontest bcjtest ppmtest prismtest
+zf5test: tests/zf5test.c $(SRC)/zf5.c $(SRC)/zf5.h $(SRC)/zf5_rename.h $(SRC)/zfast.h
+	$(CC) $(CFLAGS) -include zf5_rename.h $(ZF5_CONF) -o $@ tests/zf5test.c $(SRC)/zf5.c $(LDFLAGS) -lm
+
+test: echo codertest prototest sessiontest bcjtest ppmtest prismtest zf5test
 	./codertest
 	./prototest
 	./sessiontest
 	./bcjtest
 	./ppmtest
 	./prismtest
+	./zf5test
 	python3 tests/test.py
 	python3 tests/hdr_fuzz.py
 	python3 tests/numeric_test.py
@@ -183,7 +187,7 @@ stream-bench: echo
 	python3 bench/bench_stream.py
 
 clean:
-	rm -f echo echo_text codertest prototest sessiontest bcjtest ppmtest prismtest socks_cli *.o *.enc *.out
+	rm -f echo echo_text codertest prototest sessiontest bcjtest ppmtest prismtest zf5test socks_cli *.o *.enc *.out
 
 .PHONY: all clean test tables socks-test stress messages numeric stream-bench tear-test
 
