@@ -22,17 +22,24 @@ re-run with Aurora (SPEC 63) and with ZF5 v2 (SPEC 66: profile 38 `zf5`
 / block codec 6 `zf5blk` clears the B=200 tier codec gate in-process)
 and ZF6 (SPEC 70: profile 39 `zf6` / block codec 7 `zf6blk` shipped
 opt-in, 1.27-1.80x zstd -1 decode at -2.75% size) and remains closed
-with evidence (overall gate not met, see below).
+with evidence (overall gate not met, see below).  Integration
+verification at merged master 1f0d0ad2 (SPEC 75) fixed the binary-size
+regression (1,311,244 B, below zstd 1,316,424 B) and two aurora3
+decoder bugs, and recorded the official full-portfolio B5 replay:
+186/294 = 63.3% (B=1/2 41/42, B=5/10 33/42, B=50 27/42, B=200 11/42,
+B=600 0/42; B=50 is 31/42 at idle-box speeds for four noisy small
+files).
 Streaming latency (SPEC 67) shipped `senc2`/`sdec2` streaming and lazy
 session predictor init; the opt-in v5 session header (SPEC 74, `senc3`/
 `chdr5`) cut per-message header overhead from 6.87 to 1.005 B/msg at
 64 B (64 B x 1000 four-class mean 0.200 vs zstd -19 stream 0.191,
 +4.8% was +52%; 256 B 0.157 vs 0.173, -9.0%; 1 KiB -14.2%; old streams
-byte-identical).  Aurora3 (SPEC 73, opt-in profile 41 `aurora3` /
-block codec 8 `aurora3blk`) closes the B=50 ratio gap: 30/42 wins
-(baseline 7/42; Echo 60,354,503 B vs zstd 58,336,774 B) with 28/30
-measured files won by aurora3 at >=53.95 MB/s CPU decode (enwik8_8m
-2,358,898 B at 111.95 MB/s), but encode is slower than `aurora:fast`
+byte-identical).  Aurora3 (SPEC 73/75, opt-in profile 41 `aurora3` /
+block codec 8 `aurora3blk`) closes the B=50 ratio gap: SPEC 75 official
+replay 27/42 wins (baseline 7/42; Echo 58.30 MB vs zstd 58.34 MB; all
+42 files measured, 42/42 ok, 33.49-305.88 MB/s CPU decode, median
+89.49; enwik8_8m 2,358,898 B at 88.80 MB/s; 31/42 at idle-box speeds
+for four noisy small files), but encode is slower than `aurora:fast`
 (25.0-27.2 s vs 12.83 s on 8 MB enwik8; small files much slower), so the
 encode gate is not met and B5 overall remains not met.  B0 is the
 supporting infrastructure (gate met, see below).  B2 Prism is achieved (SPEC 53); B3 Crystal remains parked
@@ -229,17 +236,47 @@ the owner's all-areas directive and is achieved (SPEC 52); B6 was closed
       kennedy 11.94 s vs 1.596 s), though enwik8 encode 25.0-27.2 s is under
       SPEC 65's 77 s wall gate; no auto trial, existing codec 5 streams
       byte-identical.  B=1..10/200/600 not replayed with aurora3.
-      B5 overall remains NOT MET (needs the selector tokens landed and a
-      >=600 MB/s tier).
+      Integration verification 2026-12-23 (merged master 1f0d0ad2,
+      SPEC 75): fixed two aurora3 decoder bugs (previous-length context
+      bucket; 24-bit src_off truncation) with byte-identical encoder
+      output; all 42 files now decode (mozilla, nci, samba, webster, xml
+      previously failed).  Official B5 replay with the full DEFAULT_ECHO
+      portfolio (all 42 files, pinned CPU 0, reps 3 / reps-large 1, load
+      1.5-3.3, 3,056.8 s): 186/294 = 63.3% (pre-fix 185/294 = 62.9% with
+      five Silesia aurora3 entries missing).  Per budget: B=1 41/42
+      (97.6%, 53.05 vs 56.69 MB), B=2 41/42 (97.6%, 53.94 vs 56.69 MB),
+      B=5 33/42 (78.6%, 56.84 vs 56.69 MB), B=10 33/42, B=50 27/42
+      (64.3%, 58.30 vs 58.34 MB), B=200 11/42 (26.2%, 70.13 vs 69.33 MB;
+      Echo serves 39/42, zstd 38/42), B=600 0/42 (Echo serves 18/42,
+      zstd 0/42).  B=50 is 27/42 vs SPEC 73's 30/42: Silesia aurora3 is
+      now measured (sao becomes a win; dickens, mr, ooffice, reymont,
+      xml lose by size; mozilla/nci/samba/webster are covered by aurora
+      and lose), and four small files (geo, paper2, paper4, grammar.lsp)
+      fell below 50 MB/s in the replay under load
+      (33.49/42.15/47.28/41.34) while direct idle-box min-of-7
+      measurements give 72.93/77.25/84.09/55.54 MB/s; their aurora3
+      sizes beat zstd B=50, so at >=50 MB/s B=50 would be 31/42 and
+      overall 190/294 = 64.6%.  B=600 ceiling: raw in-process memcpy on
+      Silesia is 2,127-2,790 MB/s min (2,011-2,751 median; enwik8_8m
+      2,454/2,326), so the hardware memcpy ceiling is 2.0-2.8 GB/s, not
+      600 MB/s; CLI raw decode is 675-721 MB/s on large Silesia files,
+      the fastest compressed profiles are below 600 MB/s (zf6 451 MB/s
+      in-process), and zstd serves 0/42 at B=600, so no B=600 cell can
+      be won under the both-serve-and-smaller rule.  The earlier
+      raw-decode 353-472 MB/s figure was measured under load 4.6; the
+      fresh idle-box memcpy numbers supersede the memory-bandwidth
+      explanation.  B5 overall remains NOT MET (needs the selector
+      tokens landed and a >=600 MB/s tier).
 - [x] B0. Research infrastructure: core-pinned reproducible benchmark
       matrix, thermal logging, Tear PTB1 block-independence and structured
       corruption properties, and an experiment ledger entry for every
       prototype.  Gate: `make tear-test` extended without exceeding its
       normal timeout, and every new codec has an automated roundtrip and
-      corruption case.  ACHIEVED (SPEC 50; re-verified 2026-12-23, SPEC 68):
-      `bench/bench_matrix.py` + `bench/bench_monitor.py` landed; Tear
-      extended to 18 tests (18 pass, 0 fail, 2,570 expect calls, 70.90 s
-      LTO / 58.48 s non-LTO; PTB1 block independence, structured ESP/2
+      corruption case.  ACHIEVED (SPEC 50; re-verified 2026-12-23, SPEC
+      68/75): `bench/bench_matrix.py` + `bench/bench_monitor.py` landed;
+      Tear extended to 18 tests (18 pass, 0 fail, 2,555 expect calls,
+      18.63 s in the SPEC 75 final LTO run; 70.90 s LTO / 58.48 s
+      non-LTO in SPEC 50; PTB1 block independence, structured ESP/2
       corruption, stateful session model, every-codec roundtrip/corruption);
       new codecs/profiles have automated roundtrip + corruption cases
       (neural, prism, fwdelta, elza64, aurora/aurora:fast, zf5/zf5blk in
@@ -331,13 +368,14 @@ the owner's all-areas directive and is achieved (SPEC 52); B6 was closed
       8 MB enwik8 2,380,221 B (+0.48%) at 44.3 s wall median (<=77 s gate)
       / 33.28 s CPU median (2.35x vs default 78.28 s CPU on the same box),
       decode 110.97 MB/s median CPU unchanged; default `aurora` byte-identical.
-      Follow-up Aurora3 (SPEC 73, opt-in profile 41 `aurora3` / codec 8
-      `aurora3blk`): B=50 replay 30/42 wins (baseline 7/42), 28/30
-      measured files won at 53.95-184.54 MB/s CPU decode, enwik8_8m
-      2,358,898 B (-0.28% vs zstd B=50) at 111.95 MB/s; encode slower
-      than `aurora:fast` (25.0-27.2 s vs 12.83 s enwik8; small files much
-      slower), so the encode gate is not met; existing codec 5 streams
-      byte-identical.
+      Follow-up Aurora3 (SPEC 73/75, opt-in profile 41 `aurora3` / codec 8
+      `aurora3blk`): SPEC 75 official B=50 replay 27/42 wins (baseline
+      7/42; 31/42 at idle-box speeds for four noisy small files), all 42
+      files measured (42/42 ok, 33.49-305.88 MB/s CPU decode, median
+      89.49), enwik8_8m 2,358,898 B (-0.28% vs zstd B=50) at 88.80 MB/s;
+      encode slower than `aurora:fast` (25.0-27.2 s vs 12.83 s enwik8;
+      small files much slower), so the encode gate is not met; existing
+      codec 5 streams byte-identical.
 - [x] B4. Helix: v5 block container with independently decodable sub-blocks
       and a shared dictionary/model seed (SPEC 52, 2026-12-22).  Shipped as
       opt-in `helix:KB[:zf4|elza|cm[:DICT_KB[:z]]]` (profile 22, container

@@ -450,6 +450,17 @@ def main():
               profile="aurora3")
     roundtrip("aurora3 multi-block", aurora_big, profile="aurora3")
     roundtrip("aurora3blk multi-block", aurora_big, profile="aurora3blk:4")
+    # Long match (len >= 258, length code >= 32) followed by more tokens:
+    # exercises the previous-length context after a long match.
+    a3long = bytes((i * 37 + 11) & 0xFF for i in range(1024))
+    roundtrip("aurora3 long match", a3long + a3long + b"tail" + a3long[:512] + b"end",
+              profile="aurora3")
+    # Match source offset beyond 24 bits (16 MiB): the decoder must not
+    # truncate the source offset when executing a chunk.
+    import random as _random
+    a3head = _random.Random(1234).randbytes(1 << 20)
+    a3far = a3head + b"\x00" * (16 * 1024 * 1024) + a3head[:4096]
+    roundtrip("aurora3 far backref", a3far, profile="aurora3")
     a3src = os.path.join(TMP, "aurora3_trunc.in")
     a3enc = os.path.join(TMP, "aurora3_trunc.echo")
     with open(a3src, "wb") as f:

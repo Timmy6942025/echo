@@ -10431,3 +10431,212 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    -fno-sanitize-recover=all clean (rc 0), valgrind 3.24.0
    --error-exitcode=99 clean on senc3/sdec3 compact, robust and FEC
    streams, make tear-test 18 pass / 0 fail.
+75. Integration verification at merged master 1f0d0ad2: build, tests,
+   scorecard, corpora, official B5 replay, B=600 ceiling (2026-12-23,
+   INTEGRATED).  Verified merged master 1f0d0ad2 (PR #25 ZF5 decoder
+   patch, #23 ZF6 profile 39 / codec 7, #26 streaming v5 header, #27
+   cmfast profile 40, #28 aurora3 profile 41 / codec 8) end-to-end on the
+   Pi 4B; fixed a binary-size regression introduced by the new codecs and
+   two aurora3 decoder correctness bugs found by the official replay;
+   recorded the authoritative B5 budget replay with the full DEFAULT_ECHO
+   portfolio and the B=600 hardware ceiling evidence.
+
+   Build and tests:
+   - Final LTO `make -j2` RC=0 (log
+     /home/timmy/tmpbuild/echo29/logs/build_lto_a3fix.log, 272.8 s):
+     ./echo and ./echo_text 1,311,244 B each (echo sha256
+     cd4e57382c0cdce9fdad8220217090632140a70224e872348ee44387e3ff58a3;
+     echo_text sha256
+     cbade00284a6b8cb98ee0aabd64d1d066f3b18cdc54fd2d634f0d6dc9d59c686).
+   - LTO `make test` RC=0 (log
+     /home/timmy/tmpbuild/echo29/logs/maketest_lto_a3fix.log, 298.1 s):
+     all C tests (codertest 400,000/0, prototest, sessiontest, bcj_test,
+     ppmtest 0 failures, prismtest, zf5test, cmfasttest) + tests/test.py
+     all tests passed (664 ok lines, including the new aurora3 long-match
+     and >16 MiB backref regressions) + hdr_fuzz 2005/0 + numeric 7/0 +
+     pturbo 0 failures + prism_test all passed.
+   - Non-LTO `make CFLAGS="-O2 -mcpu=native -std=c11 -Isrc" -j2 test`
+     RC=0 before the aurora3 decoder fix (log
+     /home/timmy/tmpbuild/echo29/logs/maketest_nonlto.log, 309.2 s);
+     after the fix, non-LTO `python3 tests/test.py` RC=0 (log
+     /home/timmy/tmpbuild/echo29/logs/testpy_nonlto_a3fix.log, 121.0 s,
+     493 ok lines, new aurora3 tests pass).
+   - `make tear-test` RC=0 (log
+     /home/timmy/tmpbuild/echo29/logs/tear_a3fix.log): 18 pass / 0 fail /
+     2,555 expect() calls, 18.63 s (tests/tear/node_modules copied from
+     the main checkout; the worktree had no node_modules).
+
+   Binary-size regression found and fixed: the merged tree's default LTO
+   binary was 1,442,320 B (sha256 0639c161...), 125,896 B larger than
+   /usr/bin/zstd 1,316,424 B, so the scorecard's binary-size dimension
+   flipped from win to loss (15 wins / 1 loss / 1 tie).  The new codecs
+   (zf5/zf6/cmfast/aurora3) added ~328 KB of code.  Fix (build flags
+   only; no stream or behavior change):
+   - `-fno-asynchronous-unwind-tables -fno-unwind-tables` in CFLAGS:
+     removes .eh_frame/.eh_frame_hdr (C only; 1,442,320 -> 1,376,784 B).
+   - `-ffunction-sections -fdata-sections` + `-Wl,--gc-sections`:
+     1,376,784 -> 1,376,780 B (LTO already does most DCE).
+   - `prism.o` compiled with `-Os` (the prism transform is a small part
+     of its decode time; the NCI_SG backend dominates): 1,376,780 ->
+     1,311,244 B, below zstd by 5,180 B.  Prism sizes are unchanged;
+     measured prism CPU time on tests/data (pinned core 0, baseline
+     -O3 -> -Os): encode +6-22% (tele2 0.229 -> 0.259 s, numeric.bin
+     0.708 -> 0.863 s, json 0.154 -> 0.167 s, logs 0.387 -> 0.412 s,
+     csv 0.714 -> 0.765 s, telemetry 0.114 -> 0.132 s), decode +0-7%
+     (tele2 0.179 -> 0.186 s, numeric.bin 0.410 -> 0.437 s, json
+     0.132 -> 0.132 s, logs 0.320 -> 0.319 s, csv 0.572 -> 0.601 s,
+     telemetry 0.079 -> 0.080 s).  Trade-off recorded; prism is not in
+     the B5 portfolio's winning profiles and the scorecard does not
+     measure prism speed.  A/B on the saved LTO binaries (pinned core 0,
+     min of 5 decode runs, quiet box load ~0.5) shows aurora3 decode
+     speed is unchanged across the flag variants: alice29.txt 97.7-99.5
+     MB/s, obj2 98.5-100.9 MB/s, paper3 89.8-99.6 MB/s, grammar.lsp
+     66.5-77.5 MB/s (the small-file differences are noise, not a build
+     flag regression).
+
+   Aurora3 decoder correctness bugs found and fixed (profile 41, codec
+   8; encoder output byte-identical, existing streams keep decoding):
+   - The official replay failed to decode aurora3 streams for five
+     Silesia files (mozilla, nci, samba, webster, xml).  Root causes:
+     (a) the decoder computed the previous-length context bucket from
+     the length code with `lc_bucket[32]`, an out-of-bounds read for
+     length codes >= 32 and a mismatch with the encoder's `prev_ctx`
+     (which buckets the decoded length at 4/8/16); this desynchronised
+     the rANS run/len streams on xml.  (b) the decoder packed
+     `run | len << 24 | src_off << 40` into a uint64_t, leaving only 24
+     bits for `src_off`; any match source offset >= 16 MiB was truncated
+     (nci, samba, mozilla, webster diverged at 16 MiB).  Fix: compute
+     `len_bucket = (len > 4) + (len > 8) + (len > 16)` from the decoded
+     length in all three decoder loops, and replace the packed uint64_t
+     token array with `A3Tok { uint32_t run, len, src_off; }`.
+   - Verification: all five files now roundtrip exactly with the fixed
+     binary (xml 5,345,280 -> 470,655 B, decode 216.28 MB/s; nci
+     33,553,445 -> 2,576,018 B, 311.61 MB/s; samba 21,606,400 ->
+     4,764,021 B, 167.97 MB/s; mozilla 51,220,480 -> 17,514,545 B,
+     102.11 MB/s; webster 41,458,703 -> 11,153,497 B, 123.58 MB/s;
+     non-LTO binary, pinned core 0, CLI wall).  Encoded sizes are
+     byte-identical to the pre-fix streams.  New regression tests in
+     tests/test.py: `aurora3 long match` (2,567 -> 312 B) and `aurora3
+     far backref` (17,829,888 -> 1,073,538 B); both pass in non-LTO and
+     LTO `make test`.
+
+   Scorecard (final LTO binary, quiet box load ~1.0; log
+   /home/timmy/tmpbuild/echo29/logs/scorecard_a3fix.log): 16 wins /
+   0 losses / 1 tie of 17.  size all corpora 756,926 vs 1,045,843 B;
+   target domain 285,378 vs 551,031 B; numeric 285,435 vs 588,193 B;
+   tiny messages size 254 vs 337 B; tiny latency 5,286 vs 9,142 ms;
+   speed-profile RSS 2,212 vs 3,328 KiB; size-profile RSS 11,684 vs
+   12,092 KiB; binary 1,311,244 vs 1,316,424 B; dependencies 4 vs 7;
+   determinism tie; incompressible 200,004 vs 200,019 B; segmented
+   163,476 vs 317,720 B; bulk encode/decode 5/5; model bytes win;
+   feature surface win; parallel 4-thread enc 745/226 MB/s, dec
+   1,291/366 MB/s.
+
+   Standard corpora (fresh, final LTO binary, all roundtrip OK):
+   Canterbury 404,790 vs 516,281 B (-21.60%, 11/11); Calgary 789,636
+   vs 920,934 B (-14.26%, 18/18); Silesia 46,362,103 vs 52,369,178 B
+   (-11.47%, 11/12; nci 1,614,070 vs 1,579,587 B, +2.18%); enwik8 8 MB
+   2,082,697 vs 2,365,744 B (-11.96%, 1/1); enwik8 100 MB 22,670,476 vs
+   25,272,471 B (-10.30%, 1/1).  All roundtrip OK.  Logs:
+   /home/timmy/tmpbuild/echo29/logs/corpora_{canterbury,calgary,silesia,enwik8_8m,enwik8_100m}_a3fix.log
+   (Canterbury/Calgary/enwik8_8m 102.7 s total; Silesia 1,748.4 s;
+   enwik8 100 MB 713.4 s total, Echo auto 329.13 s wall / 326.13 s CPU).
+   enwik9 ppmv2 was not re-run (recorded 2026-12-15: 186,371,543 B vs
+   zstd -22 213,721,214 B, -12.8%).
+
+   Official B5 budget replay (bench/bench_budget.py --mode decode
+   --speed cpu, pinned CPU 0, reps 3 / reps-large 1, timeout 600 s,
+   cache /home/timmy/tmpbuild/echo29/cache_official.json, full
+   DEFAULT_ECHO portfolio: raw turbo lz lzsf lzs zfast zf4 zfca
+   elzaf:2048 elzai:2048 elzai:1048576 auto ppmv2 aurora zf5 zf6 cmfast
+   aurora3; zstd 1.5.7 baseline reused from the official B5 cache with
+   --no-zstd; load 1.5-3.3 during the run, 3,056.8 s; log
+   /home/timmy/tmpbuild/echo29/logs/replay_official_a3fix.log, JSON
+   /home/timmy/tmpbuild/echo29/replay_official.json): 186/294 = 63.3%
+   (previous replay before the aurora3 fix: 185/294 = 62.9%, with five
+   Silesia aurora3 entries missing).  Per budget (echo MB vs zstd MB,
+   wins, chosen top):
+   - B=1: 53.05 vs 56.69 MB, 41/42 (97.6%), cmfast:30, elzaf:2048:3,
+     aurora3:3, auto:3, elzai:2048:2, aurora:1; loss samba.
+   - B=2: 53.94 vs 56.69 MB, 41/42 (97.6%), cmfast:28, aurora3:7,
+     elzaf:2048:4, elzai:2048:2, aurora:1; loss samba.
+   - B=5: 56.84 vs 56.69 MB, 33/42 (78.6%), aurora3:27, elzaf:2048:6,
+     elzai:2048:6, aurora:3; 9 losses (obj1, progp, dickens, nci,
+     ooffice, reymont, samba, webster, xml).
+   - B=10: same 33/42 (78.6%), 56.84 vs 56.69 MB.
+   - B=50: 58.30 vs 58.34 MB, 27/42 (64.3%), aurora3:32, aurora:6,
+     zfca:2, zf4:1, turbo:1; 15 losses (geo, obj1, paper2, paper4,
+     progp, grammar.lsp, dickens, mozilla, mr, nci, ooffice, reymont,
+     samba, webster, xml).
+   - B=200: 70.13 vs 69.33 MB, 11/42 (26.2%), turbo:12, zf6:11, zf5:10,
+     zfca:3, lz:2, aurora:1; Echo serves 39/42, zstd 38/42.
+   - B=600: 109.42 vs 0.00 MB, 0/42 (0.0%), turbo:12, raw:4, zf6:2;
+     Echo serves 18/42, zstd 0/42 (a win requires both tools to serve
+     the cell and Echo to be smaller, so no B=600 cell can be won).
+   Profile coverage: all 18 profiles ok on all 42 files except the
+   SLOW_ECHO profiles (elzai:2048, elzai:1048576, auto, ppmv2) which are
+   skipped on files >2 MB (29 ok + 13 None); aurora3 is now 42/42 ok
+   (was 37/42 before the decoder fix), size sum 63,315,934 B, decode
+   33.49-305.88 MB/s CPU (median 89.49), encode 0.00-11.41 MB/s (median
+   0.08).  All sizes are byte-identical to the pre-fix cache.
+   B=50 discrepancy vs SPEC 73 (30/42): the new replay measures all 42
+   files including Silesia aurora3 and gets 27/42.  Two causes: (a)
+   Silesia aurora3 now measured: sao becomes a win (aurora3 4,875,996
+   vs zstd B=50 5,000,572 B), while dickens (2,865,733 vs 2,849,941),
+   mr (3,124,184 vs 3,107,144), ooffice (2,639,546 vs 2,595,003),
+   reymont (1,359,737 vs 1,348,458) and xml (470,655 vs 452,941) are
+   losses where aurora3 is chosen but larger than zstd; mozilla, nci,
+   samba and webster are covered by aurora and lose.  (b) Small-file
+   decode-speed noise under load: geo (33.49 vs 53.95 in SPEC 73),
+   paper2 (42.15 vs 76.46), paper4 (47.28 vs 81.51) and grammar.lsp
+   (41.34 vs 59.06) fell below the 50 MB/s floor in the replay; their
+   aurora3 sizes (54,664 / 27,552 / 5,288 / 1,209 B) beat zstd B=50
+   (63,051 / 27,557 / 5,369 / 1,211 B), so at >=50 MB/s they would win.
+   Direct idle-box min-of-7 measurements with the final binary (pinned
+   core 0, load 0.71) give geo 72.93, paper2 77.25, paper4 84.09,
+   grammar.lsp 55.54 MB/s (obj1 42.41 MB/s, a size loss anyway); if
+   those four were >=50 MB/s, B=50 would be 31/42 and overall 190/294 =
+   64.6%.  The official replay numbers above are reported as measured;
+   the discrepancy is measurement noise, not a code regression (the
+   saved-binary A/B in the build section shows the same decode speeds
+   across flag variants).
+
+   B=600 hardware ceiling evidence (quiet box, load 0.99-1.30, temp
+   32.6 C, freq 1.4-1.6 GHz; log
+   /home/timmy/tmpbuild/echo29/logs/memcpy_bench.log): raw in-process
+   memcpy on the Silesia files (pinned core 0, 7 reps, min/median MB/s):
+   mozilla 2,624/2,205, webster 2,790/2,751, nci 2,127/2,011, samba
+   2,132/2,037, enwik8_8m 2,454/2,326; bytecopy 2,158-2,786 min;
+   readsum 3,377-4,448 min; memset 2,608-3,121 min.  The hardware memcpy
+   ceiling is therefore 2.0-2.8 GB/s, not 600 MB/s; B=600 is not a raw
+   memory-bandwidth limit.  The CLI raw profile decodes at 675-721 MB/s
+   CPU on the large Silesia files (file I/O + process overhead), and the
+   fastest compressed profiles are below 600 MB/s (zf6 451 MB/s
+   in-process; CLI replay zf6 max 746 MB/s on small files, 275-320 MB/s
+   on enwik8/xml).  zstd 1.5.7 serves 0/42 at B=600 (its fastest cached
+   decode is 264 MB/s), so no B=600 cell can be won under the replay's
+   both-serve-and-smaller rule; Echo serves 18/42 (turbo:12, raw:4,
+   zf6:2) but wins 0/42.  The earlier raw-decode 353-472 MB/s figure
+   was measured under load 4.6; the fresh idle-box memcpy numbers above
+   supersede the memory-bandwidth explanation.
+
+   Commands:
+     make CFLAGS="-O2 -mcpu=native -std=c11 -Isrc" -j2 test
+     make clean && make -j2
+     make test
+     make tear-test
+     python3 bench/bench_scorecard.py
+     python3 bench/bench_budget.py --corpora-root /home/timmy/echo/corpora \
+       --cache /home/timmy/tmpbuild/echo29/cache_official.json \
+       --workdir /home/timmy/tmpbuild/echo29/work_budget \
+       --mode decode --speed cpu --budgets 1 2 5 10 50 200 600 \
+       --echo-profiles raw turbo lz lzsf lzs zfast zf4 zfca elzaf:2048 \
+         elzai:2048 elzai:1048576 auto ppmv2 aurora zf5 zf6 cmfast aurora3 \
+       --no-zstd --reps 3 --reps-large 1 --timeout 600 --cpu 0 \
+       --json-out /home/timmy/tmpbuild/echo29/replay_official.json
+     python3 /home/timmy/tmpbuild/echo29/measure_corpora.py --echo ./echo \
+       --corpus canterbury --zstd --zstd-ultra --zstd-level 22
+     (same for calgary, silesia, enwik8_8m, enwik8_100m)
+     taskset -c 0 /home/timmy/tmpbuild/echo29/memcpy_bench \
+       /home/timmy/echo/corpora/silesia/mozilla 7
+     (full logs under /home/timmy/tmpbuild/echo29/logs/)
