@@ -1,5 +1,39 @@
 # Status (2026-12-22)
 
+Latest (2026-12-22): new profile 36 (`fwdelta`, SPEC 54) - fixed-width
+lane delta for 32/64-bit timestamp/counter lanes and 12/16-byte records,
+wired into auto as a bounded strict-< trial.  On the A6 hunt workloads
+(1 MiB, zstd -22, roundtrip verified): ts64_gaps 74,726 -> 7,983 B
+(57.0x vs zstd), ts64_1hz 6,705 -> 74 B (6,082x), ts32_ms_jit1 64,732 ->
+58,481 B (13.15x), ts32_ms_jit05 61,075 -> 56,217 B (13.51x), ts32_ms
+3,653 -> 114 B (4,091x), ts32_10hz_ms 632 -> 114 B (4,071x),
+ts32_1khz_us 3,648 -> 112 B (5,006x), ts32_gaps 14,146 -> 13,976 B
+(19.12x), ts32_gaps10 25,040 -> 23,072 B (11.60x), sensor_frame12
+11,191 -> 6,472 B (19.20x), telemetry_frame16 14,192 -> 8,581 B
+(16.56x), telemetry_col ~14,494 -> 8,557 B (10.67x),
+tsrec8_ts_temp_status 18,529 -> 18,443 B (12.68x), f32_linear 3,769 ->
+742 B (146.5x), f64_linear 5,833 -> 670 B (68.0x), and PCM audio
+1,048,580 (raw) -> 517,769 B (1.76x vs zstd; explicit delta 585,304).
+Unchanged rows (strict-< keeps the old winner): ts32_1hz 41, ts32_gaps1
+3,701, ts32_drift 9,331, ts32_100hz_ms 154, i16_ramp 20, i32_ramp100
+636, tsrec8 52, tsrec8_gaps 7,163, tsrec8_sensors 32,825,
+tsrec8_sensors_slow 8,261, tsrec8_sensors_gaps 39,936, tsrec16_6sensors
+36,893, logrec16 18,948.  tests/data auto golden sizes are byte-exact
+(telemetry 13,083, tele2 48,673, logs 93,233, json 25,303, csv 161,662,
+numeric 71,738, text 41,978, source 53,796, english 65,406, binary
+110,364, random 200,004); Canterbury 11-file aggregate unchanged at
+404,790 B; Calgary 16/18 wins, 796,389 vs zstd -19 921,073 B (-13.5%).
+VmHWM fwdelta encode 6,384-7,524 KiB / decode 4,968-5,224 KiB; text.txt
+auto 11,272 KiB encode / 9,944 KiB decode (<= zstd -19 12,036 KiB).
+make test passes (0 failures, including new fwdelta roundtrip + 80-frame
+mutation fuzz); Tear 9/10 pass with the session predictor-reset property
+hitting its 30 s exploration budget under load (no correctness failure).
+Scorecard re-run: 16 wins / 0 losses / 1 tie of 17; size all corpora
+813,502 vs zstd -19 1,045,843 B, target domain 341,954 vs 551,031,
+numeric 285,435 vs 588,193; peak RSS size profile 11,068 vs 11,968 KiB;
+bulk encode/decode 5/5 corpora; parallel 4-thread 80/30 MB/s encode,
+247/54 MB/s decode (shared Pi load ~12).
+
 Latest (2026-12-22): the record_like() gate is tightened from 12.5% to
 34% column agreement (SPEC 49), so wrapped prose skips the NCI trial.
 text.txt auto moves 41,931 -> 41,978 B (+47 B, profile 12 TEXT) while

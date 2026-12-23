@@ -7057,3 +7057,95 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    25,303, csv 161,662, numeric 71,738; all still profile 33 where they
    won).  source.txt auto unchanged at 53,796 (PPMV2) and skips the
    trial.  make test passes.
+
+54. Fixed-width lane delta profile (profile 36, `fwdelta`; 2026-12-22).
+    Follow-up to the A6 hunt (HUNT.md twentieth-twenty-third hunts, PR #1):
+    Echo's delta/varint/numeric transforms are 16-bit only, leaving 64-bit
+    and jittered timestamp columns at 6-12x vs zstd -22.  New profile 36
+    samples the input for the smallest passing record stride s in {2..64}
+    and widths w in {2,4,8} dividing s (L = s/w <= 16 lanes), computes
+    per-lane first- or second-order deltas, stores the first record raw,
+    zigzag-varint codes the deltas lane-major, optionally byte-plane
+    transposes the varint stream when every varint has the same length k
+    and the low-byte plane entropy is >= 1 bit/byte, and codes the result
+    with the MAX or text-tuned CM predictor (whichever is smaller).  The
+    payload is cfg0 (wcode, L-1, order, backend), cfg1 (k), varint
+    transformed length, and the coded stream; profile 36 uses the compact
+    header only and existing profiles are untouched.  Auto runs it as a
+    bounded strict-< trial for non-text inputs >= 4 KiB, gated by the
+    sample detector (>= 90% of deltas have zigzag varint length <= w) and
+    a 64 KiB prefix trial over the candidate widths; the trial is bounded
+    by the current best, so no corpus can regress.  Explicit token:
+    `fwdelta`; empty/incompressible inputs fall back to raw.
+
+    Measured on the hunt workloads (1 MiB files, bench/gen_hunt.py,
+    non-LTO build of aac778e9 + this change, zstd 1.5.7 -22, roundtrip
+    verified for every row; auto sizes in bytes):
+
+    | workload | zstd -22 | old auto | new auto | new factor | profile |
+    |---|---:|---:|---:|---:|---|
+    | ts64_gaps (u64 ns 1 Hz, 5% gaps) | 455,207 | 74,726 | 7,983 | 57.0x | 36 |
+    | ts64_1hz (u64 ns 1 Hz) | 450,041 | 6,705 | 74 | 6,082x | 36 |
+    | ts32_ms_jit1 (ms 1 Hz +/-1 ms) | 769,141 | 64,732 | 58,481 | 13.15x | 36 |
+    | ts32_ms_jit05 (ms 1 Hz +/-0.5 ms) | 759,578 | 61,075 | 56,217 | 13.51x | 36 |
+    | ts32_ms (ms 1 Hz, +1000) | 466,403 | 3,653 | 114 | 4,091x | 36 |
+    | ts32_10hz_ms (ms 10 Hz, +100) | 464,139 | 632 | 114 | 4,071x | 36 |
+    | ts32_1khz_us (us 1 kHz, +1000) | 560,614 | 3,648 | 112 | 5,006x | 36 |
+    | ts32_gaps (1 Hz, 5% gaps) | 267,179 | 14,146 | 13,976 | 19.12x | 36 |
+    | ts32_gaps10 (1 Hz, 10% gaps) | 267,723 | 25,040 | 23,072 | 11.60x | 36 |
+    | sensor_frame12 (12 B ts+3 sensors+status) | 124,254 | 11,191 | 6,472 | 19.20x | 36 |
+    | telemetry_frame16 (16 B ts+4 sensors+status) | 142,098 | 14,192 | 8,581 | 16.56x | 36 |
+    | telemetry_col (columnar telemetry) | 91,315 | ~14,494 | 8,557 | 10.67x | 36 |
+    | tsrec8_ts_temp_status (8 B ts+temp+status) | 233,834 | 18,529 | 18,443 | 12.68x | 36 |
+    | f32_linear (float32 linear ramp) | 108,693 | 3,769 | 742 | 146.5x | 36 |
+    | f64_linear (float64 linear ramp) | 45,545 | 5,833 | 670 | 68.0x | 36 |
+    | pcm16_audio (512K int16 440 Hz + dither) | 912,531 | 1,048,580 | 517,769 | 1.76x | 36 |
+
+    Design-note check: a 12-byte record stream (u32 ts + u32 seq + two
+    slow int16 sensors, 1,048,572 B) encodes with explicit `fwdelta` to
+    5,761 B (w=2 L=6 order1 MAX) = 44.5x vs zstd -22 256,397 B, matching
+    the hunt's per-field-delta estimate.
+
+    PCM audio was the auto gap noted in the hunt: auto fell back to raw
+    (1,048,580 B, 0.87x vs zstd) because numeric_like() requires 90% of
+    16-bit deltas within +/-255 while audio deltas are ~+/-1000.  The new
+    trial is reached from the high-entropy branch (sample H = 7.713
+    bits/B) and picks order-2 w=2 L=1, giving 517,769 B (1.76x vs zstd;
+    explicit `delta` is 585,304 B = 1.56x), so no numeric_like broadening
+    was needed.
+
+    Unchanged rows (strict-< keeps the old winner): ts32_1hz 41 (numeric),
+    ts32_gaps1 3,701, ts32_drift 9,331, ts32_100hz_ms 154, i16_ramp 20,
+    i32_ramp100 636, tsrec8 52, tsrec8_gaps 7,163, tsrec8_sensors 32,825,
+    tsrec8_sensors_slow 8,261, tsrec8_sensors_gaps 39,936, tsrec16_6sensors
+    36,893 (stride), logrec16 18,948 (stride).  Rejections recorded:
+    fixed-width delta bytes were larger than zigzag varints on the same
+    slices (ts32_ms_jit1 8,511 vs 7,967; ts64_gaps 1,226 vs 1,160), so
+    only varint mode ships; byte-plane transpose hurts when the low-byte
+    plane is constant (ts64_gaps 128 KiB slice 4,046 vs 1,085), so it is
+    gated on low-byte plane entropy >= 1 bit/byte; order-2 is tried only
+    when its average varint length is < 0.8x order-1 (it wins on PCM,
+    loses on ts64_gaps/jit1/records); 8-byte records with 16-bit lanes
+    still favour numeric lanes=4, and 16-byte records with stride still
+    favour profile 26.
+
+    Regression evidence: tests/data auto golden sizes are byte-exact
+    (telemetry 13,083, tele2 48,673, logs 93,233, json 25,303, csv
+    161,662, numeric 71,738, text 41,978, source 53,796, english 65,406,
+    binary 110,364, random 200,004); Canterbury 11-file aggregate 404,790
+    B (unchanged); Calgary 16/18 wins, aggregate 796,389 vs zstd -19
+    921,073 (-13.5%; obj1 +264, obj2 +1,509 as before).  VmHWM on the
+    hunt workloads: fwdelta encode 6,384-7,524 KiB, decode 4,968-5,224
+    KiB; text.txt auto 11,272 KiB encode / 9,944 KiB decode (<= zstd -19
+    12,036 KiB).  Wall time on the shared Pi (load ~13-16, taskset -c 2):
+    explicit fwdelta 1 MiB encode 6.9-18.1 s, decode 3.2-8.3 s; auto on
+    the hunt files 4-84 s (existing auto trials dominate).  make test
+    passes (0 failures, including new fwdelta roundtrip and 80-frame
+    mutation fuzz); Tear 9/10 pass with the session predictor-reset
+    property hitting its 30 s exploration budget under load (no
+    correctness failure; rerun still TooSlow under load).  Scorecard
+    re-run: 16 wins / 0 losses / 1 tie of 17; size all corpora 813,502 vs
+    zstd -19 1,045,843 B, target domain 341,954 vs 551,031, numeric
+    285,435 vs 588,193; peak RSS size profile 11,068 vs 11,968 KiB; bulk
+    encode/decode 5/5; parallel 4-thread 80/30 MB/s encode, 247/54 MB/s
+    decode (shared Pi load ~12).
