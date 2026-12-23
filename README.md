@@ -50,7 +50,7 @@ every experiment is in [docs/SPEC.md](docs/SPEC.md).
 | enwik9 (1 GB), `long` | **202,611,221 B** | 213,721,214 B (-22) | 5.2% smaller |
 | enwik9 (1 GB), `ppmv2` | **186,371,543 B** | 213,721,214 B (-22) | 12.8% smaller |
 | Canterbury (11 files) | wins 11/11 | best point per file | 21.6% smaller aggregate |
-| Calgary (18 files) | wins 16/18 | best point per file | 12.8% smaller aggregate |
+| Calgary (18 files) | wins 18/18 | best point per file | 14.3% smaller aggregate |
 | Silesia (12 files) | wins 12/12 | best point per file | 12.0% smaller aggregate |
 | fast tier vs zstd -1 | **3.2-7.1% smaller** | | Canterbury+Calgary / Silesia / enwik8 |
 | parallel decode, 4 threads | **1,005 MB/s** | 344 MB/s | zstd's decoder is single-threaded |
@@ -75,6 +75,9 @@ Other profiles: `fast`, `lite`, `text`, `small`, `numeric`, `turbo`, `local`,
 CM blocks), `helix:KB[:zf4|elza|cm[:DICT_KB[:z]]]` (v5 block container) - see
 [docs/PERFORMANCE.md](docs/PERFORMANCE.md) and `src/cli.c`.
 
+`auto` applies the matching BCJ filter on detected PE/ELF and a.out VAX
+executables, and trials `elzaf` on medium (128-512 KiB) LZ-friendly binaries.
+
 ## Sessions
 
 The session layer is where the "predictor persists" design pays off:
@@ -97,6 +100,9 @@ The session layer is where the "predictor persists" design pays off:
 - **elza** (`src/elza.c`): LZ77 with an LZMA-style binary arithmetic coder and a
   price-metered optimal parse - the speed/ratio middle tier. Ships as block
   codec 3 in the block container.
+- **BCJ filters** (`src/bcj.c`): reversible branch/PC-relative filters for x86,
+  ARM, ARM-Thumb, ARM64 and a.out VAX executables; `auto` applies them on
+  detected executables.
 - **zfast** (`src/zfast.c`): LZ + canonical Huffman / rANS / tANS fast tier.
 - **Session** (`src/session.c`, `src/proto.c`): ESP/2 framing, sequence numbers,
   reorder window, CRC32C + periodic digests, explicit resync, FEC.
@@ -131,8 +137,8 @@ ESP32-S3 port and measured MCU profiles.
 
 ## Compatibility
 
-- The container header is versioned; decoders reject unknown versions and
-  unknown codecs cleanly instead of misdecoding.
+- The container header is versioned; decoders reject unknown versions,
+  unknown codecs and unknown BCJ filter ids cleanly instead of misdecoding.
 - Adding a profile or block codec never changes the bytes of an existing one.
 - Corrupt input is handled by explicit checks (digests, bounds checks) and is
   fuzz-tested; `make test` includes the corruption suite.
@@ -146,7 +152,9 @@ inputs (512 B: 4.8 MB vs 2.5 MB; 16 KiB: 5.9 MB vs 2.8 MB at zstd -19),
 roughly matched at 400 KiB (11.6 MB vs 12.0 MB) and lower on large ones
 (enwik8: 388 MB vs 850 MB at zstd -22). On Silesia,
 `auto` now beats zstd -22 on all 12 files (e.g. nci 1,614,070 vs
-1,664,988; ooffice 2,356,012 vs 2,595,311). `elza`'s block independence costs size at 100 MB+
+1,664,988; ooffice 2,356,012 vs 2,595,311), and on Calgary it beats
+zstd -22 on all 18 files (obj1 8,800 vs 9,832; obj2 66,281 vs 70,217).
+`elza`'s block independence costs size at 100 MB+
 (+11.3% vs zstd on enwik8). Echo targets links and storage where ratio matters
 more than decode CPU - or use the fast tier when it doesn't.
 

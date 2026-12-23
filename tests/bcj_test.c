@@ -79,6 +79,29 @@ int main(void)
     }
     if (bcj_detect((const uint8_t *)"MZ", 2) != BCJ_FILTER_NONE) { puts("FAIL short MZ"); fails++; }
 
+    /* a.out VAX: ZMAGIC header (0x10b), 1024-byte header page, text=256
+     * with 32 PC-relative longword operands whose targets land in range. */
+    uint8_t ao[1024 + 256];
+    memset(ao, 0, sizeof(ao));
+    ao[0] = 0x0b; ao[1] = 0x01;
+    ao[4] = 0x00; ao[5] = 0x01;   /* a_text = 256 */
+    for (int i = 0; i < 32; i++) {
+        size_t off = 1024 + (size_t)i * 8;
+        ao[off] = 0xEF;
+        int32_t d = (int32_t)(1024 - (int64_t)(off + 1));
+        ao[off + 1] = (uint8_t)d;
+        ao[off + 2] = (uint8_t)(d >> 8);
+        ao[off + 3] = (uint8_t)(d >> 16);
+        ao[off + 4] = (uint8_t)(d >> 24);
+    }
+    if (bcj_detect(ao, sizeof(ao)) != BCJ_FILTER_VAX) {
+        puts("FAIL aout vax"); fails++;
+    }
+    memset(ao + 1024, 0, 256);
+    if (bcj_detect(ao, sizeof(ao)) != BCJ_FILTER_NONE) {
+        puts("FAIL aout non-vax"); fails++;
+    }
+
     printf(fails ? "bcj_test: %d FAILURES\n" : "bcj_test: all pass\n", fails);
     return fails != 0;
 }

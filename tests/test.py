@@ -18,6 +18,16 @@ def run(args):
     return r
 
 
+def compact_profile(path):
+    b = open(path, "rb").read()
+    if len(b) < 3 or (b[0] & 0xFC) != 0xB0:
+        return None
+    i = 1
+    while i < len(b) and (b[i] & 0x80):
+        i += 1
+    return b[i + 1] if i + 1 < len(b) else None
+
+
 def roundtrip(name, data, expect_identical=True, profile=None):
     global FAILS
     src = os.path.join(TMP, "in.bin")
@@ -193,6 +203,61 @@ def main():
                        ("varint odd", bytes((i * 91 + 7) & 0xFF for i in range(1001))),
                        ("varint empty", b"")]:
         roundtrip(name, data, profile="varint")
+
+    # 1f. a.out VAX executable: auto detects the format and applies the VAX
+    # PC-relative filter (BCJ filter id 5, base profile BIN).
+    ao = bytearray(1024 + 256)
+    ao[0] = 0x0b; ao[1] = 0x01
+    ao[4] = 0x00; ao[5] = 0x01
+    for i in range(32):
+        off = 1024 + i * 8
+        ao[off] = 0xEF
+        d = (1024 - (off + 1)) & 0xFFFFFFFF
+        ao[off + 1:off + 5] = d.to_bytes(4, "little")
+    src = os.path.join(TMP, "aout.in")
+    enc = os.path.join(TMP, "aout.echo")
+    dec = os.path.join(TMP, "aout.out")
+    with open(src, "wb") as f: f.write(ao)
+    run([ECHO, "enc", src, enc, "auto"])
+    run([ECHO, "dec", enc, dec])
+    if open(dec, "rb").read() != bytes(ao):
+        FAILS += 1
+        print("FAIL aout vax: round-trip mismatch")
+    elif compact_profile(enc) != 27:
+        FAILS += 1
+        print("FAIL aout vax: auto did not use the BCJ profile")
+    else:
+        print(f"ok   aout vax auto      {len(ao):8} -> {os.path.getsize(enc):8}")
+
+    # 1g. Medium binary LZ trial: a 128 KiB non-text, non-numeric stream with
+    # repeated 16-bit words passes the zfast gate and auto picks the elzaf
+    # block container (profile 22).
+    rng2 = random.Random(1234)
+    base = bytearray()
+    for _ in range(2048):
+        w = (rng2.randrange(0x20) << 8) | rng2.randrange(256)
+        base += w.to_bytes(2, "big")
+    data = bytearray()
+    while len(data) < 128 * 1024:
+        blk = bytearray(base)
+        for _ in range(10):
+            p = rng2.randrange(len(blk)); blk[p] = rng2.randrange(256)
+        data += blk
+    data = bytes(data[:128 * 1024])
+    src = os.path.join(TMP, "med.in")
+    enc = os.path.join(TMP, "med.echo")
+    dec = os.path.join(TMP, "med.out")
+    with open(src, "wb") as f: f.write(data)
+    run([ECHO, "enc", src, enc, "auto"])
+    run([ECHO, "dec", enc, dec])
+    if open(dec, "rb").read() != data:
+        FAILS += 1
+        print("FAIL medium binary elzaf: round-trip mismatch")
+    elif compact_profile(enc) != 22:
+        FAILS += 1
+        print("FAIL medium binary elzaf: auto did not pick the block profile")
+    else:
+        print(f"ok   medium binary elzaf {len(data):8} -> {os.path.getsize(enc):8}")
 
     # 1c. Parallel stateless LZ
     for name, data in [("plz text", b"the quick brown fox\n"*500),

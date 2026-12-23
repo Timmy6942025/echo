@@ -15,9 +15,10 @@
 #define BCJ_FILTER_ARM   2
 #define BCJ_FILTER_ARMT  3
 #define BCJ_FILTER_ARM64 4
-#define BCJ_FILTER_MAX   4
+#define BCJ_FILTER_VAX   5
+#define BCJ_FILTER_MAX   5
 
-/* Detect a PE/ELF executable and pick the matching filter.
+/* Detect a PE/ELF or a.out VAX executable and pick the matching filter.
  * BCJ_FILTER_NONE means "not an executable": callers must leave the
  * input byte-identical in that case. */
 int bcj_detect(const uint8_t *in, size_t n);

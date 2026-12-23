@@ -1,4 +1,5 @@
-/* Reversible executable (BCJ) filters: x86 E8/E9, ARM, ARM-Thumb, ARM64.
+/* Reversible executable (BCJ) filters: x86 E8/E9, ARM, ARM-Thumb, ARM64,
+ * VAX PC-relative longword displacements.
  *
  * The x86 filter is adapted from xz's src/liblzma/simple/x86.c and the ARM
  * filters from arm.c / armthumb.c / arm64.c (0BSD, authors Igor Pavlov,
@@ -6,8 +7,9 @@
  * frame payload is filtered with a start offset of zero, which is exactly
  * what the streaming coders do for a single chunk at offset 0.
  *
- * Detection is deliberately strict: only PE and ELF images are filtered,
- * so every other input stays byte-identical. */
+ * Detection is deliberately strict: only PE/ELF images and a.out VAX
+ * executables (magic + PC-relative code density) are filtered, so every
+ * other input stays byte-identical. */
 
 #include "bcj.h"
 
@@ -221,6 +223,31 @@ static size_t arm64_code(uint32_t now_pos, int is_encoder,
 }
 
 /* ------------------------------------------------------------------ */
+/* VAX: PC-relative longword displacement (mode E, register 15 = PC)    */
+/* ------------------------------------------------------------------ */
+
+/* A VAX PC-relative longword operand is the byte 0xEF followed by a
+ * 32-bit little-endian displacement relative to the address after the
+ * operand (i + 5).  Adding that address turns references to the same
+ * string/function into identical absolute values.  The 0xEF byte is
+ * left in place and the four displacement bytes are skipped, so the
+ * decoder scans the same positions and subtracts the same address. */
+static size_t vax_code(uint32_t now_pos, int is_encoder,
+                       uint8_t *buffer, size_t size)
+{
+    size_t i = 0;
+    while (i + 4 < size) {
+        if (buffer[i] != 0xEF) { i++; continue; }
+        uint32_t src = rd32le(buffer + i + 1);
+        uint32_t pc = now_pos + (uint32_t)i + 5;
+        uint32_t dest = is_encoder ? src + pc : src - pc;
+        wr32le(buffer + i + 1, dest);
+        i += 5;
+    }
+    return i;
+}
+
+/* ------------------------------------------------------------------ */
 /* Public API                                                          */
 /* ------------------------------------------------------------------ */
 
@@ -273,6 +300,33 @@ int bcj_detect(const uint8_t *in, size_t n)
         }
     }
 
+    /* a.out VAX: 4.3BSD ZMAGIC/OMAGIC/NMAGIC header.  The header has no
+     * machine field, so require a consistent text+data layout and a
+     * VAX-like density of 0xEF PC-relative operands whose targets land
+     * inside the image (obj1: 737 operands, 63% in range). */
+    if (n >= 32) {
+        uint32_t magic = rd32le(in);
+        if (magic == 0x107 || magic == 0x108 || magic == 0x10b) {
+            uint32_t text = rd32le(in + 4);
+            uint32_t data = rd32le(in + 8);
+            size_t hdr = (magic == 0x10b) ? 1024 : 32;
+            if (text >= 64 && (size_t)text <= n && (size_t)data <= n &&
+                n >= hdr && (size_t)text + (size_t)data <= n - hdr) {
+                const uint8_t *code = in + hdr;
+                size_t cnt = 0, inrange = 0;
+                for (size_t i = 0; i + 4 < text; i++) {
+                    if (code[i] != 0xEF) continue;
+                    cnt++;
+                    int32_t d = (int32_t)rd32le(code + i + 1);
+                    int64_t tgt = (int64_t)(hdr + i + 1) + (int64_t)d;
+                    if (tgt >= 0 && tgt < (int64_t)n) inrange++;
+                }
+                if (cnt >= 32 && inrange * 2 >= cnt)
+                    return BCJ_FILTER_VAX;
+            }
+        }
+    }
+
     return BCJ_FILTER_NONE;
 }
 
@@ -284,6 +338,7 @@ static size_t bcj_code(int filter, uint32_t now_pos, int is_encoder,
     case BCJ_FILTER_ARM:   return arm_code(now_pos, is_encoder, buf, n);
     case BCJ_FILTER_ARMT:  return armthumb_code(now_pos, is_encoder, buf, n);
     case BCJ_FILTER_ARM64: return arm64_code(now_pos, is_encoder, buf, n);
+    case BCJ_FILTER_VAX:   return vax_code(now_pos, is_encoder, buf, n);
     default:              return (size_t)-1;
     }
 }
@@ -309,6 +364,7 @@ const char *bcj_name(int filter)
     case BCJ_FILTER_ARM:   return "arm";
     case BCJ_FILTER_ARMT:  return "armt";
     case BCJ_FILTER_ARM64: return "arm64";
+    case BCJ_FILTER_VAX:   return "vax";
     default:              return "none";
     }
 }
