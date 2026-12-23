@@ -84,6 +84,7 @@ typedef struct {
 
 typedef struct {
     EchoPredictor pred;
+    int pred_ready;             /* predictor initialised on first message */
     /* Per-frame selection estimator: a second CM model that sees every
      * message (trial only) so the persistent `pred` is never mutated by
      * a losing trial.  Allocated lazily by ..._set_perframe(). */
@@ -119,6 +120,7 @@ typedef struct {
 
 typedef struct {
     EchoPredictor pred;
+    int pred_ready;             /* predictor initialised on first CM frame */
     EchoProfile wire;
     uint32_t expect_seq;
     uint32_t frames;

@@ -10,6 +10,12 @@
 /* CM predictor profiles (MAX/FAST/LITE); everything else on the wire is a
  * non-CM codec whose frames must not touch the shared CM model. */
 static int cm_profile(unsigned p) { return p <= ECHO_PROFILE_LITE || p == ECHO_PROFILE_BIN || p == ECHO_PROFILE_LONG || p == ECHO_PROFILE_NCI; }
+static int cm_profile_supported(unsigned p) {
+    return p == ECHO_PROFILE_MAX || p == ECHO_PROFILE_FAST ||
+           p == ECHO_PROFILE_LITE || p == ECHO_PROFILE_BIN ||
+           p == ECHO_PROFILE_LONG || p == ECHO_PROFILE_NCI ||
+           p == ECHO_PROFILE_NCI_SG;
+}
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -207,12 +213,22 @@ void echo_session_enc_init(EchoSessionEncoder *s, EchoProfile wire,
                            unsigned profile, uint32_t sync_interval,
                            uint32_t digest_interval) {
     echo_init_tables();
-    echo_predictor_init(&s->pred);
     if (profile != ECHO_PROFILE_NUMERIC && profile != ECHO_PROFILE_BYTE &&
-        profile != ECHO_PROFILE_LZ &&
-        echo_predictor_set_profile(&s->pred, profile) != 0) {
-        echo_predictor_set_profile(&s->pred, ECHO_PROFILE_MAX);
-        profile = ECHO_PROFILE_MAX;
+        profile != ECHO_PROFILE_LZ) {
+        if (!cm_profile_supported(profile)) profile = ECHO_PROFILE_MAX;
+        if (cm_profile(profile)) {
+            s->pred_ready = 0;
+        } else {
+            echo_predictor_init(&s->pred);
+            if (echo_predictor_set_profile(&s->pred, profile) != 0) {
+                echo_predictor_set_profile(&s->pred, ECHO_PROFILE_MAX);
+                profile = ECHO_PROFILE_MAX;
+            }
+            s->pred_ready = 1;
+        }
+    } else {
+        echo_predictor_init(&s->pred);
+        s->pred_ready = 1;
     }
     s->trial_init = 0;
     s->perframe = 0;
@@ -242,7 +258,10 @@ void echo_session_enc_init(EchoSessionEncoder *s, EchoProfile wire,
 }
 
 void echo_session_enc_free(EchoSessionEncoder *s) {
-    echo_predictor_free(&s->pred);
+    if (s->pred_ready) {
+        echo_predictor_free(&s->pred);
+        s->pred_ready = 0;
+    }
     if (s->trial_init) {
         echo_predictor_free(&s->trial);
         s->trial_init = 0;
@@ -358,11 +377,6 @@ void echo_session_enc_set_fec_q(EchoSessionEncoder *s, int on) {
 
 void echo_session_enc_set_perframe(EchoSessionEncoder *s, int on) {
     if (on && cm_profile(s->profile)) {
-        if (!s->trial_init) {
-            echo_predictor_init(&s->trial);
-            echo_predictor_set_profile(&s->trial, s->profile);
-            s->trial_init = 1;
-        }
         s->perframe = 1;
     } else {
         if (s->trial_init) {
@@ -433,10 +447,22 @@ EchoStatus echo_session_send(EchoSessionEncoder *s, uint16_t stream,
 
     int sync = (s->frames == 0) ||
                (s->sync_interval && s->since_sync >= s->sync_interval);
-    if (sync) {
+    if (cm_profile(s->profile) && !s->perframe && !s->pred_ready) {
+        echo_predictor_init_hint(&s->pred, len);
+        if (echo_predictor_set_profile(&s->pred, s->profile) != 0)
+            echo_predictor_set_profile(&s->pred, ECHO_PROFILE_MAX);
+        s->pred_ready = 1;
+        s->since_sync = 0;
+    } else if (sync && s->pred_ready) {
         echo_predictor_reset(&s->pred);
         if (echo_predictor_set_profile(&s->pred, s->profile) != 0)
             echo_predictor_set_profile(&s->pred, ECHO_PROFILE_MAX);
+        if (s->trial_init) {
+            echo_predictor_reset(&s->trial);
+            echo_predictor_set_profile(&s->trial, s->profile);
+        }
+        s->since_sync = 0;
+    } else if (sync) {
         if (s->trial_init) {
             echo_predictor_reset(&s->trial);
             echo_predictor_set_profile(&s->trial, s->profile);
@@ -449,6 +475,11 @@ EchoStatus echo_session_send(EchoSessionEncoder *s, uint16_t stream,
     unsigned frame_profile = s->profile;
     uint8_t *comp;
     if (s->perframe && cm_profile(s->profile)) {
+        if (!s->trial_init) {
+            echo_predictor_init_hint(&s->trial, len);
+            echo_predictor_set_profile(&s->trial, s->profile);
+            s->trial_init = 1;
+        }
         /* Smallest of CM / ZFAST / RAW; ties prefer the faster decoder
          * (RAW, then ZFAST, then CM).  The CM trial runs on `trial` so the
          * persistent model is only advanced by CM frames we actually
@@ -474,6 +505,12 @@ EchoStatus echo_session_send(EchoSessionEncoder *s, uint16_t stream,
                 size_t cl = 0;
                 uint8_t *cbuf;
                 free(tbuf);
+                if (!s->pred_ready) {
+                    echo_predictor_init_hint(&s->pred, len);
+                    if (echo_predictor_set_profile(&s->pred, s->profile) != 0)
+                        echo_predictor_set_profile(&s->pred, ECHO_PROFILE_MAX);
+                    s->pred_ready = 1;
+                }
                 cbuf = echo_encode(msg, len, &cl, &s->pred);
                 if (!cbuf) { free(zbuf); return ECHO_ERR_RANGE; }
                 if (cl > best) s->pf_regret += cl - best;
@@ -568,7 +605,8 @@ EchoStatus echo_session_send(EchoSessionEncoder *s, uint16_t stream,
         echo_buf_append(out, t, 4);
     }
     if (digest) {
-        uint64_t d = echo_predictor_digest(&s->pred);
+        uint64_t d = s->pred_ready ? echo_predictor_digest(&s->pred)
+                                   : 0xcbf29ce484222325ULL;
         uint8_t t[8];
         for (int i = 0; i < 8; i++) t[i] = (uint8_t)(d >> (56 - 8 * i));
         echo_buf_append(out, t, 8);
@@ -653,7 +691,7 @@ EchoStatus echo_session_send(EchoSessionEncoder *s, uint16_t stream,
 
 void echo_session_dec_init(EchoSessionDecoder *s, EchoProfile wire) {
     echo_init_tables();
-    echo_predictor_init(&s->pred);
+    s->pred_ready = 0;
     s->wire = wire;
     s->expect_seq = 0;
     s->frames = 0;
@@ -677,7 +715,10 @@ void echo_session_dec_free(EchoSessionDecoder *s) {
     for (int i = 0; i < ECHO_FEC_MAX_GROUP; i++) free(s->fec_wire[i]);
     free(s->fec_pend_p);
     free(s->fec_pend_q);
-    echo_predictor_free(&s->pred);
+    if (s->pred_ready) {
+        echo_predictor_free(&s->pred);
+        s->pred_ready = 0;
+    }
 }
 
 static void clear_pending(EchoSessionDecoder *s) {
@@ -688,9 +729,11 @@ static void clear_pending(EchoSessionDecoder *s) {
 }
 
 static void reset_model(EchoSessionDecoder *s, unsigned profile) {
-    echo_predictor_reset(&s->pred);
-    if (cm_profile(profile))
-        echo_predictor_set_profile(&s->pred, profile);
+    if (s->pred_ready) {
+        echo_predictor_reset(&s->pred);
+        if (cm_profile(profile))
+            echo_predictor_set_profile(&s->pred, profile);
+    }
     s->profile = profile;
     s->lost = 0;
 }
@@ -708,10 +751,17 @@ static EchoStatus decode_one(EchoSessionDecoder *s, const uint8_t *buf,
      * model is fresh (nothing coded since the last reset), exactly like
      * echo_encode's own pos==0 gate; otherwise the state was built under
      * another mask and cannot be reinterpreted. */
-    if (cm_profile(h->profile) && h->profile != s->profile) {
-        if (s->pred.pos != 0) { s->lost = 1; return ECHO_ERR_PROFILE; }
-        echo_predictor_set_profile(&s->pred, h->profile);
-        s->profile = h->profile;
+    if (cm_profile(h->profile)) {
+        if (!s->pred_ready) {
+            echo_predictor_init_hint(&s->pred, (size_t)h->plain_len);
+            echo_predictor_set_profile(&s->pred, h->profile);
+            s->pred_ready = 1;
+            s->profile = h->profile;
+        } else if (h->profile != s->profile) {
+            if (s->pred.pos != 0) { s->lost = 1; return ECHO_ERR_PROFILE; }
+            echo_predictor_set_profile(&s->pred, h->profile);
+            s->profile = h->profile;
+        }
     }
     size_t pos = h->payload_off;
     size_t olen = 0;
@@ -760,7 +810,9 @@ static EchoStatus decode_one(EchoSessionDecoder *s, const uint8_t *buf,
         size_t tp = pos + (size_t)h->clen + ((h->flags & ECHO_SFLAG_CRC) ? 4 : 0);
         uint64_t want = 0;
         for (int i = 0; i < 8; i++) want = (want << 8) | buf[tp + (size_t)i];
-        if (echo_predictor_digest(&s->pred) != want) {
+        uint64_t got = s->pred_ready ? echo_predictor_digest(&s->pred)
+                                     : 0xcbf29ce484222325ULL;
+        if (got != want) {
             free(plain); s->lost = 1; return ECHO_ERR_DESYNC;
         }
     }

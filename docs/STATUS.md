@@ -1,5 +1,34 @@
 # Status (2026-12-23)
 
+Latest (2026-12-23, streaming latency, SPEC 67): the session layer now
+streams and starts lazily.  `senc2`/`sdec2` emit and decode each frame as
+it arrives instead of buffering the whole stream: time to first output
+byte on 1000-message streams drops from 0.27-15.8 s to 3.8-35 ms (JSON
+64 B fast 507/417 ms -> 15/10 ms encode/decode, JSON 1 KiB fast 6.4/8.6 s
+-> 23/15 ms, text 1 KiB smart 15.8/7.0 s -> 16/14 ms), with byte-identical
+streams.  Session predictor setup is deferred to the first message with
+its size hint and initialises directly in sparse mode for messages <=
+32 KiB (echo_predictor_init_hint; the perframe trial predictor is
+deferred the same way): session init 1-53 ms -> 0.1-0.5 ms, first-byte
+latency on 64 B x 100 streams 30-137 ms -> 2-13 ms, peak VmHWM
+9.6-11.2 MB -> 2.3-5.2 MB, per-message CPU unchanged.  make test, Tear
+(18 pass, 0 fail, 2,580 expect calls), socks-test (20/20), UBSAN
+sessiontest and valgrind clean.  New bench bench/bench_stream.py
+(`make stream-bench`) compares the session layer against zstd streaming
+(flush per message and continuous, levels 1-19) on logs/telemetry/JSON/
+text across 64 B-16 KiB messages and 1-1000 message counts (harness,
+mean over the 4 classes, loadavg 5-11): at 64 B x 1000 echo-fast is
+0.291 vs zstd -19 flush 0.434 (-33%) and zstd -19 stream 0.191 (+52%;
+the 6.87 B/msg chdr4 header is 10.7% of raw, payload-only 0.184 vs
+0.191); at 256 B x 1000 echo-fast is 0.184 vs zstd -19 flush 0.273
+(-33%) and zstd -19 stream 0.173 (+6%; payload-only 0.154); at 1 KiB x
+1000 echo-fast is 0.149 vs zstd -19 flush 0.198 (-25%) and zstd -19
+stream 0.167 (-11%), first-byte 20.6 ms vs 753 ms (stream) / 86.8 ms
+(flush), VmHWM 10.7 MB vs 21.1 MB; at 4 KiB/16 KiB x 1000 JSON fast is
+0.070 vs zstd -19 0.113/0.110 (-38%/-37%), first-byte 132/298 ms vs
+1,023/1,051 ms (stream).  Rejected: chdr5 header packing, smart
+double-CM avoidance, zfast trial workspace reuse.
+
 Latest (2026-12-23, ZF5 v2, SPEC 66): B=200 tier codec gate MET.
 New profile 38 (`zf5`) and block codec 6 (`zf5blk[:KB]`): ZF5 with a
 32 KiB match window, joint (LL,ML) sequence table, noinline 4-stream

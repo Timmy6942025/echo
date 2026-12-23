@@ -168,10 +168,13 @@ messages: echo
 numeric: echo
 	python3 bench/bench_numeric.py
 
+stream-bench: echo
+	python3 bench/bench_stream.py
+
 clean:
 	rm -f echo echo_text codertest prototest sessiontest bcjtest ppmtest prismtest socks_cli *.o *.enc *.out
 
-.PHONY: all clean test tables socks-test stress messages numeric tear-test
+.PHONY: all clean test tables socks-test stress messages numeric stream-bench tear-test
 
 echosmall.o: $(SRC)/echo.c $(SRC)/echo.h $(SRC)/tables.h $(SRC)/sm_rename.h
 	$(CC) $(CFLAGS) -include sm_rename.h -DSMALL_BUILD -DECHO_MIXCTX=512 -DECHO_MIX_LAYOUT=12 -DECHO_MIX_SHIFT=9 -DECHO_COUNT_LIMIT=255 -DECHO_MATCH_MARGIN=3 -DECHO_MATCH_VMAX=16 -DECHO_APM_BLEND1=3 -DECHO_ET_IDX_TOP=1 -DECHO_HIBITS=17 -DECHO_HIBITS_HI=7 -DECHO_APM1_CTX=15 -DECHO_APM1_ROWS=4096 -DECHO_APM2_CTX=28 -DECHO_APM2_ROWS=1024 -DECHO_APM2_RATE=9 -DECHO_ECOUNT_LIMIT=15 -DECHO_DROP=8192 -DECHO_MIX_PRIOR=196608 -DECHO_MIX_BIAS=8192 -DECHO_MATCH_CANDS=1 -DECHO_RUN_BITS=5 -DECHO_SMALL_FLAT=1 -c -o $@ $(SRC)/echo.c
