@@ -24,7 +24,11 @@ and ZF6 (SPEC 70: profile 39 `zf6` / block codec 7 `zf6blk` shipped
 opt-in, 1.27-1.80x zstd -1 decode at -2.75% size) and remains closed
 with evidence (overall gate not met, see below).
 Streaming latency (SPEC 67) shipped `senc2`/`sdec2` streaming and lazy
-session predictor init.  B0 is the supporting infrastructure (gate met,
+session predictor init; the opt-in v5 session header (SPEC 74, `senc3`/
+`chdr5`) cut per-message header overhead from 6.87 to 1.005 B/msg at
+64 B (64 B x 1000 four-class mean 0.200 vs zstd -19 stream 0.191,
++4.8% was +52%; 256 B 0.157 vs 0.173, -9.0%; 1 KiB -14.2%; old streams
+byte-identical).  B0 is the supporting infrastructure (gate met,
 see below).  B2 Prism is achieved (SPEC 53); B3 Crystal remains parked
 and closed negative (SPEC 56/59).  B4 Helix was attacked in Wave 1 under
 the owner's all-areas directive and is achieved (SPEC 52); B6 was closed
@@ -195,6 +199,15 @@ the owner's all-areas directive and is achieved (SPEC 52); B6 was closed
       was 87/294), in-process replay 98/294 = 33.3% (B=200 11/42 wins
       incl. sao and x-ray; B=600 0/42 wins, Echo serves 4/42 vs zstd
       0/42; was 96/294).
+      Fast CM 2026-12-23 (lab /home/timmy/tmpbuild/echo26, SPEC 72):
+      SHIPPED opt-in profile 40 (`cmfast`), 1.22-4.04 MB/s CPU decode
+      (median 2.19) on the 20 counted losing files; beats zstd B=1..10
+      selection on 20/22 baseline losing files by size and 20/22 at
+      >=1 MB/s (all except mozilla/samba; x-ray 1.22 MB/s); official
+      CLI decode-CPU replay 124/294 = 42.2% (B=1 40/42, B=2 32/42,
+      B=5/10 20/42, B=50 7/42, B=200 5/42, B=600 0/42; baseline
+      92/294 = 31.3%; quieter run B=2 35/42, 126/294 = 42.9%).
+      B=5/10 still need >=5 MB/s; no auto trial.
       B5 overall remains NOT MET (needs the selector tokens landed and a
       >=600 MB/s tier).
 - [x] B0. Research infrastructure: core-pinned reproducible benchmark
@@ -264,6 +277,23 @@ the owner's all-areas directive and is achieved (SPEC 52); B6 was closed
       or a word-level adaptive coder proven under 2.15 MB at >= 5 MB/s.
 ## Achieved
 
+- [x] Streaming header overhead: opt-in v5 session header (`senc3`/`sdec3`,
+  `senc2 ... chdr5`/`v5`, `echo_session_enc_set_v5`, bench `--chdr 3`,
+  SPEC 74).  Gate: 64 B stream within +10% of zstd -19 stream (or
+  smaller), 256 B <= zstd -19 stream, no regression at 1 KiB-1 MiB,
+  first-byte/init/VmHWM not worse than SPEC 67, exact roundtrip, old
+  streams byte-identical.  ACHIEVED 2026-12-23 (harness, four-class mean,
+  1000 messages, non-LTO build, load 7.5-10.5): 64 B x 1000 0.200 vs
+  zstd -19 stream 0.191 (+4.8%, was +52%), 256 B x 1000 0.157 vs 0.173
+  (-9.0%, was +6%), 1 KiB x 1000 0.143 vs 0.167 (-14.2%, was -11%);
+  64 KiB x 20 and 1 MiB x 2 (logs/json) save 113 B / 5 B vs chdr4
+  (no regression).  Header 1.005/1.010/2.008 B/msg at 64 B/256 B/1 KiB
+  (was 6.872/7.874/8.37); first-byte 4.7-14.4 ms (64 B x 1000),
+  1.67-7.98 ms at 64/256 B x 100, init 0.027-0.079 ms, VmHWM
+  2,276-4,352 KiB (not worse).  Old v2/v3/v4 streams byte-identical
+  (72 comparisons) and decode; old sdec2 rejects v5 with ECHO_ERR_MAGIC.
+  Remaining per-class gap: telemetry payload alone is 0.078 vs zstd -19
+  stream 0.066 at 64 B (model gap, not header).
 - [x] B1. Aurora: a Brotli-class LZ77 + context-modeled static
       Huffman/rANS codec.  Gate: <= 2,400,000 B on the 8 MB enwik8 slice at
       >= 100 MB/s single-thread decode, and <= zstd -19 on `text.txt` at

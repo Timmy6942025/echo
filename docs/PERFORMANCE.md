@@ -393,6 +393,91 @@ reymont, webster; B=600 0/42); in-process replay 98/294 = 33.3% (B=200
 11/42 wins incl. sao and x-ray; B=600 0/42 wins, Echo serves 4/42 vs
 zstd 0/42).
 
+## Fast CM at >=1 MB/s decode (profile 40 `cmfast`, SPEC 72)
+
+`cmfast` is an opt-in fast PPM coder (profile 40, separate object
+`src/cmfast.c`; no auto trial, existing profiles/streams byte-identical).
+It combines a range coder, 2-way inline-pair hashed PPM contexts with
+update exclusion, dense order-0/1 counts, a streak match model, record/
+column contexts and BCJ filtering with a CRC32 payload.  On the 42-file
+portfolio (226,389,465 B raw) it beats zstd's B=1..10 selection on 20/22
+baseline losing files by size and 20/22 at >=1 MB/s decode CPU (all
+except mozilla and samba; x-ray 4,117,310 vs 5,129,823 B decodes 1.22
+MB/s).  The 20 counted files decode at 1.22-4.04 MB/s CPU (median 2.19;
+CLI decode-CPU method, final LTO binary, full-run load ~4; 42/42
+roundtrip).
+
+| file (22 baseline losses) | cmfast B | zstd B (level) | delta | dec CPU MB/s | counted |
+|---|---:|---:|---:|---:|---|
+| calgary/obj1 | 8,758 | 9,828 (22) | -10.89% | 2.18 | yes |
+| calgary/paper3 | 15,421 | 17,183 (19) | -10.25% | 1.97 | yes |
+| calgary/paper4 | 4,905 | 5,369 (22) | -8.64% | 1.92 | yes |
+| calgary/paper5 | 4,557 | 4,865 (19) | -6.33% | 1.85 | yes |
+| calgary/progl | 14,635 | 15,150 (22) | -3.40% | 2.55 | yes |
+| calgary/progp | 10,313 | 10,448 (22) | -1.29% | 2.65 | yes |
+| canterbury/cp.html | 7,329 | 7,713 (19) | -4.98% | 2.06 | yes |
+| canterbury/fields.c | 2,818 | 3,015 (19) | -6.53% | 2.20 | yes |
+| canterbury/grammar.lsp | 1,143 | 1,211 (22) | -5.62% | 1.64 | yes |
+| canterbury/plrabn12.txt | 138,046 | 167,438 (19) | -17.55% | 1.98 | yes |
+| canterbury/xargs.1 | 1,592 | 1,724 (22) | -7.66% | 1.76 | yes |
+| enwik8/enwik8_8m | 2,303,010 | 2,365,434 (22) | -2.64% | 2.30 | yes |
+| silesia/dickens | 2,548,228 | 2,849,941 (19) | -10.59% | 2.75 | yes |
+| silesia/mozilla | 17,918,412 | 15,065,760 (19) | +18.93% | 0.92 | no |
+| silesia/mr | 2,390,037 | 3,107,144 (19) | -23.08% | 2.38 | yes |
+| silesia/nci | 1,572,049 | 1,664,984 (19) | -5.58% | 4.04 | yes |
+| silesia/ooffice | 2,468,696 | 2,595,003 (19) | -4.87% | 1.95 | yes |
+| silesia/reymont | 1,265,296 | 1,348,458 (19) | -6.17% | 3.45 | yes |
+| silesia/samba | 5,031,626 | 3,897,788 (19) | +29.09% | 3.15 | no |
+| silesia/webster | 8,110,921 | 8,679,359 (19) | -6.55% | 2.62 | yes |
+| silesia/x-ray | 4,117,310 | 5,129,823 (19) | -19.74% | 1.22 | yes |
+| silesia/xml | 434,176 | 452,941 (19) | -4.14% | 2.86 | yes |
+
+zstd --ultra -22 (1.5.7, -T1) measured on the 7 Silesia target files:
+cmfast beats all 7: dickens 2,548,228 vs 2,849,068 (-10.56%), mr
+2,390,037 vs 3,102,402 (-22.96%), nci 1,572,049 vs 1,579,587 (-0.48%,
+7,538 B), ooffice 2,468,696 vs 2,595,256 (-4.88%), reymont 1,265,296
+vs 1,348,522 (-6.17%), webster 8,110,921 vs 8,431,645 (-3.80%), xml
+434,176 vs 451,664 (-3.87%).  Corpus aggregates (cmfast vs zstd B=1
+selection): Canterbury 584,840 vs 516,237 (+13.29%, 8/11 wins; pic/ptt5
+66,370 vs 43,537, sum 12,864 vs 11,101 and kennedy 169,171 vs 64,814
+lose, existing auto/elza still win them), Calgary 855,345 vs 920,862
+(-7.11%, 16/18), Silesia 53,330,360
+vs 52,891,946 (+0.83%, 10/12), enwik8_8m 2,303,010 vs 2,365,434
+(-2.64%, 1/1); total 57,073,555 vs 56,694,479 (+0.67%; opt-in ratio
+profile for the losing files, not an aggregate replacement).
+
+B5 replay (bench/bench_budget.py --offline --no-echo --no-zstd
+--speed cpu, cache copy of cache_zf5_official_f2.json with cmfast
+entries added; explicit profile list matching SPEC 70 plus cmfast):
+
+| B (MB/s) | echo MB | zstd MB | wins | chosen (top) |
+|---:|---:|---:|---:|---|
+| 1 | 54.09 | 56.69 | 40/42 | cmfast:34, aurora:4, elza:3 |
+| 2 | 55.96 | 56.69 | 32/42 | cmfast:18, elza:14, aurora:8 |
+| 5 | 58.55 | 56.69 | 20/42 | elza:25, aurora:15, elzaf:2048:2 |
+| 10 | 58.55 | 56.69 | 20/42 | elza:25, aurora:15, elzaf:2048:2 |
+| 50 | 60.42 | 58.34 | 7/42 | aurora:25, zfca:8, zf5:5 |
+| 200 | 42.19 | 69.33 | 5/42 | zf5:17, raw:5, turbo:1 |
+| 600 | 0.00 | 0.00 | 0/42 | - |
+
+Overall 124/294 = 42.2% vs baseline 92/294 = 31.3% (+31 points: +20 at
+B=1, +12 at B=2, unchanged B=5..600).  In a quieter run (load ~1.3)
+the same tree gave B=1 39/42, B=2 35/42, overall 126/294 = 42.9%;
+B=2 eligibility is sensitive to shared-box memory contention.  B=5/10
+remain 20/42 because cmfast decodes 1.22-4.04 MB/s (<5); reaching those
+tiers needs a different codec.  Ir (1 MiB enwik8 slice, O3 non-LTO
+harness, cache-sim=no, branch-sim=yes): decode 685,691,217 Ir (654
+Ir/byte; 85.37M branches, 9.08M mispredicts), encode 1,594,981,556 Ir
+(1521 Ir/byte; 158.20M branches, 14.43M mispredicts).  VmHWM
+(LD_PRELOAD bench/bench_hwm.c, final LTO binary): enwik8_8m
+19,784/13,928 KiB enc/dec, nci 102,760/102,744, ooffice 23,788/11,624,
+plrabn12 3,432/3,428.  Rejected with numbers in SPEC 72: PPM-only loses
+xml/samba/nci/mozilla/ooffice; match split hurts short matches; cli
+record_like false positives; hb16/pool8 enwik8 2,281,742 B at 1.05
+MB/s too tight; hb14/pool8 2,343,056 B leaves only 22 KB vs zstd;
+order4 on <256 KiB hurts progl/progp; order5 margins 206/84 B;
+mozilla/samba size losses.
+
 ## Streaming latency: session layer vs zstd streaming (SPEC 67)
 
 `bench/bench_stream.py` (`make stream-bench`) compares the ESP/2 session
@@ -578,6 +663,87 @@ the harness:
 | json 1 KiB x 100 | 9,040 | 13,052 | 9,699 |
 | logs 64 B x 1000 | 18,693 | 36,221 | 25,014 |
 | logs 1 KiB x 100 | 18,172 | 23,178 | 19,210 |
+
+## Streaming v5 session header (SPEC 74)
+
+Opt-in `senc3`/`sdec3` (or `senc2 ... chdr5`/`v5`; `echo_session_enc_set_v5`,
+`bench_stream.py --chdr 3`) replaces the chdr4 per-message header with a
+session preamble plus 1-byte short frames for fixed-size messages
+(`clen` <= 127) and extended frames for flags/explicit fields.  Old
+v2/v3/v4 parsing and output are untouched (72 harness comparisons
+byte-identical); old decoders reject v5 with `ECHO_ERR_MAGIC`.
+
+Header bytes per message (harness):
+
+| msgsize | chdr4 | v5 |
+|---|---|---|
+| 64 B (x1000) | 6.872 | 1.005 |
+| 256 B (x1000) | 7.874 | 1.010 |
+| 1 KiB (x1000) | 8.37 | 2.008 |
+| 64 KiB (x20, logs/json) | 9.0 | 3.35 |
+| 1 MiB (x2, logs/json) | 10.0 | 7.5 |
+
+Ratio, mean over logs/telemetry/json/text for 64 B-1 KiB and logs/json
+for 64 KiB/1 MiB (harness, non-LTO -O3 -mcpu=native, load 7.5-10.5):
+
+| msgsize x count | echo-fast chdr4 | echo-fast v5 | zstd -19 stream | zstd -19 flush | v5 vs stream |
+|---|---|---|---|---|---|
+| 64 B x 1000 | 0.291 | 0.200 | 0.191 | 0.434 | +4.8% |
+| 256 B x 1000 | 0.184 | 0.157 | 0.173 | 0.273 | -9.0% |
+| 1 KiB x 1000 | 0.149 | 0.143 | 0.167 | 0.198 | -14.2% |
+| 64 KiB x 20 (logs) | 0.1490 | 0.1489 | 0.1858 | 0.1859 | -19.9% |
+| 64 KiB x 20 (json) | 0.0684 | 0.0683 | 0.1116 | 0.1120 | -38.8% |
+| 1 MiB x 2 (logs) | 0.1477 | 0.1477 | 0.1843 | 0.1843 | -19.9% |
+| 1 MiB x 2 (json) | 0.0674 | 0.0674 | 0.1113 | 0.1113 | -39.4% |
+
+Per-class, 64 B x 1000 and 256 B x 1000 (wire bytes / ratio):
+
+| class | 64 B chdr4 | 64 B v5 | 64 B zstd-19 stream | 256 B chdr4 | 256 B v5 | 256 B zstd-19 stream |
+|---|---|---|---|---|---|---|
+| logs | 18,693 / 0.292 | 12,826 / 0.200 | 12,343 / 0.193 | 49,052 / 0.192 | 42,187 / 0.165 | 48,080 / 0.188 |
+| telemetry | 11,871 / 0.185 | 6,004 / 0.094 | 4,223 / 0.066 | 24,380 / 0.095 | 17,514 / 0.068 | 16,269 / 0.064 |
+| json | 12,938 / 0.202 | 7,071 / 0.110 | 7,407 / 0.116 | 27,422 / 0.107 | 20,556 / 0.080 | 28,910 / 0.113 |
+| text | 31,059 / 0.485 | 25,192 / 0.394 | 24,801 / 0.388 | 87,856 / 0.343 | 80,998 / 0.316 | 83,968 / 0.328 |
+
+Per-class, 1 KiB x 1000:
+
+| class | chdr4 | v5 | zstd-19 stream |
+|---|---|---|---|
+| logs | 162,786 / 0.159 | 156,920 / 0.153 | 190,593 / 0.186 |
+| telemetry | 68,941 / 0.067 | 62,076 / 0.061 | 64,698 / 0.063 |
+| json | 78,910 / 0.077 | 72,046 / 0.070 | 114,503 / 0.112 |
+| text | 301,473 / 0.294 | 295,607 / 0.289 | 313,779 / 0.306 |
+
+Latency/init/VmHWM (harness, fast, 100 messages, reps 3, core 3;
+chdr4 -> v5): init 0.027-0.079 ms (same; schedule outliers at 3.9/5.6 ms),
+first-byte 2.90-8.33 -> 1.67-7.98 ms, per-message enc/dec medians within
+noise (64 B 0.202-0.352/0.196-0.371 -> 0.197-0.318/0.202-0.353 ms),
+VmHWM 2,276-4,332 -> 2,276-4,352 KiB (+20 KiB allocator rounding at
+256 B; text 64 B lower by 212 KiB).  64 B x 1000 first-byte 4.7-14.4 ms;
+VmHWM 2,616-5,956 KiB (chdr4 2,612-5,976).
+
+CLI (logs/json, 64/1024 B x 100, 2 reps, core 3): wire v5 1,668 / 1,037 /
+17,678 / 8,448 B vs chdr4 2,163 / 1,532 / 18,172 / 9,040 B; VmHWM
+2,280-5,224 KiB vs 2,280-5,220 KiB.
+
+Per-class telemetry: the CM payload alone is 0.078 vs zstd -19 stream
+0.066 at 64 B (5.0 vs 4.2 B/msg); at 256 B payload 0.0645 vs 0.0636
+(+1.4%) and the 1 B/msg header takes total to +7.6%.  Header is no
+longer the cause; closing it needs a model/profile change.
+
+Commands:
+  python3 bench/bench_stream.py --no-cli --classes logs telemetry json \
+    text --sizes 64 256 --counts 1000 --echo-codecs echo-fast \
+    --zstd-levels 19 --zstd-modes flush stream --chdr 3
+  python3 bench/bench_stream.py --no-cli --classes logs telemetry json \
+    text --sizes 1024 --counts 1000 --echo-codecs echo-fast \
+    --zstd-levels 19 --zstd-modes flush stream --chdr 3
+  python3 bench/bench_stream.py --no-cli --classes logs json \
+    --sizes 65536 --counts 20 --reps 1 --echo-codecs echo-fast \
+    --zstd-levels 19 --zstd-modes flush stream --chdr 3
+  python3 bench/bench_stream.py --no-cli --classes logs json \
+    --sizes 1048576 --counts 2 --reps 1 --echo-codecs echo-fast \
+    --zstd-levels 19 --zstd-modes flush stream --chdr 3
 
 ## Embedded / ESP32-S3 profiles (host-measured, SPEC 71)
 

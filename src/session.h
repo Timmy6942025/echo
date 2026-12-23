@@ -55,6 +55,26 @@
 #define ECHO_SESSION_V4_MARK 0xC0   /* high nibble; low nibble = flags */
 #define ECHO_SESSION_V4_EXT  0xD0   /* high nibble; profile byte follows */
 
+/* Version 5 (opt-in `chdr5`/`v5`): a session preamble frame (0xE5) carries
+ * the profile, lanes and session defaults; data frames are then either
+ *   0x00..0x7F  short: clen in the low 7 bits, implicit seq/stream/plain_len
+ *   0x80..0xBF  extended: bits 0-2 flags (SYNC/CRC/DIGEST), bit 3 explicit
+ *               seq, bit 4 explicit stream, bit 5 explicit plain_len,
+ *               then varints [seq] [stream] [plain_len] clen, payload,
+ *               [crc32c(32)] [digest(64)]
+ *   0xE6        profile/lanes override byte, then a short or extended frame
+ * The preamble is: 0xE5 | profile(5)|(lanes-1)<<5 | flags
+ * (bit0 fixed-size, bit1 implicit round-robin streams, bit2 CRC)
+ * [varint fixed_len] [varint nstreams].
+ * Old decoders reject 0xE5/0xE6/0x80..0xBF with ECHO_ERR_MAGIC; v2/v3/v4
+ * parsing and output are unchanged. */
+#define ECHO_SESSION_V5_MAGIC 0xE5
+#define ECHO_SESSION_V5_EXT   0x80
+#define ECHO_SESSION_V5_OVR   0xE6
+#define ECHO_SESSION_V5_F_FIXED   0x01
+#define ECHO_SESSION_V5_F_STREAMS 0x02
+#define ECHO_SESSION_V5_F_CRC     0x04
+
 #define ECHO_SFLAG_SYNC      0x01
 #define ECHO_SFLAG_CRC       0x02
 #define ECHO_SFLAG_FIN       0x04
@@ -103,6 +123,11 @@ typedef struct {
     uint32_t digest_interval;   /* frames between digests; 0 = never      */
     uint32_t fec_group;         /* parity every fec_group frames; 0 = off */
     uint32_t chdr;              /* 1 = version-3 compact frame headers */
+    uint32_t v5;                /* 1 = version-5 session framing        */
+    uint32_t v5_nstreams;       /* implicit round-robin stream count    */
+    uint32_t v5_preamble_sent;  /* preamble emitted on first send       */
+    uint32_t v5_fixed_len;      /* declared fixed message size          */
+    uint32_t v5_lanes;          /* declared default lane count          */
     uint32_t fec_compact;       /* 1 = compact-metadata parity emission   */
     uint32_t fec_q;             /* 1 = also emit GF-weighted Q parity (fecq) */
     int fec_q_ok;               /* Q accumulator healthy for current group */
@@ -127,6 +152,12 @@ typedef struct {
     int lost;                   /* divergence detected; awaiting SYNC     */
     unsigned profile;
     unsigned lanes;
+    uint32_t v5;                /* 1 = v5 preamble seen                   */
+    uint32_t v5_profile;
+    uint32_t v5_lanes;
+    uint32_t v5_fixed_len;
+    uint32_t v5_nstreams;
+    uint32_t v5_crc;
     EchoPendingFrame pending[ECHO_SESSION_WINDOW];
     /* FEC repair ring: wire copies of the last ECHO_FEC_MAX_GROUP data
      * frames, indexed by seq % ECHO_FEC_MAX_GROUP and tagged by seq. */
@@ -179,6 +210,15 @@ void echo_session_enc_set_perframe(EchoSessionEncoder *s, int on);
  * (older decoders reject with ECHO_ERR_VERSION or ECHO_ERR_MAGIC).
  * Parity frames keep the version-2 fixed header. */
 void echo_session_enc_set_compact_hdr(EchoSessionEncoder *s, int level);
+
+/* Opt-in version-5 session framing (senc2 ... chdr5/v5): emits a v5
+ * session preamble frame on the first send and compact data frames
+ * (1-byte short form for fixed-size messages with clen <= 127, extended
+ * form otherwise).  nstreams > 1 enables implicit round-robin stream
+ * ids (stream = seq % nstreams).  Call after echo_session_enc_init and
+ * before the first send.  Old senc2/sdec2 streams are byte-identical;
+ * old decoders reject v5 with ECHO_ERR_MAGIC. */
+void echo_session_enc_set_v5(EchoSessionEncoder *s, uint32_t nstreams);
 
 /* Emit a second, GF(256)-weighted parity frame (profile
  * ECHO_SPROFILE_PARITY4) before each compact P frame, enabling

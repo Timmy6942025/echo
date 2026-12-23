@@ -1,5 +1,67 @@
 # Status (2026-12-23)
 
+Latest (2026-12-23, streaming v5 session header, SPEC 74): the session
+layer gains an opt-in v5 header (`senc3`/`sdec3`, `senc2 ... chdr5`/`v5`,
+`echo_session_enc_set_v5`, bench `--chdr 3`): a 0xE5 session preamble
+(profile/lanes, fixed-size flag + length, round-robin stream count, CRC
+flag) followed by 1-byte short frames for fixed-size messages with
+clen <= 127 (implicit seq/stream/plain_len) and extended 0x80..0xBF
+frames with flags/explicit fields otherwise; 0xE6 overrides profile/lanes
+per frame.  Old senc2/sdec2 streams are byte-identical (72 harness
+comparisons: 4 classes x 64/256/1024 B x fast/smart x chdr 0/1/2, count
+20) and v2/v3/v4 still decode; old sdec2 rejects v5 with ECHO_ERR_MAGIC.
+Header overhead drops from 6.87 to 1.005 B/msg at 64 B, 7.87 to 1.01 at
+256 B, 8.37 to 2.01 at 1 KiB (9.0 to 3.35 at 64 KiB, 10.0 to 7.5 at
+1 MiB).  Harness, mean over the 4 classes, 1000 messages, non-LTO
+-O3 -mcpu=native build, load 7.5-10.5: 64 B echo-fast 0.200 vs zstd -19
+stream 0.191 (+4.8%, was +52%) and zstd -19 flush 0.434 (-54%); 256 B
+0.157 vs 0.173 (-9.0%, was +6%) and 0.273 (-42%); 1 KiB 0.143 vs 0.167
+(-14.2%, was -11%) and 0.198 (-28%); 64 KiB x 20 logs/json 0.149/0.068
+vs chdr4 0.149/0.068 (saves 113 B) and zstd -19 stream 0.186/0.112;
+1 MiB x 2 logs/json 0.148/0.067 vs chdr4 0.148/0.067 (saves 5 B) and
+zstd -19 stream 0.184/0.111 - no regression.  First-byte latency
+4.7-14.4 ms at 64 B x 1000; dedicated rep-3 A/B at 64/256 B x 100:
+init 0.027-0.079 ms (same range as chdr4), first byte 1.67-7.98 ms
+(chdr4 2.90-8.33), VmHWM 2,276-4,352 KiB (chdr4 2,276-4,332); per-message
+medians within noise.  Per-class telemetry still loses to zstd -19 stream
+(0.094 vs 0.066 at 64 B, 0.068 vs 0.064 at 256 B) because the CM payload
+alone is larger (0.078 vs 0.066 at 64 B; 0.0645 vs 0.0636 + 1 B/msg
+header at 256 B) - a model gap, not header.  Tests: sessiontest 12-15
+(v5 compact/robust, variable lengths, explicit stream, smart override,
+sync/digest, FEC repair, CRC corruption), tests/test.py 3f (120 mutated
+v5 streams no crash/hang), make test (rc 0), UBSAN sessiontest clean,
+valgrind clean on senc3/sdec3 compact/robust/FEC streams, make tear-test
+18 pass / 0 fail.
+
+Latest (2026-12-23, fast CM profile 40 `cmfast`, SPEC 72): shipped
+opt-in profile 40 (`cmfast`), a fast PPM coder (2-way inline-pair
+contexts, update exclusion, dense order-0/1, streak match model,
+record/column contexts, BCJ filter, CRC32 payload) decoding at
+1.22-4.04 MB/s CPU on the 20 counted files (median 2.19; CLI decode-CPU
+method, final LTO binary, full-run load ~4; 42/42 roundtrip).  Gate
+MET: beats zstd's B=1..10 selection on 20/22 baseline losing files by
+size and 20/22 at >=1 MB/s (all except mozilla and samba; x-ray
+4,117,310 vs 5,129,823 B decodes 1.22 MB/s and is counted); B=1 replay
+40/42 wins (baseline 20), B=2 32/42 (baseline 20; 35/42 in a quieter
+run at load ~1.3), B=5/10 20/42 (cmfast not eligible >=5 MB/s), B=50
+7/42, B=200 5/42, B=600 0/42; overall 124/294 = 42.2% vs baseline
+92/294 = 31.3% (+31 points).  cmfast aggregate 57,073,555 B vs zstd
+B=1 selection 56,694,479 B (+0.67%; opt-in ratio profile for the
+losing files, no auto trial, existing profiles/streams
+byte-identical).  Silesia zstd --ultra -22 measured on 7 target files:
+cmfast beats all 7 (dickens -10.56%, mr -22.96%, nci -0.48%, ooffice
+-4.88%, reymont -6.17%, webster -3.80%, xml -3.87%).  Verification:
+final LTO make test RC=0 (cmfasttest + test.py 605 ok lines + hdr_fuzz
+1836/0 + numeric 7/0 + pturbo + prism); Tear 18 pass / 0 fail (2,557
+expect calls, 22.60 s); UBSAN cmfasttest clean (fixed corrupt-stream
+decoder OOB in order-1/order-0 symbol search); valgrind 0 errors / 0
+leaks on quick harness (text/random/record/BCJ/mutations) and
+match-mode 1 MiB decode; 122/122 byte-identical pairs vs base binary (8
+files x 15 existing profiles); VmHWM enwik8_8m 19,784/13,928 KiB
+enc/dec, nci 102,760/102,744, ooffice 23,788/11,624, plrabn12
+3,432/3,428; cachegrind 1 MiB enwik8 decode 685.7M Ir (654 Ir/B),
+encode 1,595.0M Ir (1521 Ir/B).
+
 Latest (2026-12-23, ZF6 ultra-fast tier, SPEC 70): ZF6 shipped as
 opt-in profile 39 (`zf6`) / block codec 7 (`zf6blk[:KB]`).  LZ77 + 4-stream
 token Huffman (64 KiB window, full ntok candidate search {32..2048},
@@ -650,9 +712,12 @@ Known open items:
   selector tokens remain lab-only; B=600 tier has no Echo profile; the
   >=96/294 official gate was not reached in a single run under shared-box
   load (the 5 borderline files moved 163-202 MB/s).
-- Streaming header overhead: at 64 B x 1000 echo-fast is +52% vs zstd
-  -19 continuous stream (0.291 vs 0.191; payload-only 0.184 vs 0.191)
-  and +6% at 256 B; wins at 1 KiB+ (-11% to -37%) (SPEC 67).
+- Streaming header overhead: fixed by the opt-in v5 header (SPEC 74):
+  at 64 B x 1000 echo-fast is +4.8% vs zstd -19 continuous stream
+  (0.200 vs 0.191, was +52%) and -9.0% at 256 B (0.157 vs 0.173, was
+  +6%), with header bytes 1.005/1.01 B/msg.  Remaining: per-class
+  telemetry payload alone is 0.078 vs zstd -19 stream 0.066 at 64 B
+  (a CM model gap, not header); 256 B payload 0.0645 vs 0.0636.
 - CM decode speed gap vs zstd is architectural (~100x for the CM/PPM
   predictors); the fast tier is the zstd-class point, and the new
   `elza` coder closes the ratio-optimal gap to 3.5x (24-60 MB/s at

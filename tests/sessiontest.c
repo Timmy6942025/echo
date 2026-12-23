@@ -924,7 +924,7 @@ int main(void) {
         echo_session_enc_set_fec(&e, 4);
         echo_session_enc_set_compact_hdr(&e, 2);
         EchoBuf out; echo_buf_init(&out);
-        static uint8_t m[12][MSGLEN];
+        static uint8_t m[NMSG][MSGLEN];
         make_messages(m);
         for (int i = 0; i < 12; i++)
             CHECK(echo_session_send(&e, (uint16_t)(i % 3), m[i], MSGLEN, &out) == ECHO_OK,
@@ -951,6 +951,157 @@ int main(void) {
               "v4 fec repair exact");
         echo_buf_free(&dec); echo_session_dec_free(&d); echo_buf_free(&out);
         printf("FEC repair of a v4 frame: exact\n");
+    }
+
+    /* 12. v5 opt-in session header: preamble + short/extended frames,
+     * compact and robust wire, implicit round-robin streams. */
+    {
+        static const unsigned profs[] = { ECHO_PROFILE_FAST, ECHO_PROFILE_MAX };
+        static uint8_t m[NMSG][MSGLEN];
+        make_messages(m);
+        for (int p = 0; p < 2; p++) {
+            for (int w = 0; w < 2; w++) {
+                EchoSessionEncoder e;
+                echo_session_enc_init(&e, (EchoProfile)w, profs[p], 0, 0);
+                echo_session_enc_set_v5(&e, 4);
+                EchoBuf out; echo_buf_init(&out);
+                for (int i = 0; i < NMSG; i++)
+                    CHECK(echo_session_send(&e, (uint16_t)(i % 4), m[i], MSGLEN, &out) == ECHO_OK,
+                          "v5 send");
+                echo_session_enc_free(&e);
+                CHECK(out.len > 0 && out.data[0] == ECHO_SESSION_V5_MAGIC, "v5 preamble marker");
+                EchoSessionDecoder d; echo_session_dec_init(&d, (EchoProfile)w);
+                EchoBuf dec; echo_buf_init(&dec);
+                size_t off = 0; int ok = 1, nshort = 0, npre = 0;
+                while (off < out.len) {
+                    size_t fl = 0;
+                    if (echo_session_frame_length(out.data + off, out.len - off, &fl) != ECHO_OK || !fl) { ok = 0; break; }
+                    if (out.data[off] == ECHO_SESSION_V5_MAGIC) npre++;
+                    else if (out.data[off] <= 0x7F) nshort++;
+                    if (echo_session_recv(&d, out.data + off, fl, &dec, NULL) != ECHO_OK) { ok = 0; break; }
+                    off += fl;
+                }
+                EchoStatus fs;
+                while ((fs = echo_session_flush(&d, &dec, NULL)) == ECHO_OK) { }
+                CHECK(ok && npre == 1, "v5 preamble count");
+                CHECK(w ? nshort == 0 : nshort == NMSG, "v5 short frame count");
+                CHECK(dec.len == (size_t)NMSG * MSGLEN && memcmp(dec.data, m, dec.len) == 0,
+                      "v5 payload exact");
+                echo_buf_free(&dec); echo_session_dec_free(&d); echo_buf_free(&out);
+            }
+        }
+        printf("v5 session header: preamble + short/extended frames, compact/robust exact\n");
+    }
+
+    /* 13. v5 variable lengths, explicit stream ids, smart per-frame
+     * profile override, sync and digest flags. */
+    {
+        EchoSessionEncoder e;
+        echo_session_enc_init(&e, ECHO_PROFILE_COMPACT, ECHO_PROFILE_MAX, 5, 3);
+        echo_session_enc_set_v5(&e, 3);
+        echo_session_enc_set_perframe(&e, 1);
+        EchoBuf out; echo_buf_init(&out);
+        static uint8_t m[NMSG][MSGLEN];
+        make_messages(m);
+        uint8_t rnd[MSGLEN];
+        for (int j = 0; j < MSGLEN; j++) rnd[j] = (uint8_t)(j * 131 + 17);
+        size_t total = 0;
+        for (int i = 0; i < 60; i++) {
+            size_t len = (size_t)(1 + (i * 37) % MSGLEN);
+            const uint8_t *src = m[i];
+            if (i == 1) { src = rnd; len = sizeof rnd; }
+            uint16_t sid = (i == 0) ? 42 : (uint16_t)(i % 3);
+            CHECK(echo_session_send(&e, sid, src, len, &out) == ECHO_OK, "v5 var send");
+            total += len;
+        }
+        echo_session_enc_free(&e);
+        EchoSessionDecoder d; echo_session_dec_init(&d, ECHO_PROFILE_COMPACT);
+        EchoBuf dec; echo_buf_init(&dec);
+        size_t off = 0; int ok = 1;
+        while (off < out.len) {
+            size_t fl = 0;
+            if (echo_session_frame_length(out.data + off, out.len - off, &fl) != ECHO_OK || !fl) { ok = 0; break; }
+            if (echo_session_recv(&d, out.data + off, fl, &dec, NULL) != ECHO_OK) { ok = 0; break; }
+            off += fl;
+        }
+        EchoStatus fs;
+        while ((fs = echo_session_flush(&d, &dec, NULL)) == ECHO_OK) { }
+        CHECK(ok && dec.len == total, "v5 var/smart/sync/digest length");
+        size_t pos = 0; int exact = 1;
+        for (int i = 0; i < 60; i++) {
+            size_t len = (size_t)(1 + (i * 37) % MSGLEN);
+            const uint8_t *src = m[i];
+            if (i == 1) { src = rnd; len = sizeof rnd; }
+            if (memcmp(dec.data + pos, src, len) != 0) { exact = 0; break; }
+            pos += len;
+        }
+        CHECK(exact, "v5 var/smart/sync/digest exact");
+        echo_buf_free(&dec); echo_session_dec_free(&d); echo_buf_free(&out);
+        printf("v5 variable lengths + explicit stream + smart + sync/digest: exact\n");
+    }
+
+    /* 14. FEC repair of a v5 data frame (parity stays v2; repaired v5
+     * frame re-parsed with explicit seq and decoded exactly). */
+    {
+        EchoSessionEncoder e;
+        echo_session_enc_init(&e, ECHO_PROFILE_COMPACT, ECHO_PROFILE_FAST, 0, 0);
+        echo_session_enc_set_fec(&e, 4);
+        echo_session_enc_set_v5(&e, 3);
+        EchoBuf out; echo_buf_init(&out);
+        static uint8_t m[NMSG][MSGLEN];
+        make_messages(m);
+        for (int i = 0; i < 12; i++)
+            CHECK(echo_session_send(&e, (uint16_t)(i % 3), m[i], MSGLEN, &out) == ECHO_OK,
+                  "v5 fec send");
+        CHECK(echo_session_enc_flush_parity(&e, &out) == ECHO_OK, "v5 fec flush");
+        echo_session_enc_free(&e);
+        EchoSessionDecoder d; echo_session_dec_init(&d, ECHO_PROFILE_COMPACT);
+        EchoBuf dec; echo_buf_init(&dec);
+        size_t off = 0; int idx = 0;
+        while (off < out.len) {
+            size_t fl = 0;
+            CHECK(echo_session_frame_length(out.data + off, out.len - off, &fl) == ECHO_OK && fl,
+                  "v5 fec frame length");
+            if (idx != 2) {   /* lose the second data frame of the first group */
+                EchoStatus st = echo_session_recv(&d, out.data + off, fl, &dec, NULL);
+                CHECK(st == ECHO_OK || st == ECHO_ERR_WAIT, "v5 fec recv");
+                EchoStatus fs;
+                while ((fs = echo_session_flush(&d, &dec, NULL)) == ECHO_OK) { }
+                CHECK(fs == ECHO_ERR_WAIT, "v5 fec flush");
+            }
+            off += fl; idx++;
+        }
+        CHECK(dec.len == 12 * MSGLEN && memcmp(dec.data, m, dec.len) == 0,
+              "v5 fec repair exact");
+        echo_buf_free(&dec); echo_session_dec_free(&d); echo_buf_free(&out);
+        printf("FEC repair of a v5 frame: exact\n");
+    }
+
+    /* 15. v5 CRC mode carries explicit seq and detects payload corruption. */
+    {
+        EchoSessionEncoder e;
+        echo_session_enc_init(&e, ECHO_PROFILE_ROBUST, ECHO_PROFILE_FAST, 0, 0);
+        echo_session_enc_set_v5(&e, 1);
+        EchoBuf out; echo_buf_init(&out);
+        uint8_t m[64];
+        for (int j = 0; j < 64; j++) m[j] = (uint8_t)(j * 37 + 11);
+        CHECK(echo_session_send(&e, 0, m, sizeof m, &out) == ECHO_OK, "v5 crc send");
+        echo_session_enc_free(&e);
+        size_t off = 0, fl = 0;
+        CHECK(echo_session_frame_length(out.data, out.len, &fl) == ECHO_OK && fl > 0,
+              "v5 crc preamble length");
+        off = fl;
+        CHECK(echo_session_frame_length(out.data + off, out.len - off, &fl) == ECHO_OK && fl > 5,
+              "v5 crc frame length");
+        /* extended header: 0x8A | varint seq(1) | varint clen(1) | payload */
+        out.data[off + 3] ^= 0x20;
+        EchoSessionDecoder d; echo_session_dec_init(&d, ECHO_PROFILE_ROBUST);
+        EchoBuf dec; echo_buf_init(&dec);
+        CHECK(echo_session_recv(&d, out.data, off, &dec, NULL) == ECHO_OK, "v5 crc preamble recv");
+        EchoStatus st = echo_session_recv(&d, out.data + off, fl, &dec, NULL);
+        CHECK(st == ECHO_ERR_CRC, "v5 crc detects corruption");
+        echo_buf_free(&dec); echo_session_dec_free(&d); echo_buf_free(&out);
+        printf("v5 CRC corruption detection: ok\n");
     }
 
     printf(fails ? "%d FAILURE(S)\n" : "session tests passed\n", fails);

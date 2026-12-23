@@ -92,6 +92,8 @@ def main():
                   profile="zf6")
         roundtrip(f"zf6blk {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="zf6blk:4")
+        roundtrip(f"cmfast {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
+                  profile="cmfast")
     for n in range(1, 25):
         roundtrip(f"aurora3 {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="aurora3")
@@ -212,6 +214,9 @@ def main():
                   + bytes((i * 131 + 7) & 0xFF for i in range(3000))
                   + b"abcabcabc" * 2000)
     roundtrip("aurora multi-chunk", aurora_big, profile="aurora")
+    roundtrip("cmfast empty", b"", profile="cmfast")
+    roundtrip("cmfast text", (b"the quick brown fox jumps over the lazy dog. " * 400),
+              profile="cmfast")
     # ZF5 (profile 38 / block codec 6): text, repetitive, random-ish, and a
     # multi-block payload that crosses the 4 KiB block boundary.
     roundtrip("zf5 text", b"the quick brown fox jumps over the lazy dog.\n" * 200,
@@ -781,6 +786,42 @@ def main():
         print(f"FAIL elza64 fuzz: {crashes} crashes")
     else:
         print("ok   elza64 fuzz          80 mutated frames")
+
+    # 3f. v5 session streams: mutations/truncations must never crash.
+    src = os.path.join(TMP, "v5fuzz.bin")
+    with open(src, "wb") as f:
+        f.write(b"".join(('{"id":%d,"v":%d}\n' % (i, i * 7)).encode()
+                         for i in range(200)))
+    v5blob = open(src, "rb").read()
+    for v5args in (["senc3", "64", "fast"], ["senc3", "64", "smart"],
+                   ["senc2", "64", "fast", "chdr5", "sync", "10", "digest", "5"]):
+        enc = subprocess.run([ECHO] + v5args, input=v5blob, capture_output=True)
+        if enc.returncode != 0:
+            FAILS += 1
+            print(f"FAIL v5 fuzz encode {v5args}")
+            continue
+        base = enc.stdout
+        crashes = 0
+        for t in range(40):
+            buf = bytearray(base)
+            if t % 2 == 0:
+                buf = buf[:rng.randrange(0, len(buf))]
+            else:
+                for _ in range(1 + rng.randrange(4)):
+                    i = rng.randrange(len(buf))
+                    buf[i] ^= 1 << rng.randrange(8)
+            try:
+                r = subprocess.run([ECHO, "sdec3"], input=bytes(buf),
+                                   capture_output=True, timeout=20)
+                if r.returncode != 0:
+                    crashes += 1
+            except subprocess.TimeoutExpired:
+                crashes += 1
+        if crashes:
+            FAILS += 1
+            print(f"FAIL v5 session fuzz {' '.join(v5args)}: {crashes} crashes")
+        else:
+            print(f"ok   v5 session fuzz     40 mutated streams ({' '.join(v5args)})")
 
     # 4. Corpus files present in the directory
     for name in ["tests/data/telemetry.txt", "tests/data/source.txt",
