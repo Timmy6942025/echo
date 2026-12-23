@@ -87,6 +87,7 @@ def main():
         roundtrip("helix zf4: " + name, data, profile="helix:4")
         roundtrip("helix elza: " + name, data, profile="helix:4:elza:4")
         roundtrip("helix elza z: " + name, data, profile="helix:4:elza:4:1")
+        roundtrip("helix elza z token: " + name, data, profile="helix:4:elza:4:z")
         roundtrip("helix cm: " + name, data, profile="helix:4:cm:4")
     for prof in ("helix:4", "helix:4:elza:2", "helix:4:cm:2"):
         data = (b"Helix v5 parallel decode test line.\n" * 700)

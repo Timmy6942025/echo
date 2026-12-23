@@ -1072,6 +1072,7 @@ static void *v5_enc_worker(void *arg) {
 static uint8_t *v5_encode(const uint8_t *in, size_t inlen, size_t *outlen,
                           unsigned bsize, int codec, unsigned dict_kb,
                           int dict_zf4) {
+    if (inlen > 0xFFFFFFFFu) return NULL;
     if (bsize < 4096) bsize = 4096;
     size_t dictlen = 0;
     if ((codec == V5_CODEC_ELZA || codec == V5_CODEC_CM) && dict_kb && inlen > bsize) {
@@ -1098,8 +1099,9 @@ static uint8_t *v5_encode(const uint8_t *in, size_t inlen, size_t *outlen,
         pthread_t th[4];
         int made = 0;
         for (int t = 0; t < nt; t++)
-            if (pthread_create(&th[t], NULL, v5_enc_worker, &job) == 0) made++;
+            if (pthread_create(&th[made], NULL, v5_enc_worker, &job) == 0) made++;
         for (int t = 0; t < made; t++) pthread_join(th[t], NULL);
+        if (made == 0) v5_enc_worker(&job);
     } else {
         v5_enc_worker(&job);
     }
@@ -1875,10 +1877,10 @@ int main(int argc, char **argv) {
                 profile = ECHO_PROFILE_BLOCK;
                 blk_v5 = 1;
                 const char *opt = argv[4] + 5;
-                unsigned kb = 1024, dkb = 0, dz = 0;
-                char cname[16] = "";
+                unsigned kb = 1024, dkb = 0;
+                char cname[16] = "", ztok[8] = "";
                 if (opt[0] == ':') {
-                    int n = sscanf(opt + 1, "%u:%15[^:]:%u:%u", &kb, cname, &dkb, &dz);
+                    int n = sscanf(opt + 1, "%u:%15[^:]:%u:%7[^:]", &kb, cname, &dkb, ztok);
                     if (n >= 1 && kb) blk_bsize = kb * 1024u;
                     if (n >= 2) {
                         if (strcmp(cname, "elza") == 0) v5_codec = V5_CODEC_ELZA;
@@ -1886,7 +1888,9 @@ int main(int argc, char **argv) {
                         else v5_codec = V5_CODEC_ZF4;
                     }
                     if (n >= 3) v5_dict_kb = dkb;
-                    if (n >= 4) v5_dict_zf4 = dz ? 1 : 0;
+                    if (n >= 4)
+                        v5_dict_zf4 = (ztok[0] == 'z' || ztok[0] == 'Z' ||
+                                       atoi(ztok) != 0) ? 1 : 0;
                 }
             }
             else if (strncmp(argv[4], "elzai", 5) == 0) {
@@ -1914,6 +1918,11 @@ int main(int argc, char **argv) {
         }
         size_t inlen;
         uint8_t *in = read_file(argv[2], &inlen);
+        if (blk_v5 && inlen > 0xFFFFFFFFu) {
+            fprintf(stderr, "helix: input too large (max 4294967295 bytes)\n");
+            free(in);
+            return 1;
+        }
 #if defined(__GLIBC__)
         /* Small inputs run several trial predictors whose table sets stack
          * on the retained heap once glibc has raised the mmap threshold.
@@ -2129,10 +2138,15 @@ int main(int argc, char **argv) {
                 enc = dst; enc_len = dl;
             }
         } else if (profile == ECHO_PROFILE_BLOCK) {
-            if (blk_v5)
+            if (blk_v5) {
                 enc = v5_encode(in, inlen, &enc_len, blk_bsize, v5_codec,
                                 v5_dict_kb, v5_dict_zf4);
-            else
+                if (!enc) {
+                    fprintf(stderr, "helix: encode failed\n");
+                    free(in);
+                    return 1;
+                }
+            } else
                 enc = block_encode(in, inlen, &enc_len, blk_bsize, blk_gain, blk_indep, blk_force);
         } else if (profile == ECHO_PROFILE_ZFBLK) {
             enc = zfblk_encode(in, inlen, &enc_len, zfb_bsize);

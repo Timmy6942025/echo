@@ -7113,7 +7113,14 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    store is also at the front (raw or ZF4).  VmHWM: helix:1024 on 8 MB
    enwik8 22,020 KiB encode / 13,204 KiB decode (4T); text.txt 2,520 KiB
    encode / 2,068 KiB decode (4T).  text.txt helix:1024 51,397 B (zfast
-   51,352 B, +0.09%).
+   51,352 B, +0.09%).  zstd 1.5.7 comparison at the equivalent fast
+   setting (`zstd -1 -c enwik8_8m | wc -c`): 3,443,447 B vs helix:1024
+   3,207,629 B = -6.85% smaller than zstd -1; zstd -19 is 2,365,824 B
+   (matches the elza reference); text.txt zstd -1 55,353 B vs helix:1024
+   51,397 B = -7.15%.  zstd -1 single-thread decode on the 8 MB slice:
+   user CPU 0.043-0.080 s (wall 0.198-0.423 s under load 14.8), encode
+   user CPU 0.194-0.221 s; helix:1024 4T decode wall 0.104 s on the
+   loaded box (80.7 MB/s).
 
    Negative results (recorded with numbers): the range-coded codecs cannot
    meet <= 1% size loss at 4-way parallelism with the existing models, even
