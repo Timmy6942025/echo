@@ -10289,8 +10289,8 @@ sources preserved in /home/timmy/tmpbuild/innov/):
       + exec 25,913 + decompress 20,315 + hdec 10,227; book1 decompress
       13,936,535 + exec 3,988,101 + lit_run 1,731,574; enwik8 decompress
       119,028,973 + exec 33,343,309 + lit_run 12,509,968.
-    - 42/42 CLI roundtrip on the measured portfolio; 30/42 B=50 wins
-      (baseline 7/42).
+    - 30/30 measured aurora3 entries roundtrip (bench_budget
+      echo_measure ok); 30/42 B=50 wins (baseline 7/42).
 
     Commands:
       make CFLAGS="-O2 -mcpu=native -std=c11 -Isrc" -j2 echo
