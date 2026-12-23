@@ -3435,7 +3435,7 @@ int main(int argc, char **argv) {
                         }
                         size_t el = 0;
                         uint8_t *ec = block_encode(in, inlen, &el, 1u << 20,
-                                                   0, 1, 2);
+                                                   0, 1, 2, 0);
                         if (ec && el < enc_len) {
                             free(enc); enc = ec; enc_len = el;
                             profile = ECHO_PROFILE_BLOCK; lanes = 1;
