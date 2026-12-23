@@ -7929,3 +7929,123 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    ./aurora2 dbench /tmp/e8.a2 8388608 1` (one warmup + one timed
    decode; divide totals by 2).  Lab source and bench.c:
    /home/timmy/tmpbuild/aurora2 (src/aurora2.c is the shipped file).
+
+63. B5 Envelope selector re-run with Aurora: gate NOT MET (2026-12-23,
+   lab only, no repo code change; selector tokens remain lab-only).
+   Re-ran the SPEC 55 42-file budget replay after Aurora (codec 5,
+   `aurora[:KB]`, SPEC 61) merged at master 5e8215ca.  The B5 lab
+   selector tokens (`level=1..10`, `budget=DEC:B`/`budget=ENC:B`/
+   `decbudget=B`/`encbudget=B`, `elza`) were rebuilt on master in the
+   lab worktree with `aurora` added to the selector candidate list
+   (after `elza`, before `zfca`; the slow-encoder skip at budgets
+   >=20 MB/s exempts `aurora` so its fast decode is considered).
+   `bench/bench_budget.py` replays the measured profile portfolio
+   directly; the selector tokens are not used by the replay.
+
+   Method: new non-LTO `-O2 -mcpu=native` binary (sha256
+   e0e7f35b5a672d547b87fc5bde5e0e9a4791bc0258c2b446fa74f08da12d5956)
+   built from master 5e8215ca + lab selector + Aurora candidate.
+   All 452 non-Aurora Echo profile entries (raw, turbo, lz, lzsf, lzs,
+   zfast, zf4, zfca on all 42 files; auto, ppmv2, elzaf:2048, elza on
+   the 29 Canterbury+Calgary files) plus 42 `aurora` entries (494
+   total) were re-measured with the new binary into a schema-v3 cache;
+   the libzstd 1.5.7 baseline entries (levels 1,3,5,9,12,15,19,22 on
+   Canterbury/Calgary/enwik8 and 1,19 on Silesia, 284 entries) were
+   reused unchanged from the SPEC 55 cache.  Control: the 452
+   non-Aurora Echo sizes are byte-identical to SPEC 55 (0 size diffs),
+   and the replay without `aurora` reproduces 76/294 exactly.  Speeds
+   are in-process CPU time on the shared Pi under load average ~10-17
+   from sibling threads; the fast/slow passes were pinned to CPU 0,
+   the Aurora Silesia pass was split across CPUs 1/2/3 (worker A:
+   enwik8+dickens+mozilla+xml+sao; worker B: mr+nci+ooffice+osdb+
+   x-ray+reymont+samba; worker C: webster) because CPU 0 was occupied
+   by a sibling CM encode.  Exact sizes are deterministic; speeds are
+   load-depressed.
+
+   Result (CPU-time decode, primary; exact sizes deterministic):
+     B    echo MB  zstd MB  wins   %      echo chosen (top)
+     1    58.55    56.69    20/42  47.6%  elza:25, aurora:15,
+                                          elzaf:2048:2
+     2    58.55    56.69    20/42  47.6%  same
+     5    58.55    56.69    20/42  47.6%  same
+     10   58.55    56.69    20/42  47.6%  same
+     50   61.08    58.34     7/42  16.7%  aurora:25, zfca:8, turbo:4,
+                                          raw:2
+     200  18.76    69.34     0/42   0.0%  turbo:7, raw:7, zfca:1, lz:1
+     600   0.00     0.00     0/42   0.0%  -
+     overall 87/294 = 29.6% (baseline 76/294 = 25.9%; delta +11
+     points).  Wall-time decode (secondary; full coverage on the new
+     cache, so the baseline control is 77/294 = 26.2%, not SPEC 55's
+     partial 55/294): with Aurora 89/294 = 30.3% (B=1..10 20/42 each,
+     B=50 9/42, B=200 0/42, B=600 0/42; +12 points).
+   B=50 wins (7): calgary/bib (aurora 31,263 vs zstd -22 31,924,
+   dec 76.7 MB/s), calgary/news (121,303 vs 122,693, dec 80.7),
+   calgary/pic (40,877 vs 43,537, dec 185.5), canterbury/kennedy.xls
+   (elza 58,765 vs 64,814, dec 53.0), canterbury/ptt5 (40,877 vs
+   43,537, dec 186.1), silesia/osdb (3,037,978 vs 3,100,173, dec 60.9),
+   silesia/x-ray (zfast 6,637,951 vs zstd -1 6,772,118, dec 61.2).
+   New wins vs SPEC 55: B=1..10 silesia/osdb (3,037,978 vs 3,100,173,
+   dec 60.9) and silesia/sao (4,882,972 vs 5,000,572, dec 38.2) - 8
+   points; B=50 calgary/bib, calgary/news, silesia/osdb - 3 points.
+   B=200: Echo serves 17/42 (18.76 MB) with turbo:7, raw:7, zfca:1,
+   lz:1; zstd serves 38/42 (69.34 MB); 0 wins.  Aurora qualifies at
+   B=200 only on silesia/xml (201.3 MB/s) and loses there to zstd -19
+   (473,170 vs 452,941).  B=600: neither tool serves any cell.
+
+   Aurora aggregate on the 42 files: 58,619,050 B; decode CPU
+   7.7-201.3 MB/s (median 62.0; >=50 on 26/42, >=100 on 7/42, >=200 on
+   1/42); encode CPU 0.029-0.38 MB/s (median 0.173; 1,616.5 s total
+   for one pass over 42 files).  Aurora beats zstd -19 on 7/42 files
+   (calgary/bib, calgary/geo, calgary/news, calgary/pic,
+   canterbury/ptt5, silesia/osdb, silesia/sao) and zstd -22 on 5/30
+   files (the five small ones); it is +3.4% larger (+1,924,305 B) vs
+   zstd -19 aggregate (56,694,745 B) and 25.3% smaller vs zstd -1
+   (78,523,202 B).  It wins new budget points at B=1..10 (osdb, sao:
+   8 points) and B=50 (bib, news, osdb: 3 points); at B=1..10 the two
+   Aurora-chosen cells (pic, ptt5) were already wins with elza, and
+   B=200/600 remain 0/42 because Aurora's decode is 7.7-201.3 MB/s
+   (median 62.0; below 200 on 41/42 files) and no Echo profile reaches
+   600 MB/s with compressed size.
+
+   Upper bound: even granting all 168 low-budget cells, the measured
+   B=50/200/600 wins (7+0+0) cap the total at 175/294 = 59.5% < 90%.
+   Gate: >=90% of 294 points = 265 wins required; measured 87/294 =
+   29.6%; the gate is not met.  No clear path appears from Aurora
+   alone: it is zstd -19-class in size (slightly larger on most files,
+   smaller on 7/42) and median 62 MB/s decode, so it cannot serve
+   B=200 (needs zstd -1-class ratio at >=200 MB/s decode) or B=600
+   (needs >=600 MB/s decode at compressed size).  Closing B5 still
+   needs a codec with zstd -1-class ratio at >=200 MB/s decode and a
+   >=600 MB/s compressed tier, or a decode-speed reopen.  Selector
+   tokens remain lab-only/uncommitted (worktree
+   /home/timmy/.capy/worktrees/jam_01MAG9EBTV64TYTHSEMTJE5BXN/echo);
+   `bench/bench_budget.py` is landed and now includes `aurora` in its
+   default profile list.
+
+   Commands (lab cache on persistent disk; schema v3, offline replay):
+     python3 bench/bench_budget.py --corpora-root /home/timmy/echo/corpora \
+       --cache /home/timmy/tmpbuild/b5_aurora/cache_aurora.json \
+       --workdir /home/timmy/tmpbuild/b5_aurora/work --no-echo --no-zstd \
+       --offline --echo-profiles raw turbo lz lzsf lzs zfast zf4 zfca \
+         elzaf:2048 elza auto ppmv2 aurora \
+       --speed cpu --budgets 1 2 5 10 50 200 600
+   Measurement passes (new binary; zstd entries reused from SPEC 55;
+   the Aurora pass was split into three worker caches on CPUs 1/2/3
+   and merged into cache_aurora.json, the single-pass command is the
+   canonical form):
+     python3 bench/bench_budget.py --corpora-root /home/timmy/echo/corpora \
+       --cache /home/timmy/tmpbuild/b5_aurora/cache_aurora.json \
+       --workdir /home/timmy/tmpbuild/b5_aurora/work --no-zstd \
+       --echo-profiles raw turbo lz lzsf lzs zfast zf4 zfca \
+       --speed cpu --reps 3 --reps-large 1 --timeout 3600 --cpu 0
+     python3 bench/bench_budget.py --corpora-root /home/timmy/echo/corpora \
+       --cache /home/timmy/tmpbuild/b5_aurora/cache_aurora.json \
+       --workdir /home/timmy/tmpbuild/b5_aurora/work --no-zstd \
+       --corpora canterbury calgary \
+       --echo-profiles auto ppmv2 elzaf:2048 elza \
+       --speed cpu --reps 3 --reps-large 1 --timeout 3600 --cpu 0
+     python3 bench/bench_budget.py --corpora-root /home/timmy/echo/corpora \
+       --cache /home/timmy/tmpbuild/b5_aurora/cache_aurora.json \
+       --workdir /home/timmy/tmpbuild/b5_aurora/work --no-zstd \
+       --echo-profiles aurora --speed cpu --reps 3 --reps-large 1 \
+       --timeout 7200 --cpu 0

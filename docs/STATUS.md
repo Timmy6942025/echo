@@ -1,5 +1,24 @@
 # Status (2026-12-23)
 
+Latest (2026-12-23, B5 re-run with Aurora): the 42-file budget replay
+was re-run after Aurora merged (SPEC 63).  All 452 non-Aurora Echo
+entries were re-measured with the new binary (sizes byte-identical to
+SPEC 55; replay without aurora reproduces 76/294 exactly) plus aurora
+on all 42 files; the libzstd 1.5.7 baseline was reused.  CPU-time
+decode budget points won: 87/294 = 29.6% (baseline 76/294 = 25.9%;
+up 11 points): B=1..10 20/42 each (silesia/osdb and silesia/sao new),
+B=50 7/42 (calgary/bib, calgary/news, silesia/osdb new), B=200 0/42,
+B=600 0/42.  Wall decode 89/294 = 30.3% (baseline control 77/294 =
+26.2% on the full-coverage cache).  Aurora aggregate 58,619,050 B vs
+zstd -19 56,694,745 B (+3.4%), beats zstd -19 on 7/42 files; decode
+CPU 7.7-201.3 MB/s (median 62.0; >=200 on 1/42), encode CPU
+0.029-0.38 MB/s.  Upper bound granting all 168 low-budget cells:
+168 + 7 + 0 + 0 = 175/294 = 59.5% < 90%; gate not met, no clear path
+from Aurora alone (B=200/600 still need a zstd -1-class codec at
+>=200 MB/s decode and a >=600 MB/s compressed tier).  Selector tokens
+remain lab-only/uncommitted; `bench/bench_budget.py` now includes
+`aurora` in its default profile list.
+
 Latest (2026-12-23): Aurora ships as codec id 5 (`aurora[:KB]`, SPEC 61)
 - a Brotli-class LZ77 + context-modeled static Huffman codec for the fast
 high-ratio point.  8 MB enwik8 2,368,945 B (gate <= 2,400,000 by 31,055
@@ -348,6 +367,10 @@ Closed since the last update (verdicts in SPEC.md):
   counterexample tokens replay clean (1 pass / 0 fail each) - no bug
 - budget-selector replay: FAIL at every speed budget (fast tier loses
   to zstd at matched speed); memory-budget replay is a win at 128 MiB
+- budget-selector replay with Aurora (SPEC 63): 87/294 = 29.6% CPU
+  decode budget points won (baseline 76/294 = 25.9%; +11: B=1..10
+  20/42 each, B=50 7/42, B=200 0/42, B=600 0/42); gate not met (needs
+  265/294); upper bound 175/294 = 59.5%
 - binary/ooffice CM (`bin` profile): INTEGRATED opt-in only - explicit
   `bin`: ooffice 2,356,012 B (below zstd -22), roundtrip exact,
   VmHWM 54,732 KiB <= baseline; the auto trial stays rejected on the
