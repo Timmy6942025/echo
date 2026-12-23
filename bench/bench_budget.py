@@ -23,15 +23,26 @@ process, which includes startup and is conservative.  `elzai:1048576`
 is the shipped single-stream elza profile (one 1 GiB block, identical
 to the B5 lab `elza` token).
 
+Single-core comparison: by default the benchmark process is pinned to
+one CPU with os.sched_setaffinity, so in-process zstd and Echo
+subprocesses (including Echo's block-encoder workers) are confined to
+one core.  Use --cpu N to choose a core or --cpu -1 to disable pinning.
+Cache entries record the Echo binary hash, libzstd version and each
+input's size/SHA-256; a changed binary, library or input invalidates the
+affected cached measurements.  Use --offline to replay a recorded cache
+without identity validation (combine with --no-echo --no-zstd for pure
+replay).
+
 Usage:
   python3 bench/bench_budget.py --corpora-root /path/to/corpora
   python3 bench/bench_budget.py --corpora-root corpora --mode decode \
       --budgets 1 2 5 10 50 200 600 --cache /tmp/budget_cache.json
 """
-import argparse, ctypes, ctypes.util, json, os, re, shutil, statistics
+import argparse, ctypes, ctypes.util, hashlib, json, os, re, shutil, statistics
 import subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CACHE_VERSION = 3
 DEFAULT_BUDGETS = [1, 2, 5, 10, 50, 200, 600]
 DEFAULT_ECHO = ["raw", "turbo", "lz", "lzsf", "lzs", "zfast", "zf4", "zfca",
                 "elzaf:2048", "elzai:2048", "elzai:1048576", "auto", "ppmv2"]
@@ -87,8 +98,13 @@ class Zstd:
         L.ZSTD_decompressDCtx.restype = ctypes.c_size_t
         L.ZSTD_isError.argtypes = [ctypes.c_size_t]
         L.ZSTD_isError.restype = ctypes.c_uint
+        L.ZSTD_versionString.argtypes = []
+        L.ZSTD_versionString.restype = ctypes.c_char_p
         self.cctx = L.ZSTD_createCCtx()
         self.dctx = L.ZSTD_createDCtx()
+
+    def version(self):
+        return self.lib.ZSTD_versionString().decode("ascii", "replace")
 
     def measure(self, raw, level, reps, timeout):
         L = self.lib
@@ -212,21 +228,84 @@ def echo_measure(echo, path, raw, profile, reps, timeout, workdir):
                 ok=ok)
 
 
-def load_cache(path):
+def file_identity(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return {"size": os.path.getsize(path), "sha256": h.hexdigest()}
+
+
+def data_identity(raw):
+    return {"size": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}
+
+
+def ensure_meta(cache):
+    meta = cache.setdefault("meta", {})
+    meta.setdefault("inputs", {})
+    return meta
+
+
+def drop_file_entries(cache, key):
+    prefix = key + "|"
+    for section in ("echo", "zstd"):
+        for k in [k for k in cache.get(section, {}) if k.startswith(prefix)]:
+            del cache[section][k]
+
+
+def pin_cpu(cpu):
+    if cpu is None:
+        if hasattr(os, "sched_getaffinity"):
+            try:
+                cpu = min(os.sched_getaffinity(0))
+            except OSError:
+                cpu = -1
+        else:
+            cpu = -1
+    if cpu is not None and cpu >= 0:
+        if not hasattr(os, "sched_setaffinity"):
+            sys.stderr.write("warning: sched_setaffinity unavailable; not pinning\n")
+            return None
+        try:
+            os.sched_setaffinity(0, {cpu})
+            sys.stderr.write(f"pinned benchmark to CPU {cpu}\n")
+            return cpu
+        except OSError as e:
+            sys.stderr.write(f"warning: could not pin to CPU {cpu}: {e}\n")
+            return None
+    sys.stderr.write("benchmark not pinned to a single CPU\n")
+    return None
+
+
+def load_cache(path, offline=False):
     if path and os.path.exists(path):
         try:
             with open(path) as f:
                 loaded = json.load(f)
-            if loaded.get("version") == 2:
+            ver = loaded.get("version")
+            if ver == CACHE_VERSION:
+                loaded.setdefault("echo", {})
+                loaded.setdefault("zstd", {})
+                ensure_meta(loaded)
                 return loaded
+            if offline and ver == 2:
+                loaded.setdefault("echo", {})
+                loaded.setdefault("zstd", {})
+                return loaded
+            if ver == 2 and not offline:
+                sys.stderr.write("cache is version 2 without identity metadata; "
+                                 "ignoring it (use --offline to replay it)\n")
         except Exception:
             pass
-    return {"version": 2, "echo": {}, "zstd": {}}
+    return {"version": CACHE_VERSION, "echo": {}, "zstd": {},
+            "meta": {"inputs": {}}}
 
 
 def save_cache(path, cache):
     if not path:
         return
+    cache["version"] = CACHE_VERSION
+    ensure_meta(cache)
     tmp = path + ".tmp"
     with open(tmp, "w") as f:
         json.dump(cache, f)
@@ -263,6 +342,11 @@ def main():
                     help="only these corpora (canterbury calgary silesia enwik8)")
     ap.add_argument("--remeasure", action="store_true",
                     help="re-measure cached entries instead of reusing them")
+    ap.add_argument("--offline", action="store_true",
+                    help="reuse cache entries without validating binary/input identities")
+    ap.add_argument("--cpu", type=int, default=None,
+                    help="pin benchmark process and Echo children to this CPU; "
+                         "-1 disables (default: first allowed CPU)")
     args = ap.parse_args()
 
     os.makedirs(args.workdir, exist_ok=True)
@@ -273,14 +357,43 @@ def main():
         files = [f for f in files if args.only in f"{f[0]}/{f[1]}"]
     if args.limit:
         files = files[:args.limit]
-    cache = load_cache(args.cache)
+    cpu = pin_cpu(args.cpu)
+    cache = load_cache(args.cache, offline=args.offline)
+    meta = ensure_meta(cache)
+    meta["cpu"] = cpu
     zstd = None if args.no_zstd else Zstd()
+    if not args.offline:
+        if not args.no_echo:
+            echo_id = file_identity(args.echo)
+            if meta.get("echo") != echo_id:
+                if cache["echo"]:
+                    sys.stderr.write("Echo binary changed; clearing cached Echo measurements\n")
+                cache["echo"] = {}
+                meta["echo"] = echo_id
+        if zstd is not None:
+            zv = zstd.version()
+            if meta.get("zstd") != zv:
+                if cache["zstd"]:
+                    sys.stderr.write(f"libzstd version changed ({meta.get('zstd')} -> {zv}); "
+                                     "clearing cached zstd measurements\n")
+                cache["zstd"] = {}
+                meta["zstd"] = zv
+        save_cache(args.cache, cache)
     total = len(files)
     for fi, (corpus, name, path) in enumerate(files):
         raw = open(path, "rb").read()
         n = len(raw)
         reps = args.reps if n <= 2_000_000 else args.reps_large
         key = f"{corpus}/{name}"
+        if not args.offline:
+            iid = data_identity(raw)
+            if meta["inputs"].get(key) != iid:
+                if any(k.startswith(key + "|") for k in cache["echo"]) or \
+                   any(k.startswith(key + "|") for k in cache["zstd"]):
+                    sys.stderr.write(f"input changed: {key}; dropping cached measurements\n")
+                drop_file_entries(cache, key)
+                meta["inputs"][key] = iid
+                save_cache(args.cache, cache)
         sys.stderr.write(f"[{fi+1}/{total}] {key} ({n} B)\n")
         if not args.no_echo:
             for prof in args.echo_profiles:

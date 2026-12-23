@@ -43,7 +43,9 @@ heartbeat automation.  B6 was closed 2026-12-22 by a nonlinear SSE stage
       reproduces baseline pattern): B=1..10 18/42 each, B=50 4/42,
       B=200 0/42, B=600 0/42; overall 76/294 = 25.9% vs the 90% gate.
       Wall decode 55/294 = 18.7% (partial Echo wall coverage on Silesia);
-      CPU encode 47/294 = 16.0%; wall encode 25/294 = 8.5%.  Even
+      CPU encode 47/294 = 16.0%; wall encode 25/294 = 8.5% (measured
+      unpinned; elzaf/elzai encode can use up to 4 workers; the tool now
+      pins to one CPU).  Even
       granting all 168 low-budget cells, measured B=50/200/600 wins
       (4+0+0) cap the total at 172/294 = 58.5% < 90%.  Gap: B=50 zstd
       -19 56.69 MB vs zfca 67.74 MB (+19.5%); elza/elzaf:2048 ~6% behind

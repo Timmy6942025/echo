@@ -7248,9 +7248,16 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    - Encode-speed budgets, CPU time (partial: slow profiles and Silesia
      zstd -19 encode speeds not fully measured): B=1 10/42, B=2 10/42,
      B=5 10/42, B=10 14/42, B=50 3/42, B=200 0/42, B=600 0/42; overall
-     47/294 = 16.0%.  Wall encode: 25/294 = 8.5%.  The ledger's
-     "encode-speed" label does not match the 2026-12-12 replay numbers;
-     both conventions are recorded here.
+     47/294 = 16.0%.  Wall encode: 25/294 = 8.5%; this table was
+     measured before the benchmark pinned to one CPU, and Echo's
+     elzaf/elzai block encoder can use up to 4 workers on multi-block
+     inputs, so the B5 wall encode table is not strictly single-thread
+     for those profiles (CPU encode is total CPU time and is the fairer
+     encode comparison; the wall encode upper bound 168/294 = 57.1% is
+     below 90% regardless).  bench/bench_budget.py now pins the process
+     and Echo children to one CPU by default (--cpu N / --cpu -1).  The
+     ledger's "encode-speed" label does not match the 2026-12-12 replay
+     numbers; both conventions are recorded here.
    - Gate: >=90% of 294 (file,budget) points = 265 wins required.
      Measured 76/294 (25.9%) CPU decode, 55/294 (18.7%) wall decode,
      47/294 (16.0%) CPU encode, 25/294 (8.5%) wall encode.  Upper
@@ -7327,28 +7334,39 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    proposal was --decode-budget/--mem-budget).
 
    Commands (lab caches on persistent disk; `elzai:1048576` is the
-   master-compatible name for the lab `elza` token):
+   master-compatible name for the lab `elza` token; the lab cache is
+   schema v2, so offline replay uses --offline and the original lab
+   profile list including `elza`):
      python3 bench/bench_budget.py --corpora-root /home/timmy/echo/corpora \
        --cache /home/timmy/tmpbuild/b5/cache_combined.json \
        --workdir /home/timmy/tmpbuild/b5/work_echo --no-echo --no-zstd \
+       --offline --echo-profiles raw turbo lz lzsf lzs zfast zf4 zfca \
+         elzaf:2048 elza auto ppmv2 \
        --speed cpu --budgets 1 2 5 10 50 200 600
      python3 bench/bench_budget.py --corpora-root /home/timmy/echo/corpora \
        --cache /home/timmy/tmpbuild/b5/cache_combined.json \
        --workdir /home/timmy/tmpbuild/b5/work_echo --no-echo --no-zstd \
+       --offline --echo-profiles raw turbo lz lzsf lzs zfast zf4 zfca \
+         elzaf:2048 elza auto ppmv2 \
        --speed wall --budgets 1 2 5 10 50 200 600
    Full measurement (fresh cache, master-compatible profile list; CPU
    columns require the lab ECHO_CPU_TIME=1 build, otherwise they fall
-   back to wall time):
+   back to wall time; the process is pinned to the first allowed CPU by
+   default, use --cpu N or --cpu -1 to choose/disable):
      python3 bench/bench_budget.py --corpora-root /home/timmy/echo/corpora \
        --cache /tmp/b5_cache.json --workdir /tmp/b5_work \
        --echo-profiles raw turbo lz lzsf lzs zfast zf4 zfca elzaf:2048 \
          elzai:1048576 auto ppmv2 \
        --zstd-levels 1 3 5 9 12 15 19 22 --speed cpu \
        --budgets 1 2 5 10 50 200 600
-   The B5 lab run used `elza` in place of `elzai:1048576` (byte-identical
-   streams) and separate caches for fast Echo profiles, zstd small
-   corpora, zstd Silesia -1/-19, and slow Echo profiles on Canterbury/
-   Calgary (--skip-slow-over 2.0).
+   Cache identity: schema v3 entries record the Echo binary SHA-256,
+   libzstd version string, and each input's size/SHA-256; a changed
+   binary, library or input drops the affected cached measurements
+   before reuse.  --offline skips identity validation to replay a
+   recorded cache (v2 or v3).  The B5 lab run used `elza` in place of
+   `elzai:1048576` (byte-identical streams) and separate caches for fast
+   Echo profiles, zstd small corpora, zstd Silesia -1/-19, and slow Echo
+   profiles on Canterbury/Calgary (--skip-slow-over 2.0).
 
 56. B3 Crystal: semi-static / two-pass PPM + rANS gate NOT MET
    (2026-12-22, lab only, no repo code change).  Gate: <= 2,150,000 B
