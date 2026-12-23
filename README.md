@@ -130,7 +130,7 @@ median CPU decode (range 91.7-108.4) on the shared Pi; text.txt 43,936 B
 | 4 KiB | **2,276** | 2,628 |
 | 16 KiB | **2,784** | 2,884 |
 | 64 KiB | 9,340 | **3,916** |
-| 400 KiB text | **11,224** | 12,232 |
+| 400 KiB text | **11,236** | 12,216 |
 | 1 MiB | 22,340 | **21,572** |
 | enwik8 (100 MB) | **388 MB** | 850 MB (zstd -22) |
 
@@ -434,7 +434,7 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
 - **Memory on small inputs.** Peak RSS is below zstd at 512 B-16 KiB
   (2,292/2,276/2,784 KiB vs 2,488/2,628/2,884 KiB at zstd -19; encode+decode
   max, best of 3), higher at 64 KiB (9,340 vs 3,916 KiB), roughly matched at
-  400 KiB (11,224 vs 12,232 KiB in the latest scorecard; 11,572 vs 12,036
+  400 KiB (11,236 vs 12,216 KiB in the latest scorecard; 11,572 vs 12,036
   in SPEC 49) and lower on large ones (enwik8: 388 MB vs 850 MB at zstd -22).
   The fast profiles use ~1.9 MB at 16/64 KiB, below zstd. At matched memory
   budgets on the 42-file portfolio echo wins the size aggregate (128 MiB cap

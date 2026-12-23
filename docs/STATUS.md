@@ -11,7 +11,7 @@ targets were 2,488/2,564/2,944).  Streams are byte-identical to a clean
 19 full-file auto streams); golden sizes are exact (text.txt 41,978,
 telemetry 12,049, tele2 33,718, logs 71,729, json 19,275, csv 148,607,
 numeric 46,912, source 53,796, english 65,406, binary 110,364, random
-200,004).  make test and Tear pass (18 pass, 0 fail, 2,569 expect
+200,004).  make test and Tear pass (18 pass, 0 fail, 2,579 expect
 calls).  64 KiB auto is 9,340 KiB (still above zstd; not gated).
 
 Latest (2026-12-23, B5 re-run with Aurora): the 42-file budget replay

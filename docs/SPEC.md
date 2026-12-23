@@ -8296,18 +8296,19 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    tiny-prefix comparisons (8 corpora x 512 B/4 KiB/16 KiB/32 KiB/64 KiB
    x 14 profiles) and all 19 full-file auto streams.  make test passes
    (all C and Python suites); make tear-test passes (18 pass, 0 fail,
-   2,569 expect calls).  Scorecard: 16 wins / 0 losses / 1 tie of 17; size-profile RSS
-   11,224 vs zstd -19 12,232 KiB (prior SPEC 49 run 11,572 vs 12,036),
-   speed-profile RSS 2,152 vs 3,392 KiB; all size dimensions unchanged
-   (size total 756,926 vs 1,045,843 B).
-   Decode Ir (cachegrind, non-LTO, 70,000-byte telemetry.txt prefix,
-   nci eager path): 383,051,487 -> 377,453,368 (-1.46%) after outlining
-   the sparse match-map growth/densify helpers (match_tab_grow,
-   match_tab_densify, match_maps_densify) and keeping the MAX/NCI APM
-   hot path branchless (apm_pp_b_eager; begin_byte ensures the byte's
-   eight rows when lazy); the 16 KiB text.txt auto lazy path is
-   99,538,069 -> 104,845,362 (+5.33%), the cost of lazy APM/sparse
-   lookups on tiny inputs.  Considered/rejected: bias-correcting the small-sample byte entropy to
+   2,579 expect calls).  Scorecard: 16 wins / 0 losses / 1 tie of 17; size-profile RSS
+   11,236 vs zstd -19 12,216 KiB (prior SPEC 49 run 11,572 vs 12,036),
+   speed-profile RSS 2,152 vs 3,584 KiB; all size dimensions unchanged
+   (size total 756,926 vs 1,045,843 B; target domain 285,378 vs 551,031;
+   numeric 285,435 vs 588,193).
+   Decode Ir (cachegrind, non-LTO `-O2 -mcpu=native`, merged tree
+   8c7ace32): 70,000-byte telemetry.txt prefix, nci eager path,
+   383,051,601 -> 377,453,916 (-1.46%) after outlining the sparse
+   match-map growth/densify helpers (match_tab_grow, match_tab_densify,
+   match_maps_densify) and keeping the MAX/NCI APM hot path branchless
+   (apm_pp_b_eager; begin_byte ensures the byte's eight rows when lazy);
+   the 16 KiB text.txt auto lazy path is 99,539,321 -> 106,052,776
+   (+6.54%), the cost of lazy APM/sparse lookups on tiny inputs.  Considered/rejected: bias-correcting the small-sample byte entropy to
    skip the MAX trial on random 512 B (it would route bitstream 512 B to
    the high-entropy branch and lose SMALL: 318 -> 476 B); changing
    profile geometry for tiny inputs (would change streams and need a new
