@@ -7909,6 +7909,137 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    Lab: /home/timmy/tmpbuild/echo14 (data slices, v5_cm_bench.c,
    parse_v5.py, encoded streams).
 
+59. B3 Crystal reopen: <50 KB model seed / WRT + seed gate NOT MET
+   (2026-12-23, lab only, no repo code change).  Gate: <= 2,150,000 B
+   on the 8 MB enwik8 slice (md5 237766a94951aff8a1cc309f4800a458) at
+   >= 5 MB/s single-thread decode, exact roundtrip.  Lab
+   /home/timmy/tmpbuild/crystal/bwtlab.  Result: NOT MET.  Best
+   measured size 2,165,452 B (WRT v3 casefold + lexicographically
+   sorted dictionary + 20K general-English word seed, dictionary
+   compressed with elza 33,212 B + stream with xz -9e lc=4,pb=0
+   2,132,240 B) = 15,452 B over the gate; single-stream xz payload
+   2,167,208 B = 17,208 B over.  The xz decoder meets the speed gate
+   (5.30 MB payload decode 0.357-0.392 s user + 0.040-0.066 s sys =
+   ~0.40 s CPU = 13.2 MB/s payload / 21 MB/s original, exact roundtrip
+   `xz -d -c` + `cmp`), but Echo has no xz/LZMA decoder; the closest
+   Echo codec, elza (elzaf:8192), is 2,249,405 B on the best 20K seed
+   payload (99,405 B over the gate; 82,197 B behind xz) and 2,290,307 B
+   on the WRT v3 N=4096 payload (5,945,281 B, xz 2,207,016 B; +83,291 B
+   vs xz), so no shippable candidate exists.
+
+   Word replacing transform (WRT; reversible tokenizer replacing
+   [A-Za-z]{2,} words with 1-byte/2-byte/3-byte codes, 0x7F
+   capitalization marker, 0xFF escape for literals >= 0x80, dictionary
+   transmitted in the payload; all sizes are `xz -9e --lzma2=lc=4,pb=0`
+   on the 8 MB slice):
+   - plain xz -9e lc=4,pb=0 raw 8 MB: 2,303,476 B (baseline).
+   - WRT v1 N=4096 no casefold: 2,248,904 B.
+   - WRT v2 N=4096: 2,220,736 B; WRT v3 N=4096: 2,207,016 B
+     (dict_raw 35,321, stream_raw 5,909,957, payload_raw 5,945,281).
+   - WRT v3 N=16384 no casefold: 2,204,200 B (dict_raw 145,869,
+     stream_raw 5,153,913, payload_raw 5,299,785).
+   - WRT v3 N=16384 casefold (best plain WRT): 2,186,916 B
+     (dict_raw 146,639, stream_raw 5,228,685, payload_raw 5,375,327).
+   - WRT v3 N=16384 casefold alnum: 2,195,876 B (dict_raw 144,682,
+     stream_raw 5,192,526, payload_raw 5,337,211).
+   - WRT v4 split lowercase/capitalized code spaces: trail=1
+     2,211,632 B (dict_raw 154,053, stream_raw 4,461,125, payload_raw
+     4,615,181); trail=0 2,192,816 B (dict_raw 146,652, stream_raw
+     5,102,567, payload_raw 5,249,222) - both worse than v3's 0x7F
+     marker scheme.
+   - WRT v5 bigram dictionary (split case spaces, N=16384): 2,237,876 B
+     (dict_raw 172,944, stream_raw 5,003,477, payload_raw 5,176,424) -
+     bigrams hurt (dictionary grows, 1-byte codes stolen from single
+     words).
+   - WRT adaptive first-appearance dictionary: 2,238,068 B.
+   - WRT v3 N=4096 + elza (elzaf:8192): 2,290,307 B (lit=400,990
+     match=1,855,165 rep=30,830 total=2,286,985; payload 5,945,281 B,
+     xz 2,207,016 B, +83,291 B vs xz; distance coding ~83 KB behind
+     LZMA).  elza on the best 20K seed payload: 2,249,405 B (lit=
+     504,064 match=1,707,187 rep=35,340 total=2,246,591; 194 s encode
+     under load; +82,197 B vs xz 2,167,208 B).  elzai optimal parse on
+     the 5.37 MB v3 casefold payload did not finish in 900 s under load
+     (no result); aurora encode on the same payload did not finish in
+     60 s (no result).
+
+   Dictionary and stream decomposition (v3 casefold, 16,384 words):
+   - dictionary alone: frequency order 146,639 B raw / 65,696 B xz;
+     sorted lexicographic front-coded 83,646 B raw / 39,360 B xz;
+     sorted plain 146,639 B raw / 54,500 B xz.  Sorting + front-coding
+     saves 26,336 B on the dictionary because 2-byte codes are
+     order-insensitive (only the 63 1-byte code positions are sent,
+     126 B), but the lexicographic 2-byte code assignment costs
+     6,760 B on the stream (5,228,685 B raw: 2,125,480 B xz with
+     frequency codes vs 2,132,240 B xz with lexicographic codes).
+   - stream alone: 5,228,685 B raw / 2,125,480 B xz (frequency codes).
+   - sorted dictionary + empty seed (S=1): 2,175,908 B (dict_xz
+     39,508 B).
+   - sorted dictionary + 10K seed: 2,168,392 B (dict_xz 36,772 B,
+     seed_fc_raw 44,514 B, seed_xz 21,548 B).
+   - sorted dictionary + 20K seed: 2,167,208 B (dict_xz 35,628 B,
+     seed_fc_raw 92,577 B, seed_xz 44,116 B; seed elza 40,236 B,
+     ppmv2 40,891 B, aurora 46,110 B; dict elza 33,212 B, ppmv2
+     33,868 B, aurora 37,618 B, zf4 40,127 B).
+   - length-first 2-byte code ordering (short words first): 2,168,252 B
+     (worse than lexicographic 2,167,208 B).
+   - Brotli q11 lgwin=24 on the 20K seed payload: 2,180,876 B (10K:
+     2,181,925 B) - worse than xz by 13.7 KB.
+   - xz lc/pb sweep on the 20K seed payload: lc=4,pb=0 2,167,208 B
+     (best); lc=4,pb=1 2,168,428; lc=3,pb=0 2,177,228; lc=3,pb=1
+     2,178,716; lc=2,pb=0 2,181,740; lc=0,pb=0 2,210,812.
+
+   General-English word seed (not enwik8): built from /usr/share/doc
+   (plain files) + /usr/share/man (gzipped), 19,395 files, 391,757
+   unique lowercase words (general_freq.txt), top S by frequency,
+   sorted lexicographically and front-coded.  Coverage of the 16,384
+   dictionary entries (859,244 occurrences): top 5,000 (21,591 B fc)
+   2,305 entries / 503,294 occ; top 10,000 (44,514 B fc) 3,579 entries
+   / 576,113 occ (67.0%); top 15,000 (67,601 B fc) 4,303 / 607,565;
+   top 20,000 (92,577 B fc) 4,836 / 626,304 (72.9%); top 25,000
+   (116,163 B fc) 5,307; top 30,000 (141,344 B fc) 5,681.  Hunspell
+   /usr/share/hunspell/en_US.dic (76,742 words, 387,285 B front-coded)
+   covers 10,417/16,384 entries (712,776 occ, 83.0%) but is far over
+   the 50 KB seed budget.  The seed is stored in the binary compressed
+   with elza (40,236 B for 20K words, <50 KB) and decoded at init.
+   The remaining 11,548 dictionary literals (sorted front-coded) cost
+   ~35.6 KB compressed; closing the 17 KB gap needs a seed covering
+   ~6,000 more dictionary entries, which no general <50 KB word list
+   provides.
+
+   Word-level adaptive model estimate (not implemented; Python
+   entropy simulation on the 8 MB slice, 1,142,704 words, 2,508,622
+   non-word bytes, 283,460 unknown-word occurrences / 50,395 distinct):
+   word order-0 1,343,818 B (9.41 bits/word), order-1 856,891 B
+   (6.00 bits/word, 24,705 ctx), order-2 402,693 B (2.82 bits/word,
+   368,083 ctx - sparse/overfit); non-word byte order-0 1,169,670 B
+   (3.73 bits/byte), order-1 773,549 B (2.47), order-2 601,281 B
+   (1.92, 7,821 ctx), order-3 511,248 B (1.63, 34,982 ctx); unknown
+   chars order-1 525,612 B (3.32 bits/char), order-2 405,823 B
+   (2.56), order-3 274,882 B (1.74), 1,267,087 chars.  A realistic
+   adaptive word PPM (order-2/1/0 escapes + char model + byte model)
+   lands ~2.1-2.2 MB - borderline, not clearly under the gate, and
+   not attempted.
+
+   Commands: WRT v3 `python3 wrt_test3.py /home/timmy/tmpbuild/ppm2/
+   enwik8m 16384 63 64 1 lc=4,pb=0 0`; v4/v5 `python3 wrt_test4.py`
+   / `wrt_test5.py`; seed `python3 seed_test.py /home/timmy/tmpbuild/
+   ppm2/enwik8m general_freq.txt 20000 16384 lc=4,pb=0 seed20k`;
+   general freq `python3 genfreq.py`; word model `python3
+   wordmodel_sim.py /home/timmy/tmpbuild/ppm2/enwik8m`; xz decode
+   `taskset -c 2 xz -d -c /tmp/seed20k_payload.xz > /tmp/out && cmp
+   /tmp/seed20k_payload.bin /tmp/out`; Echo codecs on dict/seed
+   `./echo enc /tmp/seed20k_dict.bin out elza` (master 5e8215ca
+   build in /home/timmy/tmpbuild/crystal/echo_master); elza on WRT
+   `./echo enc /tmp/seed20k_payload.bin out elzaf:8192` (lab
+   /home/timmy/tmpbuild/crystal/elzalab).
+
+   What is needed to reopen: an LZMA-class decoder in Echo (the xz
+   path is 15-17 KB over the gate even with the seed, and elza is
+   ~100+ KB behind xz on the WRT payload), or a seed that covers
+   ~10K+ of the 16,384 dictionary entries within 50 KB (e.g., a
+   morphological/affix model), or a word-level adaptive coder proven
+   under 2.15 MB at >= 5 MB/s.
+
 60. Calgary obj1/obj2 closure: a.out VAX BCJ filter + medium-binary
     elzaf auto trial (2026-12-23).  Both remaining Calgary losses are
     closed; Calgary is 18/18 vs zstd --ultra -22 (789,636 vs 920,934 B,
@@ -8103,136 +8234,90 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    decode; divide totals by 2).  Lab source and bench.c:
    /home/timmy/tmpbuild/aurora2 (src/aurora2.c is the shipped file).
 
-59. B3 Crystal reopen: <50 KB model seed / WRT + seed gate NOT MET
-   (2026-12-23, lab only, no repo code change).  Gate: <= 2,150,000 B
-   on the 8 MB enwik8 slice (md5 237766a94951aff8a1cc309f4800a458) at
-   >= 5 MB/s single-thread decode, exact roundtrip.  Lab
-   /home/timmy/tmpbuild/crystal/bwtlab.  Result: NOT MET.  Best
-   measured size 2,165,452 B (WRT v3 casefold + lexicographically
-   sorted dictionary + 20K general-English word seed, dictionary
-   compressed with elza 33,212 B + stream with xz -9e lc=4,pb=0
-   2,132,240 B) = 15,452 B over the gate; single-stream xz payload
-   2,167,208 B = 17,208 B over.  The xz decoder meets the speed gate
-   (5.30 MB payload decode 0.357-0.392 s user + 0.040-0.066 s sys =
-   ~0.40 s CPU = 13.2 MB/s payload / 21 MB/s original, exact roundtrip
-   `xz -d -c` + `cmp`), but Echo has no xz/LZMA decoder; the closest
-   Echo codec, elza (elzaf:8192), is 2,249,405 B on the best 20K seed
-   payload (99,405 B over the gate; 82,197 B behind xz) and 2,290,307 B
-   on the WRT v3 N=4096 payload (5,945,281 B, xz 2,207,016 B; +83,291 B
-   vs xz), so no shippable candidate exists.
-
-   Word replacing transform (WRT; reversible tokenizer replacing
-   [A-Za-z]{2,} words with 1-byte/2-byte/3-byte codes, 0x7F
-   capitalization marker, 0xFF escape for literals >= 0x80, dictionary
-   transmitted in the payload; all sizes are `xz -9e --lzma2=lc=4,pb=0`
-   on the 8 MB slice):
-   - plain xz -9e lc=4,pb=0 raw 8 MB: 2,303,476 B (baseline).
-   - WRT v1 N=4096 no casefold: 2,248,904 B.
-   - WRT v2 N=4096: 2,220,736 B; WRT v3 N=4096: 2,207,016 B
-     (dict_raw 35,321, stream_raw 5,909,957, payload_raw 5,945,281).
-   - WRT v3 N=16384 no casefold: 2,204,200 B (dict_raw 145,869,
-     stream_raw 5,153,913, payload_raw 5,299,785).
-   - WRT v3 N=16384 casefold (best plain WRT): 2,186,916 B
-     (dict_raw 146,639, stream_raw 5,228,685, payload_raw 5,375,327).
-   - WRT v3 N=16384 casefold alnum: 2,195,876 B (dict_raw 144,682,
-     stream_raw 5,192,526, payload_raw 5,337,211).
-   - WRT v4 split lowercase/capitalized code spaces: trail=1
-     2,211,632 B (dict_raw 154,053, stream_raw 4,461,125, payload_raw
-     4,615,181); trail=0 2,192,816 B (dict_raw 146,652, stream_raw
-     5,102,567, payload_raw 5,249,222) - both worse than v3's 0x7F
-     marker scheme.
-   - WRT v5 bigram dictionary (split case spaces, N=16384): 2,237,876 B
-     (dict_raw 172,944, stream_raw 5,003,477, payload_raw 5,176,424) -
-     bigrams hurt (dictionary grows, 1-byte codes stolen from single
-     words).
-   - WRT adaptive first-appearance dictionary: 2,238,068 B.
-   - WRT v3 N=4096 + elza (elzaf:8192): 2,290,307 B (lit=400,990
-     match=1,855,165 rep=30,830 total=2,286,985; payload 5,945,281 B,
-     xz 2,207,016 B, +83,291 B vs xz; distance coding ~83 KB behind
-     LZMA).  elza on the best 20K seed payload: 2,249,405 B (lit=
-     504,064 match=1,707,187 rep=35,340 total=2,246,591; 194 s encode
-     under load; +82,197 B vs xz 2,167,208 B).  elzai optimal parse on
-     the 5.37 MB v3 casefold payload did not finish in 900 s under load
-     (no result); aurora encode on the same payload did not finish in
-     60 s (no result).
-
-   Dictionary and stream decomposition (v3 casefold, 16,384 words):
-   - dictionary alone: frequency order 146,639 B raw / 65,696 B xz;
-     sorted lexicographic front-coded 83,646 B raw / 39,360 B xz;
-     sorted plain 146,639 B raw / 54,500 B xz.  Sorting + front-coding
-     saves 26,336 B on the dictionary because 2-byte codes are
-     order-insensitive (only the 63 1-byte code positions are sent,
-     126 B), but the lexicographic 2-byte code assignment costs
-     6,760 B on the stream (5,228,685 B raw: 2,125,480 B xz with
-     frequency codes vs 2,132,240 B xz with lexicographic codes).
-   - stream alone: 5,228,685 B raw / 2,125,480 B xz (frequency codes).
-   - sorted dictionary + empty seed (S=1): 2,175,908 B (dict_xz
-     39,508 B).
-   - sorted dictionary + 10K seed: 2,168,392 B (dict_xz 36,772 B,
-     seed_fc_raw 44,514 B, seed_xz 21,548 B).
-   - sorted dictionary + 20K seed: 2,167,208 B (dict_xz 35,628 B,
-     seed_fc_raw 92,577 B, seed_xz 44,116 B; seed elza 40,236 B,
-     ppmv2 40,891 B, aurora 46,110 B; dict elza 33,212 B, ppmv2
-     33,868 B, aurora 37,618 B, zf4 40,127 B).
-   - length-first 2-byte code ordering (short words first): 2,168,252 B
-     (worse than lexicographic 2,167,208 B).
-   - Brotli q11 lgwin=24 on the 20K seed payload: 2,180,876 B (10K:
-     2,181,925 B) - worse than xz by 13.7 KB.
-   - xz lc/pb sweep on the 20K seed payload: lc=4,pb=0 2,167,208 B
-     (best); lc=4,pb=1 2,168,428; lc=3,pb=0 2,177,228; lc=3,pb=1
-     2,178,716; lc=2,pb=0 2,181,740; lc=0,pb=0 2,210,812.
-
-   General-English word seed (not enwik8): built from /usr/share/doc
-   (plain files) + /usr/share/man (gzipped), 19,395 files, 391,757
-   unique lowercase words (general_freq.txt), top S by frequency,
-   sorted lexicographically and front-coded.  Coverage of the 16,384
-   dictionary entries (859,244 occurrences): top 5,000 (21,591 B fc)
-   2,305 entries / 503,294 occ; top 10,000 (44,514 B fc) 3,579 entries
-   / 576,113 occ (67.0%); top 15,000 (67,601 B fc) 4,303 / 607,565;
-   top 20,000 (92,577 B fc) 4,836 / 626,304 (72.9%); top 25,000
-   (116,163 B fc) 5,307; top 30,000 (141,344 B fc) 5,681.  Hunspell
-   /usr/share/hunspell/en_US.dic (76,742 words, 387,285 B front-coded)
-   covers 10,417/16,384 entries (712,776 occ, 83.0%) but is far over
-   the 50 KB seed budget.  The seed is stored in the binary compressed
-   with elza (40,236 B for 20K words, <50 KB) and decoded at init.
-   The remaining 11,548 dictionary literals (sorted front-coded) cost
-   ~35.6 KB compressed; closing the 17 KB gap needs a seed covering
-   ~6,000 more dictionary entries, which no general <50 KB word list
-   provides.
-
-   Word-level adaptive model estimate (not implemented; Python
-   entropy simulation on the 8 MB slice, 1,142,704 words, 2,508,622
-   non-word bytes, 283,460 unknown-word occurrences / 50,395 distinct):
-   word order-0 1,343,818 B (9.41 bits/word), order-1 856,891 B
-   (6.00 bits/word, 24,705 ctx), order-2 402,693 B (2.82 bits/word,
-   368,083 ctx - sparse/overfit); non-word byte order-0 1,169,670 B
-   (3.73 bits/byte), order-1 773,549 B (2.47), order-2 601,281 B
-   (1.92, 7,821 ctx), order-3 511,248 B (1.63, 34,982 ctx); unknown
-   chars order-1 525,612 B (3.32 bits/char), order-2 405,823 B
-   (2.56), order-3 274,882 B (1.74), 1,267,087 chars.  A realistic
-   adaptive word PPM (order-2/1/0 escapes + char model + byte model)
-   lands ~2.1-2.2 MB - borderline, not clearly under the gate, and
-   not attempted.
-
-   Commands: WRT v3 `python3 wrt_test3.py /home/timmy/tmpbuild/ppm2/
-   enwik8m 16384 63 64 1 lc=4,pb=0 0`; v4/v5 `python3 wrt_test4.py`
-   / `wrt_test5.py`; seed `python3 seed_test.py /home/timmy/tmpbuild/
-   ppm2/enwik8m general_freq.txt 20000 16384 lc=4,pb=0 seed20k`;
-   general freq `python3 genfreq.py`; word model `python3
-   wordmodel_sim.py /home/timmy/tmpbuild/ppm2/enwik8m`; xz decode
-   `taskset -c 2 xz -d -c /tmp/seed20k_payload.xz > /tmp/out && cmp
-   /tmp/seed20k_payload.bin /tmp/out`; Echo codecs on dict/seed
-   `./echo enc /tmp/seed20k_dict.bin out elza` (master 5e8215ca
-   build in /home/timmy/tmpbuild/crystal/echo_master); elza on WRT
-   `./echo enc /tmp/seed20k_payload.bin out elzaf:8192` (lab
-   /home/timmy/tmpbuild/crystal/elzalab).
-
-   What is needed to reopen: an LZMA-class decoder in Echo (the xz
-   path is 15-17 KB over the gate even with the seed, and elza is
-   ~100+ KB behind xz on the WRT payload), or a seed that covers
-   ~10K+ of the 16,384 dictionary entries within 50 KB (e.g., a
-   morphological/affix model), or a word-level adaptive coder proven
-   under 2.15 MB at >= 5 MB/s.
+62. Tiny-input RSS: lazy APM, compact sparse maps, allocator pin
+   (2026-12-23, INTEGRATED).  The brief's baseline numbers
+   (11,316/11,624/11,496 KiB at 512 B/4 KiB/16 KiB) came from the
+   pre-SPEC-49 docs; on aac778e9 the shipped PGO binary measured
+   4,752/5,092/5,912 KiB (PERFORMANCE.md) and the non-LTO baseline
+   4,568/4,836/5,768 KiB, against zstd -19 at 2,488/2,500/2,824 KiB
+   (PERFORMANCE.md; re-measured 2,488/2,628/2,884 KiB in the final run,
+   earlier 2,496/2,508/2,952 KiB with the same harness).  Six non-model
+   changes bring the shipped PGO binary to 2,292/2,276/2,784 KiB
+   (encode+decode max, best of 3), below zstd -19 at every gated size,
+   with byte-identical streams:
+   (1) Lazy APM row initialization in echo.c for inputs <= 64 KiB
+   (ECHO_LAZY_APM_MAX): EchoApm gains an init bitmap and lazy flag;
+   apm_fill() clears the bitmap, apm_fill_all() fills every row for
+   larger inputs, apm_pp()/apm_pp_b() ensure the row on first touch, and
+   predictor_prepare_apm() runs at pos 0 in echo_encode(),
+   echo_encode_limit(), echo_encode_cont_begin() and echo_decode().
+   Rows are initialized to the same ramp on first access, so output is
+   identical; MAX/NCI large inputs keep the branchless eager hot path
+   (TEXT/SMALL keep the lazy check).
+   (2) Lazy/sparse PPM APM in ppm_lite.c for inputs <= 64 KiB
+   (PPM_LAZY_APM_MAX): packed sparse rows + uint16 hash index for apm,
+   lazy bitmap for apm2, dense eager tables for larger inputs, and a
+   3/4 compact idx load factor for lazy inputs (1/2 for large).
+   (3) Two-level sparse entry map in echo.c: EchoSparseMap holds packed
+   EchoEntry (32 B) plus a uint16 open-addressed index (entry_index+1,
+   0 empty); the entry's unused pad field stores the dense index, so the
+   per-entry footprint is 32 B instead of 36 B.  Entries grow 1.25x,
+   the index grows at 3/4 load, and the map densifies when entries+index
+   would exceed the dense table or nused reaches 65535.  The prefetch
+   uses the index slot.
+   (4) Packed sparse match maps in echo.c: uint32_t entries
+   (slot<<16)|val, 0 empty; on-demand growth at 3/4 load up to 2^16
+   slots then densify; a session that grows past 65535 bytes densifies
+   the maps in push_byte() before 16-bit positions overflow;
+   etable_sparse_convert() starts match maps at cap 1024.
+   (5) Sparse indirect table in echo.c: for inputs <= 32 KiB the 64 KiB
+   direct-mapped order-2 ind_tab is replaced by a packed sparse map
+   (key<<9 | val+1, 0 empty) at 3/4 load, grown on demand; the dense
+   table is restored by echo_predictor_reset() so sessions and large
+   inputs keep the shipped path.  Output is identical (same key->value
+   mapping, default 0).
+   (6) Decode-path allocator pin in cli.c: after the header length bound
+   check, inputs <= 64 KiB call mallopt(M_MMAP_THRESHOLD, 16*1024), the
+   same pin the encode branch already used; output is unaffected.
+   Measured (text.txt prefixes, best-of-3 VmHWM, encode+decode max,
+   `gcc -shared -fPIC -O2 -o /tmp/echo_hwm.so bench/bench_hwm.c` then
+   `LD_PRELOAD=/tmp/echo_hwm.so ./echo enc <prefix> /tmp/e.bin auto` and
+   `LD_PRELOAD=/tmp/echo_hwm.so ./echo dec /tmp/e.bin /tmp/e.out`):
+     512 B:  2,292 KiB (was 4,568 non-LTO / 4,752 shipped; zstd 2,488)
+     4 KiB:  2,276 KiB (was 4,836 / 5,092; zstd 2,628)
+     16 KiB: 2,784 KiB (was 5,768 / 5,912; zstd 2,884)
+     64 KiB: 9,340 KiB (was 9,368 / 9,512; zstd 3,916, not gated)
+   Sizes are unchanged: 512 B 283 B, 4 KiB 1,171 B, 16 KiB 4,318 B,
+   64 KiB 13,700 B; golden sizes on the merged master exact (text.txt
+   41,978; source 53,796; english 65,406; binary 110,364; random 200,004;
+   record corpora with SPEC 53 prism: telemetry 12,049, tele2 33,718,
+   logs 71,729, json 19,275, csv 148,607, numeric 46,912).  Streams
+   verified byte-identical to a clean 5e8215ca non-LTO build on 476
+   tiny-prefix comparisons (8 corpora x 512 B/4 KiB/16 KiB/32 KiB/64 KiB
+   x 14 profiles) and all 19 full-file auto streams.  make test passes
+   (all C and Python suites); make tear-test passes (18 pass, 0 fail,
+   2,579 expect calls).  Scorecard: 16 wins / 0 losses / 1 tie of 17; size-profile RSS
+   11,236 vs zstd -19 12,216 KiB (prior SPEC 49 run 11,572 vs 12,036),
+   speed-profile RSS 2,152 vs 3,584 KiB; all size dimensions unchanged
+   (size total 756,926 vs 1,045,843 B; target domain 285,378 vs 551,031;
+   numeric 285,435 vs 588,193).
+   Decode Ir (cachegrind, non-LTO `-O2 -mcpu=native`, merged tree
+   8c7ace32): 70,000-byte telemetry.txt prefix, nci eager path,
+   383,051,601 -> 377,453,916 (-1.46%) after outlining the sparse
+   match-map growth/densify helpers (match_tab_grow, match_tab_densify,
+   match_maps_densify) and keeping the MAX/NCI APM hot path branchless
+   (apm_pp_b_eager; begin_byte ensures the byte's eight rows when lazy);
+   the 16 KiB text.txt auto lazy path is 99,539,321 -> 106,052,776
+   (+6.54%), the cost of lazy APM/sparse lookups on tiny inputs.  Considered/rejected: bias-correcting the small-sample byte entropy to
+   skip the MAX trial on random 512 B (it would route bitstream 512 B to
+   the high-entropy branch and lose SMALL: 318 -> 476 B); changing
+   profile geometry for tiny inputs (would change streams and need a new
+   profile id); skipping the MAX trial on tiny high-entropy inputs
+   (unverified ratio risk on bitstream-like data).  Remaining
+   opportunities: 16 KiB non-text prefixes and random 512 B (the MAX
+   trial runs because the empirical byte entropy is biased low at 512 B)
+   are still above zstd -19; they are outside the text.txt gate and
+   would need separate evidence.
 
 63. B5 Envelope selector re-run with Aurora: gate NOT MET (2026-12-23,
    lab only, no repo code change; selector tokens remain lab-only).
@@ -8353,6 +8438,134 @@ sources preserved in /home/timmy/tmpbuild/innov/):
        --workdir /home/timmy/tmpbuild/b5_aurora/work --no-zstd \
        --echo-profiles aurora --speed cpu --reps 3 --reps-large 1 \
        --timeout 7200 --cpu 0
+
+64. B=200 budget tier (ZF5 lab codec): gate NOT MET (2026-12-23, lab
+   only, no repo code change; profile 38 / codec 6 not allocated).
+   Goal: a codec that decodes the 42-file portfolio at >=200 MB/s CPU
+   with zstd -1-class ratio (B=200 tier: zstd -1 serves 38/42 at
+   69.34 MB; Echo served 17/42 at 18.76 MB, 0/42 wins, SPEC 63).
+   Built a lab LZ77 + static-Huffman codec ("ZF5", magic ZF5\0) on the
+   zfca match finder (ZFCA_compress_fmt(...,5)): backward bitstreams,
+   4-stream literal Huffman (11-bit table), OF Huffman (11-bit table),
+   and a per-file choice between separate LL/ML Huffman tables
+   (seqMode 0) and a joint (LL,ML) table (seqMode 1, 12-bit index,
+   4096 entries, pair index ll*52+ml) chosen by exact bit counts plus
+   lens-header bytes.  The joint table is a size win on large/skewed
+   files (enwik8 2,844,794 vs 2,859,977 separate, -15,183 B; dickens
+   -49,059; mr -122,104; kennedy -9,714; book1 -3,271) and loses on
+   small files (alice29 +306 B, asyoulik +282, lcet10 +1,401, plrabn12
+   +2,391), so the encoder picks per file.  The decoder uses a signed
+   remaining-bytes counter (avail) so short (<8 B) streams take the
+   left-aligned load path; the fast reload is 8 instructions (no
+   end-pointer check).
+
+   Exact sizes (42-file portfolio, 226,389,465 B): ZF5 aggregate
+   67,586,928 B vs zstd -1 78,523,202 B (-13.9%; 39/42 files smaller;
+   losses: kennedy 149,419 vs 115,391 (+34,028), ptt5 53,242 vs 51,666
+   (+1,576), pic 53,242 vs 51,666 (+1,576)).  vs the zstd B=200
+   selection (69,337,938 B over 38 served files) ZF5 is smaller on
+   12/42 files by size: webster 11,018,534 vs 13,661,986 (-2,643,452),
+   x-ray 5,620,809 vs 6,772,118 (-1,151,309), sao 5,241,450 vs
+   6,250,010 (-1,008,560), enwik8 2,844,794 vs 3,442,828 (-598,034),
+   ooffice 3,006,448 vs 3,593,224 (-586,776), reymont 1,705,057 vs
+   2,149,170 (-444,113), mr 3,374,342 vs 3,813,409 (-439,067), osdb
+   3,317,656 vs 3,729,819 (-412,163), book1 288,446 vs 349,758
+   (-61,312), book2 191,160 vs 228,144 (-36,984), plrabn12 181,768 vs
+   217,841 (-36,073), geo 68,178 vs 68,426 (-248).
+
+   Decode CPU (min of 3-5 reps, taskset -c 0, load average 8.4 / 9.9
+   for run 1 / run 2; exact sizes deterministic, speeds load-depressed
+   and noisy): 23/42 (run 1) and 24/42 (run 2) files reach >=200 MB/s;
+   the large files do not: mozilla 225.0/196.4 MB/s, webster 176.0/154.5, nci
+   342.1/213.8, samba 261.4/296.8, osdb 213.3/121.2, mr 178.1/149.1,
+   reymont 165.4/102.7, enwik8 146.8/154.8, ooffice 143.5/101.3, sao
+   126.7/104.2, dickens 105.5/86.0, x-ray 78.2/84.3.  Aggregate
+   throughput over all 42 files: 189.7 MB/s (run 1) / 159.2 MB/s
+   (run 2).  B=200 replay with ZF5 added to the SPEC 63 cache: Echo
+   serves 29/42 (32,434,656 B) in run 1 and 28/42 (10,745,762 B) in
+   run 2 vs zstd 38/42 (69,337,938 B); wins 1/42 in both runs (run 1:
+   osdb 3,317,656 vs 3,729,819 at 213.3 MB/s; run 2: book2 191,160 vs
+   228,144 at 206.1 MB/s).  Of the 12 size-win files only osdb (run 1)
+   and book2 (run 2) reach >=200 MB/s; the other 10 decode at
+   78-188 MB/s.  Gate: >=21/42 B=200 wins or the portfolio at
+   >=200 MB/s with aggregate <= 69.34 MB; measured 1/42 wins and
+   23-24/42 files >=200 MB/s (large files 78-178 MB/s).  NOT MET.
+
+   Ir (cachegrind, --cache-sim=yes --branch-sim=yes): enwik8_8m
+   89,743,283 Ir total = codec 86,967,621 (ZFCA_decompress 82,727,197
+   + zf5_huf_decode4 4,240,424) + harness bcmp 2,621,467 + libc
+   ~154K; 10.37 Ir/byte codec; D refs 18,078,036 (15,549,532 rd +
+   2,528,504 wr), D1 misses 1,642,811 (1,504,001 rd + 138,810 wr),
+   LLd misses 545,085 (406,442 rd + 138,643 wr), branches 7,719,681,
+   mispredicts 89,289.  zstd -1 on the same file: 89,969,682 Ir total,
+   D refs 31,114,948 (19,879,192 rd + 11,235,756 wr), D1 misses
+   1,207,290 (1,001,669 rd + 205,621 wr), LLd misses 506,474 (328,990
+   rd + 177,484 wr), branches 8,247,070, mispredicts 202,358.  ZF5 has
+   similar Ir and 42% fewer data refs but 1.36x more D1 misses and
+   slightly more LLd misses (545K vs 506K); the speed gap is IPC
+   (~0.87 vs ~1.34): the serial per-sequence dependency chain and
+   instruction scheduling, not raw instruction count.  x-ray:
+   143,339,313 Ir total = codec 140,533,270 (114,002,453 + 26,530,817)
+   + bcmp 2,648,227; 16.6 Ir/byte codec; D refs 28,913,066 (23,534,873
+   rd + 5,378,193 wr), D1 misses 2,412,875 (2,236,729 rd + 176,146
+   wr), LLd misses 752,370 (576,399 rd + 175,971 wr), branches
+   11,346,393, mispredicts 64,258.  VmHWM (LD_PRELOAD
+   bench/bench_hwm.c; the harness includes the raw input for roundtrip
+   verification): enwik8_8m 20,836 KiB, x-ray 26,088 KiB, webster
+   94,056 KiB, mozilla 128,616 KiB.  Encode CPU 376.32 s total for the
+   42 files (0.6 MB/s aggregate; zfca match finder).
+
+   Rejected experiments (all measured on the lab codec):
+   - ILP2: two interleaved decoders over the same sequence stream
+     (zf5_decode_huff_joint2) took 0.165-0.181 s for a double decode
+     vs 0.053-0.058 s for a single decode, i.e. ~1.5x slower per
+     decode (register spills); 4-stream ILP not pursued.
+   - Split symbols/extras streams (seqMode 2: joint+OF codes in one
+     backward stream, LL/ML/OF extra bits in a second, two bit
+     readers): 10-15% slower on enwik8 (130-168 MB/s vs 136-182 MB/s
+     for the joint stream in interleaved min-of-10 runs); the extra
+     reload and the lack of overlap outweigh the shorter symbol chain.
+   - tANS sequence coder (zf5_tans.c): 1.5-8% slower and 0.5-14%
+     smaller than the Huffman sequence coder; not chosen for the
+     speed gate.
+   - Triple (LL,ML,OF) Huffman table: smaller on kennedy (-8.7 KB),
+     alice29 (-385 B), sao (-8.3 KB), book1 (-717 B), book2 (-476 B),
+     news (-405 B), geo (-282 B), paper1/3/4/5 (-100-190 B), reymont
+     (-221 B); larger on enwik8 (+49.5 KB), ooffice (+34.6 KB),
+     dickens (+17.5 KB), x-ray (+14.2 KB), mr (+1.4 KB), mozilla
+     (8,243 distinct triples); maxBits=12 triple much worse on enwik8
+     (10.517 vs 8.744 bits/seq).  Not implemented.
+   - Countdown loop (`for (i = seqCount; i-- > 0;)`): the compiler
+     spilled the counter to the stack (1 extra store/seq), reverted.
+   - Short-stream reload fix: the original fast path `nb <= avail`
+     read 8 bytes past short (<8 B) streams; the signed-avail counter
+     forces the left-aligned slow path for n < 8 (no Ir change on
+     enwik8, required for tiny/short streams).
+
+   What is needed to reopen: a decode path that reaches >=200 MB/s on
+   the large files (webster, x-ray, sao, enwik8, mr, ooffice, reymont,
+   dickens).  ZF5's sequence loop is 91 instructions/seq with a serial
+   chain (joint table load -> OF table load -> extras -> reload) and
+   IPC ~0.87; zstd -1 reaches IPC ~1.34 with independent FSE states
+   and direct literal decoding into the output.  A reopen needs a
+   shorter per-sequence dependency chain / higher-IPC sequence loop,
+   on-the-fly or chunked literal decoding (the literal buffer is
+   2.74 MB on x-ray and 9.58 MB on mozilla, and x-ray has 752K LLd
+   misses), or a different entropy layout.  The B=200 selector alone
+   can only use ZF5 where it decodes >=200 MB/s (osdb in run 1, book2
+   in run 2), 1/42 wins.
+
+   Commands (lab /home/timmy/tmpbuild/echo18):
+     ./build_pf.sh   # gcc -O3 -mcpu=native -funroll-loops -std=c11
+                     # zf5.c (zf5.o) and -include zfca_rename.h
+                     # + ZFCA_CONF (zf5ca.o)
+     python3 run_portfolio.py   # 42-file encode -> portfolio_zf5.json
+     python3 run_dec.py         # steady-state decode -> portfolio_zf5_dec.json
+     valgrind --tool=cachegrind --cache-sim=yes --branch-sim=yes \
+       --cachegrind-out-file=/tmp/cg_enwik_final.out \
+       ./zf5dec streams/enwik8_enwik8_8m.zf5 enwik8_8m 1
+     LD_PRELOAD=/tmp/echo_hwm.so ./zf5dec streams/enwik8_enwik8_8m.zf5 \
+       enwik8_8m 1
 
 65. Aurora encode speed: `aurora:fast` (codec 5 fast preset; 2026-12-23,
    INTEGRATED).  Gate: >=3x faster encode (<=77 s on 8 MB enwik8) at

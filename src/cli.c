@@ -4088,6 +4088,13 @@ int main(int argc, char **argv) {
             fprintf(stderr, "bad frame length\n");
             return 1;
         }
+#if defined(__GLIBC__)
+        /* Same small-input allocator pin as the encode branch: without it
+         * glibc raises its mmap threshold after the first freed dense
+         * table and later trial tables come from the heap and stay
+         * resident.  Output is unaffected. */
+        if (orig <= 65536) mallopt(M_MMAP_THRESHOLD, 16 * 1024);
+#endif
         int need_predictor = !(profile == ECHO_PROFILE_NUMERIC || profile == ECHO_PROFILE_RAW ||
             profile == ECHO_PROFILE_BYTE || profile == ECHO_PROFILE_LZ ||
             profile == ECHO_PROFILE_LZS || profile == ECHO_PROFILE_LZSF ||

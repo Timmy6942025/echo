@@ -71,6 +71,27 @@ achieved (SPEC 52); B6 was closed 2026-12-22 by a nonlinear SSE stage
       compressed tier, or a decode-speed reopen.  Selector tokens
       remain lab-only/uncommitted; bench/bench_budget.py now includes
       aurora in its default profile list.
+      B=200 tier attempt 2026-12-23 (lab /home/timmy/tmpbuild/echo18,
+      SPEC 64): NOT MET.  Lab LZ77 + static-Huffman codec ZF5 (zfca
+      match finder, 4-stream literal Huffman, per-file separate vs
+      joint (LL,ML) sequence tables) reaches 67,586,928 B aggregate
+      on the 42 files (vs zstd -1 78,523,202 B, -13.9%; 39/42 files
+      smaller; smaller than the zstd B=200 selection on 12/42 files
+      by size).  Decode CPU (min of 3-5 reps, pinned, load 8.4-9.9):
+      23-24/42 files >=200 MB/s, but the large files are 78-178 MB/s
+      (webster 176/155, x-ray 78/84, sao 127/104, enwik8 147/155,
+      ooffice 144/101, reymont 165/103, mr 178/149, osdb 213/121,
+      dickens 106/86, mozilla 225/196); aggregate throughput
+      189.7/159.2 MB/s.  B=200 replay with ZF5 added: Echo serves
+      29/42 (32.43 MB) or 28/42 (10.75 MB) vs zstd 38/42 (69.34 MB),
+      1/42 wins (osdb in run 1, book2 in run 2).  Ir on enwik8_8m
+      89.74M (codec 86.97M) vs zstd -1 89.97M; IPC ~0.87 vs ~1.34,
+      the serial 91-instruction/seq sequence loop is the gap.  ILP2
+      (1.5x slower), split symbol/extras streams (10-15% slower),
+      tANS sequence coding (1.5-8% slower) and the triple table
+      (larger on enwik8/ooffice/dickens/x-ray) were rejected with
+      numbers.  Reopen with a higher-IPC sequence loop, on-the-fly/
+      chunked literal decoding, or a different entropy layout.
 - [ ] B0. Research infrastructure: core-pinned reproducible benchmark
       matrix, thermal logging, Tear PTB1 block-independence and structured
       corruption properties, and an experiment ledger entry for every

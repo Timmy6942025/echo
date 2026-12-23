@@ -134,11 +134,11 @@ byte-identical (SPEC 65).
 
 | input | Echo `auto` | zstd -19 |
 |---|---|---|
-| 512 B | 4,752 KiB | **2,488 KiB** |
-| 4 KiB | 5,092 | **2,500** |
-| 16 KiB | 5,912 | **2,824** |
-| 64 KiB | 9,512 | **3,788** |
-| 400 KiB text | **11,572** | 12,036 |
+| 512 B | **2,292 KiB** | 2,488 KiB |
+| 4 KiB | **2,276** | 2,628 |
+| 16 KiB | **2,784** | 2,884 |
+| 64 KiB | 9,340 | **3,916** |
+| 400 KiB text | **11,236** | 12,216 |
 | 1 MiB | 22,340 | **21,572** |
 | enwik8 (100 MB) | **388 MB** | 850 MB (zstd -22) |
 
@@ -445,13 +445,15 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
   CM decode 10 MB/s at zstd -22-class size is proven unreachable (structural
   per-byte cost); 3x CM decode at <=1% size loss is a boundary result (2.55x
   at +0.57%).
-- **Memory on small inputs.** Peak RSS is higher than zstd on tiny inputs
-  (512 B: 4,752 vs 2,488 KiB; 16 KiB: 5,912 vs 2,824 KiB at zstd -19),
-  roughly matched at 400 KiB (11,572 vs 12,036 KiB) and lower on large ones
-  (enwik8: 388 MB vs 850 MB at zstd -22). The fast profiles use ~1.9 MB at
-  16/64 KiB, below zstd. At matched memory budgets on the 42-file portfolio
-  echo wins the size aggregate (128 MiB cap 55.1 vs 59.1 MB; 64 MiB 31.0 vs
-  64.7 MB, 40/42 served; 16 MiB 23.4 vs 76.8 MB, 34/42 served).
+- **Memory on small inputs.** Peak RSS is below zstd at 512 B-16 KiB
+  (2,292/2,276/2,784 KiB vs 2,488/2,628/2,884 KiB at zstd -19; encode+decode
+  max, best of 3), higher at 64 KiB (9,340 vs 3,916 KiB), roughly matched at
+  400 KiB (11,236 vs 12,216 KiB in the latest scorecard; 11,572 vs 12,036
+  in SPEC 49) and lower on large ones (enwik8: 388 MB vs 850 MB at zstd -22).
+  The fast profiles use ~1.9 MB at 16/64 KiB, below zstd. At matched memory
+  budgets on the 42-file portfolio echo wins the size aggregate (128 MiB cap
+  55.1 vs 59.1 MB; 64 MiB 31.0 vs 64.7 MB, 40/42 served; 16 MiB 23.4 vs
+  76.8 MB, 34/42 served).
 - **What is out of reach.** Universal 3x is impossible
   (`bench/proof_impossible.py`: random.bin 200,000 B, entropy 7.999 bits/B;
   zstd -19 200,019 B; 3x would need 66,673 B, below entropy). 10x ratio only

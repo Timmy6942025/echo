@@ -238,11 +238,11 @@ enwik9 decode went from 937.8 s to 840.4 s.  Round 3 (2026-12-13):
 
 | input | echo auto | zstd -19 |
 |---|---|---|
-| 512 B | 4,752 KiB | **2,488 KiB** |
-| 4 KiB | 5,092 | **2,500** |
-| 16 KiB | 5,912 | **2,824** |
-| 64 KiB | 9,512 | **3,788** |
-| 400 KiB text (scorecard) | **11,572** | 12,036 |
+| 512 B | **2,292 KiB** | 2,488 KiB |
+| 4 KiB | **2,276** | 2,628 |
+| 16 KiB | **2,784** | 2,884 |
+| 64 KiB | 9,340 | **3,916** |
+| 400 KiB text (scorecard) | **11,236** | 12,216 |
 | 1 MiB | 22,340 | **21,572** |
 | enwik8 (100 MB) | **388 MB** | 850 MB (zstd -22) |
 
@@ -255,10 +255,14 @@ The 2026-12-22 record-gate change (SPEC 49) stops prose from entering
 the NCI trial: the 400 KiB scorecard row is now 11,572 KiB (encode
 11,540 / decode 9,992) against zstd -19's 12,036 KiB, so the
 size-profile RSS dimension is a win (16 wins / 0 losses / 1 tie), and
-64 KiB text.txt auto drops from 30,116 to 9,512 KiB.  Tiny inputs
-(512 B-16 KiB) still cost more than zstd because of the base model and
-trial tables; the fast profiles already use ~1.9 MB at 16/64 KiB, below
-zstd.
+64 KiB text.txt auto drops from 30,116 to 9,512 KiB.  The final SPEC 62
+scorecard run measured 11,236 vs 12,216 KiB (16 wins / 0 losses / 1 tie;
+size total 756,926 vs 1,045,843 B).  The 2026-12-22
+tiny-input RSS work (SPEC 62) adds lazy APM rows, compact sparse
+entry/match maps, the sparse indirect table and the decode allocator
+pin: 512 B/4 KiB/16 KiB auto are now 2,292/2,276/2,784 KiB (encode+decode
+max, best of 3), below zstd -19 at every gated size, with byte-identical
+streams.  64 KiB is 9,340 KiB (still above zstd; not gated).
 
 At matched memory budgets on the 42-file standard portfolio echo wins the
 size aggregate: with a 128 MiB cap (all 42 files served) 55.1 MB vs zstd's
@@ -316,9 +320,10 @@ echo wins decisively on small/classic corpora, incompressible overhead,
 memory at large inputs, and multithreaded throughput; it now beats
 zstd -22 on every Silesia file (-12.0% aggregate), every Calgary file
 (18/18, -14.3%) and on large text (enwik8 -10.3%, enwik9 ppmv2 -12.8%).
-Peak RSS at the 400 KiB size
-profile is now a win (11,572 vs 12,036 KiB); the remaining measured
-loss is peak RSS on tiny inputs (512 B-16 KiB).
+Peak RSS at the 400 KiB size profile is now a win (11,236 vs 12,216 KiB
+in the latest scorecard; 11,572 vs 12,036 in SPEC 49), and 512 B-16 KiB
+auto peak RSS is below zstd -19 (SPEC 62); the remaining measured RSS
+loss is 64 KiB (9,340 vs 3,916 KiB).
 
 The predictor profiles decode 100x+ slower than zstd - the fast tier
 (zfast/ZF4) is the zstd-class speed point, and the parallel containers

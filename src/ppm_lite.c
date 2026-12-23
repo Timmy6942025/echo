@@ -12,7 +12,6 @@
 #include "ppm_lite.h"
 #include "echo.h"
 
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -230,6 +229,12 @@ static inline __attribute__((always_inline)) void ppm_dec_escape(
 #ifndef PPM_COMPACT_MAX
 #define PPM_COMPACT_MAX (512u << 10)
 #endif
+/* Inputs up to this size initialise the APM rows lazily: the tables are
+ * mostly untouched at tiny sizes, and the lazy path is byte-identical.
+ * Larger inputs keep the eager fill and the check-free hot path. */
+#ifndef PPM_LAZY_APM_MAX
+#define PPM_LAZY_APM_MAX (64u << 10)
+#endif
 
 /* Order >= 2 context, 16 bytes: two symbol/count pairs inline; when
  * nsym > 2 the pairs live in the pool and p0 holds the block offset.
@@ -302,12 +307,20 @@ struct Ppm {
     /* SSE/APM stage on the binary escape decision.  Row = (prev byte,
      * quantized base escape probability); each row has 33 interpolation
      * knots over the 16-bit probability range. */
-    uint16_t *apm;
+    uint16_t *apm;          /* dense table (large inputs) */
     uint32_t apm_rows;
     uint16_t *apm2;         /* second SSE stage: (order, nsym bucket) */
     uint32_t apm2_rows;
     uint32_t apm2_ctx, apm2_base;
     int sse2;               /* PPM v2 second SSE stage */
+    uint8_t *apm2_init;     /* lazy row-initialised bitmap for apm2 */
+    int lazy_apm;
+    /* Sparse APM row store (small inputs): packed rows + uint16 hash
+     * index, so only touched rows cost memory (no page rounding). */
+    uint16_t *apm_srows;
+    uint32_t *apm_skeys;
+    uint16_t *apm_smap;
+    uint32_t apm_snused, apm_secap, apm_smcap;
 
     /* 1 while tab (and mt) still hold the calloc'd zeros: the reset
      * memset would only fault in pages that the encode may never touch,
@@ -425,7 +438,12 @@ static inline __attribute__((always_inline)) PpmCtx *map_pair(Ppm *p, uint32_t b
         uint64_t v = p->idx[s];
         if (v == 0) {
             if (!create) return NULL;
-            if ((p->npairs + 1) * 2 > p->idx_cap) {
+            /* Small inputs tolerate a 3/4 load factor: the index is
+             * 8 bytes/slot, so this keeps the compact map smaller.  The
+             * map layout never changes the model, only the probe order. */
+            uint32_t mul = p->lazy_apm ? 4 : 2;
+            uint32_t lim = p->lazy_apm ? 3 : 1;
+            if ((p->npairs + 1) * mul > p->idx_cap * lim) {
                 map_grow(p);
                 m = p->idx_cap - 1;
                 s = (bucket * 2654435761u) & m;
@@ -510,14 +528,70 @@ static inline uint32_t apm_bucket(uint32_t p16) {
     return 8 + ((p16 - 4096) >> 13);          /* 8 buckets over [1/16, 1] */
 }
 
-static inline uint32_t apm_pp(const Ppm *p, uint32_t ctx, uint32_t pr) {
-    const uint16_t *t = p->apm + (size_t)ctx * PPM_APM_KNOTS + (pr >> 11);
+static inline void ppm_apm_row_fill(uint16_t *row) {
+    for (int i = 0; i < PPM_APM_KNOTS; i++)
+        row[i] = (uint16_t)((uint32_t)i * 65535u / (PPM_APM_KNOTS - 1));
+}
+static void ppm_apm_sparse_grow_rows(Ppm *p) {
+    uint32_t ncap = p->apm_secap ? p->apm_secap << 1 : 256;
+    uint16_t *nr = realloc(p->apm_srows, (size_t)ncap * PPM_APM_KNOTS * sizeof(uint16_t));
+    uint32_t *nk = realloc(p->apm_skeys, (size_t)ncap * sizeof(uint32_t));
+    if (!nr || !nk) abort();
+    p->apm_srows = nr; p->apm_skeys = nk; p->apm_secap = ncap;
+}
+static void ppm_apm_sparse_grow_map(Ppm *p) {
+    uint32_t nmcap = p->apm_smcap ? p->apm_smcap << 1 : 512;
+    uint16_t *nm = calloc(nmcap, sizeof(uint16_t));
+    if (!nm) abort();
+    uint32_t mask = nmcap - 1;
+    for (uint32_t i = 0; i < p->apm_snused; i++) {
+        uint32_t row = p->apm_skeys[i];
+        uint32_t s = (row * 2654435761u) & mask;
+        while (nm[s]) s = (s + 1) & mask;
+        nm[s] = (uint16_t)(i + 1);
+    }
+    free(p->apm_smap);
+    p->apm_smap = nm; p->apm_smcap = nmcap;
+}
+static inline uint16_t *ppm_apm_sparse_row(Ppm *p, uint32_t row) {
+    if (p->apm_smcap == 0) ppm_apm_sparse_grow_map(p);
+    if ((p->apm_snused + 1) * 4 > p->apm_smcap * 3) ppm_apm_sparse_grow_map(p);
+    uint32_t mask = p->apm_smcap - 1;
+    uint32_t s = (row * 2654435761u) & mask;
+    for (;;) {
+        uint16_t v = p->apm_smap[s];
+        if (v == 0) {
+            if (p->apm_snused == p->apm_secap) ppm_apm_sparse_grow_rows(p);
+            uint32_t ei = p->apm_snused++;
+            uint16_t *r = p->apm_srows + (size_t)ei * PPM_APM_KNOTS;
+            ppm_apm_row_fill(r);
+            p->apm_skeys[ei] = row;
+            p->apm_smap[s] = (uint16_t)(ei + 1);
+            return r;
+        }
+        if (p->apm_skeys[v - 1] == row)
+            return p->apm_srows + (size_t)(v - 1) * PPM_APM_KNOTS;
+        s = (s + 1) & mask;
+    }
+}
+static inline void ppm_apm2_ensure(Ppm *p, uint32_t row) {
+    uint8_t bit = (uint8_t)(1u << (row & 7));
+    if (p->apm2_init[row >> 3] & bit) return;
+    ppm_apm_row_fill(p->apm2 + (size_t)row * PPM_APM_KNOTS);
+    p->apm2_init[row >> 3] |= bit;
+}
+static inline uint32_t apm_pp(Ppm *p, uint32_t ctx, uint32_t pr) {
+    const uint16_t *t;
+    if (p->lazy_apm) t = ppm_apm_sparse_row(p, ctx) + (pr >> 11);
+    else t = p->apm + (size_t)ctx * PPM_APM_KNOTS + (pr >> 11);
     uint32_t w = pr & 2047;
     return ((uint32_t)t[0] * (2048 - w) + (uint32_t)t[1] * w) >> 11;
 }
 
 static inline void apm_update(Ppm *p, uint32_t ctx, uint32_t pr, int bit) {
-    uint16_t *t = p->apm + (size_t)ctx * PPM_APM_KNOTS + (pr >> 11);
+    uint16_t *t;
+    if (p->lazy_apm) t = ppm_apm_sparse_row(p, ctx) + (pr >> 11);
+    else t = p->apm + (size_t)ctx * PPM_APM_KNOTS + (pr >> 11);
     uint32_t w = pr & 2047;
     int target = bit ? 65535 : 0;
     t[0] = (uint16_t)(t[0] +
@@ -525,6 +599,7 @@ static inline void apm_update(Ppm *p, uint32_t ctx, uint32_t pr, int bit) {
     t[1] = (uint16_t)(t[1] +
         (((target - (int)t[1]) * (int)w) >> (11 + PPM_APM_RATE)));
     if (p->sse2) {
+        if (p->lazy_apm) ppm_apm2_ensure(p, p->apm2_ctx / PPM_APM_KNOTS);
         uint16_t *u = p->apm2 + p->apm2_ctx;
         uint32_t w2 = p->apm2_base & 2047;
         u[0] = (uint16_t)(u[0] +
@@ -555,7 +630,9 @@ static inline uint32_t apm_esc_prob(Ppm *p, int k, uint32_t tot, uint32_t esc,
          * first stage cannot see; measured -0.2..-2.4% on every file. */
         uint32_t nb = nsym < 16 ? nsym : (nsym < 32 ? 16 + ((nsym - 16) >> 2)
                                    : (nsym < 128 ? 24 + ((nsym - 32) >> 4) : 31));
-        uint32_t c2 = ((uint32_t)k * 16u + nb) * PPM_APM_KNOTS;
+        uint32_t row2 = (uint32_t)k * 16u + nb;
+        if (p->lazy_apm) ppm_apm2_ensure(p, row2);
+        uint32_t c2 = row2 * PPM_APM_KNOTS;
         uint32_t i2 = pf >> 11, w2 = pf & 2047;
         uint32_t q2 = ((uint32_t)p->apm2[c2 + i2] * (2048 - w2) +
                        (uint32_t)p->apm2[c2 + i2 + 1] * w2) >> 11;
@@ -572,22 +649,33 @@ static inline uint32_t apm_esc_prob(Ppm *p, int k, uint32_t tot, uint32_t esc,
 
 static void apm_alloc(Ppm *p) {
     p->apm_rows = (PPM_APM_ORDER ? (uint32_t)(PPM_MAXORDER + 1) : 1u) * 256u * PPM_APM_BUCKETS;
-    p->apm = malloc((size_t)p->apm_rows * PPM_APM_KNOTS * sizeof(uint16_t));
-    if (!p->apm) abort();
+    p->apm = NULL;
     p->apm2_rows = (uint32_t)(PPM_MAXORDER + 1) * 32u;   /* 32 nsym buckets */
-    p->apm2 = malloc((size_t)p->apm2_rows * PPM_APM_KNOTS * sizeof(uint16_t));
+    p->apm2 = calloc((size_t)p->apm2_rows * PPM_APM_KNOTS, sizeof(uint16_t));
     if (!p->apm2) abort();
+    p->apm2_init = calloc((size_t)(p->apm2_rows + 7) / 8, 1);
+    if (!p->apm2_init) abort();
+    p->apm_srows = NULL; p->apm_skeys = NULL; p->apm_smap = NULL;
+    p->apm_snused = p->apm_secap = p->apm_smcap = 0;
 }
 
 static void apm_reset(Ppm *p) {
+    if (p->lazy_apm) {
+        p->apm_snused = 0;
+        if (p->apm_smap)
+            memset(p->apm_smap, 0, (size_t)p->apm_smcap * sizeof(uint16_t));
+        memset(p->apm2_init, 0, (size_t)(p->apm2_rows + 7) / 8);
+        return;
+    }
+    if (!p->apm) {
+        p->apm = calloc((size_t)p->apm_rows * PPM_APM_KNOTS, sizeof(uint16_t));
+        if (!p->apm) abort();
+    }
     for (uint32_t r = 0; r < p->apm_rows; r++)
-        for (int i = 0; i < PPM_APM_KNOTS; i++)
-            p->apm[(size_t)r * PPM_APM_KNOTS + i] =
-                (uint16_t)((uint32_t)i * 65535u / (PPM_APM_KNOTS - 1));
+        ppm_apm_row_fill(p->apm + (size_t)r * PPM_APM_KNOTS);
     for (uint32_t r = 0; r < p->apm2_rows; r++)
-        for (int i = 0; i < PPM_APM_KNOTS; i++)
-            p->apm2[(size_t)r * PPM_APM_KNOTS + i] =
-                (uint16_t)((uint32_t)i * 65535u / (PPM_APM_KNOTS - 1));
+        ppm_apm_row_fill(p->apm2 + (size_t)r * PPM_APM_KNOTS);
+    memset(p->apm2_init, 0xFF, (size_t)(p->apm2_rows + 7) / 8);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1334,6 +1422,7 @@ Ppm *ppm_new(int order, int hashbits, size_t pool_bytes, int use_match) {
     if (!p->pool) { free(p->tab); free(p); return NULL; }
     for (int i = 0; i <= PPM_MAXCLS; i++) p->free_head[i] = PPM_NONE;
 
+    p->lazy_apm = 1;
     apm_alloc(p);
     apm_reset(p);
 
@@ -1357,7 +1446,11 @@ void ppm_free(Ppm *p) {
     free(p->mt);
     free(p->hist);
     free(p->apm);
+    free(p->apm_srows);
+    free(p->apm_skeys);
+    free(p->apm_smap);
     free(p->apm2);
+    free(p->apm2_init);
     free(p);
 }
 
@@ -1368,6 +1461,7 @@ static void ppm_reset(Ppm *p, size_t n) {
      * first encode so untouched pages never become resident.  The encode
      * that follows dirties the table, so the flag is cleared here. */
     p->compact = (n <= (size_t)PPM_COMPACT_MAX);
+    p->lazy_apm = (n <= (size_t)PPM_LAZY_APM_MAX);
     if (p->compact) {
         p->reuse = p->npairs != 0;
         p->npairs = 0;
