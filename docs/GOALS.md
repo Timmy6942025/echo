@@ -16,15 +16,17 @@ measured reference envelope, the candidate designs and the 90-day roadmap.
 A goal is ACHIEVED only when a shipped, regression-free change meets the
 stated gate; a lab prototype is evidence, not completion.
 
-Focus (2026-12-23): **B1 Aurora** shipped as codec 5 (SPEC 61);
-**B5 Envelope selector** was re-run with Aurora (SPEC 63) and remains
-closed with evidence (gate not met, see below).  B0 is the supporting
-infrastructure.  B2 and B3 are parked until B1 has shipped or been
-closed with evidence; they stay in the ledger below so the work is not
-lost, but they are not picked up by the heartbeat automation.  B4 Helix
-was attacked in Wave 1 under the owner's all-areas directive and is
-achieved (SPEC 52); B6 was closed 2026-12-22 by a nonlinear SSE stage
-(profile 34 `neural`, SPEC 51).
+Focus (2026-12-23): **B1 Aurora** shipped as codec 5 (SPEC 61) with the
+`aurora:fast` encode preset (SPEC 65); **B5 Envelope selector** was
+re-run with Aurora (SPEC 63) and with ZF5 v2 (SPEC 66: profile 38 `zf5`
+/ block codec 6 `zf5blk` clears the B=200 tier codec gate in-process)
+and remains closed with evidence (overall gate not met, see below).
+Streaming latency (SPEC 67) shipped `senc2`/`sdec2` streaming and lazy
+session predictor init.  B0 is the supporting infrastructure (gate met,
+see below).  B2 Prism is achieved (SPEC 53); B3 Crystal remains parked
+and closed negative (SPEC 56/59).  B4 Helix was attacked in Wave 1 under
+the owner's all-areas directive and is achieved (SPEC 52); B6 was closed
+2026-12-22 by a nonlinear SSE stage (profile 34 `neural`, SPEC 51).
 
 ### Active
 
@@ -126,16 +128,27 @@ achieved (SPEC 52); B6 was closed 2026-12-22 by a nonlinear SSE stage
       echo raw dec enwik8 61 ms CPU vs zf5 88-97 ms, zstd -1 CLI dec
       109-121 ms under the same load), so the B=200 tier still needs a
       CLI/I/O path that keeps >=200 MB/s end to end; the codec itself
-      now clears the gate.  B5 overall remains NOT MET (needs the
-      selector tokens landed and the B=600 tier).
-- [ ] B0. Research infrastructure: core-pinned reproducible benchmark
+      now clears the gate.  Streaming (SPEC 67): senc2/sdec2 streaming +
+      lazy predictor init cut first-byte latency 30-100x and VmHWM 4-5x;
+      echo-fast beats zstd -19 flush at every size but loses to zstd -19
+      continuous stream at 64 B (+52%) and 256 B (+6%), wins at 1 KiB+
+      (-11% to -37%).  B5 overall remains NOT MET (needs the selector
+      tokens landed and the B=600 tier).
+- [x] B0. Research infrastructure: core-pinned reproducible benchmark
       matrix, thermal logging, Tear PTB1 block-independence and structured
       corruption properties, and an experiment ledger entry for every
       prototype.  Gate: `make tear-test` extended without exceeding its
       normal timeout, and every new codec has an automated roundtrip and
-      corruption case.
+      corruption case.  ACHIEVED (SPEC 50; re-verified 2026-12-23, SPEC 68):
+      `bench/bench_matrix.py` + `bench/bench_monitor.py` landed; Tear
+      extended to 18 tests (18 pass, 0 fail, 2,570 expect calls, 70.90 s
+      LTO / 58.48 s non-LTO; PTB1 block independence, structured ESP/2
+      corruption, stateful session model, every-codec roundtrip/corruption);
+      new codecs/profiles have automated roundtrip + corruption cases
+      (neural, prism, fwdelta, elza64, aurora/aurora:fast, zf5/zf5blk in
+      tests/test.py, tests/prism_test.py and Tear).
 
-### Parked (revisit after B1/B5)
+### Parked (B2 achieved; B3 closed negative)
 
 - [x] B2. Prism: reversible structured-data transforms (JSON/JSONL, CSV,
       SQL, logs, telemetry).  Gate: >= 30% smaller than Echo `auto` on at
