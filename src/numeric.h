@@ -28,6 +28,7 @@
 #define ECHO_PROFILE_STRIDE  26u   /* stride-transposed MAX predictor (auto trial) */
 #define ECHO_PROFILE_BCJ     27u   /* executable filter container: [filter id][base profile][payload] */
 #define ECHO_PROFILE_ZFCA    28u   /* cache-aware MAXDEC zfast, ca256 (separate object; opt-in) */
+#define ECHO_PROFILE_ZF5     38u   /* LZ77 + static Huffman fast codec, 32 KiB window (separate object; opt-in) */
 #define ECHO_PROFILE_ADLZ    13u   /* LZ + adaptive L1 literal coder */   /* text-tuned predictor (separate object) */
 #define ECHO_PROFILE_NEURAL  34u   /* text CM + node x prev-nibble APM2 SSE (separate object) */
 
