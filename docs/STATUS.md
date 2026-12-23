@@ -1,5 +1,22 @@
 # Status (2026-12-22)
 
+Latest (2026-12-22, later): Prism structured-data transform integrated as
+profile 35 (`prism`, SPEC 53): CSV / key=value log / JSONL records are
+parsed into a reversible columnar PZ2 stream (skeleton + typed columns)
+and coded by the NCI_SG backend; auto runs a bounded record_like()-gated
+trial with strict-< admission.  Measured vs old auto (non-LTO, core 2
+pinned, loadavg 12-27): tele2 48,673 -> 33,718 B (-30.73%), numeric.bin
+71,738 -> 46,912 (-34.61%) - the >=30% gate is met on two structured
+files - json 25,303 -> 19,275 (-23.82%), logs 93,233 -> 71,729
+(-23.06%), csv 161,662 -> 148,607 (-8.08%), telemetry 13,083 -> 12,049
+(-7.90%).  Prism decode is faster than the old auto decode on all six
+(tele2 0.87 vs 7.57 s, numeric 3.56 vs 12.60, json 0.68 vs 8.28, logs
+3.22 vs 14.52, csv 4.98 vs 8.81, telemetry 0.75 vs 3.83) because the
+backend decodes a smaller transformed payload; the inverse transform
+adds 7-103 ms.  Prose and other non-record files keep their exact bytes
+(text.txt auto 41,978 B profile 12); inputs > 4 MiB or with NUL bytes
+skip the transform.  make test and Tear pass.
+
 Latest (2026-12-22): the record_like() gate is tightened from 12.5% to
 34% column agreement (SPEC 49), so wrapped prose skips the NCI trial.
 text.txt auto moves 41,931 -> 41,978 B (+47 B, profile 12 TEXT) while

@@ -36,6 +36,20 @@ MDL/SDF data; also samba -4.5%, but enwik8 +12.2%, so it stays opt-in.
 Since SPEC 44 auto runs a bounded NCI trial on record-like text and
 reaches the same size on nci (1,614,070).
 
+`prism` profile (opt-in, id 35) on structured records: a reversible
+columnar transform (CSV / key=value log / JSONL) coded by the NCI_SG
+backend.  vs Echo auto: tele2 33,718 vs 48,673 B (-30.7%), numeric.bin
+46,912 vs 71,738 (-34.6%), json 19,275 vs 25,303 (-23.8%), logs 71,729
+vs 93,233 (-23.1%), csv 148,607 vs 161,662 (-8.1%), telemetry 12,049 vs
+13,083 (-7.9%); vs zstd -19: 2.25x (tele2), 3.47x (numeric), 2.64x
+(json), 1.80x (logs), 1.82x (csv), 2.00x (telemetry).  Auto selects it
+on record-like files via a bounded trial.  Decode is faster than the old
+auto decode on all six (tele2 0.87 vs 7.57 s, json 0.68 vs 8.28 s, csv
+4.98 vs 8.81 s under loadavg 12-27) because the backend decodes the
+smaller transformed stream; the inverse transform adds 7-103 ms.  Peak
+RSS is ~31 MB on tele2/numeric/logs/csv (vs old auto 31.6/58.7/32.6/
+27.3 MB) and 9.3 MB on telemetry (size-gated NCI_SG tables).
+
 ## Speed (64 KiB text / 400 KB text, medians)
 
 | | echo | zstd |
