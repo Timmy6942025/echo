@@ -832,6 +832,7 @@ static u8 dec_byte(Model *m, RC *r) {
                         if (rem < step) break;
                         rem -= step; acc += step;
                     }
+                    if (j >= 16) { j = 0; rem = 0; acc = 0; }
                     u32 s = j << 4, sym = s, cc = 0;
                     u32 send = s + 16;
                     for (; s < send; s++) {
@@ -842,8 +843,8 @@ static u8 dec_byte(Model *m, RC *r) {
                         if (rem < step) break;
                         rem -= step; acc += step;
                     }
-                    sym = s;
-                    cc = cnt[sym];
+                    if (s >= send) { sym = 0; cc = 1; acc = 0; }
+                    else sym = s;
                     dec_sym_done(r, acc, cc, rd);
                     trf(m->pos, 1, n, tot, n - m->ex1n, 0, sym);
                     out = (int)sym;
@@ -870,6 +871,7 @@ static u8 dec_byte(Model *m, RC *r) {
                     if (rem < step) break;
                     rem -= step; acc += step;
                 }
+                if (j >= 16) { j = 0; rem = 0; acc = 0; }
                 u32 s = j << 4, sym = s, cc = 0;
                 u32 send = s + 16;
                 for (; s < send; s++) {
@@ -880,8 +882,8 @@ static u8 dec_byte(Model *m, RC *r) {
                     if (rem < step) break;
                     rem -= step; acc += step;
                 }
-                sym = s;
-                cc = m->o0cnt[sym];
+                if (s >= send) { sym = 0; cc = 1; acc = 0; }
+                else sym = s;
                 dec_sym_done(r, acc, cc, rd);
                 trf(m->pos, 0, m->o0n, tot, 0, 0, sym);
                 out = (int)sym;
@@ -975,7 +977,7 @@ static inline int floor_log2_sz(size_t n) {
     while (b < 62 && ((size_t)1 << (b + 1)) <= n) b++;
     return b;
 }
-static void cfg_for(size_t n, int mode, Cfg *c) {
+static void cfg_for(size_t n, int mode, int filter, Cfg *c) {
     c->rec = 0; c->use_match = 0;
     if (mode == CF_MODE_RECORD) {
         c->order = 8; c->rec = 1; c->use_match = 1;
@@ -985,16 +987,22 @@ static void cfg_for(size_t n, int mode, Cfg *c) {
         c->hb = 18; c->pool_pairs = 4u << 20;
     } else {
         if (n < (size_t)1 << 20) {
-            c->order = 6;
-            int lb = floor_log2_sz(n ? n : 1);
-            int hb = lb - 2;
-            if (hb < 12) hb = 12;
-            if (hb > 17) hb = 17;
-            c->hb = (u32)hb;
-            size_t pairs = n * 4;
-            if (pairs < 262144) pairs = 262144;
-            if (pairs > 2097152) pairs = 2097152;
-            c->pool_pairs = (u32)pairs;
+            if (n >= 262144) {
+                c->order = 4; c->hb = 15; c->pool_pairs = 1u << 20;
+            } else {
+                c->order = 6;
+                int lb = floor_log2_sz(n ? n : 1);
+                int hb = lb - 2;
+                if (hb < 12) hb = 12;
+                if (hb > 17) hb = 17;
+                c->hb = (u32)hb;
+                size_t pairs = n * 4;
+                if (pairs < 262144) pairs = 262144;
+                if (pairs > 2097152) pairs = 2097152;
+                c->pool_pairs = (u32)pairs;
+            }
+        } else if (filter != BCJ_FILTER_NONE) {
+            c->order = 4; c->hb = 14; c->pool_pairs = 1u << 20;
         } else {
             c->order = 4; c->hb = 15; c->pool_pairs = 2u << 20;
         }
@@ -1096,7 +1104,7 @@ size_t CMFAST_compress(const u8 *src, size_t n, u8 *dst, size_t cap) {
     else if (n >= (size_t)1 << 20 && match_worth_it(data, n))
         mode = CF_MODE_MATCH;
     Cfg c;
-    cfg_for(n, mode, &c);
+    cfg_for(n, mode, filter, &c);
     u32 crc = crc32_i(0, src, n);
     dst[0] = (u8)(mode | (filter << 2));
     dst[1] = (u8)(crc & 0xFF);
@@ -1123,7 +1131,7 @@ size_t CMFAST_decompress(const u8 *src, size_t clen, u8 *dst, size_t cap) {
     u32 want = (u32)src[1] | ((u32)src[2] << 8) |
                ((u32)src[3] << 16) | ((u32)src[4] << 24);
     Cfg c;
-    cfg_for(cap, (int)mode, &c);
+    cfg_for(cap, (int)mode, (int)filter, &c);
     Model m;
     if (model_init(&m, c.hb, c.pool_pairs, (int)c.order,
                    (int)c.use_match, (int)c.rec, cap) != 0) {

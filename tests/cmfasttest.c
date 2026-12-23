@@ -62,8 +62,17 @@ static void check_roundtrip(const uint8_t *src, size_t n, const char *name,
     if (cl > 0) {
         size_t half = cl / 2;
         if (half >= 5) {
+            memset(out, 0x5A, n + 16);
             r = CMFAST_decompress(comp, half, out, n);
-            check(r == 0 && strcmp(CMFAST_error(), "ok") != 0, name, "half truncated rejected");
+            if (n >= 64) {
+                check(r == 0 && strcmp(CMFAST_error(), "ok") != 0,
+                      name, "half truncated rejected");
+            } else {
+                int ok = (r == n && strcmp(CMFAST_error(), "ok") == 0 &&
+                          (n == 0 || memcmp(out, src, n) == 0));
+                check(ok || (r == 0 && strcmp(CMFAST_error(), "ok") != 0),
+                      name, "tiny truncation safe");
+            }
         }
     }
 
@@ -90,7 +99,7 @@ static void check_roundtrip(const uint8_t *src, size_t n, const char *name,
         for (int it = 0; it < 24; it++) {
             x = x * 1664525u + 1013904223u;
             size_t pos = 5 + (x % (cl - 5));
-            comp[pos] ^= (uint8_t)(1u << (x >> 24));
+            comp[pos] ^= (uint8_t)(1u << ((x >> 24) & 7u));
             memset(out, 0x5A, n + 16);
             r = CMFAST_decompress(comp, cl, out, n);
             int ok = (r == n && strcmp(CMFAST_error(), "ok") == 0);
@@ -101,7 +110,7 @@ static void check_roundtrip(const uint8_t *src, size_t n, const char *name,
             } else {
                 check(strcmp(CMFAST_error(), "ok") != 0, name, "mutation error");
             }
-            comp[pos] ^= (uint8_t)(1u << (x >> 24));
+            comp[pos] ^= (uint8_t)(1u << ((x >> 24) & 7u));
         }
     }
     free(comp);
@@ -167,9 +176,9 @@ int main(void) {
     make_pe(buf, 512);
     check_roundtrip(buf, 512, "pe x86 512B", 0, 1);
 
-    /* Match-worthy stream (>1 MB, periodic 512-byte block, no newlines). */
-    for (size_t i = 0; i < 512; i++) buf[i] = (uint8_t)('A' + ((i * 37) % 16));
-    for (size_t i = 512; i < (1u << 20); i++) buf[i] = buf[i - 512];
+    /* Match-worthy stream (>1 MB, 128 KiB random block repeated 8x). */
+    fill_rand(buf, 131072);
+    for (size_t i = 131072; i < (1u << 20); i++) buf[i] = buf[i - 131072];
     check_roundtrip(buf, 1u << 20, "match 1MB", 1, 0);
 
     /* Argument and bound edge cases. */

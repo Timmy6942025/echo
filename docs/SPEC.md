@@ -9879,6 +9879,275 @@ sources preserved in /home/timmy/tmpbuild/innov/):
      ./esp32/echo_mcu enc tests/data/telemetry.txt /tmp/t.enc max
      ./esp32/echo_mcu dec /tmp/t.enc /tmp/t.dec && cmp tests/data/telemetry.txt /tmp/t.dec
 
+72. Fast CM at >=1 MB/s decode: opt-in fast PPM profile 40 (`cmfast`)
+    (2026-12-23, INTEGRATED; lab /home/timmy/tmpbuild/echo26).  Brief:
+    an opt-in fast CM / fast-PPM profile decoding at >=1 MB/s
+    single-thread in-process (ideally 2-5), beating zstd -19/-22 on
+    >=18 of the 22 B=1..10 losing files (with B=1..10 replay wins
+    >=35/42), exact roundtrip, existing streams byte-identical, make
+    test + Tear + UBSAN/valgrind clean; ship profile 40 on a pass, else
+    record the negative.  Result: gate MET and shipped as opt-in
+    profile 40 (`cmfast`), no auto trial.  On the 42-file portfolio
+    (226,389,465 B raw) cmfast beats zstd's B=1..10 selection on 20/22
+    baseline losing files by size and 20/22 at >=1 MB/s decode CPU
+    (all except mozilla and samba; x-ray 4,117,310 vs 5,129,823 B
+    decodes 1.22 MB/s and is counted; the 20 counted files decode
+    1.22-4.04 MB/s CPU, median 2.19).  B=1..10 replay with cmfast
+    added: B=1 40/42 wins (baseline 20), B=2 32/42 (baseline 20;
+    35/42 in a quieter run at load ~1.3), B=5 20/42, B=10 20/42
+    (cmfast is not eligible at >=5 MB/s; its decode CPU is 1.22-4.04
+    MB/s on the 20 counted files), B=50 7/42, B=200 5/42, B=600 0/42;
+    overall 124/294 = 42.2% vs baseline 92/294 = 31.3% (+31 points:
+    +20 at B=1, +12 at B=2).  cmfast aggregate 57,073,555 B vs zstd
+    B=1 selection 56,694,479 B (+0.67%; it is an
+    opt-in ratio profile for the losing files, not an aggregate
+    replacement; existing profiles still win the other files).
+    Silesia zstd --ultra -22 measured on the 7 target files: cmfast
+    beats it on all 7 (dickens -10.56%, mr -22.96%, nci -0.48% /
+    7,538 B, ooffice -4.88%, reymont -6.17%, webster -3.80%, xml
+    -3.87%).
+
+    Codec (shipped, src/cmfast.c, separate object cmfast.o, profile 40
+    in src/numeric.h, CLI token `cmfast` in src/cli.c).  LZMA-style
+    range coder with reciprocal-multiply division (divtab, no hardware
+    divide); 2-way inline-pair hashed PPM contexts with update
+    exclusion, a generation-tag exclusion array, dense order-0/1
+    counts with 16-symbol block sums, and a uniform fallback.  Payload
+    layout: `[u8 flags][u32 CRC32 LE of original bytes][range stream]`;
+    flags bits 0-1 = mode (0 base, 1 match, 2 record), bits 2-4 = BCJ
+    filter id (0 none, 1 x86, 2 arm, 3 armt, 4 arm64, 5 vax), bits
+    5-7 zero.  Geometry and modes are derived solely from the original
+    length (Echo compact container header, profile 40 >31) and the
+    payload flags byte, so the decoder needs no side channel:
+      base n < 262144: order 6, hb=clamp(floorlog2(n)-2,12,17),
+        pool_pairs=clamp(n*4,262144,2097152);
+      base 262144 <= n < 1 MiB: order 4, hb 15, pool_pairs=1<<20;
+      base n >= 1 MiB, no BCJ: order 4, hb 15, pool_pairs=2<<20;
+      base n >= 1 MiB, BCJ filter: order 4, hb 14, pool_pairs=1<<20;
+      match: order 8 + streak match (MATCH_BITS=18, engage at mrun>=16,
+        ring history nextpow2 capped 64 MiB), hb 18, pool_pairs=4<<20;
+      record: order 8 with H[8]=column C1 style10, H[7]=column C2
+        style4 and standard orders 2..6, streak match, hb 20,
+        pool_pairs=8<<20.
+    Mode selection (encoder, deterministic): bcj_detect on the original
+    bytes; if a filter is detected the filtered copy is coded and the
+    filter id stored in flags (decoder applies bcj_decode before CRC).
+    record_like_strict (>=65% column agreement between adjacent lines
+    over 8 windows, tot>=4096, n>=65536) selects record mode; among the
+    42 files only nci triggers it.  Otherwise for n>=1 MiB
+    match_worth_it trial-encodes the first min(n,262144) bytes with
+    order8/hb18/pool 8 MiB use_match=0 vs 1 and selects match only if
+    the match output is <=97% of base (xml -12.2% selects match;
+    webster +0.5%, dickens +0.005%, samba +0.1% reject to base).
+    Decoder rejects bad mode/filter, truncated payloads, and CRC
+    mismatch (CMFAST_error string, returns 0); corrupt-stream fallback
+    paths clamp out-of-range symbol searches so malformed streams
+    cannot read out of bounds or divide by zero.  CLI uses LZ_OR_RAW
+    raw fallback if the payload is not smaller than the input.
+
+    Integration: profile id 40 in src/numeric.h; src/cli.c includes
+    cmfast.h, parses `cmfast`, excludes it from predictor init/profile
+    set, encodes with CMFAST_compressBound/CMFAST_compress + LZ_OR_RAW,
+    decodes with CMFAST_decompress, and adds it to flat_out (output
+    prefaulted before the timed region); Makefile adds cmfast.o to
+    echo/echo_text and a cmfasttest target; bench/bench_budget.py
+    DEFAULT_ECHO adds `cmfast`; tests/cmfasttest.c covers boundary
+    sizes, text/random/repetitive, record mode, BCJ PE flag, match
+    mode, deterministic output, cap checks, bad mode/filter, CRC
+    mismatch, truncation and payload mutations; tests/test.py adds
+    cmfast 1..24 B, empty and text roundtrips; tests/hdr_fuzz.py adds
+    cmfast frames.  No auto trial: auto outputs are unchanged.
+
+    Gate detail (22 baseline losing files, B=1..10 selection; zstd
+    level in parentheses is the best zstd level at B=1, 19 or 22;
+    decC is CLI decode CPU MB/s from the final LTO binary):
+      file                    cmfast B   zstd B (lvl)  delta    decC  counted
+      calgary/obj1               8,758      9,828 (22) -10.89%  2.18  yes
+      calgary/paper3            15,421     17,183 (19) -10.25%  1.97  yes
+      calgary/paper4             4,905      5,369 (22)  -8.64%  1.92  yes
+      calgary/paper5             4,557      4,865 (19)  -6.33%  1.85  yes
+      calgary/progl             14,635     15,150 (22)  -3.40%  2.55  yes
+      calgary/progp             10,313     10,448 (22)  -1.29%  2.65  yes
+      canterbury/cp.html         7,329      7,713 (19)  -4.98%  2.06  yes
+      canterbury/fields.c        2,818      3,015 (19)  -6.53%  2.20  yes
+      canterbury/grammar.lsp     1,143      1,211 (22)  -5.62%  1.64  yes
+      canterbury/plrabn12.txt  138,046    167,438 (19) -17.55%  1.98  yes
+      canterbury/xargs.1         1,592      1,724 (22)  -7.66%  1.76  yes
+      enwik8/enwik8_8m       2,303,010  2,365,434 (22)  -2.64%  2.30  yes
+      silesia/dickens        2,548,228  2,849,941 (19) -10.59%  2.75  yes
+      silesia/mozilla       17,918,412 15,065,760 (19) +18.93%  0.92  no
+      silesia/mr             2,390,037  3,107,144 (19) -23.08%  2.38  yes
+      silesia/nci            1,572,049  1,664,984 (19)  -5.58%  4.04  yes
+      silesia/ooffice        2,468,696  2,595,003 (19)  -4.87%  1.95  yes
+      silesia/reymont        1,265,296  1,348,458 (19)  -6.17%  3.45  yes
+      silesia/samba          5,031,626  3,897,788 (19) +29.09%  3.15  no
+      silesia/webster        8,110,921  8,679,359 (19)  -6.55%  2.62  yes
+      silesia/x-ray          4,117,310  5,129,823 (19) -19.74%  1.22  yes
+      silesia/xml              434,176    452,941 (19)  -4.14%  2.86  yes
+    Counted >=1 MB/s: 20/22 (all except mozilla and samba; x-ray is
+    counted at 1.22 MB/s).  zstd --ultra -22
+    measured on the 7 Silesia target files (zstd 1.5.7, -T1): dickens
+    2,849,068 (cmfast -10.56%), mr 3,102,402 (-22.96%), nci 1,579,587
+    (-0.48%), ooffice 2,595,256 (-4.88%), reymont 1,348,522 (-6.17%),
+    webster 8,431,645 (-3.80%), xml 451,664 (-3.87%).  Corpus
+    aggregates (cmfast vs zstd B=1 selection): Canterbury 584,840 vs
+    516,237 (+13.29%, 8/11 wins; pic/ptt5 66,370 vs 43,537, sum
+    12,864 vs 11,101 and kennedy 169,171 vs 64,814 lose, existing
+    auto/elza still win them);
+    Calgary 855,345 vs 920,862 (-7.11%, 16/18 wins; obj2 74,072 vs
+    70,213 and pic 66,370 vs 43,537 lose); Silesia 53,330,360 vs
+    52,891,946 (+0.83%, 10/12 wins; mozilla/samba lose); enwik8_8m
+    2,303,010 vs 2,365,434 (-2.64%, 1/1); total 57,073,555 vs
+    56,694,479 (+0.67%).  Full 42-file cmfast sizes and decode CPU
+    MB/s (final LTO binary, full-run load ~4):
+      calgary/bib 26,559 B 1.53 MB/s; calgary/book1 221,782 B 1.86 MB/s;
+      calgary/book2 154,546 B 2.24 MB/s; calgary/geo 58,858 B 0.93 MB/s;
+      calgary/news 114,429 B 2.05 MB/s; calgary/obj1 8,758 B 2.18 MB/s;
+      calgary/obj2 74,072 B 1.95 MB/s; calgary/paper1 15,927 B 2.10 MB/s;
+      calgary/paper2 24,181 B 1.93 MB/s; calgary/paper3 15,421 B 1.97 MB/s;
+      calgary/paper4 4,905 B 1.92 MB/s; calgary/paper5 4,557 B 1.85 MB/s;
+      calgary/paper6 11,704 B 1.97 MB/s; calgary/pic 66,370 B 3.18 MB/s;
+      calgary/progc 11,910 B 2.23 MB/s; calgary/progl 14,635 B 2.55 MB/s;
+      calgary/progp 10,313 B 2.65 MB/s; calgary/trans 16,418 B 2.36 MB/s;
+      canterbury/alice29.txt 41,947 B 1.49 MB/s;
+      canterbury/asyoulik.txt 39,127 B 1.43 MB/s;
+      canterbury/cp.html 7,329 B 2.06 MB/s;
+      canterbury/fields.c 2,818 B 2.20 MB/s;
+      canterbury/grammar.lsp 1,143 B 1.64 MB/s;
+      canterbury/kennedy.xls 169,171 B 2.12 MB/s;
+      canterbury/lcet10.txt 104,433 B 2.38 MB/s;
+      canterbury/plrabn12.txt 138,046 B 1.98 MB/s;
+      canterbury/ptt5 66,370 B 3.21 MB/s; canterbury/sum 12,864 B 2.10 MB/s;
+      canterbury/xargs.1 1,592 B 1.76 MB/s;
+      enwik8/enwik8_8m 2,303,010 B 2.30 MB/s;
+      silesia/dickens 2,548,228 B 2.75 MB/s;
+      silesia/mozilla 17,918,412 B 0.92 MB/s; silesia/mr 2,390,037 B 2.38 MB/s;
+      silesia/nci 1,572,049 B 4.04 MB/s; silesia/ooffice 2,468,696 B 1.95 MB/s;
+      silesia/osdb 2,603,326 B 1.73 MB/s;
+      silesia/reymont 1,265,296 B 3.45 MB/s;
+      silesia/samba 5,031,626 B 3.15 MB/s; silesia/sao 4,870,283 B 1.24 MB/s;
+      silesia/webster 8,110,921 B 2.62 MB/s;
+      silesia/x-ray 4,117,310 B 1.22 MB/s; silesia/xml 434,176 B 2.86 MB/s.
+
+    B5 replay (bench/bench_budget.py --offline --no-echo --no-zstd
+    --speed cpu, cache copy of cache_zf5_official_f2.json with
+    meta.echo patched and cmfast entries added; explicit profile list
+    matching SPEC 70 plus cmfast: raw turbo lz lzsf lzs zfast zf4 zfca
+    elzaf:2048 elza auto ppmv2 aurora zf5 zf6 cmfast; zstd cache
+    reused):
+      B      echo MB  zstd MB  wins    %      chosen (top)
+      1       54.09    56.69  40/42  95.2%  cmfast:34, aurora:4, elza:3
+      2       55.96    56.69  32/42  76.2%  cmfast:18, elza:14, aurora:8
+      5       58.55    56.69  20/42  47.6%  elza:25, aurora:15, elzaf:2048:2
+      10      58.55    56.69  20/42  47.6%  elza:25, aurora:15, elzaf:2048:2
+      50      60.42    58.34   7/42  16.7%  aurora:25, zfca:8, zf5:5
+      200     42.19    69.33   5/42  11.9%  zf5:17, raw:5, turbo:1
+      600      0.00     0.00   0/42   0.0%
+      overall 124/294 = 42.2% (baseline without cmfast 92/294 = 31.3%;
+      +31 points: +20 at B=1, +12 at B=2, unchanged B=5..600).
+    The B=1..10 tier baseline was 20/42 wins (22 losses = 88 points);
+    cmfast lifts B=1 to 40/42 (>=35/42) and B=2 to 32/42 in this full
+    run (35/42 in the quieter run at load ~1.3; B=2 eligibility is
+    sensitive to shared-box memory contention), and beats zstd on
+    20/22 losing files at >=1 MB/s.  B=5/10 remain 20/42 because cmfast
+    decodes 1.22-4.04 MB/s (<5); reaching those tiers needs a different
+    codec (not a geometry tweak).
+
+    Rejected experiments (measured in the lab, numbers):
+    - PPM only (no match/record/BCJ): loses xml, samba, nci, mozilla
+      and ooffice; ooffice base PPM 2,694,147 B vs zstd 2,595,003 B
+      (BCJ x86 brings it to 2,468,696 B, -4.87%); samba base ~4.39 MB
+      vs zstd 3,897,788 B (match ~4.02 MB still loses; record hurts);
+      mozilla base ~17.6 MB vs 15,065,760 B; nci needs record mode
+      (1,572,049 B vs zstd -19 1,664,984 B and -22 1,579,587 B); xml
+      needs match mode (434,176 B vs 452,941 B).
+    - Match split / short matches: splitting match coding hurt short
+      matches; the 256 KiB trial threshold (<=97% of base) selects
+      match on xml (-12.2%) and rejects webster (+0.5%), dickens
+      (+0.005%) and samba (+0.1%).
+    - Record detector: cli record_like (34% threshold) falsely
+      triggers on progp/samba/reymont; strict >=65% agreement triggers
+      only nci.
+    - Geometry: hb16/pool8MB enwik8_8m 2,281,742 B decoded 1.05 MB/s
+      (too tight); hb15/pool8MB 2,303,004 B decoded 1.13-1.63 MB/s;
+      hb15/pool4MB same 2,303,004 B decoded 1.20-1.63 MB/s (kept for
+      non-BCJ large base); hb14/pool8MB 2,343,056 B vs zstd 2,365,434 B
+      leaves only 22 KB margin (rejected for non-BCJ large base).
+      BCJ large base hb14/pool2MB: ooffice 2,468,696 B at 1.26 MB/s lab
+      vs hb15 2,417,363 B at 1.08 MB/s lab (kept hb14 for BCJ large;
+      still -4.87% vs zstd -19 and -4.88% vs -22).  Mid-size
+      256 KiB-1 MiB order4/hb15/pool2MB: plrabn12 138,046 B at 2.94
+      MB/s vs baseline 142,158 B at 0.81-1.07 MB/s; book1 221,782 B,
+      book2 154,546 B, lcet10 104,433 B, news 114,429 B all still beat
+      zstd; pic/ptt5 66,370 B vs baseline 52,573 B (ratio loss, but
+      both lose to existing auto 32,562 B, so replay unchanged).
+      Small <256 KiB kept order6 (order4 gave progl 15,536 B > zstd
+      15,150 B and progp 10,599 B > 10,448 B; order5 gave progl 14,944
+      and progp 10,364, margins only 206/84 B; order6 keeps 14,635 /
+      10,313 B and 2.51/2.35 MB/s).  Order3 hurt enwik8 in lab sweeps.
+    - x-ray 4,117,310 B (-19.74% vs zstd 5,129,823 B) decodes 1.22
+      MB/s in the final run (0.75 MB/s in an earlier loaded run) and is
+      counted; mozilla (+18.93%) and samba (+29.09%) lose by size.
+
+    Verification (final tree, merged master 1fb261f4 + cmfast):
+    - Build: non-LTO and default LTO `make` RC=0; final LTO
+      echo/echo_text 1,245,704 B (echo sha256 929609fd...); cmfast.c
+      compiles with -Wall -Wextra without warnings.
+    - `make test` (LTO) RC=0: codertest 400,000 cases / 0 failures,
+      prototest, sessiontest, bcjtest, ppmtest, prismtest, zf5test,
+      cmfasttest passed, tests/test.py all tests passed (605 ok lines
+      incl cmfast 1..24 B, empty, text), hdr_fuzz cases=1836 fails=0,
+      numeric_test 7 passed / 0 failed, pturbo_test, prism_test.
+    - `make tear-test`: 18 pass / 0 fail / 2,557 expect() calls
+      (22.60 s).
+    - UBSAN (-O1 -g -fsanitize=undefined -fno-sanitize-recover=all):
+      cmfasttest clean rc=0.  Found and fixed a corrupt-stream OOB in
+      the decoder's order-1/order-0 symbol search (s could reach 256
+      and index cnt[256]/o0cnt[256]; now clamped with a safe fallback
+      before dec_sym_done) and a test-only shift UB; valid streams are
+      byte-identical before/after the fix.
+    - Valgrind memcheck: quick harness (text 4K/200K, random 5K,
+      record 128K, BCJ PE 512, 8 payload mutations per case) 0 errors,
+      0 leaks (283 allocs / 283 frees); match-mode decode 1 MiB stream
+      0 errors / 0 leaks (11 allocs / 11 frees).
+    - Byte identity: 122 pairs (8 files x 15 existing profiles: auto,
+      ppmv2, elza, elzaf:2048, aurora, zf5, zf6, raw, turbo, lz, lzsf,
+      lzs, zf4, zfca, max, ppm; xml fast profiles only) old binary
+      (base 01c0a557) vs final binary: 0 diffs, 0 fails; old streams
+      decode with new binary and new streams decode with old binary.
+    - 42/42 CLI roundtrip with cmfast (bench_budget echo_measure ok
+      True for all 42; sizes in cache_cmfast.json).
+    - VmHWM (LD_PRELOAD bench/bench_hwm.c, final LTO binary):
+      enwik8_8m encode 19,784 KiB / decode 13,928 KiB; nci 102,760 /
+      102,744 KiB; ooffice 23,788 / 11,624 KiB; plrabn12 3,432 /
+      3,428 KiB.
+    - Cachegrind (1 MiB enwik8 slice, O3 non-LTO harness, cache-sim=no,
+      branch-sim=yes): decode 685,691,217 Ir (654 Ir/byte; 673.8M in
+      CMFAST_decompress, 11.3M in ctx_add_slow), 85.37M branches,
+      9.08M mispredicts; encode 1,594,981,556 Ir (1521 Ir/byte; 1,538.7M
+      in encode_stream, 47.7M in ctx_add_slow), 158.20M branches,
+      14.43M mispredicts.
+
+    Commands:
+      make CFLAGS="-O2 -mcpu=native -std=c11 -Isrc" test   # non-LTO
+      make test                                            # final LTO
+      make tear-test
+      ./echo enc tests/data/text.txt /tmp/t.cmf cmfast
+      ./echo dec /tmp/t.cmf /tmp/t.out && cmp tests/data/text.txt /tmp/t.out
+      python3 bench/bench_budget.py --cache cache_cmfast.json \
+        --corpora-root /home/timmy/echo/corpora --workdir /tmp/echo_budget_work \
+        --echo-profiles cmfast --no-zstd --cpu 0 --timeout 180
+      python3 bench/bench_budget.py --cache cache_cmfast.json \
+        --corpora-root /home/timmy/echo/corpora --workdir /tmp/echo_budget_work \
+        --no-echo --no-zstd --offline --speed cpu --budgets 1 2 5 10 50 200 600 \
+        --echo-profiles raw turbo lz lzsf lzs zfast zf4 zfca elzaf:2048 elza \
+          auto ppmv2 aurora zf5 zf6 cmfast
+      valgrind --error-exitcode=1 --leak-check=full --show-leak-kinds=all ./vg_quick
+      gcc -O1 -g -std=c11 -Isrc -fsanitize=undefined -fno-sanitize-recover=all \
+        -o /tmp/cmfasttest_ubsan tests/cmfasttest.c src/cmfast.c src/bcj.c
+      valgrind --tool=cachegrind --cache-sim=no --branch-sim=yes \
+        --cachegrind-out-file=/tmp/cg_cmf_dec.out ./cg_cmfast dec /tmp/enwik8_1m.cmf 1048576
+
 74. Streaming v5 session header: 1-byte per-message frames (2026-12-23,
    INTEGRATED).  Brief: cut the per-message header overhead so a 64 B
    message stream is within +10% of zstd -19 stream (ideally <=) and

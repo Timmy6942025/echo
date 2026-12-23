@@ -33,6 +33,35 @@ v5 streams no crash/hang), make test (rc 0), UBSAN sessiontest clean,
 valgrind clean on senc3/sdec3 compact/robust/FEC streams, make tear-test
 18 pass / 0 fail.
 
+Latest (2026-12-23, fast CM profile 40 `cmfast`, SPEC 72): shipped
+opt-in profile 40 (`cmfast`), a fast PPM coder (2-way inline-pair
+contexts, update exclusion, dense order-0/1, streak match model,
+record/column contexts, BCJ filter, CRC32 payload) decoding at
+1.22-4.04 MB/s CPU on the 20 counted files (median 2.19; CLI decode-CPU
+method, final LTO binary, full-run load ~4; 42/42 roundtrip).  Gate
+MET: beats zstd's B=1..10 selection on 20/22 baseline losing files by
+size and 20/22 at >=1 MB/s (all except mozilla and samba; x-ray
+4,117,310 vs 5,129,823 B decodes 1.22 MB/s and is counted); B=1 replay
+40/42 wins (baseline 20), B=2 32/42 (baseline 20; 35/42 in a quieter
+run at load ~1.3), B=5/10 20/42 (cmfast not eligible >=5 MB/s), B=50
+7/42, B=200 5/42, B=600 0/42; overall 124/294 = 42.2% vs baseline
+92/294 = 31.3% (+31 points).  cmfast aggregate 57,073,555 B vs zstd
+B=1 selection 56,694,479 B (+0.67%; opt-in ratio profile for the
+losing files, no auto trial, existing profiles/streams
+byte-identical).  Silesia zstd --ultra -22 measured on 7 target files:
+cmfast beats all 7 (dickens -10.56%, mr -22.96%, nci -0.48%, ooffice
+-4.88%, reymont -6.17%, webster -3.80%, xml -3.87%).  Verification:
+final LTO make test RC=0 (cmfasttest + test.py 605 ok lines + hdr_fuzz
+1836/0 + numeric 7/0 + pturbo + prism); Tear 18 pass / 0 fail (2,557
+expect calls, 22.60 s); UBSAN cmfasttest clean (fixed corrupt-stream
+decoder OOB in order-1/order-0 symbol search); valgrind 0 errors / 0
+leaks on quick harness (text/random/record/BCJ/mutations) and
+match-mode 1 MiB decode; 122/122 byte-identical pairs vs base binary (8
+files x 15 existing profiles); VmHWM enwik8_8m 19,784/13,928 KiB
+enc/dec, nci 102,760/102,744, ooffice 23,788/11,624, plrabn12
+3,432/3,428; cachegrind 1 MiB enwik8 decode 685.7M Ir (654 Ir/B),
+encode 1,595.0M Ir (1521 Ir/B).
+
 Latest (2026-12-23, ZF6 ultra-fast tier, SPEC 70): ZF6 shipped as
 opt-in profile 39 (`zf6`) / block codec 7 (`zf6blk[:KB]`).  LZ77 + 4-stream
 token Huffman (64 KiB window, full ntok candidate search {32..2048},

@@ -72,6 +72,7 @@ profiles when you know what you want:
 ./echo enc in out zfast        # fast sequence + rANS tier
 ./echo enc in out zf5          # zstd -1-class LZ77 + static Huffman, >=200 MB/s in-process decode (profile 38)
 ./echo enc in out zf6          # ultra-fast LZ77 + token Huffman, 451-487 MB/s in-process decode (profile 39)
+./echo enc in out cmfast       # fast PPM + streak match/record/BCJ, 1.6-4.4 MB/s decode at zstd -19/-22-class size (profile 40)
 ./echo enc in out prism        # structured records: CSV / key=value log / JSONL transform
 ./echo enc in out helix:1024   # v5 block container: ZF4 sub-blocks, parallel decode
 ```
@@ -150,6 +151,26 @@ webster; B=600 0/42); in-process replay gives 98/294 = 33.3% (B=200
 11/42 wins incl. sao and x-ray; B=600 0/42 wins, Echo serves 4/42 vs
 zstd 0/42).
 
+CMFAST (profile 40, `cmfast`) is the fast CM/PPM opt-in point: a range
+coder with 2-way inline-pair hashed PPM contexts, update exclusion,
+dense order-0/1 counts, a streak match model, record/column contexts and
+BCJ filtering with a CRC32 payload.  It decodes at 1.22-4.04 MB/s CPU
+(median 2.19 on the 20 counted files; CLI decode-CPU method, final LTO
+binary, full-run load ~4) and beats zstd's B=1..10 selection on 20/22
+baseline losing files by size and 20/22 at >=1 MB/s (all except mozilla
+and samba; x-ray 4,117,310 vs 5,129,823 B decodes 1.22 MB/s).  B5
+replay with cmfast added: B=1 40/42 wins (baseline 20), B=2 32/42
+(baseline 20; 35/42 in a quieter run at load ~1.3), B=5/10 20/42
+(cmfast not eligible >=5 MB/s), B=50 7/42, B=200 5/42, B=600 0/42;
+overall 124/294 = 42.2% vs baseline 92/294 = 31.3% (+31 points).
+cmfast aggregate 57,073,555 B vs zstd B=1 selection 56,694,479 B
+(+0.67%; opt-in ratio profile for the losing files, no auto trial,
+existing profiles/streams byte-identical).  Silesia zstd --ultra -22
+measured on 7 target files: cmfast beats all 7 (dickens -10.56%, mr
+-22.96%, nci -0.48%, ooffice -4.88%, reymont -6.17%, webster -3.80%,
+xml -3.87%).  VmHWM enwik8_8m 19,784/13,928 KiB enc/dec, nci
+102,760/102,744; 654 Ir/byte decode on a 1 MiB enwik8 slice (SPEC 72).
+
 ### Speed
 
 | dimension | Echo | zstd 1.5.7 |
@@ -164,6 +185,7 @@ zstd 0/42).
 | aurora encode (codec 5, 8 MB enwik8) | `aurora` 231 s wall (SPEC 61, load 12-14); `aurora:fast` **44.3 s wall median (<=77 s gate), 33.28 s CPU median at 2,380,221 B (+0.48%)** | 1.3 MB/s (zstd -19) |
 | zf5 decode (profile 38, 42-file portfolio) | **256.2 MB/s aggregate in-process (shipped decoder, SPEC 69: min of 3 reps per file, pinned core 3, load 13.06; 30/42 files >=200 MB/s; SPEC 66 233.9 MB/s at load ~7), 30/42 files >=200 MB/s at 70,438,495 B aggregate** (-10.3% vs zstd -1); enwik8 223.7, x-ray 183.6, sao 188.5, webster 206.4, mozilla 282.0, nci 383.6, samba 331.3, xml 542.2 MB/s; 10.09 Ir/byte enwik8; official CLI replay 92-94/294 (5-7/42 B=200 wins, was 87/294 0/42) | zstd -1 78,523,202 B |
 | zf6 decode (profile 39, 42-file portfolio) | **451.3 MB/s aggregate in-process (shipped decoder, min of 5-7 reps per file, pinned core 2/3, load 7.8-10.6; four runs 435.3/486.8/399.6/467.3, 2-5/42 files >=600 MB/s, 41/42 >=200), 76,367,733 B aggregate** (-2.75% vs zstd -1); enwik8 3,297,343 B at 452-467 MB/s; 4.61 Ir/byte enwik8_8m | zstd -1 78,523,202 B at 257.9-342.4 MB/s same-method (median 271.5; B5 cache 264.4 MB/s) |
+| cmfast decode (profile 40, 42-file portfolio) | **1.22-4.04 MB/s CPU on the 20 counted losing files (median 2.19; CLI decode-CPU, final LTO, full-run load ~4), 57,073,555 B aggregate** (+0.67% vs zstd B=1 selection 56,694,479 B; beats zstd on 20/22 baseline losing files by size and 20/22 at >=1 MB/s); enwik8_8m 2,303,010 B at 2.30 MB/s; 654 Ir/byte decode on 1 MiB enwik8; B=1 40/42, B=2 32/42 wins (35/42 quiet) | zstd B=1 selection 56,694,479 B (levels 19/22) |
 | elza encode | `elzai` 0.037 MB/s (4T, 2 MB blocks); `elzaf` 0.215 MB/s at +1.4% size | 1.3 MB/s (-19) |
 | parallel decode (4 threads, `pturbo`) | **1,005 MB/s** | 344 MB/s (single-threaded decoder) |
 | parallel CM decode (`blocki`, 4 threads) | 2.21x at +1.2% size | - |
@@ -282,6 +304,7 @@ regresses. Explicit profiles when you know the data or the trade-off:
 | `zfca` (28) | cache-aware MAXDEC zfast (ca256) | opt-in fast tier variant |
 | `zf5` (38) | LZ77 + 4-stream static Huffman, joint (LL,ML) sequence table, 32 KiB match window; separate object (`src/zf5.c`); SPEC 69 decoder overhead reductions (const ztab, Kraft-complete table skip, workspace scratch, split stack frames, no-tree-coalesce-vars, CLI prefault + warmup; no format/encoder change) | zstd -1-class speed point: 42-file portfolio 70,438,495 B (-10.3% vs zstd -1) at 256.2 MB/s aggregate in-process decode (SPEC 69, load 13.06; 30/42 files >=200 MB/s); enwik8 2,992,862 B at 223.7 MB/s; 10.09 Ir/byte; official CLI replay 92-94/294 (5-7/42 B=200 wins, was 87/294 0/42); `auto` runs a bounded strict-< trial only when the current best is a fast LZ/raw/block candidate with enc_len > inlen/4 in [64 KiB, 16 MiB] |
 | `zf6` (39) | LZ77 + 4-stream token Huffman, 64 KiB window, full ntok candidate search {32..2048}, dual-width decoder; separate object (`src/zf6.c`) | ultra-fast opt-in: 42-file portfolio 76,367,733 B (-2.75% vs zstd -1) at 451.3 MB/s aggregate in-process decode (four runs 435.3/486.8/399.6/467.3; 41/42 files >=200 MB/s, 2-5/42 >=600); enwik8 3,297,343 B at 452-467 MB/s; 1.27-1.80x zstd -1 decode on the same box; no auto trial |
+| `cmfast` (40) | fast PPM coder: range coder, 2-way inline-pair hashed contexts, update exclusion, dense order-0/1, streak match model, record/column contexts, BCJ filter, CRC32 payload; separate object (`src/cmfast.c`); geometry derived from original length + mode/filter flags | fast CM/PPM opt-in: 1.22-4.04 MB/s CPU decode (median 2.19) on the 20 counted losing files; beats zstd B=1..10 selection on 20/22 baseline losing files by size and 20/22 at >=1 MB/s (all except mozilla/samba); B=1 40/42, B=2 32/42 (35/42 quiet), overall 124/294 = 42.2% vs baseline 92/294; 57,073,555 B aggregate (+0.67% vs zstd B=1); no auto trial |
 | `ppm` (29) | original PPM (no update exclusion) | compatibility / comparison |
 | `long` (30) | long-range CM racing PPM (128 MB history, 2^21 match tables, 128 MiB PPM pool) | very large text / long-range duplicates: enwik9 202,611,221 B (-5.2% vs zstd -22); up to ~220 MB more table memory |
 | `nci` (31) | fixed-column record contexts | fixed-width records: Silesia nci 1,614,070 B (-3.1% vs zstd -19 1,664,988 B; +2.2% vs zstd --ultra -22 1,579,587 B); opt-in (enwik8 +12.2%) |
@@ -523,14 +546,19 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
 
 - **Decode speed of CM/PPM.** The predictor profiles decode 0.3-0.9 MB/s
   (CM) and 1.19-1.96 MB/s (PPM) vs zstd -19's 34-104 MB/s - roughly 100x
-  slower. The fast tier is the zstd-class speed point (~230-350 MB/s decode
-  vs zstd -1 ~600 MB/s; encode ~350 vs ~476 MB/s). `elza`/`elza64` close the
-  ratio-optimal gap to 3.5x: zstd -19-class size at 24-26 MB/s single-thread
-  (`elzai`) or 30-86 MB/s CPU-time (`elza64`) vs zstd -19's 37-146 MB/s;
-  `elza` encode is slow (0.01-0.07 MB/s; `elzaf` 0.215 MB/s at +1.4% size).
-  CM decode 10 MB/s at zstd -22-class size is proven unreachable (structural
-  per-byte cost); 3x CM decode at <=1% size loss is a boundary result (2.55x
-  at +0.57%).
+  slower. `cmfast` (profile 40, SPEC 72) is the fast CM/PPM opt-in point:
+  1.22-4.04 MB/s CPU decode (median 2.19) at zstd -19/-22-class size on
+  20 of the 22 baseline losing files (all except mozilla/samba; x-ray
+  1.22 MB/s), lifting B=1 replay to 40/42 and B=2 to 32/42 (35/42 in a
+  quieter run); it is not eligible at B=5/10 (needs >=5 MB/s), where the
+  tier stays 20/42. The fast tier is the zstd-class speed point (~230-350 MB/s
+  decode vs zstd -1 ~600 MB/s; encode ~350 vs ~476 MB/s). `elza`/`elza64`
+  close the ratio-optimal gap to 3.5x: zstd -19-class size at 24-26 MB/s
+  single-thread (`elzai`) or 30-86 MB/s CPU-time (`elza64`) vs zstd -19's
+  37-146 MB/s; `elza` encode is slow (0.01-0.07 MB/s; `elzaf` 0.215 MB/s
+  at +1.4% size). CM decode 10 MB/s at zstd -22-class size is proven
+  unreachable (structural per-byte cost); 3x CM decode at <=1% size loss
+  is a boundary result (2.55x at +0.57%).
 - **Memory on small inputs.** Peak RSS is below zstd at 512 B-16 KiB
   with the shipped PGO build (2,292/2,276/2,784 KiB vs 2,488/2,628/2,884 KiB
   at zstd -19; encode+decode max, best of 3, SPEC 62); the fresh LTO
@@ -586,7 +614,11 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
   in-process 98/294 = 33.3% (B=200 11/42 wins incl. sao and x-ray; B=600
   0/42 wins, Echo serves 4/42 vs zstd 0/42); with SPEC 69's faster zf5
   the merged replay is at least SPEC 69's 92-94/294 official / 96/294
-  in-process plus the ZF6-only wins.
+  in-process plus the ZF6-only wins.  With cmfast (SPEC 72) the official
+  CLI decode-CPU replay is 124/294 = 42.2% (B=1 40/42, B=2 32/42, B=5/10
+  20/42, B=50 7/42, B=200 5/42, B=600 0/42; baseline 92/294 = 31.3%;
+  a quieter run gave B=2 35/42 and 126/294 = 42.9%); the 90% B5 gate is
+  still not met.
 - **Known losses and costs.** Calgary is 18/18 vs zstd's best point:
   obj1 8,800 vs 9,832 B via the a.out VAX BCJ filter and obj2 66,281 vs
   70,217 B via the bounded `elzaf` auto trial, which costs +44% encode CPU
