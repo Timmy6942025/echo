@@ -8242,7 +8242,7 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    4,568/4,836/5,768 KiB, against zstd -19 at 2,488/2,500/2,824 KiB
    (PERFORMANCE.md; re-measured 2,488/2,628/2,884 KiB in the final run,
    earlier 2,496/2,508/2,952 KiB with the same harness).  Six non-model
-   changes bring the shipped PGO binary to 2,300/2,356/2,804 KiB
+   changes bring the shipped PGO binary to 2,292/2,276/2,784 KiB
    (encode+decode max, best of 3), below zstd -19 at every gated size,
    with byte-identical streams:
    (1) Lazy APM row initialization in echo.c for inputs <= 64 KiB
@@ -8283,10 +8283,10 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    `gcc -shared -fPIC -O2 -o /tmp/echo_hwm.so bench/bench_hwm.c` then
    `LD_PRELOAD=/tmp/echo_hwm.so ./echo enc <prefix> /tmp/e.bin auto` and
    `LD_PRELOAD=/tmp/echo_hwm.so ./echo dec /tmp/e.bin /tmp/e.out`):
-     512 B:  2,300 KiB (was 4,568 non-LTO / 4,752 shipped; zstd 2,488)
-     4 KiB:  2,356 KiB (was 4,836 / 5,092; zstd 2,628)
-     16 KiB: 2,804 KiB (was 5,768 / 5,912; zstd 2,884)
-     64 KiB: 9,468 KiB (was 9,368 / 9,512; zstd 3,896, not gated)
+     512 B:  2,292 KiB (was 4,568 non-LTO / 4,752 shipped; zstd 2,488)
+     4 KiB:  2,276 KiB (was 4,836 / 5,092; zstd 2,628)
+     16 KiB: 2,784 KiB (was 5,768 / 5,912; zstd 2,884)
+     64 KiB: 9,340 KiB (was 9,368 / 9,512; zstd 3,916, not gated)
    Sizes are unchanged: 512 B 283 B, 4 KiB 1,171 B, 16 KiB 4,318 B,
    64 KiB 13,700 B; golden sizes on the merged master exact (text.txt
    41,978; source 53,796; english 65,406; binary 110,364; random 200,004;
