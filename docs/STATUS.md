@@ -15,11 +15,13 @@ gate is not met under the shared-box load (pre-hardening runs
 424.1/474.9/497.3 MB/s at load 11.2-14.6), and the B=600 replay gate is
 unreachable (bench_budget.py counts a win only when both sides serve
 the cell; zstd -1 serves 0/42 at B=600), so ZF6 is opt-in: no auto
-trial, existing profiles/streams byte-identical.  B5 replay with zf5+zf6:
-official CLI decode-CPU 91/294 = 31.0% (B=200 4/42 wins: book1, mr,
-reymont, webster; B=600 0/42; was 87/294), in-process 98/294 = 33.3%
-(B=200 11/42 wins incl. sao and x-ray; B=600 0/42 wins, Echo serves
-4/42 vs zstd 0/42; was 96/294).  enwik8_8m cachegrind decode-only
+trial, existing profiles/streams byte-identical.  B5 replay with zf5+zf6
+(measured before SPEC 69's zf5 decoder reductions; merged replay is at
+least SPEC 69's 92-94/294 official / 96/294 in-process plus the
+ZF6-only wins): official CLI decode-CPU 91/294 = 31.0% (B=200 4/42
+wins: book1, mr, reymont, webster; B=600 0/42; was 87/294), in-process
+98/294 = 33.3% (B=200 11/42 wins incl. sao and x-ray; B=600 0/42 wins,
+Echo serves 4/42 vs zstd 0/42; was 96/294).  enwik8_8m cachegrind decode-only
 38.64M Ir (4.61 Ir/byte), mozilla 167.51M (3.27 Ir/byte); peak RSS
 harness enwik8_8m 21,704 KiB, mozilla 127,740 KiB; enwik8 3,297,343 B
 at 452-467 MB/s in-process.  Verification: non-LTO and LTO `make test`

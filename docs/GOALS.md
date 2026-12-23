@@ -188,11 +188,13 @@ the owner's all-areas directive and is achieved (SPEC 52); B6 was closed
       and zstd -1 serves 0/42 at B=600 (max 546.0 MB/s; the 69.34 MB
       figure is zstd's B=200 selection).  ZF6 is opt-in (no auto trial,
       existing profiles/streams byte-identical).  B5 replay with
-      zf5+zf6: official CLI decode-CPU replay 91/294 = 31.0% (B=200
-      4/42 wins: book1, mr, reymont, webster; B=600 0/42; was 87/294),
-      in-process replay 98/294 = 33.3% (B=200 11/42 wins incl. sao and
-      x-ray; B=600 0/42 wins, Echo serves 4/42 vs zstd 0/42; was
-      96/294).
+      zf5+zf6 (measured before SPEC 69's zf5 decoder reductions; merged
+      replay at least SPEC 69's 92-94/294 official / 96/294 in-process
+      plus the ZF6-only wins): official CLI decode-CPU replay 91/294 =
+      31.0% (B=200 4/42 wins: book1, mr, reymont, webster; B=600 0/42;
+      was 87/294), in-process replay 98/294 = 33.3% (B=200 11/42 wins
+      incl. sao and x-ray; B=600 0/42 wins, Echo serves 4/42 vs zstd
+      0/42; was 96/294).
       B5 overall remains NOT MET (needs the selector tokens landed and a
       >=600 MB/s tier).
 - [x] B0. Research infrastructure: core-pinned reproducible benchmark

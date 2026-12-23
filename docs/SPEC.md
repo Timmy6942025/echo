@@ -9640,7 +9640,11 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    and tests/hdr_fuzz.py (zf6 frames).  No auto trial: auto outputs are unchanged.
 
    B5 replay (bench/bench_budget.py, cache_aurora.json + zf5/zf6
-   entries, same method as SPEC 63/66):
+   entries, same method as SPEC 63/66; measured before SPEC 69's ZF5
+   decoder overhead reductions landed, so the zf5 contribution is the
+   SPEC 66 baseline: with SPEC 69's zf5 the official replay is 92-94/294
+   with zf5 alone (5-7/42 B=200 wins) and the merged zf5+zf6 replay is
+   at least that plus the ZF6-only wins):
    - Official replay with zf5 and zf6 measured by the same CLI
      decode-CPU method as the cache (ECHO_CPU_TIME decode operation,
      load ~9-10; zf6 dec_cpu_mbs 26.3-341.2, median 174.7, >=200 on

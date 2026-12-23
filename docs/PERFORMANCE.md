@@ -385,10 +385,13 @@ gate is unreachable because bench_budget.py counts a win only when
 both sides serve the cell and zstd -1 serves 0/42 at B=600; ZF6 ships
 as an explicit opt-in profile (no auto trial, auto outputs unchanged).
 Ir/byte 4.61 (enwik8_8m) / 3.27 (mozilla); peak RSS harness 21,704 /
-127,740 KiB.  B5 replay: official CLI decode-CPU replay with zf5+zf6
-91/294 = 31.0% (B=200 4/42 wins: book1, mr, reymont, webster; B=600
-0/42); in-process replay 98/294 = 33.3% (B=200 11/42 wins incl. sao
-and x-ray; B=600 0/42 wins, Echo serves 4/42 vs zstd 0/42).
+127,740 KiB.  B5 replay (measured before SPEC 69's zf5 decoder
+reductions; merged replay at least SPEC 69's 92-94/294 official /
+96/294 in-process plus the ZF6-only wins): official CLI decode-CPU
+replay with zf5+zf6 91/294 = 31.0% (B=200 4/42 wins: book1, mr,
+reymont, webster; B=600 0/42); in-process replay 98/294 = 33.3% (B=200
+11/42 wins incl. sao and x-ray; B=600 0/42 wins, Echo serves 4/42 vs
+zstd 0/42).
 
 ## Streaming latency: session layer vs zstd streaming (SPEC 67)
 
