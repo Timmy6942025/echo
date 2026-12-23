@@ -7,6 +7,12 @@
  * rANS-coded (freq scale 2^12, magic-reciprocal division with a
  * verified fallback) with extra bits in a separate forward stream. */
 #include "zfast.h"
+#include "zf5.h"
+#if defined(__GNUC__) && !defined(__clang__)
+#define ZF_NO_COALESCE __attribute__((optimize("no-tree-coalesce-vars")))
+#else
+#define ZF_NO_COALESCE
+#endif
 #include <stdlib.h>
 #ifndef ZF_BEAT2
 #define ZF_BEAT2 1
@@ -354,12 +360,17 @@ static void huff_dec_init(HuffDec *h, const uint8_t *len, int nsym, int bits) {
 
 /* ZF5 backward-stream Huffman table: the decoder reads the code bits from
  * the top of the 11-bit index, so each code fills a contiguous block. */
-static void huff_dec_init_rev(HuffDec *h, const uint8_t *len, int nsym, int bits) {
-    h->bits = bits;
-    for (uint32_t k = 0; k < (1u << LT_BITS); k++) h->table[k] = 0x001Fu;
+static void huff_dec_init_rev(uint16_t *table, const uint8_t *len, int nsym, int bits) {
     uint16_t count[32] = {0}, next[32] = {0};
     int maxb = 0;
-    for (int i = 0; i < nsym; i++) if (len[i]) { count[len[i]]++; if (len[i] > maxb) maxb = len[i]; }
+    uint64_t kraft = 0;
+    for (int i = 0; i < nsym; i++) if (len[i]) {
+        if (len[i] > bits) { kraft = 0; break; }
+        count[len[i]]++; if (len[i] > maxb) maxb = len[i];
+        kraft += 1ull << (bits - len[i]);
+    }
+    if (kraft != (1ull << bits))
+        for (uint32_t k = 0; k < (1u << bits); k++) table[k] = 0x001Fu;
     uint32_t code = 0;
     for (int b = 1; b <= maxb; b++) { next[b] = (uint16_t)code; code = (code + count[b]) << 1; }
     for (int s = 0; s < nsym; s++) if (len[s] && len[s] <= bits) {
@@ -368,19 +379,24 @@ static void huff_dec_init_rev(HuffDec *h, const uint8_t *len, int nsym, int bits
         uint32_t start = (uint32_t)c << (bits - l);
         uint32_t n = 1u << (bits - l);
         uint16_t e = (uint16_t)((s << 5) | l);
-        for (uint32_t k = 0; k < n; k++) h->table[start + k] = e;
+        for (uint32_t k = 0; k < n; k++) table[start + k] = e;
     }
 }
 
 /* Sequence-symbol table: entry = (extraBits << 10) | (sym << 4) | len.
  * len fits in 4 bits (max 11), sym in 6 bits (<= 60), extra in 5 bits. */
-static void huff_dec_init_seq(HuffDec *h, const uint8_t *len, const uint8_t *extra,
+static void huff_dec_init_seq(uint16_t *table, const uint8_t *len, const uint8_t *extra,
                               int nsym, int bits) {
-    h->bits = bits;
-    for (uint32_t k = 0; k < (1u << LT_BITS); k++) h->table[k] = 0x000Fu;
     uint16_t count[32] = {0}, next[32] = {0};
     int maxb = 0;
-    for (int i = 0; i < nsym; i++) if (len[i]) { count[len[i]]++; if (len[i] > maxb) maxb = len[i]; }
+    uint64_t kraft = 0;
+    for (int i = 0; i < nsym; i++) if (len[i]) {
+        if (len[i] > bits) { kraft = 0; break; }
+        count[len[i]]++; if (len[i] > maxb) maxb = len[i];
+        kraft += 1ull << (bits - len[i]);
+    }
+    if (kraft != (1ull << bits))
+        for (uint32_t k = 0; k < (1u << bits); k++) table[k] = 0x000Fu;
     uint32_t code = 0;
     for (int b = 1; b <= maxb; b++) { next[b] = (uint16_t)code; code = (code + count[b]) << 1; }
     for (int s = 0; s < nsym; s++) if (len[s] && len[s] <= bits) {
@@ -389,7 +405,7 @@ static void huff_dec_init_seq(HuffDec *h, const uint8_t *len, const uint8_t *ext
         uint32_t start = (uint32_t)c << (bits - l);
         uint32_t n = 1u << (bits - l);
         uint16_t e = (uint16_t)((extra[s] << 10) | (s << 4) | l);
-        for (uint32_t k = 0; k < n; k++) h->table[start + k] = e;
+        for (uint32_t k = 0; k < n; k++) table[start + k] = e;
     }
 }
 
@@ -411,7 +427,6 @@ static void huff_enc_init_canon_big(HuffEncBig *h, const uint8_t *len, int nsym)
     }
 }
 static int huff_dec_init_joint(uint16_t *tab, const uint8_t *len, int nsym, int bits) {
-    for (uint32_t k = 0; k < (1u << bits); k++) tab[k] = 0x000Fu;
     uint16_t count[32] = {0}, next[32] = {0};
     int maxb = 0;
     uint64_t kraft = 0;
@@ -422,6 +437,8 @@ static int huff_dec_init_joint(uint16_t *tab, const uint8_t *len, int nsym, int 
         kraft += 1ull << (bits - len[i]);
     }
     if (kraft > (1ull << bits)) return -1;
+    if (kraft != (1ull << bits))
+        for (uint32_t k = 0; k < (1u << bits); k++) tab[k] = 0x000Fu;
     uint32_t code = 0;
     for (int b = 1; b <= maxb; b++) { next[b] = (uint16_t)code; code = (code + count[b]) << 1; }
     for (int s = 0; s < nsym; s++) if (len[s]) {
@@ -504,7 +521,38 @@ static const uint32_t ZML_BASE[ZNML + 1] = {
     1073741824,2147483648u
 };
 static uint8_t ZLL_BITS[ZNLL], ZML_BITS[ZNML];
-static uint64_t ztab[ZNLL + ZNML];
+static const uint64_t ztab[ZNLL + ZNML] = {
+    0x0000000000ull, 0x0000000001ull, 0x0000000002ull, 0x0000000003ull,
+    0x0000000004ull, 0x0000000005ull, 0x0000000006ull, 0x0000000007ull,
+    0x0000000008ull, 0x0000000009ull, 0x000000000aull, 0x000000000bull,
+    0x000000000cull, 0x000000000dull, 0x000000000eull, 0x000000000full,
+    0x0100000010ull, 0x0100000012ull, 0x0100000014ull, 0x0100000016ull,
+    0x0200000018ull, 0x020000001cull, 0x0300000020ull, 0x0300000028ull,
+    0x0400000030ull, 0x0500000040ull, 0x0500000060ull, 0x0600000080ull,
+    0x06000000c0ull, 0x0700000100ull, 0x0700000180ull, 0x0800000200ull,
+    0x0800000300ull, 0x0900000400ull, 0x0900000600ull, 0x0a00000800ull,
+    0x0a00000c00ull, 0x0b00001000ull, 0x0b00001800ull, 0x0c00002000ull,
+    0x0c00003000ull, 0x0d00004000ull, 0x0d00006000ull, 0x0e00008000ull,
+    0x0e0000c000ull, 0x0f00010000ull, 0x0f00018000ull, 0x1100020000ull,
+    0x1200040000ull, 0x1300080000ull, 0x1400100000ull, 0x1500200000ull,
+    0x1600400000ull, 0x1700800000ull, 0x1801000000ull, 0x1902000000ull,
+    0x1a04000000ull, 0x1b08000000ull, 0x1c10000000ull, 0x1d20000000ull,
+    0x1e40000000ull,
+    0x0200000000ull, 0x0000000003ull, 0x0000000004ull,
+    0x0000000005ull, 0x0000000006ull, 0x0000000007ull, 0x0000000008ull,
+    0x0000000009ull, 0x010000000aull, 0x010000000cull, 0x010000000eull,
+    0x0200000010ull, 0x0200000014ull, 0x0300000018ull, 0x0300000020ull,
+    0x0300000028ull, 0x0400000030ull, 0x0500000040ull, 0x0500000060ull,
+    0x0600000080ull, 0x06000000c0ull, 0x0700000100ull, 0x0700000180ull,
+    0x0800000200ull, 0x0800000300ull, 0x0900000400ull, 0x0900000600ull,
+    0x0a00000800ull, 0x0a00000c00ull, 0x0b00001000ull, 0x0b00001800ull,
+    0x0c00002000ull, 0x0c00003000ull, 0x0d00004000ull, 0x0d00006000ull,
+    0x0e00008000ull, 0x0e0000c000ull, 0x1000010000ull, 0x1100020000ull,
+    0x1200040000ull, 0x1300080000ull, 0x1400100000ull, 0x1500200000ull,
+    0x1600400000ull, 0x1700800000ull, 0x1801000000ull, 0x1902000000ull,
+    0x1a04000000ull, 0x1b08000000ull, 0x1c10000000ull, 0x1d20000000ull,
+    0x1e40000000ull,
+};
 static int zll_sym_scan(uint32_t l) {
     if (l >= ZLL_BASE[ZNLL]) return ZNLL - 1;
     for (int i = 0; i < ZNLL; i++) if (l < ZLL_BASE[i + 1]) return i;
@@ -541,8 +589,8 @@ static void zf_init_tables(void) {
             if (hi > 1024) hi = 1024;
             for (uint32_t v = lo; v < hi; v++) zml_lut_[v] = (uint8_t)i;
         }
-        for (int i = 0; i < ZNLL; i++) { uint32_t d = ZLL_BASE[i+1]-ZLL_BASE[i]; int b=0; while ((1u<<b)<d) b++; ZLL_BITS[i]=(uint8_t)b; ztab[i] = (uint64_t)ZLL_BASE[i] | ((uint64_t)b << 32); }
-        for (int i = 0; i < ZNML; i++) { uint32_t d = ZML_BASE[i+1]-ZML_BASE[i]; int b=0; while ((1u<<b)<d) b++; ZML_BITS[i]=(uint8_t)b; ztab[ZNLL + i] = (uint64_t)ZML_BASE[i] | ((uint64_t)b << 32); }
+        for (int i = 0; i < ZNLL; i++) { uint32_t d = ZLL_BASE[i+1]-ZLL_BASE[i]; int b=0; while ((1u<<b)<d) b++; ZLL_BITS[i]=(uint8_t)b; }
+        for (int i = 0; i < ZNML; i++) { uint32_t d = ZML_BASE[i+1]-ZML_BASE[i]; int b=0; while ((1u<<b)<d) b++; ZML_BITS[i]=(uint8_t)b; }
         atomic_store_explicit(&state, 2, memory_order_release);
     } else {
         while (atomic_load_explicit(&state, memory_order_acquire) != 2) { }
@@ -2749,24 +2797,32 @@ static size_t zf5_decode_huff_sep(const uint8_t *litP, size_t litLen,
     return rawLen;
 }
 
-static size_t zf5_decode_huff_joint(const uint8_t *litP, size_t litLen,
+static ZF_NO_COALESCE size_t zf5_decode_huff_joint(const uint8_t *litP, size_t litLen,
                                     const uint8_t *seqP, size_t seqLen,
                                     uint8_t *dst, size_t rawLen, size_t totlit,
                                     size_t seqCount, int singleLit,
                                     const uint16_t *ltab,
                                     const uint16_t *jtab,
-                                    const uint16_t *oftab) {
-    uint8_t *litbuf = (uint8_t *)malloc(totlit + 32);
-    if (!litbuf) { g_zf_error = "oom litbuf"; return 0; }
+                                    const uint16_t *oftab,
+                                    uint8_t *scratch, size_t scratch_cap) {
+    uint8_t *litbuf;
+    int owned = 0;
+    if (scratch && scratch_cap >= totlit + 32) {
+        litbuf = scratch;
+    } else {
+        litbuf = (uint8_t *)malloc(totlit + 32);
+        if (!litbuf) { g_zf_error = "oom litbuf"; return 0; }
+        owned = 1;
+    }
     if (singleLit >= 0) {
         if (totlit) memset(litbuf, singleLit, totlit);
     } else if (zf5_huf_decode4(litP, litLen, litbuf, totlit, ltab)) {
-        free(litbuf); g_zf_error = "bad literals"; return 0;
+        if (owned) free(litbuf); g_zf_error = "bad literals"; return 0;
     }
     memset(litbuf + totlit, 0, 32);
     ZF5BR b;
     zf5_br_init(&b, seqP, seqLen);
-    if (b.bad) { free(litbuf); g_zf_error = "bad seq stream"; return 0; }
+    if (b.bad) { if (owned) free(litbuf); g_zf_error = "bad seq stream"; return 0; }
     uint32_t r0 = 1, r1 = 2, r2 = 4;
     uint8_t *op = dst;
     const uint8_t *lit = litbuf;
@@ -2784,7 +2840,7 @@ static size_t zf5_decode_huff_joint(const uint8_t *litP, size_t litLen,
         uint32_t len2 = e2 & 15u, s_of = (e2 >> 4) & 63u, ofb = e2 >> 10;
         b.bits <<= len2; b.consumed += len2;
         uint32_t tot = llb + mlb + ofb;
-        uint32_t ll, ml, off;
+        size_t ll, ml, off;
         if (__builtin_expect(b.consumed + tot < 64, 1)) {
             uint64_t x = (b.bits >> 1) >> (63 - tot);
             b.bits <<= tot; b.consumed += tot;
@@ -2794,34 +2850,34 @@ static size_t zf5_decode_huff_joint(const uint8_t *litP, size_t litLen,
             x >>= mlb;
             ll = (uint32_t)vll + (uint32_t)x;
             ml = (uint32_t)vml + mlx;
-            if (s_of == 0) {
+            if (__builtin_expect(s_of != 0, 1)) {
+                off = (1u << ofb) + ofx;
+                r2 = r1; r1 = r0; r0 = off;
+            } else {
                 uint32_t rk = ofx;
-                if (rk > 2) { free(litbuf); g_zf_error = "bad rep"; return 0; }
+                if (rk > 2) { if (owned) free(litbuf); g_zf_error = "bad rep"; return 0; }
                 if (rk == 0) off = r0;
                 else if (rk == 1) { off = r1; r1 = r0; r0 = off; }
                 else { off = r2; r2 = r1; r1 = r0; r0 = off; }
-            } else {
-                off = (1u << ofb) + ofx;
-                r2 = r1; r1 = r0; r0 = off;
             }
         } else {
-            if (b.consumed > 64) { free(litbuf); g_zf_error = "seq overrun"; return 0; }
+            if (b.consumed > 64) { if (owned) free(litbuf); g_zf_error = "seq overrun"; return 0; }
             if (b.consumed + llb > 64) zf5_br_reload(&b);
             ll = (uint32_t)vll + zf5_br_read(&b, llb);
             if (b.consumed + mlb > 64) zf5_br_reload(&b);
             ml = (uint32_t)vml + zf5_br_read(&b, mlb);
             if (b.consumed + ofb > 64) zf5_br_reload(&b);
-            if (s_of == 0) {
+            if (__builtin_expect(s_of != 0, 1)) {
+                off = (1u << ofb) + zf5_br_read(&b, ofb);
+                r2 = r1; r1 = r0; r0 = off;
+            } else {
                 uint32_t rk = zf5_br_read(&b, 2);
-                if (rk > 2) { free(litbuf); g_zf_error = "bad rep"; return 0; }
+                if (rk > 2) { if (owned) free(litbuf); g_zf_error = "bad rep"; return 0; }
                 if (rk == 0) off = r0;
                 else if (rk == 1) { off = r1; r1 = r0; r0 = off; }
                 else { off = r2; r2 = r1; r1 = r0; r0 = off; }
-            } else {
-                off = (1u << ofb) + zf5_br_read(&b, ofb);
-                r2 = r1; r1 = r0; r0 = off;
             }
-            if (b.consumed > 64) { free(litbuf); g_zf_error = "seq overrun"; return 0; }
+            if (b.consumed > 64) { if (owned) free(litbuf); g_zf_error = "seq overrun"; return 0; }
         }
         zf5_br_reload(&b);
         size_t pos = (size_t)(op - dst);
@@ -2831,7 +2887,7 @@ static size_t zf5_decode_huff_joint(const uint8_t *litP, size_t litLen,
             ZSlowArgs a = { pos, (size_t)(lit - litbuf), ll, ml, off };
             size_t np, nl;
             if (zf5_slow_seq(dst, litbuf, rawLen, totlit, &a, &np, &nl)) {
-                free(litbuf); g_zf_error = "bad sequence"; return 0;
+                if (owned) free(litbuf); g_zf_error = "bad sequence"; return 0;
             }
             op = dst + np; lit = litbuf + nl; litrem = (uint32_t)(totlit - nl);
             continue;
@@ -2846,10 +2902,10 @@ static size_t zf5_decode_huff_joint(const uint8_t *litP, size_t litLen,
     }
     {
         size_t pos = (size_t)(op - dst);
-        if (pos > rawLen || litrem != rawLen - pos) { free(litbuf); g_zf_error = "bad tail"; return 0; }
+        if (pos > rawLen || litrem != rawLen - pos) { if (owned) free(litbuf); g_zf_error = "bad tail"; return 0; }
         if (litrem) memcpy(op, lit, litrem);
     }
-    free(litbuf);
+    if (owned) free(litbuf);
     return rawLen;
 }
 
@@ -3022,146 +3078,71 @@ static int zf5_get_lens(const uint8_t **pp, size_t *havail, uint8_t *lens,
     return 0;
 }
 
-size_t ZF_decompress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
-    g_zf_error = "ok";
-    if (!src || !dst) { g_zf_error = "null"; return 0; }
-    if (n < 8) { g_zf_error = "bad magic"; return 0; }
-    int hdr3, fmt4 = 0, fmt5 = 0;
-    if (memcmp(src, "ZF2\0", 4) == 0) {
-        if (n < 24) { g_zf_error = "bad magic"; return 0; }
-        hdr3 = 0;
-    } else if (memcmp(src, "ZF3\0", 4) == 0) {
-        hdr3 = 1;
-    } else if (memcmp(src, "ZF4\0", 4) == 0) {
-        hdr3 = 1; fmt4 = 1;
-    } else if (memcmp(src, "ZF5\0", 4) == 0) {
-        hdr3 = 1; fmt5 = 1;
-    } else { g_zf_error = "bad magic"; return 0; }
+size_t ZF_totlit(const uint8_t *src, size_t n) {
+    if (!src || n < 8 || memcmp(src, "ZF5\0", 4) != 0) return 0;
     const uint8_t *p = src + 4;
-    uint64_t rawLen64 = 0, seqCount64 = 0, litLen64 = 0, extraLen64 = 0, llLen64 = 0, mlLen64 = 0, ofLen64 = 0, totlit64 = 0, seqLen64 = 0;
-    size_t used;
-    size_t havail = n - 4;
-    if (get_varint(p, havail, &rawLen64, &used)) { g_zf_error = "bad header"; return 0; }
+    size_t havail = n - 4, used;
+    uint64_t rawLen64, seqCount64, litLen64, totlit64;
+    if (get_varint(p, havail, &rawLen64, &used)) return 0;
     p += used; havail -= used;
-    if (get_varint(p, havail, &seqCount64, &used)) { g_zf_error = "bad header"; return 0; }
+    if (get_varint(p, havail, &seqCount64, &used)) return 0;
     p += used; havail -= used;
-    if (get_varint(p, havail, &litLen64, &used)) { g_zf_error = "bad header"; return 0; }
+    if (get_varint(p, havail, &litLen64, &used)) return 0;
     p += used; havail -= used;
-    if (fmt5) {
-        if (get_varint(p, havail, &totlit64, &used)) { g_zf_error = "bad header"; return 0; }
-        p += used; havail -= used;
-        if (get_varint(p, havail, &seqLen64, &used)) { g_zf_error = "bad header"; return 0; }
-        p += used; havail -= used;
-    } else {
-    if (!fmt4) {
-    if (get_varint(p, havail, &extraLen64, &used)) { g_zf_error = "bad header"; return 0; }
-    p += used; havail -= used;
-    if (get_varint(p, havail, &llLen64, &used)) { g_zf_error = "bad header"; return 0; }
-    p += used; havail -= used;
-    if (get_varint(p, havail, &mlLen64, &used)) { g_zf_error = "bad header"; return 0; }
-    p += used; havail -= used;
+    if (get_varint(p, havail, &totlit64, &used)) return 0;
+    (void)rawLen64; (void)seqCount64; (void)litLen64;
+    if (totlit64 > (uint64_t)n * 1024u + 1024u) return 0;
+    return (size_t)totlit64;
+}
+
+static __attribute__((noinline)) size_t zf5_decode_fmt5_sep(const uint8_t *src, size_t n,
+                                  const uint8_t *p, size_t havail,
+                                  const uint8_t *litP, size_t litLen,
+                                  const uint8_t *seqP, size_t seqLen,
+                                  uint8_t *dst, size_t rawLen, size_t totlit,
+                                  size_t seqCount, int singleLit,
+                                  const uint8_t *litLens, uint8_t *ofLens) {
+    uint8_t llLens[ZNLL], mlLens[ZNML];
+    int singleLL = -1, singleML = -1, singleOF = -1;
+    if (zf5_get_lens(&p, &havail, llLens, ZNLL, LT_BITS, &singleLL) ||
+        zf5_get_lens(&p, &havail, mlLens, ZNML, LT_BITS, &singleML) ||
+        zf5_get_lens(&p, &havail, ofLens, ZNOF, LT_BITS, &singleOF)) {
+        g_zf_error = "bad lens"; return 0;
     }
-    if (!hdr3) {
-        if (get_varint(p, havail, &ofLen64, &used)) { g_zf_error = "bad header"; return 0; }
-        p += used; havail -= used;
-    }
-#if ZF_TWOPASS
-    if (get_varint(p, havail, &totlit64, &used)) { g_zf_error = "bad header"; return 0; }
-    p += used; havail -= used;
-#else
-    (void)totlit64;
-#endif
-    }
-    uint32_t rawLen = (uint32_t)rawLen64, seqCount = (uint32_t)seqCount64;
-    uint32_t litLen = (uint32_t)litLen64, extraLen = (uint32_t)extraLen64;
-    uint32_t llLen = (uint32_t)llLen64, mlLen = (uint32_t)mlLen64, ofLen = (uint32_t)ofLen64;
-    uint32_t totlit = (uint32_t)totlit64;
-    uint32_t seqLen = (uint32_t)seqLen64;
-    if (!fmt5) { (void)seqLen; }
-#if ZF_TWOPASS
-#else
-    if (!fmt5) totlit = 0;
-#endif
-    if ((size_t)rawLen > cap) { g_zf_error = "dst too small"; return 0; }
-    if (fmt5) {
-        if (totlit > rawLen) { g_zf_error = "bad totlit"; return 0; }
-        if (havail < 1) { g_zf_error = "bad header"; return 0; }
-        int seqMode = *p++; havail--;
-        uint8_t litLens[256], ofLens[ZNOF];
-        int singleLit = -1, singleOF = -1;
-        if (zf5_get_lens(&p, &havail, litLens, 256, LIT_MAXBITS, &singleLit)) {
-            g_zf_error = "bad lens"; return 0;
-        }
-        if (seqMode == 1) {
-            uint8_t jointLens[ZNPAIR];
-            int singleJoint = -1;
-            if (zf5_get_joint_lens(&p, &havail, jointLens, ZNPAIR, JT_BITS, &singleJoint) ||
-                zf5_get_lens(&p, &havail, ofLens, ZNOF, LT_BITS, &singleOF)) {
-                g_zf_error = "bad lens"; return 0;
-            }
-            size_t hdrLen = (size_t)(p - src);
-            if ((uint64_t)hdrLen + litLen + seqLen + 8 > n) { g_zf_error = "truncated streams"; return 0; }
-            if (singleLit >= 0 && litLen != 0) { g_zf_error = "bad lit section"; return 0; }
-            if (singleLit < 0 && !zf5_kraft_ok(litLens, 256, LT_BITS)) { g_zf_error = "bad lit table"; return 0; }
-            if (singleOF < 0 && !zf5_kraft_ok(ofLens, ZNOF, LT_BITS)) { g_zf_error = "bad of table"; return 0; }
-            zf_init_tables();
-            uint8_t ofExtra[ZNOF];
-            for (int i = 0; i < ZNOF; i++) ofExtra[i] = (uint8_t)(i == 0 ? 2 : i - 1);
-            HuffDec litH, ofH;
-            uint16_t jtab[1u << JT_BITS];
-            if (singleLit >= 0) { for (uint32_t k = 0; k < (1u << LT_BITS); k++) litH.table[k] = (uint16_t)(singleLit << 5); }
-            else huff_dec_init_rev(&litH, litLens, 256, LT_BITS);
-            if (singleJoint >= 0) {
-                uint32_t ll = (uint32_t)singleJoint / ZNML, ml = (uint32_t)singleJoint % ZNML;
-                uint16_t e = (uint16_t)((ml << 10) | (ll << 4));
-                for (uint32_t k = 0; k < (1u << JT_BITS); k++) jtab[k] = e;
-            } else if (huff_dec_init_joint(jtab, jointLens, ZNPAIR, JT_BITS)) {
-                g_zf_error = "bad joint table"; return 0;
-            }
-            if (singleOF >= 0) { uint16_t e = (uint16_t)((ofExtra[singleOF] << 10) | (singleOF << 4)); for (uint32_t k = 0; k < (1u << LT_BITS); k++) ofH.table[k] = e; }
-            else huff_dec_init_seq(&ofH, ofLens, ofExtra, ZNOF, LT_BITS);
-#ifdef ZF_ILP2
-            return zf5_decode_huff_joint2(p, litLen, p + litLen, seqLen, dst, rawLen, totlit, seqCount,
-                                          singleLit, litH.table, jtab, ofH.table);
-#else
-            return zf5_decode_huff_joint(p, litLen, p + litLen, seqLen, dst, rawLen, totlit, seqCount,
-                                         singleLit, litH.table, jtab, ofH.table);
-#endif
-        } else if (seqMode == 0) {
-            uint8_t llLens[ZNLL], mlLens[ZNML];
-            int singleLL = -1, singleML = -1;
-            if (zf5_get_lens(&p, &havail, llLens, ZNLL, LT_BITS, &singleLL) ||
-                zf5_get_lens(&p, &havail, mlLens, ZNML, LT_BITS, &singleML) ||
-                zf5_get_lens(&p, &havail, ofLens, ZNOF, LT_BITS, &singleOF)) {
-                g_zf_error = "bad lens"; return 0;
-            }
-            size_t hdrLen = (size_t)(p - src);
-            if ((uint64_t)hdrLen + litLen + seqLen + 8 > n) { g_zf_error = "truncated streams"; return 0; }
-            if (singleLit >= 0 && litLen != 0) { g_zf_error = "bad lit section"; return 0; }
-            if (singleLit < 0 && !zf5_kraft_ok(litLens, 256, LT_BITS)) { g_zf_error = "bad lit table"; return 0; }
-            if (singleLL < 0 && !zf5_kraft_ok(llLens, ZNLL, LT_BITS)) { g_zf_error = "bad ll table"; return 0; }
-            if (singleML < 0 && !zf5_kraft_ok(mlLens, ZNML, LT_BITS)) { g_zf_error = "bad ml table"; return 0; }
-            if (singleOF < 0 && !zf5_kraft_ok(ofLens, ZNOF, LT_BITS)) { g_zf_error = "bad of table"; return 0; }
-            zf_init_tables();
-            uint8_t llExtra[ZNLL], mlExtra[ZNML], ofExtra[ZNOF];
-            for (int i = 0; i < ZNLL; i++) llExtra[i] = ZLL_BITS[i];
-            for (int i = 0; i < ZNML; i++) mlExtra[i] = ZML_BITS[i];
-            for (int i = 0; i < ZNOF; i++) ofExtra[i] = (uint8_t)(i == 0 ? 2 : i - 1);
-            HuffDec litH, llH, mlH, ofH;
-            if (singleLit >= 0) { for (uint32_t k = 0; k < (1u << LT_BITS); k++) litH.table[k] = (uint16_t)(singleLit << 5); }
-            else huff_dec_init_rev(&litH, litLens, 256, LT_BITS);
-            if (singleLL >= 0) { uint16_t e = (uint16_t)((llExtra[singleLL] << 10) | (singleLL << 4)); for (uint32_t k = 0; k < (1u << LT_BITS); k++) llH.table[k] = e; }
-            else huff_dec_init_seq(&llH, llLens, llExtra, ZNLL, LT_BITS);
-            if (singleML >= 0) { uint16_t e = (uint16_t)((mlExtra[singleML] << 10) | (singleML << 4)); for (uint32_t k = 0; k < (1u << LT_BITS); k++) mlH.table[k] = e; }
-            else huff_dec_init_seq(&mlH, mlLens, mlExtra, ZNML, LT_BITS);
-            if (singleOF >= 0) { uint16_t e = (uint16_t)((ofExtra[singleOF] << 10) | (singleOF << 4)); for (uint32_t k = 0; k < (1u << LT_BITS); k++) ofH.table[k] = e; }
-            else huff_dec_init_seq(&ofH, ofLens, ofExtra, ZNOF, LT_BITS);
-            return zf5_decode_huff_sep(p, litLen, p + litLen, seqLen, dst, rawLen, totlit, seqCount,
-                                       singleLit, litH.table, llH.table, mlH.table, ofH.table);
-        } else {
-            g_zf_error = "bad seq mode"; return 0;
-        }
-    }
+    size_t hdrLen = (size_t)(p - src);
+    if ((uint64_t)hdrLen + litLen + seqLen + 8 > n) { g_zf_error = "truncated streams"; return 0; }
+    if (singleLit >= 0 && litLen != 0) { g_zf_error = "bad lit section"; return 0; }
+    if (singleLit < 0 && !zf5_kraft_ok(litLens, 256, LT_BITS)) { g_zf_error = "bad lit table"; return 0; }
+    if (singleLL < 0 && !zf5_kraft_ok(llLens, ZNLL, LT_BITS)) { g_zf_error = "bad ll table"; return 0; }
+    if (singleML < 0 && !zf5_kraft_ok(mlLens, ZNML, LT_BITS)) { g_zf_error = "bad ml table"; return 0; }
+    if (singleOF < 0 && !zf5_kraft_ok(ofLens, ZNOF, LT_BITS)) { g_zf_error = "bad of table"; return 0; }
+    zf_init_tables();
+    uint8_t llExtra[ZNLL], mlExtra[ZNML], ofExtra[ZNOF];
+    for (int i = 0; i < ZNLL; i++) llExtra[i] = ZLL_BITS[i];
+    for (int i = 0; i < ZNML; i++) mlExtra[i] = ZML_BITS[i];
+    for (int i = 0; i < ZNOF; i++) ofExtra[i] = (uint8_t)(i == 0 ? 2 : i - 1);
+    HuffDec litH, llH, mlH, ofH;
+    if (singleLit >= 0) { for (uint32_t k = 0; k < (1u << LT_BITS); k++) litH.table[k] = (uint16_t)(singleLit << 5); }
+    else huff_dec_init_rev(litH.table, litLens, 256, LT_BITS);
+    if (singleLL >= 0) { uint16_t e = (uint16_t)((llExtra[singleLL] << 10) | (singleLL << 4)); for (uint32_t k = 0; k < (1u << LT_BITS); k++) llH.table[k] = e; }
+    else huff_dec_init_seq(llH.table, llLens, llExtra, ZNLL, LT_BITS);
+    if (singleML >= 0) { uint16_t e = (uint16_t)((mlExtra[singleML] << 10) | (singleML << 4)); for (uint32_t k = 0; k < (1u << LT_BITS); k++) mlH.table[k] = e; }
+    else huff_dec_init_seq(mlH.table, mlLens, mlExtra, ZNML, LT_BITS);
+    if (singleOF >= 0) { uint16_t e = (uint16_t)((ofExtra[singleOF] << 10) | (singleOF << 4)); for (uint32_t k = 0; k < (1u << LT_BITS); k++) ofH.table[k] = e; }
+    else huff_dec_init_seq(ofH.table, ofLens, ofExtra, ZNOF, LT_BITS);
+    return zf5_decode_huff_sep(p, litLen, p + litLen, seqLen, dst, rawLen, totlit, seqCount,
+                               singleLit, litH.table, llH.table, mlH.table, ofH.table);
+}
+
+static __attribute__((noinline)) size_t zf5_decode_rans(const uint8_t *src, size_t n,
+                                                        const uint8_t *p, size_t havail,
+                                                        uint8_t *dst, uint32_t rawLen,
+                                                        uint32_t seqCount, uint32_t litLen,
+                                                        uint32_t extraLen, uint32_t llLen,
+                                                        uint32_t mlLen, uint32_t ofLen,
+                                                        uint32_t totlit, uint32_t seqLen,
+                                                        int hdr3, int fmt4, int fmt5) {
+    size_t used = 0;
     uint32_t llState = RANS_L, mlState = RANS_L, ofState = RANS_L;
     if (!hdr3) {
         if (havail < 12) { g_zf_error = "bad header"; return 0; }
@@ -3840,6 +3821,162 @@ size_t ZF_decompress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
 #endif
     if (out != outEnd) { g_zf_error = "size mismatch"; return 0; }
     return (size_t)(out - dst);
+}
+
+size_t ZF_decompress_scratch(const uint8_t *src, size_t n, uint8_t *dst, size_t cap,
+                             uint8_t *scratch, size_t scratch_cap) {
+    g_zf_error = "ok";
+    if (!src || !dst) { g_zf_error = "null"; return 0; }
+    if (n < 8) { g_zf_error = "bad magic"; return 0; }
+    int hdr3, fmt4 = 0, fmt5 = 0;
+    if (memcmp(src, "ZF2\0", 4) == 0) {
+        if (n < 24) { g_zf_error = "bad magic"; return 0; }
+        hdr3 = 0;
+    } else if (memcmp(src, "ZF3\0", 4) == 0) {
+        hdr3 = 1;
+    } else if (memcmp(src, "ZF4\0", 4) == 0) {
+        hdr3 = 1; fmt4 = 1;
+    } else if (memcmp(src, "ZF5\0", 4) == 0) {
+        hdr3 = 1; fmt5 = 1;
+    } else { g_zf_error = "bad magic"; return 0; }
+    const uint8_t *p = src + 4;
+    uint64_t rawLen64 = 0, seqCount64 = 0, litLen64 = 0, extraLen64 = 0, llLen64 = 0, mlLen64 = 0, ofLen64 = 0, totlit64 = 0, seqLen64 = 0;
+    size_t used;
+    size_t havail = n - 4;
+    if (get_varint(p, havail, &rawLen64, &used)) { g_zf_error = "bad header"; return 0; }
+    p += used; havail -= used;
+    if (get_varint(p, havail, &seqCount64, &used)) { g_zf_error = "bad header"; return 0; }
+    p += used; havail -= used;
+    if (get_varint(p, havail, &litLen64, &used)) { g_zf_error = "bad header"; return 0; }
+    p += used; havail -= used;
+    if (fmt5) {
+        if (get_varint(p, havail, &totlit64, &used)) { g_zf_error = "bad header"; return 0; }
+        p += used; havail -= used;
+        if (get_varint(p, havail, &seqLen64, &used)) { g_zf_error = "bad header"; return 0; }
+        p += used; havail -= used;
+    } else {
+    if (!fmt4) {
+    if (get_varint(p, havail, &extraLen64, &used)) { g_zf_error = "bad header"; return 0; }
+    p += used; havail -= used;
+    if (get_varint(p, havail, &llLen64, &used)) { g_zf_error = "bad header"; return 0; }
+    p += used; havail -= used;
+    if (get_varint(p, havail, &mlLen64, &used)) { g_zf_error = "bad header"; return 0; }
+    p += used; havail -= used;
+    }
+    if (!hdr3) {
+        if (get_varint(p, havail, &ofLen64, &used)) { g_zf_error = "bad header"; return 0; }
+        p += used; havail -= used;
+    }
+#if ZF_TWOPASS
+    if (get_varint(p, havail, &totlit64, &used)) { g_zf_error = "bad header"; return 0; }
+    p += used; havail -= used;
+#else
+    (void)totlit64;
+#endif
+    }
+    uint32_t rawLen = (uint32_t)rawLen64, seqCount = (uint32_t)seqCount64;
+    uint32_t litLen = (uint32_t)litLen64, extraLen = (uint32_t)extraLen64;
+    uint32_t llLen = (uint32_t)llLen64, mlLen = (uint32_t)mlLen64, ofLen = (uint32_t)ofLen64;
+    uint32_t totlit = (uint32_t)totlit64;
+    uint32_t seqLen = (uint32_t)seqLen64;
+    if (!fmt5) { (void)seqLen; }
+#if ZF_TWOPASS
+#else
+    if (!fmt5) totlit = 0;
+#endif
+    if ((size_t)rawLen > cap) { g_zf_error = "dst too small"; return 0; }
+    if (fmt5) {
+        if (totlit > rawLen) { g_zf_error = "bad totlit"; return 0; }
+        if (havail < 1) { g_zf_error = "bad header"; return 0; }
+        int seqMode = *p++; havail--;
+        int singleLit = -1, singleOF = -1;
+        if (seqMode == 1) {
+            uint8_t *tabmem;
+            int tab_owned = 0;
+            if (scratch && scratch_cap >= totlit + 32 + ZF5_SCRATCH_TABLES) {
+                tabmem = scratch + ((totlit + 32 + 15) & ~(size_t)15);
+            } else {
+                tabmem = (uint8_t *)malloc(ZF5_SCRATCH_TABLES);
+                if (!tabmem) { g_zf_error = "oom tables"; return 0; }
+                tab_owned = 1;
+            }
+            uint8_t *litLens = tabmem;
+            uint8_t *ofLens = litLens + 256;
+            uint8_t *jointLens = ofLens + ZNOF;
+            uint8_t *ofExtra = jointLens + ZNPAIR;
+            uint8_t *tp = (uint8_t *)(((uintptr_t)(ofExtra + ZNOF) + 15) & ~(uintptr_t)15);
+            uint16_t *litTab = (uint16_t *)tp; tp += (1u << LT_BITS) * 2;
+            uint16_t *ofTab = (uint16_t *)tp; tp += (1u << LT_BITS) * 2;
+            uint16_t *jtab = (uint16_t *)tp;
+            if (zf5_get_lens(&p, &havail, litLens, 256, LIT_MAXBITS, &singleLit)) {
+                if (tab_owned) free(tabmem);
+                g_zf_error = "bad lens"; return 0;
+            }
+            int singleJoint = -1;
+            if (zf5_get_joint_lens(&p, &havail, jointLens, ZNPAIR, JT_BITS, &singleJoint) ||
+                zf5_get_lens(&p, &havail, ofLens, ZNOF, LT_BITS, &singleOF)) {
+                if (tab_owned) free(tabmem);
+                g_zf_error = "bad lens"; return 0;
+            }
+            size_t hdrLen = (size_t)(p - src);
+            if ((uint64_t)hdrLen + litLen + seqLen + 8 > n) { if (tab_owned) free(tabmem); g_zf_error = "truncated streams"; return 0; }
+            if (singleLit >= 0 && litLen != 0) { if (tab_owned) free(tabmem); g_zf_error = "bad lit section"; return 0; }
+            if (singleLit < 0 && !zf5_kraft_ok(litLens, 256, LT_BITS)) { if (tab_owned) free(tabmem); g_zf_error = "bad lit table"; return 0; }
+            if (singleOF < 0 && !zf5_kraft_ok(ofLens, ZNOF, LT_BITS)) { if (tab_owned) free(tabmem); g_zf_error = "bad of table"; return 0; }
+            for (int i = 0; i < ZNOF; i++) ofExtra[i] = (uint8_t)(i == 0 ? 2 : i - 1);
+            if (singleLit >= 0) { for (uint32_t k = 0; k < (1u << LT_BITS); k++) litTab[k] = (uint16_t)(singleLit << 5); }
+            else huff_dec_init_rev(litTab, litLens, 256, LT_BITS);
+            if (singleJoint >= 0) {
+                uint32_t ll = (uint32_t)singleJoint / ZNML, ml = (uint32_t)singleJoint % ZNML;
+                uint16_t e = (uint16_t)((ml << 10) | (ll << 4));
+                for (uint32_t k = 0; k < (1u << JT_BITS); k++) jtab[k] = e;
+            } else if (huff_dec_init_joint(jtab, jointLens, ZNPAIR, JT_BITS)) {
+                if (tab_owned) free(tabmem);
+                g_zf_error = "bad joint table"; return 0;
+            }
+            if (singleOF >= 0) { uint16_t e = (uint16_t)((ofExtra[singleOF] << 10) | (singleOF << 4)); for (uint32_t k = 0; k < (1u << LT_BITS); k++) ofTab[k] = e; }
+            else huff_dec_init_seq(ofTab, ofLens, ofExtra, ZNOF, LT_BITS);
+#ifdef ZF_ILP2
+            size_t r = zf5_decode_huff_joint2(p, litLen, p + litLen, seqLen, dst, rawLen, totlit, seqCount,
+                                              singleLit, litTab, jtab, ofTab);
+#else
+            size_t r = zf5_decode_huff_joint(p, litLen, p + litLen, seqLen, dst, rawLen, totlit, seqCount,
+                                             singleLit, litTab, jtab, ofTab, scratch, scratch_cap);
+#endif
+            if (tab_owned) free(tabmem);
+            return r;
+        } else if (seqMode == 0) {
+            uint8_t litLens[256], ofLens[ZNOF];
+            if (zf5_get_lens(&p, &havail, litLens, 256, LIT_MAXBITS, &singleLit)) {
+                g_zf_error = "bad lens"; return 0;
+            }
+            return zf5_decode_fmt5_sep(src, n, p, havail, p + litLen, litLen,
+                                       p + litLen + seqLen, seqLen, dst, rawLen, totlit,
+                                       seqCount, singleLit, litLens, ofLens);
+        } else {
+            g_zf_error = "bad seq mode"; return 0;
+        }
+    }
+    return zf5_decode_rans(src, n, p, havail, dst, rawLen, seqCount, litLen, extraLen,
+                           llLen, mlLen, ofLen, totlit, seqLen, hdr3, fmt4, fmt5);
+}
+
+size_t ZF_decompress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
+    return ZF_decompress_scratch(src, n, dst, cap, NULL, 0);
+}
+
+static const uint8_t zf_warm_stream[] = {90,70,53,0,132,32,132,1,251,5,204,7,145,2,1,1,215,255,79,81,191,247,255,183,191,247,255,253,255,255,255,151,23,139,219,249,212,166,83,172,190,238,184,45,213,13,103,247,170,154,170,153,149,170,136,170,154,170,170,148,168,121,138,135,136,102,167,135,137,138,169,169,168,154,119,168,168,167,168,168,153,120,152,153,170,167,169,170,101,101,100,102,149,87,86,101,88,84,117,166,167,170,154,168,154,170,170,154,154,169,170,170,154,170,170,170,152,170,170,170,170,170,154,168,170,170,154,169,137,138,169,153,170,138,170,170,170,170,154,153,2,78,0,84,101,85,102,86,87,101,119,103,119,119,118,103,119,117,119,119,119,119,119,86,119,119,119,119,118,117,119,119,119,119,119,119,119,119,119,87,119,119,2,0,0,0,0,1,0,0,1,0,1,38,1,1,2,5,0,37,0,0,0,1,0,2,1,41,0,0,2,13,31,0,6,44,1,0,1,46,0,1,47,0,5,2,41,2,7,40,9,41,0,18,31,0,0,7,1,39,3,47,0,4,1,3,39,1,0,0,152,1,0,7,41,11,92,103,0,71,253,1,1,251,31,0,0,0,102,103,37,51,50,117,248,0,0,0,174,0,0,0,162,0,0,0,95,228,143,130,48,29,180,240,50,16,244,124,193,225,120,70,194,74,89,19,161,139,210,139,134,48,161,71,36,158,83,126,239,121,223,158,220,45,27,250,246,181,143,45,189,120,114,228,255,145,117,186,34,39,205,167,253,251,154,209,134,141,21,190,156,183,241,235,107,183,93,125,236,106,119,227,179,87,31,95,63,184,61,71,171,157,63,191,238,59,251,178,197,88,119,133,39,51,111,124,252,223,171,143,253,234,185,243,143,126,188,254,233,157,247,45,205,187,55,237,196,167,137,199,61,92,249,231,85,167,63,54,177,237,214,165,193,225,133,127,192,246,115,111,58,114,229,225,243,15,63,41,254,254,178,87,39,108,250,168,15,191,6,127,250,125,47,153,186,243,253,155,218,122,216,239,15,246,159,124,234,109,114,243,226,242,199,15,94,185,251,201,235,239,58,181,244,232,169,63,204,187,87,46,94,252,241,242,217,196,175,81,239,116,10,189,121,52,48,243,133,62,108,214,103,7,103,127,251,53,239,252,116,235,228,192,253,91,187,231,227,255,28,122,238,210,176,28,104,232,141,17,60,209,12,250,64,198,8,84,184,224,180,0,30,144,100,76,117,24,120,117,12,89,2,101,84,145,76,1,203,51,137,60,36,105,185,154,140,108,69,14,197,161,8,206,26,26,150,141,129,209,158,67,175,57,57,141,92,41,26,67,32,234,36,196,64,109,55,56,9,44,104,181,217,234,245,74,189,94,169,186,143,169,202,223,22,47,90,119,89,44,57,116,170,165,87,192,40,199,35,134,161,164,76,145,221,198,82,20,158,12,129,226,51,93,42,195,48,183,160,206,153,195,192,229,185,227,182,48,170,244,176,220,218,92,99,148,13,180,80,9,61,25,2,39,135,132,3,210,47,63,63,132,137,14,202,226,142,59,249,118,228,219,199,87,219,173,0,150,108,132,145,50,19,22,3,231,36,12,141,6,129,218,99,91,96,238,137,169,185,197,178,198,40,103,150,169,125,81,134,66,86,160,212,140,190,141,57,73,166,75,99,180,108,115,108,65,200,9,21,207,227,9,54,55,235,134,222,58,107,195,22,78,206,25,138,76,137,75,29,39,75,59,186,21,231,67,108,89,140,141,141,203,243,202,117,84,177,184,163,80,24,195,53,134,162,111,91,13,151,4,196,72,97,165,243,59,23,136,141,49,54,43,129,58,45,86,48,27,99,192,149,78,121,32,22,27,67,132,56,143,172,48,83,135,194,197,8,227,58,32,70,30,75,222,104,40,148,43,125,69,168,170,211,153,96,160,117,206,198,200,22,1,194,202,217,172,105,12,138,171,166,59,8,149,8,129,58,141,145,33,66,136,224,228,157,96,162,100,166,195,6,69,75,35,172,36,122,83,67,161,61,246,133,149,96,37,49,108,242,194,238,74,234,252,10,8,35,84,10,27,97,132,132,33,220,137,102,186,20,192,220,73,98,44,131,233,82,10,146,76,7,33,239,123,82,24,99,92,113,26,99,170,214,43,213,122,165,142,140,149,224,164,37,18,70,198,152,173,87,42,170,194,12,69,133,120,84,237,49,220,58,41,160,42,122,231,2,49,128,169,74,106,209,69,167,57,136,39,162,45,159,232,90,249,176,235,156,42,157,243,136,231,17,80,36,41,197,236,172,133,238,141,213,62,67,59,3,159,13,138,66,202,172,171,97,4,83,85,99,63,5,194,234,123,153,188,113,131,38,78,188,223,121,89,220,197,92,246,123,5,155,29,234,98,136,255,207,9,108,162,130,172,118,2,12,61,10,26,145,34,211,10,53,12,157,15,123,200,25,88,114,218,37,190,234,146,154,57,81,56,80,88,208,73,75,3,114,21,73,87,246,193,102,9,160,115,205,227,119,111,191,201,96,207,157,92,237,184,167,212,73,84,42,118,15,169,2,6,153,145,198,9,152,4,192,157,97,82,30,30,227,53,5,218,81,134,87,25,5,129,124,128,69,234,78,180,4,132,0,137,175,122,35,250,227,26,26,155,12,204,245,49,226,200,155,81,4,146,83,106,220,18,56,26,28,155,16,175,226,93,180,2,109,21,248,11,235,200,232,105,113,110,56,64,52,111,15,213,20,114,200,6,31,168,144,178,125,189,91,9,108,35,225,10,50,251,56,2,90,138,58,0,120,223,93,137,155,114,158,130,196,45,128,57,213,25,44,195,138,150,138,129,185,44,181,253,227,218,205,130,148,85,105,245,33,119,161,189,143,117,102,220,79,150,147,223,62,170,115,38,181,127,110,87,197,47,131,167,66,18,254,31,0,0,0,0,0,0,0,0};
+static uint8_t zf_warm_scratch[ZF5_SCRATCH_TABLES + 4096];
+
+void ZF_warm(void) {
+    const volatile uint64_t *z = ztab;
+    const volatile uint32_t *m = zf5_mask;
+    uint64_t s = z[0] + z[ZNLL + ZNML - 1];
+    uint32_t t = m[0] + m[32];
+    (void)s; (void)t;
+    static uint8_t zf_warm_out[4096];
+    (void)ZF_decompress_scratch(zf_warm_stream, sizeof(zf_warm_stream), zf_warm_out, sizeof(zf_warm_out),
+                                zf_warm_scratch, sizeof(zf_warm_scratch));
 }
 
 /* ---- lab format selector ---- */

@@ -9,5 +9,16 @@
 size_t ZF5_compressBound(size_t n);
 size_t ZF5_compress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap);
 size_t ZF5_decompress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap);
+/* Workspace variant: `scratch` (capacity `scratch_cap`) replaces the
+ * internal literal-buffer and decoder-table allocations when scratch_cap >=
+ * totlit + 32 + ZF5_SCRATCH_TABLES.  ZF5_totlit() parses a ZF5 header and
+ * returns its literal count (0 for a non-ZF5 or malformed header) so callers
+ * can size the workspace.  ZF5_warm() touches the decoder's read-only lookup
+ * tables so a caller can fault them before timing a decode. */
+#define ZF5_SCRATCH_TABLES 20480u
+size_t ZF5_decompress_scratch(const uint8_t *src, size_t n, uint8_t *dst,
+                              size_t cap, uint8_t *scratch, size_t scratch_cap);
+size_t ZF5_totlit(const uint8_t *src, size_t n);
+void ZF5_warm(void);
 const char *ZF5_error(void);
 #endif
