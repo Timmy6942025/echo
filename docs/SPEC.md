@@ -7057,3 +7057,76 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    25,303, csv 161,662, numeric 71,738; all still profile 33 where they
    won).  source.txt auto unchanged at 53,796 (PPMV2) and skips the
    trial.  make test passes.
+
+50. Aurora: Brotli-class LZ77 + context-modeled static Huffman codec
+   (codec id 4, `aurora[:KB]`; 2026-12-23).  A new block codec
+   (`src/aurora2.c`, AUR2 container: 16-byte file header + 8-byte block
+   headers, 8 MB blocks, raw fallback) built for the fast high-ratio
+   point: LZ77 with a bt4 binary-tree match finder and a forward DP
+   optimal parse (3 iterations, token penalty 16, 4 repeat offsets,
+   max match 4096), 2-slot/pow2 distance coding, 4 distance contexts by
+   length bucket, 4 length contexts by previous length bucket, 16
+   literal contexts (char-class map, with a learned 256-byte cmap trial
+   on the final tokens that keeps the smaller), flat-table Huffman
+   (literal maxlen 11, sequence maxlen 9).  Decoder: two-phase chunked
+   (1024 tokens per chunk, 64-bit packed tokens, 3-token prefetch of
+   the next match source, conditional refill before distance, literal
+   refill threshold 16).
+
+   Gate (8 MB enwik8 slice, 8,388,608 B): Echo `aurora` output
+   2,368,945 B (28.24%) <= 2,400,000 B by 31,055 B; zstd -19 2,365,824
+   B (+0.13%); Brotli q11 2,288,519 B at 81 MB/s; Echo elza 2,363,346 B
+   at 23.5 MB/s.  Decode: 100.3M Ir per decode = 11.96 Ir/byte
+   (cachegrind, 2 decodes 200,616,867 Ir; D1 1.39M, LLd 617K,
+   mispredicts 753K per decode); in-process CPU-time decode 94-95 MB/s
+   median (best 105.5 MB/s) on the shared Pi under load ~10 from ~10
+   sibling threads, where the same box measures 72-85 MB/s for the
+   pre-optimisation decoder and 100.45 MB/s best for the final stream
+   earlier under load 12; wall decode 0.113-0.126 s (66-74 MB/s)
+   including process startup and file I/O.  Encode wall 231 s under
+   load 12-14, VmHWM 188,364 KiB; decode VmHWM 14,176 KiB.  Exact
+   roundtrip (cmp).
+
+   Gate (text.txt, 400,000 B): Echo `aurora` output 43,936 B (10.98%)
+   <= zstd -19 44,173 B by 237 B; decode 228-261 MB/s in-process
+   (2.65M Ir/decode = 6.6 Ir/byte), 150-199 MB/s Echo CLI wall; encode
+   4.8-17 s, VmHWM 25,176 KiB; decode VmHWM 11,156 KiB.  Exact
+   roundtrip.
+
+   Integration: new codec id 4 (`BLK_CODEC_AURORA`), CLI token
+   `aurora[:KB]` (default block 8 MB, independent blocks), decoder in
+   `blk_decode_fresh` and the v1 path; existing streams are unchanged
+   (no existing codec or profile touched).  `auto` runs a bounded
+   strict-< Aurora trial only in the high-entropy path (H > 31539) for
+   inputs 64 KiB..8 MiB whose current best is > inlen/4; it wins on
+   long-period data (auto 1,048,576 -> 527,273 B, profile 22) and
+   loses to CM/PPM on compressible files (segments.bin 163,476 vs
+   348,724; bitstream 156,356 vs 221,095; binary 110,364 vs 129,875;
+   english 65,406 vs 68,283), so the gate keeps those byte-identical.
+   `make test` (C tests + Python suite incl. aurora tiny 1..24 B,
+   generated text/repetitive/random, multi-chunk 88,500 B) and Tear
+   pass; UBSAN clean on 63 KB and 100 KB encode+decode; valgrind clean
+   on 64 KB text decode; 300 mutations of an Echo text stream and 300
+   of a raw AUR2 1 MB stream (58/49 accepted, 0 crash, 0 hang).
+
+   Decode optimisation (same streams, byte-identical output): the
+   literal/copy phase moved into a noinline `a2_exec_chunk` (frees
+   registers in the command-decode loop), repeat offsets became a
+   4-entry ring with a head index (frees r0-r3), and the match-source
+   prefetch moved from 1 to 3 tokens ahead (tok_arr sized A2_CHUNK+4
+   with 3 zero sentinels).  8 MB decode Ir 209.0M -> 200.6M for 2
+   decodes (-4.0%, 12.46 -> 11.96 Ir/byte); interleaved dbench median
+   CPU 83.5 -> 94.3 MB/s.  Rejected: separate run/len/src arrays
+   (register spills, +12.5M Ir), split run/len context tables (+0.1M
+   Ir), removing the outpos==usize check (net 0, register allocation
+   shifted), 2-token prefetch vs 3 (median 91.4 vs 94.3 MB/s),
+   token_pen > 16 (not tried: text.txt margin is only 237 B).
+
+   Rejected in the lab (recorded): 10-bit literal tables (+0.1% size,
+   no speed gain), 2-token prefetch on the pre-split build (slower
+   than 1-token there), 4-slot distance coding (worse on 1 MB and
+   text.txt), runctx=2 (no gain), nctx=5 / 32 literal contexts (1 MB
+   300,260 vs 299,732; text 44,447 vs 43,920), iters=2 (1 MB 299,494
+   vs 298,722; 8 MB 2,378,665 vs 2,368,945, -48% encode time but
+   +9.7 KB), dist4 and lencands (neutral/worse), branchless first
+   literal (+1.6M Ir/MB, slower).

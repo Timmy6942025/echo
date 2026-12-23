@@ -72,6 +72,9 @@ def main():
     for n in range(1, 25):
         roundtrip(f"elzai {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="elzai:4")
+    for n in range(1, 25):
+        roundtrip(f"aurora {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
+                  profile="aurora:4")
 
     # 1b. Fast byte-level coder profile
     for name in ("generated text", "repetitive", "random-ish"):
@@ -87,6 +90,13 @@ def main():
         roundtrip("o5 profile: " + name, data, profile="o5")
         roundtrip("lzsf profile: " + name, data, profile="lzsf")
         roundtrip("elzai profile: " + name, data, profile="elzai:4")
+        roundtrip("aurora profile: " + name, data, profile="aurora")
+    # Aurora multi-chunk decode: enough tokens to cross the 1024-token chunk
+    # boundary, plus a long match and a literal-only tail.
+    aurora_big = (b"The quick brown fox jumps over the lazy dog. " * 1500
+                  + bytes((i * 131 + 7) & 0xFF for i in range(3000))
+                  + b"abcabcabc" * 2000)
+    roundtrip("aurora multi-chunk", aurora_big, profile="aurora")
 
     # 1d. Delta-transform profile (16-bit deltas + MAX predictor)
     import math

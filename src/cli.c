@@ -15,6 +15,7 @@
 #include "bcj.h"
 #include "ppm_lite.h"
 #include "elza.h"
+#include "aurora2.h"
 
 /* Text-tuned predictor (separate compiled model). */
 extern uint8_t *txt_encode_buf(const uint8_t *, size_t, size_t *);
@@ -577,6 +578,7 @@ static uint8_t *stride_auto_try(const uint8_t *in, size_t inlen,
 #define BLK_CODEC_ZFAST 1
 #define BLK_CODEC_CM    2
 #define BLK_CODEC_ELZA  3
+#define BLK_CODEC_AURORA 4
 #define BLK_VERSION     1
 
 static void blk_put32(uint8_t *p, uint32_t v) {
@@ -659,6 +661,38 @@ static uint8_t *block_encode(const uint8_t *in, size_t inlen, size_t *outlen,
     if (!ent || !pay) abort();
     int stats = getenv("ECHO_BLK_STATS") != NULL;
     size_t total = 0;
+
+    if (force_elza == 3) {
+        /* Aurora blocks: self-contained per block (v2 container).  Encode
+         * sequentially: each 8 MB block's DP state is ~300 MB. */
+        size_t off = 0;
+        for (size_t b = 0; b < nblk; b++) {
+            size_t n = inlen - off;
+            if (n > bsize) n = bsize;
+            size_t cap = aurora2_compress_bound(n);
+            uint8_t *c = malloc(cap ? cap : 1);
+            if (!c) abort();
+            size_t cl = aurora2_compress(in + off, n, c, cap);
+            if (!cl || cl > n) {
+                free(c);
+                c = malloc(n ? n : 1);
+                if (!c) abort();
+                if (n) memcpy(c, in + off, n);
+                cl = n;
+                ent[b].codec = BLK_CODEC_RAW;
+            } else {
+                ent[b].codec = BLK_CODEC_AURORA;
+            }
+            ent[b].enc_len = (uint32_t)cl;
+            pay[b] = c;
+            total += cl;
+            if (stats)
+                fprintf(stderr, "blk %zu aurora=%zu pick=%u\n", b, cl, ent[b].codec);
+            off += n;
+        }
+        indep = 1;
+        goto assemble;
+    }
 
     if (force_elza) {
         /* elza blocks: self-contained per block (v2 container), so both
@@ -855,6 +889,8 @@ static int blk_decode_fresh(const uint8_t *src, size_t cl, uint8_t codec,
         return ZF_decompress(src, cl, dst, n) == n;
     if (codec == BLK_CODEC_ELZA)
         return elza_decode(src, cl, dst, n) == n;
+    if (codec == BLK_CODEC_AURORA)
+        return aurora2_decompress(src, cl, dst, n) == n;
     if (cl != n) return 0;
     if (n) memcpy(dst, src, n);
     return 1;
@@ -902,7 +938,7 @@ static uint8_t *block_decode(const uint8_t *in, size_t inlen, size_t *outlen,
     size_t total = 0;
     for (size_t b = 0; b < nblk; b++) {
         uint8_t codec = in[9 + 5 * b];
-        if (codec > BLK_CODEC_ELZA) return NULL;
+        if (codec > BLK_CODEC_AURORA) return NULL;
         total += blk_get32(in + 10 + 5 * b);
     }
     if (total != inlen - hdr) return NULL;
@@ -932,6 +968,11 @@ static uint8_t *block_decode(const uint8_t *in, size_t inlen, size_t *outlen,
                 echo_predictor_reset(&p);
             } else if (codec == BLK_CODEC_ELZA) {
                 if (elza_decode(in + io, cl, out + ro, n) != n) {
+                    free(out); echo_predictor_free(&p); return NULL;
+                }
+                echo_predictor_reset(&p);
+            } else if (codec == BLK_CODEC_AURORA) {
+                if (aurora2_decompress(in + io, cl, out + ro, n) != n) {
                     free(out); echo_predictor_free(&p); return NULL;
                 }
                 echo_predictor_reset(&p);
@@ -1422,6 +1463,16 @@ int main(int argc, char **argv) {
                     if (dit) elza_dp_iters = dit;
                 }
             }
+            else if (strncmp(argv[4], "aurora", 6) == 0) {
+                profile = ECHO_PROFILE_BLOCK;
+                blk_indep = 1;
+                blk_force = 3;
+                blk_bsize = 8u << 20;
+                const char *opt = argv[4] + 6;
+                unsigned kb = 0;
+                if (opt[0] == ':' && sscanf(opt + 1, "%u", &kb) == 1 && kb)
+                    blk_bsize = kb * 1024u;
+            }
             else if (strncmp(argv[4], "block", 5) == 0) {
                 profile = ECHO_PROFILE_BLOCK;
                 unsigned kb = 1024, g = 0;
@@ -1763,6 +1814,20 @@ int main(int argc, char **argv) {
                             best_prof = ECHO_PROFILE_MAX;
                         } else free(pc);
                     }
+                }
+                /* Aurora trial: fast LZ77 + static Huffman codec.  The
+                 * high-entropy path skips the CM, so long-period repeats
+                 * (random halves, repeated blocks) are where Aurora beats
+                 * the fast LZ candidates.  Strict-< admission, so other
+                 * files keep their exact bytes. */
+                if (!autofast && inlen >= 65536 && inlen <= (8u << 20) &&
+                    best_len > inlen / 4) {
+                    size_t al = 0;
+                    uint8_t *ac = block_encode(in, inlen, &al, 8u << 20, 0, 1, 3);
+                    if (ac && al < best_len) {
+                        free(best); best = ac; best_len = al;
+                        best_prof = ECHO_PROFILE_BLOCK;
+                    } else free(ac);
                 }
                 if (best) {
                     enc = best; enc_len = best_len; profile = best_prof;

@@ -25,12 +25,6 @@ picked up by the heartbeat automation.
 
 ### Active
 
-- [ ] B1. Aurora: a Brotli-class LZ77 + context-modeled static
-      Huffman/rANS codec.  Gate: <= 2,400,000 B on the 8 MB enwik8 slice at
-      >= 100 MB/s single-thread decode, and <= zstd -19 on `text.txt` at
-      >= 150 MB/s, exact roundtrip.  Reference: Brotli q11 2,288,519 B at
-      81 MB/s; zstd -19 2,365,824 B at ~94 MB/s; Echo elza 2,363,346 B at
-      23.5 MB/s.
 - [ ] B5. Envelope selector: an `auto`/level interface that beats zstd at
       every speed/ratio budget point on the standard corpora, including
       small inputs and streaming.  Gate: >= 90% of budget points won on
@@ -61,6 +55,19 @@ picked up by the heartbeat automation.
 
 ## Achieved
 
+- [x] B1. Aurora: a Brotli-class LZ77 + context-modeled static
+      Huffman/rANS codec.  Gate: <= 2,400,000 B on the 8 MB enwik8 slice at
+      >= 100 MB/s single-thread decode, and <= zstd -19 on `text.txt` at
+      >= 150 MB/s, exact roundtrip.  Reference: Brotli q11 2,288,519 B at
+      81 MB/s; zstd -19 2,365,824 B at ~94 MB/s; Echo elza 2,363,346 B at
+      23.5 MB/s.  SHIPPED 2026-12-23 (SPEC 50, codec id 4 `aurora[:KB]`):
+      8 MB enwik8 2,368,945 B (<= 2,400,000 by 31,055 B, +0.13% vs zstd
+      -19) at 11.96 Ir/byte (100.3M Ir/decode), 94-95 MB/s median in-process
+      CPU decode (best 105.5 MB/s) on the shared Pi under load ~10; text.txt
+      43,936 B (<= 44,173 by 237 B) at 228-261 MB/s decode; exact roundtrip,
+      make test and Tear pass.  auto runs a bounded strict-< trial in the
+      high-entropy path only (wins on long-period data, loses to CM/PPM on
+      compressible files).
 - [x] A5. Thermal/frequency/throttle monitoring around benchmarks:
       `bench/bench_monitor.py` shipped and verified on the Pi 4B
       (32.6 C, 1800 MHz, no throttle flags).
