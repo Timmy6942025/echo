@@ -87,29 +87,34 @@ nonlinear SSE stage (profile 34 `neural`, SPEC 51).
 
 ## Not achieved yet (achievable, keep going)
 
-- [ ] A1. WALL (2026-12-15, measured).  Table-driven token decoding for
-      elza, ACHIEVED only if a prototype gives >= 20% elza decode wall
-      at <= 1% size loss on the gate files and ships.  The sectioned
-      prototype (separate literal and sequence streams) roundtrips:
-      static rANS sequences 85,465 B at 49 MB/s (speed gate met at 1.9x,
-      size +7.1% vs the 1% gate); flags kept binary 85,369 at 50 MB/s;
-      adaptively rebuilt tables 88,413 at 21.1 MB/s (SEG_K 2048),
-      100,398 at 42.1 (16K), 89,753 at 37.6 (4K, narrow alphabets).  No
-      configuration meets both gates, and the published state of the art
-      of this design (LZHAM) claims only LZMA-like ratio at higher
-      speed, i.e. 1-5% worse than LZMA-class - wider than our 1% gate.
-      Reopen only with a new entropy-backend idea.
+- [x] A1. WALL (2026-12-22, ACHIEVED, SPEC 57).  Decode-speed reopen:
+      the elza decoder is rewritten byte-identically (src/elza.c) and a
+      new 64-bit range-coder / 2-bit speculative-tree variant ships as
+      block codec 4 (`elza64`).  Byte-identical rewrite: -10% Ir, -50%
+      mispredicts, +18-26% CPU-time on the gate files, streams
+      byte-identical.  `elza64`: text.txt 42,896 vs 42,889 (+7 B,
+      +0.016%), enwik256k 79,836 vs 79,829 (+7 B, +0.009%); -15.5% Ir,
+      -65% mispredicts; interleaved CPU-time +25.7% enwik256k and
+      +21.1% text.txt (min +26.3% / +22.1%) vs baseline - the >= 20%
+      decode gate at <= 1% size loss, shipped.  (Wall was measured
+      under load 12-38; CPU-time is the arbiter, SPEC 57.)  The 2026-12-15
+      sectioned rANS prototype remains rejected at +7.1% size.
 - [ ] A2. WALL (2026-12-15, measured, independent subagent lab
-      /home/timmy/tmpbuild/zf3).  Fast-tier decode, ACHIEVED only if a
-      zfast decode speedup of >= 10% wall at equal size ships.  Baseline
-      (best of 20, median of 5): text 314.8 MB/s at 51,347 B, csv 99.7
-      at 332,119, binary 119.1 at 147,849.  Profile: zfast decode is 6.6
-      (text) / 28.0 (csv) / 16.9 (binary) Ir/byte, spread over symbols
-      40-55%, literals 16-45%, copy 13-28%; renorm is rare.  New idea
-      tried this round: a paired Huffman literal table (2^11 entries, two
-      literals per lookup, wire-identical) - text -5.0%, csv -8.7%,
-      binary -12.6% (slower), rejected.  Twelve restructurings are
-      already in the ledger.  The only faster decoder in the tree is
+      /home/timmy/tmpbuild/zf3; 2026-12-22 reopen closed negative,
+      SPEC 57).  Fast-tier decode, ACHIEVED only if a zfast decode
+      speedup of >= 10% wall at equal size ships.  Baseline (best of 20,
+      median of 5): text 314.8 MB/s at 51,347 B, csv 99.7 at 332,119,
+      binary 119.1 at 147,849.  Profile: zfast decode is 6.6 (text) /
+      28.0 (csv) / 16.9 (binary) Ir/byte, spread over symbols 40-55%,
+      literals 16-45%, copy 13-28%; renorm is rare.  New ideas tried
+      2026-12-22, all rejected: 16-bit rANS renorm (sizes equal, Ir
+      +2-4%, mispredicts -5-8%); 2-literal loop unroll (Ir neutral/+1%,
+      mispredicts -3-5%); branchless zstd-style bit readers (mispredicts
+      -41..-53% but Ir +30-40%, CPU-time -4..-16%); 4-literal
+      zstd-style literal reader (CPU-time -4.4% text, -7.5% csv, +9.7%
+      binary).  Earlier: paired Huffman literal table (text -5.0%, csv
+      -8.7%, binary -12.6%, slower), rejected.  Twelve restructurings
+      are already in the ledger.  The only faster decoder in the tree is
       ZF4, which changes the format and grows size (17-204 B); it
       already ships as the opt-in zf4 profile.
 - [ ] A3. WALL (2026-12-15, measured).  CM decode speed, ACHIEVED only

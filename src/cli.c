@@ -579,6 +579,7 @@ static uint8_t *stride_auto_try(const uint8_t *in, size_t inlen,
 #define BLK_CODEC_ZFAST 1
 #define BLK_CODEC_CM    2
 #define BLK_CODEC_ELZA  3
+#define BLK_CODEC_ELZA64 4
 #define BLK_VERSION     1
 
 static void blk_put32(uint8_t *p, uint32_t v) {
@@ -614,6 +615,7 @@ typedef struct {
     uint8_t **pay;
     size_t next;
     int fast;
+    int e64;
 } ElzJob;
 
 /* Fast-encode elza build (same stream format; see Makefile elza_fast.o). */
@@ -630,11 +632,13 @@ static void *elz_enc_worker(void *arg) {
         if (off > j->inlen) break;
         size_t n = j->inlen - off;
         if (n > j->bsize) n = j->bsize;
-        size_t cap = j->fast ? elzaf_compress_bound(n) : elza_compress_bound(n);
+        size_t cap = j->fast ? elzaf_compress_bound(n)
+                   : (j->e64 ? elza64_compress_bound(n) : elza_compress_bound(n));
         uint8_t *c = malloc(cap ? cap : 1);
         if (!c) abort();
         size_t cl = j->fast ? elzaf_encode(j->in + off, n, c, cap)
-                            : elza_encode(j->in + off, n, c, cap);
+                  : (j->e64 ? elza64_encode(j->in + off, n, c, cap)
+                            : elza_encode(j->in + off, n, c, cap));
         if (!cl || cl > n) {
             free(c);
             c = malloc(n ? n : 1);
@@ -643,7 +647,7 @@ static void *elz_enc_worker(void *arg) {
             cl = n;
             j->ent[b].codec = BLK_CODEC_RAW;
         } else {
-            j->ent[b].codec = BLK_CODEC_ELZA;
+            j->ent[b].codec = j->e64 ? BLK_CODEC_ELZA64 : BLK_CODEC_ELZA;
         }
         j->ent[b].enc_len = (uint32_t)cl;
         j->pay[b] = c;
@@ -676,7 +680,8 @@ static uint8_t *block_encode(const uint8_t *in, size_t inlen, size_t *outlen,
         if (cap_blocks < 1) cap_blocks = 1;
         if ((size_t)t > cap_blocks) t = (int)cap_blocks;
         if ((size_t)t > nblk) t = (int)(nblk ? nblk : 1);
-        ElzJob job = { in, inlen, bsize, (uint32_t)nblk, ent, pay, 0, force_elza == 2 };
+        ElzJob job = { in, inlen, bsize, (uint32_t)nblk, ent, pay, 0,
+                       force_elza == 2, force_elza == 3 };
         if (t > 1) {
             pthread_t th[4];
             int nt = 0;
@@ -857,6 +862,8 @@ static int blk_decode_fresh(const uint8_t *src, size_t cl, uint8_t codec,
         return ZF_decompress(src, cl, dst, n) == n;
     if (codec == BLK_CODEC_ELZA)
         return elza_decode(src, cl, dst, n) == n;
+    if (codec == BLK_CODEC_ELZA64)
+        return elza64_decode(src, cl, dst, n) == n;
     if (cl != n) return 0;
     if (n) memcpy(dst, src, n);
     return 1;
@@ -904,7 +911,7 @@ static uint8_t *block_decode(const uint8_t *in, size_t inlen, size_t *outlen,
     size_t total = 0;
     for (size_t b = 0; b < nblk; b++) {
         uint8_t codec = in[9 + 5 * b];
-        if (codec > BLK_CODEC_ELZA) return NULL;
+        if (codec > BLK_CODEC_ELZA64) return NULL;
         total += blk_get32(in + 10 + 5 * b);
     }
     if (total != inlen - hdr) return NULL;
@@ -934,6 +941,11 @@ static uint8_t *block_decode(const uint8_t *in, size_t inlen, size_t *outlen,
                 echo_predictor_reset(&p);
             } else if (codec == BLK_CODEC_ELZA) {
                 if (elza_decode(in + io, cl, out + ro, n) != n) {
+                    free(out); echo_predictor_free(&p); return NULL;
+                }
+                echo_predictor_reset(&p);
+            } else if (codec == BLK_CODEC_ELZA64) {
+                if (elza64_decode(in + io, cl, out + ro, n) != n) {
                     free(out); echo_predictor_free(&p); return NULL;
                 }
                 echo_predictor_reset(&p);
@@ -1340,7 +1352,7 @@ int main(int argc, char **argv) {
         unsigned profile = ECHO_PROFILE_AUTO, lanes = 1;
         unsigned blk_bsize = 1u << 20, blk_gain = 0;
         int blk_indep = 0;   /* blocki: independent CM blocks (parallel decodable) */
-        int blk_force = 0;   /* elzai: every block coded with elza */
+        int blk_force = 0;   /* 1 elzai, 2 elzaf, 3 elza64: every block coded with it */
         unsigned zfb_bsize = 1u << 20;   /* zfblk: ZF4 block size */
         /* Executable (BCJ) filter opt-in.  0 = off, 1 = auto token
          * (`bcj`: non-executables keep the auto profile), 2 = explicit
@@ -1388,6 +1400,17 @@ int main(int argc, char **argv) {
                 unsigned kb = 0;
                 if (opt[0] == ':' && sscanf(opt + 1, "%u", &kb) == 1 && kb)
                     zfb_bsize = kb * 1024u;
+            }
+            else if (strncmp(argv[4], "elza64", 6) == 0) {
+                profile = ECHO_PROFILE_BLOCK;
+                blk_indep = 1;
+                blk_force = 3;
+                const char *opt = argv[4] + 6;
+                unsigned kb = 0, dit = 0;
+                if (opt[0] == ':' && sscanf(opt + 1, "%u:%u", &kb, &dit) >= 1) {
+                    if (kb) blk_bsize = kb * 1024u;
+                    if (dit) elza64_dp_iters = dit;
+                }
             }
             else if (strncmp(argv[4], "elzaf", 5) == 0) {
                 profile = ECHO_PROFILE_BLOCK;
