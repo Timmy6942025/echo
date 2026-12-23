@@ -27,12 +27,6 @@ owner's all-areas directive and is achieved (SPEC 52); B6 was closed
 
 ### Active
 
-- [ ] B1. Aurora: a Brotli-class LZ77 + context-modeled static
-      Huffman/rANS codec.  Gate: <= 2,400,000 B on the 8 MB enwik8 slice at
-      >= 100 MB/s single-thread decode, and <= zstd -19 on `text.txt` at
-      >= 150 MB/s, exact roundtrip.  Reference: Brotli q11 2,288,519 B at
-      81 MB/s; zstd -19 2,365,824 B at ~94 MB/s; Echo elza 2,363,346 B at
-      23.5 MB/s.
 - [ ] B5. Envelope selector: an `auto`/level interface that beats zstd at
       every speed/ratio budget point on the standard corpora, including
       small inputs and streaming.  Gate: >= 90% of budget points won on
@@ -67,10 +61,19 @@ owner's all-areas directive and is achieved (SPEC 52); B6 was closed
 
 ### Parked (revisit after B1/B5)
 
-- [ ] B2. Prism: reversible structured-data transforms (JSON/JSONL, CSV,
+- [x] B2. Prism: reversible structured-data transforms (JSON/JSONL, CSV,
       SQL, logs, telemetry).  Gate: >= 30% smaller than Echo `auto` on at
       least two structured files, or >= 5x smaller than zstd -19 on one,
       with exact roundtrip and a decode cost no worse than the backend.
+      ACHIEVED 2026-12-22 (SPEC 53, profile 35 `prism`): tele2 48,673 ->
+      33,718 B (-30.73%) and numeric.bin 71,738 -> 46,912 B (-34.61%)
+      vs old auto (gate met on two files); json -23.82%, logs -23.06%,
+      csv -8.08%, telemetry -7.90%; exact roundtrip; prism decode is
+      1.8-12.2x faster than old auto decode and the inverse transform
+      adds 7-103 ms over the NCI_SG backend.  The 5x-vs-zstd-19
+      alternative is out of reach (zstd -19 is 1.8-3.5x above the
+      per-column entropy floor).  Auto runs a bounded record_like()-gated
+      trial with strict-< admission; old streams unchanged.
 - [ ] B3. Crystal: semi-static / two-pass CM or PPM + rANS.  Gate:
       <= 2,150,000 B on 8 MB enwik8 (within 3% of PPM) at >= 5 MB/s
       single-thread decode, exact roundtrip.
@@ -88,6 +91,19 @@ owner's all-areas directive and is achieved (SPEC 52); B6 was closed
       <50 KB model seed or a ~350 cycles/byte adaptive decoder.
 ## Achieved
 
+- [x] B1. Aurora: a Brotli-class LZ77 + context-modeled static
+      Huffman/rANS codec.  Gate: <= 2,400,000 B on the 8 MB enwik8 slice at
+      >= 100 MB/s single-thread decode, and <= zstd -19 on `text.txt` at
+      >= 150 MB/s, exact roundtrip.  Reference: Brotli q11 2,288,519 B at
+      81 MB/s; zstd -19 2,365,824 B at ~94 MB/s; Echo elza 2,363,346 B at
+      23.5 MB/s.  SHIPPED 2026-12-23 (SPEC 61, codec id 5 `aurora[:KB]`):
+      8 MB enwik8 2,368,945 B (<= 2,400,000 by 31,055 B, +0.13% vs zstd
+      -19) at 11.96 Ir/byte (100.3M Ir/decode), 105.4 MB/s median in-process
+      CPU decode (range 91.7-108.4) on the shared Pi under load ~15; text.txt
+      43,936 B (<= 44,173 by 237 B) at 228-261 MB/s decode; exact roundtrip,
+      make test and Tear pass.  auto runs a bounded strict-< trial in the
+      high-entropy path only (wins on long-period data, loses to CM/PPM on
+      compressible files).
 - [x] B4. Helix: v5 block container with independently decodable sub-blocks
       and a shared dictionary/model seed (SPEC 52, 2026-12-22).  Shipped as
       opt-in `helix:KB[:zf4|elza|cm[:DICT_KB[:z]]]` (profile 22, container

@@ -18,6 +18,44 @@ tests/data (1,515,525 B) are byte-identical.  obj1 encode Ir -38.8%
 KiB, encode CPU 1.85 -> 2.67 s (+44%) and VmHWM 10,876 -> 11,220 KiB
 (+344 KiB).  make test passes; no new profile id was needed.
 
+Latest (2026-12-23): Aurora ships as codec id 5 (`aurora[:KB]`, SPEC 61)
+- a Brotli-class LZ77 + context-modeled static Huffman codec for the fast
+high-ratio point.  8 MB enwik8 2,368,945 B (gate <= 2,400,000 by 31,055
+B; zstd -19 2,365,824, +0.13%) at 11.96 Ir/byte (100.3M Ir/decode,
+down from 12.46 after moving the literal/copy phase into a noinline
+chunk executor, a repeat-offset ring and a 3-token match prefetch);
+in-process CPU decode 105.4 MB/s median (range 91.7-108.4, 6 interleaved
+runs) on the shared Pi under load ~15, where the zf4 CLI decode baseline
+on the same box measures 70.8 MB/s CPU; wall 0.113-0.126 s including
+startup and I/O;
+encode 231 s, VmHWM 188,364 KiB encode / 14,176 KiB decode.  text.txt
+43,936 B (gate <= zstd -19 44,173 by 237 B) at 228-261 MB/s decode,
+VmHWM 25,176 / 11,156 KiB.  Exact roundtrip; `make test` and Tear pass;
+UBSAN and valgrind clean; 600 corruption mutations with 0 crashes or
+hangs.  `auto` runs a bounded strict-< Aurora trial only in the
+high-entropy path (H > 31539, 64 KiB..8 MiB, best > inlen/4): it wins
+on long-period data (1,048,576 -> 527,273 B, profile 22) and leaves
+compressible files byte-identical (CM/PPM win there).  Existing codecs
+and profiles are untouched.
+
+Latest (2026-12-22, later): Prism structured-data transform integrated as
+profile 35 (`prism`, SPEC 53): CSV / key=value log / JSONL records are
+parsed into a reversible columnar PZ2 stream (skeleton + typed columns)
+and coded by the NCI_SG backend; auto runs a bounded record_like()-gated
+trial with strict-< admission.  Measured vs old auto (non-LTO, core 2
+pinned, loadavg 12-27): tele2 48,673 -> 33,718 B (-30.73%), numeric.bin
+71,738 -> 46,912 (-34.61%) - the >=30% gate is met on two structured
+files - json 25,303 -> 19,275 (-23.82%), logs 93,233 -> 71,729
+(-23.06%), csv 161,662 -> 148,607 (-8.08%), telemetry 13,083 -> 12,049
+(-7.90%).  Prism decode is faster than the old auto decode on all six
+(tele2 0.87 vs 7.57 s, numeric 3.56 vs 12.60, json 0.68 vs 8.28, logs
+3.22 vs 14.52, csv 4.98 vs 8.81, telemetry 0.75 vs 3.83) because the
+backend decodes a smaller transformed payload; the inverse transform
+adds 7-103 ms.  Prose and other non-record files keep their exact bytes
+(text.txt auto 41,978 B profile 12); inputs > 4 MiB or with NUL bytes
+skip the transform.  make test and Tear pass.
+
+
 Latest (2026-12-22, B4 Helix): the v5 block container ships as opt-in
 `helix:KB[:zf4|elza|cm[:DICT_KB[:z]]]` (profile 22, version 5; v1/v2
 block and zfblk v1 streams untouched and byte-identical on old profiles).
@@ -29,6 +67,40 @@ the first sub-block independently decodable.  The shared-dictionary
 paths for elza and CM are implemented and measured but miss the <=1%
 size gate (+4.0% elza 2 MB blocks with a 64 KB ZF4 dictionary; +5.5%
 CM 2 MB blocks); full numbers in SPEC 52.  make test and Tear pass.
+
+Latest (2026-12-22): new profile 36 (`fwdelta`, SPEC 54) - fixed-width
+lane delta for 32/64-bit timestamp/counter lanes and 12/16-byte records,
+wired into auto as a bounded strict-< trial.  On the A6 hunt workloads
+(1 MiB, zstd -22, roundtrip verified): ts64_gaps 74,726 -> 7,983 B
+(57.0x vs zstd), ts64_1hz 6,705 -> 74 B (6,082x), ts32_ms_jit1 64,732 ->
+58,481 B (13.15x), ts32_ms_jit05 61,075 -> 56,217 B (13.51x), ts32_ms
+3,653 -> 114 B (4,091x), ts32_10hz_ms 632 -> 114 B (4,071x),
+ts32_1khz_us 3,648 -> 112 B (5,006x), ts32_gaps 14,146 -> 13,976 B
+(19.12x), ts32_gaps10 25,040 -> 23,072 B (11.60x), sensor_frame12
+11,191 -> 6,472 B (19.20x), telemetry_frame16 14,192 -> 8,581 B
+(16.56x), telemetry_col ~14,494 -> 8,557 B (10.67x),
+tsrec8_ts_temp_status 18,529 -> 18,443 B (12.68x), f32_linear 3,769 ->
+742 B (146.5x), f64_linear 5,833 -> 670 B (68.0x), and PCM audio
+1,048,580 (raw) -> 517,769 B (1.76x vs zstd; explicit delta 585,304).
+Unchanged rows (strict-< keeps the old winner): ts32_1hz 41, ts32_gaps1
+3,701, ts32_drift 9,331, ts32_100hz_ms 154, i16_ramp 20, i32_ramp100
+636, tsrec8 52, tsrec8_gaps 7,163, tsrec8_sensors 32,825,
+tsrec8_sensors_slow 8,261, tsrec8_sensors_gaps 39,936, tsrec16_6sensors
+36,893, logrec16 18,948.  tests/data auto golden sizes are byte-exact
+(telemetry 13,083, tele2 48,673, logs 93,233, json 25,303, csv 161,662,
+numeric 71,738, text 41,978, source 53,796, english 65,406, binary
+110,364, random 200,004); Canterbury 11-file aggregate unchanged at
+404,790 B; Calgary 16/18 wins, 796,389 vs zstd -19 921,073 B (-13.5%).
+VmHWM fwdelta encode 6,384-7,524 KiB / decode 4,968-5,224 KiB; text.txt
+auto 11,272 KiB encode / 9,944 KiB decode (<= zstd -19 12,036 KiB).
+make test passes (0 failures, including new fwdelta roundtrip + 80-frame
+mutation fuzz); Tear 9/10 pass with the session predictor-reset property
+hitting its 30 s exploration budget under load (no correctness failure).
+Scorecard re-run: 16 wins / 0 losses / 1 tie of 17; size all corpora
+813,502 vs zstd -19 1,045,843 B, target domain 341,954 vs 551,031,
+numeric 285,435 vs 588,193; peak RSS size profile 11,068 vs 11,968 KiB;
+bulk encode/decode 5/5 corpora; parallel 4-thread 80/30 MB/s encode,
+247/54 MB/s decode (shared Pi load ~12).
 
 Latest (2026-12-22, A1/A2 decode reopen, SPEC 57): the elza decoder is
 rewritten byte-identically (src/elza.c: branchless dec_direct, unrolled

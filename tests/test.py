@@ -82,6 +82,9 @@ def main():
     for n in range(1, 25):
         roundtrip(f"elzai {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="elzai:4")
+    for n in range(1, 25):
+        roundtrip(f"aurora {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
+                  profile="aurora:4")
         roundtrip(f"helix {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="helix:4")
         roundtrip(f"elza64 {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
@@ -184,6 +187,39 @@ def main():
         roundtrip("elzai profile: " + name, data, profile="elzai:4")
         roundtrip("elza64 profile: " + name, data, profile="elza64:4")
         roundtrip("neural profile: " + name, data, profile="neural")
+        roundtrip("aurora profile: " + name, data, profile="aurora")
+    # Aurora multi-chunk decode: enough tokens to cross the 1024-token chunk
+    # boundary, plus a long match and a literal-only tail.
+    aurora_big = (b"The quick brown fox jumps over the lazy dog. " * 1500
+                  + bytes((i * 131 + 7) & 0xFF for i in range(3000))
+                  + b"abcabcabc" * 2000)
+    roundtrip("aurora multi-chunk", aurora_big, profile="aurora")
+    # Aurora malformed input: the four-slot distance flag (bit 2 of the block
+    # flags byte) is not emitted and its tables are not built; a crafted
+    # stream that sets it must be rejected cleanly, never read past them.
+    asrc = os.path.join(TMP, "aurora_flag.in")
+    aenc = os.path.join(TMP, "aurora_flag.echo")
+    with open(asrc, "wb") as f:
+        f.write(b"the quick brown fox jumps over the lazy dog.\n" * 200)
+    run([ECHO, "enc", asrc, aenc, "aurora"])
+    with open(aenc, "rb") as f:
+        abuf = bytearray(f.read())
+    amagic = abuf.find(b"AUR2")
+    if amagic < 0 or amagic + 20 > len(abuf):
+        FAILS += 1
+        print("FAIL aurora dist4 flag: AUR2 header not found")
+    else:
+        abuf[amagic + 19] |= 0x04
+        ap = os.path.join(TMP, "aurora_flag.bad")
+        with open(ap, "wb") as f:
+            f.write(abuf)
+        r = subprocess.run([ECHO, "dec", ap, os.path.join(TMP, "aurora_flag.out")],
+                           capture_output=True)
+        if r.returncode != 1:
+            FAILS += 1
+            print(f"FAIL aurora dist4 flag: expected clean rejection, got rc={r.returncode}")
+        else:
+            print("ok   aurora dist4 flag rejected")
 
     # 1d. Delta-transform profile (16-bit deltas + MAX predictor)
     import math
@@ -204,7 +240,30 @@ def main():
                        ("varint empty", b"")]:
         roundtrip(name, data, profile="varint")
 
-    # 1f. a.out VAX executable: auto detects the format and applies the VAX
+    # 1f. Fixed-width lane delta profile (profile 36)
+    fw_ts32 = b"".join(
+        ((1700000000 + i * 1000 + ((i * 7) % 3) - 1) & 0xFFFFFFFF).to_bytes(4, "little")
+        for i in range(4000))
+    fw_ts64 = b"".join(
+        (1700000000000000000 + i * 1000000000).to_bytes(8, "little")
+        for i in range(1000))
+    fw_rec12 = b"".join(
+        ((1700000000 + i) & 0xFFFFFFFF).to_bytes(4, "little") +
+        (((i // 4) % 7 - 3) & 0xFFFF).to_bytes(2, "little") +
+        (((i // 4) % 5 - 2) & 0xFFFF).to_bytes(2, "little") +
+        (((i // 8) % 3 - 1) & 0xFFFF).to_bytes(2, "little") +
+        ((i % 4) & 0xFFFF).to_bytes(2, "little")
+        for i in range(1000))
+    for name, data in [("fwdelta ts32 jitter", fw_ts32),
+                       ("fwdelta ts64", fw_ts64),
+                       ("fwdelta rec12", fw_rec12),
+                       ("fwdelta text", b"the quick brown fox\n" * 300),
+                       ("fwdelta odd", bytes((i * 91 + 7) & 0xFF for i in range(1001))),
+                       ("fwdelta empty", b"")]:
+        roundtrip(name, data, profile="fwdelta")
+    roundtrip("auto fwdelta ts32", fw_ts32)
+
+    # 1g. a.out VAX executable: auto detects the format and applies the VAX
     # PC-relative filter (BCJ filter id 5, base profile BIN).
     ao = bytearray(1024 + 256)
     ao[0] = 0x0b; ao[1] = 0x01
@@ -229,7 +288,7 @@ def main():
     else:
         print(f"ok   aout vax auto      {len(ao):8} -> {os.path.getsize(enc):8}")
 
-    # 1g. Medium binary LZ trial: a 128 KiB non-text, non-numeric stream with
+    # 1h. Medium binary LZ trial: a 128 KiB non-text, non-numeric stream with
     # repeated 16-bit words passes the zfast gate and auto picks the elzaf
     # block container (profile 22).
     rng2 = random.Random(1234)
@@ -369,7 +428,37 @@ def main():
     else:
         print("ok   varint fuzz          80 mutated frames")
 
-    # 3d. elza64 block frames: mutations must never crash.
+    # 3d. Fixed-width lane delta frames: mutations must never crash.
+    src = os.path.join(TMP, "fwfuzz.bin")
+    with open(src, "wb") as f:
+        f.write(fw_ts32)
+    enc = os.path.join(TMP, "fwfuzz.echo")
+    run([ECHO, "enc", src, enc, "fwdelta"])
+    with open(enc, "rb") as f:
+        base = f.read()
+    crashes = 0
+    for t in range(80):
+        buf = bytearray(base)
+        if t % 2 == 0:
+            buf = buf[:rng.randrange(0, len(buf))]
+        else:
+            for _ in range(1 + rng.randrange(4)):
+                i = rng.randrange(len(buf))
+                buf[i] ^= 1 << rng.randrange(8)
+        p = os.path.join(TMP, "fwfuzz.in")
+        with open(p, "wb") as f:
+            f.write(buf)
+        r = subprocess.run([ECHO, "dec", p, os.path.join(TMP, "fwfuzz.out")],
+                           capture_output=True)
+        if r.returncode not in (0, 1):
+            crashes += 1
+    if crashes:
+        FAILS += 1
+        print(f"FAIL fwdelta fuzz: {crashes} crashes")
+    else:
+        print("ok   fwdelta fuzz         80 mutated frames")
+
+    # 3e. elza64 block frames: mutations must never crash.
     src = os.path.join(TMP, "e64fuzz.bin")
     with open(src, "wb") as f:
         f.write((b"the quick brown fox jumps over the lazy dog\n" * 400) +
