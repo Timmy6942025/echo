@@ -46,7 +46,7 @@ CACHE_VERSION = 3
 DEFAULT_BUDGETS = [1, 2, 5, 10, 50, 200, 600]
 DEFAULT_ECHO = ["raw", "turbo", "lz", "lzsf", "lzs", "zfast", "zf4", "zfca",
                 "elzaf:2048", "elzai:2048", "elzai:1048576", "auto", "ppmv2",
-                "aurora", "zf5"]
+                "aurora", "zf5", "zf6"]
 SLOW_ECHO = {"auto", "ppmv2", "elzai:1048576", "elzai:2048", "max", "text",
              "nci", "bin", "long", "small", "ppm"}
 DEFAULT_ZSTD = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
