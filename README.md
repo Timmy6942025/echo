@@ -382,7 +382,7 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
 | [docs/ALGORITHMS.md](docs/ALGORITHMS.md) | how each codec works and why |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | architecture audit, measured reference envelope, candidate designs and research gates |
 | [docs/OBJECTIVE.md](docs/OBJECTIVE.md) | the envelope goal and the rules for what counts as progress |
-| [docs/GOALS.md](docs/GOALS.md) | goal ledger (active: B1 Aurora; B0 support; B2 Prism, B4 Helix and B6 neural achieved; B5 closed with evidence) |
+| [docs/GOALS.md](docs/GOALS.md) | goal ledger (active: B1 Aurora; B0 support; B2 Prism, B4 Helix and B6 neural achieved; B5 re-run with Aurora, closed with evidence) |
 | [docs/SPEC.md](docs/SPEC.md) | format design + every experiment, integrated or rejected, with numbers |
 | [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | measured vs zstd tables, ratio/speed surface, peak RSS |
 | [docs/STATUS.md](docs/STATUS.md) | current verified state and open items |
@@ -452,10 +452,13 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)). The B5 envelope-selector
   gate (>=90% of speed/ratio budget points won on the 42-file portfolio) is
   not met: 76/294 = 25.9% of CPU decode budget points (B=1..10 18/42 each,
-  B=50 4/42, B=200 0/42, B=600 0/42); at B=50 zstd -19 is 56.69 MB vs
-  `zfca` 67.74 MB (+19.5%), at B=200 zstd -1 is 69.34 MB vs Echo 118.86 MB
-  (30/42 served), at B=600 neither tool serves any cell; selector tokens are
-  lab-only, `bench/bench_budget.py` is landed (SPEC 55).
+  B=50 4/42, B=200 0/42, B=600 0/42); re-run with Aurora (SPEC 63) gives
+  87/294 = 29.6% (B=1..10 20/42 each, B=50 7/42, B=200 0/42, B=600 0/42;
+  Aurora aggregate 58,619,050 B vs zstd -19 56,694,745 B, +3.4%, decode
+  median 62 MB/s). At B=50 zstd -19 is 56.69 MB vs Echo 61.08 MB (+4.7%),
+  at B=200 zstd serves 38/42 (69.34 MB) vs Echo 17/42 (18.76 MB, 0 wins),
+  at B=600 neither tool serves any cell; selector tokens are lab-only,
+  `bench/bench_budget.py` is landed (SPEC 55, SPEC 63).
 - **Known losses and costs.** Calgary is 18/18 vs zstd's best point:
   obj1 8,800 vs 9,832 B via the a.out VAX BCJ filter and obj2 66,281 vs
   70,217 B via the bounded `elzaf` auto trial, which costs +44% encode CPU
@@ -497,8 +500,9 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
 | `esp32/` | ESP32-S3 porting guide and measured MCU profiles |
 
 See [AGENTS.md](AGENTS.md) for the build/test commands, source map and
-contribution invariants. Current focus is B1 Aurora and B5 Envelope selector
-in [docs/GOALS.md](docs/GOALS.md).
+contribution invariants. Current focus is B1 Aurora (shipped) and the B5
+envelope selector (re-run with Aurora, closed with evidence) in
+[docs/GOALS.md](docs/GOALS.md).
 
 ## Contributing
 

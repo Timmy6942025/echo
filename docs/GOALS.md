@@ -16,14 +16,15 @@ measured reference envelope, the candidate designs and the 90-day roadmap.
 A goal is ACHIEVED only when a shipped, regression-free change meets the
 stated gate; a lab prototype is evidence, not completion.
 
-Focus (2026-12-22): **B1 Aurora** (the fast high-ratio engine) is active;
-**B5 Envelope selector** is closed with evidence (gate not met, see
-below).  B0 is the supporting infrastructure.  B2 and B3 are parked
-until B1 has shipped or been closed with evidence; they stay in the
-ledger below so the work is not lost, but they are not picked up by the
-heartbeat automation.  B4 Helix was attacked in Wave 1 under the
-owner's all-areas directive and is achieved (SPEC 52); B6 was closed
-2026-12-22 by a nonlinear SSE stage (profile 34 `neural`, SPEC 51).
+Focus (2026-12-23): **B1 Aurora** shipped as codec 5 (SPEC 61);
+**B5 Envelope selector** was re-run with Aurora (SPEC 63) and remains
+closed with evidence (gate not met, see below).  B0 is the supporting
+infrastructure.  B2 and B3 are parked until B1 has shipped or been
+closed with evidence; they stay in the ledger below so the work is not
+lost, but they are not picked up by the heartbeat automation.  B4 Helix
+was attacked in Wave 1 under the owner's all-areas directive and is
+achieved (SPEC 52); B6 was closed 2026-12-22 by a nonlinear SSE stage
+(profile 34 `neural`, SPEC 51).
 
 ### Active
 
@@ -52,6 +53,24 @@ owner's all-areas directive and is achieved (SPEC 52); B6 was closed
       lab-only/uncommitted in the B5 worktree; bench/bench_budget.py is
       landed.  Closed with evidence; do not re-run without a codec
       change (Aurora/Crystal or the decode-speed reopen).
+      Re-run 2026-12-23 with Aurora (lab /home/timmy/tmpbuild/b5_aurora,
+      SPEC 63): NOT MET.  All 452 non-Aurora Echo entries re-measured
+      with the new binary (sizes byte-identical to SPEC 55; replay
+      without aurora reproduces 76/294) plus aurora on all 42 files;
+      zstd 1.5.7 baseline reused.  CPU-time decode: B=1..10 20/42 each
+      (osdb, sao new), B=50 7/42 (bib, news, osdb new), B=200 0/42,
+      B=600 0/42; overall 87/294 = 29.6% (+11 points vs 76/294).
+      Wall decode 89/294 = 30.3% (baseline control 77/294 = 26.2% on
+      the full-coverage cache).  Aurora aggregate 58,619,050 B vs zstd
+      -19 56,694,745 B (+3.4%), beats zstd -19 on 7/42 files; decode
+      CPU 7.7-201.3 MB/s (median 62.0; >=200 on 1/42), encode CPU
+      0.029-0.38 MB/s.  Upper bound granting all 168 low-budget cells:
+      168 + 7 + 0 + 0 = 175/294 = 59.5% < 90%.  No clear path from
+      Aurora alone (cannot serve B=200/600); closing B5 still needs a
+      zstd -1-class codec at >=200 MB/s decode and a >=600 MB/s
+      compressed tier, or a decode-speed reopen.  Selector tokens
+      remain lab-only/uncommitted; bench/bench_budget.py now includes
+      aurora in its default profile list.
 - [ ] B0. Research infrastructure: core-pinned reproducible benchmark
       matrix, thermal logging, Tear PTB1 block-independence and structured
       corruption properties, and an experiment ledger entry for every
