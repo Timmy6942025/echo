@@ -132,6 +132,8 @@ RSS is ~31 MB on tele2/numeric/logs/csv (vs old auto 31.6/58.7/32.6/
 | aurora decode (text.txt 400 KB) | **228-261 MB/s in-process, 150-199 MB/s CLI wall at 43,936 B** | 44,173 B (zstd -19) |
 | zf5 decode (profile 38, 42-file portfolio) | **256.2 MB/s aggregate in-process (shipped decoder, SPEC 69: min of 3 reps per file, pinned core 3, load 13.06; 30/42 files >=200 MB/s; SPEC 66 233.9 MB/s at load ~7), 30/42 files >=200 MB/s at 70,438,495 B aggregate** (zstd -1 78,523,202 B, -10.3%); enwik8 223.7, x-ray 183.6, sao 188.5, webster 206.4, mozilla 282.0, nci 383.6, samba 331.3, xml 542.2 MB/s; 10.09 Ir/byte enwik8; official CLI replay 92-94/294 (5-7/42 B=200 wins, was 87/294 0/42) | zstd -1 78,523,202 B |
 | aurora encode (8 MB enwik8, SPEC 65) | `aurora` 231 s wall (SPEC 61, load 12-14); `aurora:fast` **44.3 s wall median (51.1/37.5 s runs, load ~8-10; <=77 s gate), 33.28 s CPU median (2.35x vs `aurora` 78.28 s CPU on the same box) at 2,380,221 B (+0.48%)** | 1.3 MB/s (zstd -19) |
+| aurora3 decode (profile 41, 30 measured files, SPEC 73) | **53.95-184.54 MB/s CPU decode on the 28 winning files (official cache min of 3; all >=50 MB/s); enwik8_8m 2,358,898 B at 111.95 MB/s (CLI 0.075 s = 111.6 MB/s); text.txt 43,237 B at 218-232 MB/s; 19.66 Ir/byte enwik8_8m** | zstd B=50 2,365,434 B on enwik8_8m (aurora3 -0.28%) |
+| aurora3 encode (profile 41, 8 MB enwik8, SPEC 73) | 25.0 s wall/CPU at 2,358,898 B; slower than `aurora:fast` (12.83 s, 2,380,221 B) and much slower on small files (paper5 0.593 s vs 0.0137 s); encode gate not met | 1.3 MB/s (zstd -19) |
 | elza decode (`elzai:1024`, 4 threads, 8 MB) | **67.7 MB/s at 2,566,125 B** (3.16x scaling; re-measured 2026-12-14 after copy vectorization, was 59.5) | - |
 | elza encode (`elzai`, 4 threads, 2 MB blocks, 8 MB) | 0.037 MB/s | 1.3 MB/s (zstd -19) |
 | elza encode (`elzaf`, fast variant) | **0.215 MB/s at +1.4% size** | 1.3 MB/s (zstd -19) |
@@ -477,6 +479,106 @@ record_like false positives; hb16/pool8 enwik8 2,281,742 B at 1.05
 MB/s too tight; hb14/pool8 2,343,056 B leaves only 22 KB vs zstd;
 order4 on <256 KiB hurts progl/progp; order5 margins 206/84 B;
 mozilla/samba size losses.
+
+## Aurora3 ratio at >=50 MB/s decode (profile 41 `aurora3`, SPEC 73)
+
+`aurora3` is an opt-in >=50 MB/s ratio coder (profile 41, block codec 8
+`aurora3blk[:KB]`, separate object `src/aurora3.c`; no auto trial,
+existing codec 5 streams byte-identical).  It combines LZ77 with
+context-modeled static Huffman literals and rANS/Huffman command streams
+in an AUR3 container (8 MB blocks, compact header, sparse literal header,
+two-level literal tables P=9, warm-up streams).  On the official B=50
+replay with the merged cache (copy of cache_zf5_official_f2.json plus
+aurora3 entries for Canterbury/Calgary/enwik8; Silesia aurora3 not
+measured, existing profiles retained):
+
+| B (MB/s) | echo MB | zstd MB | wins | chosen (top) |
+|---:|---:|---:|---:|---|
+| 50 (baseline) | 61.08 | 58.34 | 7/42 | aurora:25, zfca:8, turbo:4, raw:2 |
+| 50 (+ aurora3) | 60.35 | 58.34 | **30/42 (71.4%)** | aurora3:28, aurora:9, zf5:3, elzai:2048:1, zfca:1 |
+
+Wins: 26 aurora3 small/enwik8 + news and osdb via aurora + kennedy via
+elzai:2048 + x-ray via zf5 = 30.  Losses 12: obj1, progp, dickens,
+mozilla, mr, nci, ooffice, reymont, samba, sao, webster, xml.  aurora3
+was measured on 30 files (Canterbury 11 + Calgary 18 + enwik8_8m) and
+wins 28/30 by size at >=50 MB/s decode (only obj1 and progp lose); the
+portfolio reaches 30/42 because existing profiles cover osdb and x-ray,
+while 10 Silesia files remain losses (aurora3 not measured there).
+
+| file (30 measured) | aurora3 B | zstd B=50 (level) | delta | dec CPU MB/s | result |
+|---|---:|---:|---:|---:|---|
+| calgary/bib | 30,483 | 31,924 (22) | -4.51% | 104.08 | win |
+| calgary/book1 | 263,093 | 264,765 (19) | -0.63% | 79.48 | win |
+| calgary/book2 | 172,767 | 173,849 (22) | -0.62% | 96.95 | win |
+| calgary/geo | 54,664 | 63,051 (19) | -13.30% | 53.95 | win |
+| calgary/news | 119,659 | 122,693 (22) | -2.47% | 73.01 | win |
+| calgary/obj1 | 9,878 | 9,828 (22) | +0.51% | 42.84 | loss |
+| calgary/obj2 | 70,171 | 70,213 (22) | -0.06% | 98.53 | win |
+| calgary/paper1 | 17,507 | 17,618 (22) | -0.63% | 94.76 | win |
+| calgary/paper2 | 27,552 | 27,557 (19) | -0.02% | 76.46 | win |
+| calgary/paper3 | 17,053 | 17,183 (19) | -0.76% | 73.27 | win |
+| calgary/paper4 | 5,288 | 5,369 (22) | -1.51% | 81.51 | win |
+| calgary/paper5 | 4,863 | 4,865 (19) | -0.04% | 58.03 | win |
+| calgary/paper6 | 12,685 | 12,728 (19) | -0.34% | 85.63 | win |
+| calgary/pic | 38,316 | 43,537 (22) | -11.99% | 180.08 | win |
+| calgary/progc | 12,749 | 12,790 (19) | -0.32% | 87.83 | win |
+| calgary/progl | 15,031 | 15,150 (22) | -0.79% | 121.85 | win |
+| calgary/progp | 10,501 | 10,448 (22) | +0.51% | 105.96 | loss |
+| calgary/trans | 16,923 | 17,294 (22) | -2.15% | 82.19 | win |
+| canterbury/alice29.txt | 48,580 | 49,211 (22) | -1.28% | 72.32 | win |
+| canterbury/asyoulik.txt | 44,618 | 45,137 (22) | -1.15% | 75.55 | win |
+| canterbury/cp.html | 7,612 | 7,713 (19) | -1.31% | 117.72 | win |
+| canterbury/fields.c | 3,000 | 3,015 (19) | -0.50% | 87.80 | win |
+| canterbury/grammar.lsp | 1,209 | 1,211 (22) | -0.17% | 59.06 | win |
+| canterbury/kennedy.xls | 59,528 | 64,814 (22) | -8.16% | 83.63 | win |
+| canterbury/lcet10.txt | 120,150 | 121,336 (19) | -0.98% | 88.01 | win |
+| canterbury/plrabn12.txt | 166,665 | 167,438 (19) | -0.46% | 76.61 | win |
+| canterbury/ptt5 | 38,316 | 43,537 (22) | -11.99% | 184.54 | win |
+| canterbury/sum | 11,015 | 11,101 (22) | -0.77% | 68.90 | win |
+| canterbury/xargs.1 | 1,723 | 1,724 (22) | -0.06% | 54.90 | win |
+| enwik8/enwik8_8m | 2,358,898 | 2,365,434 (22) | -0.28% | 111.95 | win |
+
+Independent min-of-5 idle-box scoreboard (`/tmp/dec_score.py`): all 29
+small files >=55.85 MB/s (grammar 64, xargs 66, paper5 76, geo 73, fields
+97, sum 89, obj1 55.85 loss); enwik8 CLI decode 0.075 s = 111.6 MB/s.
+text.txt 43,237 B at 218-232 MB/s CLI decode (vs aurora 43,936 B, zstd
+-19 44,173 B).
+
+Encode trade-off (same idle box, taskset -c 3): `aurora:fast` enwik8
+12.83 s wall/CPU at 2,380,221 B; `aurora3` enwik8 25.0 s wall/CPU at
+2,358,898 B.  Small files: `aurora:fast` paper5 0.0137 s / grammar
+0.0105 s / book1 0.862 s / kennedy 1.596 s vs `aurora3` 0.593 s / 0.90 s
+/ 7.2 s / 11.94 s.  So encode is ~2x slower than `aurora:fast` on
+enwik8 and much slower on small files; the brief's "encode not worse
+than aurora:fast" gate is NOT met, although enwik8 encode 25.0 s is well
+under SPEC 65's 77 s wall gate.  Faster settings measured and rejected
+for ratio: cfgmax=4/8 20.56 s 2,363,393 B; cfgmax=16 20.92 s 2,358,958
+B; cfgmax=32 21.62 s 2,358,898 B; cfgmax=64 22.91 s 2,358,898 B;
+iters1 13.24 s 2,678,573 B (loses zstd); maxlen256 24.19 s 2,358,726 B;
+depth16/nice32 18.94 s 2,391,197 B (loses); depth8/nice32 15.39 s
+2,497,633 B (loses); depth24/nice64 20.89 s 2,363,800 B (wins by 1,634
+B but still slower than aurora:fast).
+
+VmHWM (Python RUSAGE_CHILDREN per process): enwik8_8m encode 186,664
+KiB (~182.3 MiB), decode 14,824 KiB (~14.5 MiB); paper5 encode 18,664
+KiB, decode 11,264 KiB.  Cachegrind decode Ir (cold harness, total
+includes loader/harness; aurora3.c function total): paper5 306,534
+(25.65 Ir/byte), grammar 83,901 (22.55), book1 19,724,068 (25.66),
+enwik8_8m 164,956,212 (19.66).  Function breakdowns: paper5 cmd_fast
+109,660 + exec 99,264 + decompress 82,826 + hdec 11,960; grammar cmd
+27,368 + exec 25,913 + decompress 20,315 + hdec 10,227; book1
+decompress 13,936,535 + exec 3,988,101 + lit_run 1,731,574; enwik8
+decompress 119,028,973 + exec 33,343,309 + lit_run 12,509,968.
+Verification: merged master 23d311b2 non-LTO `make test` RC=0 (all C
+tests incl. cmfasttest + tests/test.py incl. aurora3 tests + hdr_fuzz
+1836/0 + numeric/pturbo/prism); Tear 18 pass / 0 fail (2,576 expect
+calls); UBSAN CLI clean on grammar/paper5/geo/book1/obj2 encode+decode,
+enwik8 decode, 120 mutated/truncated paper5 frames (ASAN unavailable on
+this Pi: AddressSanitizer CHECK failed kSpaceBeg at startup); valgrind
+0 errors / 0 leaks on aurora3 enc/dec paper5, dec enwik8, aurora3blk:4
+enc/dec paper5; golden aurora text.txt 43,936 B / aurora:fast 44,006 B
+byte-identical; enwik8 stream byte-identical before/after the UBSAN fix
+(lit_bits_sel=3 configs removed, lit_maxlen capped 11).
 
 ## Streaming latency: session layer vs zstd streaming (SPEC 67)
 

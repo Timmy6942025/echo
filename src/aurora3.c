@@ -2327,12 +2327,13 @@ static size_t encode_block(Tables *t, const Token *toks, uint32_t nt,
         size_t payload = cs;
         for (int s = 0; s < 3; s++) if (ru & (1u << s)) payload += rsz[s];
         size_t hs = write_header(dst, cap, t, cfg, (uint32_t)payload, rsz);
-        if (getenv("A3_STATS"))
+        if (getenv("A3_STATS")) {
             fprintf(stderr, "ENC lits=%llu match=%llu reps=%llu ", (unsigned long long)g_nlit, (unsigned long long)g_nmatch, (unsigned long long)g_nrep);
             fprintf(stderr, "ENC n=%u nt=%u cfg[nctx=%u nd=%u raw=%u fix=%u sh=%u bits=%u len=%u run=%u] ru=%u rsz=%u,%u,%u cmd=%zu lit=%zu hdr=%zu nt=%u lr=%u bma=%u total=%zu\n",
                 n, nt, cfg->nctx_log2, cfg->ndctx, cfg->raw_sel, cfg->ctx_fixed, cfg->shared_bm,
                 cfg->lit_bits_sel, cfg->lenctx_mode, cfg->runctx_mode, ru, rsz[0], rsz[1], rsz[2],
                 cs, ls, hs, (unsigned)t->ntables, t->litlen_rans, t->bm_all, hs + payload + ls);
+        }
         size_t total = 0;
         if (hs && hs + payload + ls <= cap) {
             uint8_t *p = dst + hs;

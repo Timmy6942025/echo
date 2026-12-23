@@ -28,8 +28,14 @@ session predictor init; the opt-in v5 session header (SPEC 74, `senc3`/
 `chdr5`) cut per-message header overhead from 6.87 to 1.005 B/msg at
 64 B (64 B x 1000 four-class mean 0.200 vs zstd -19 stream 0.191,
 +4.8% was +52%; 256 B 0.157 vs 0.173, -9.0%; 1 KiB -14.2%; old streams
-byte-identical).  B0 is the supporting infrastructure (gate met,
-see below).  B2 Prism is achieved (SPEC 53); B3 Crystal remains parked
+byte-identical).  Aurora3 (SPEC 73, opt-in profile 41 `aurora3` /
+block codec 8 `aurora3blk`) closes the B=50 ratio gap: 30/42 wins
+(baseline 7/42; Echo 60,354,503 B vs zstd 58,336,774 B) with 28/30
+measured files won by aurora3 at >=53.95 MB/s CPU decode (enwik8_8m
+2,358,898 B at 111.95 MB/s), but encode is slower than `aurora:fast`
+(25.0 s vs 12.83 s on 8 MB enwik8; small files much slower), so the
+encode gate is not met and B5 overall remains not met.  B0 is the
+supporting infrastructure (gate met, see below).  B2 Prism is achieved (SPEC 53); B3 Crystal remains parked
 and closed negative (SPEC 56/59).  B4 Helix was attacked in Wave 1 under
 the owner's all-areas directive and is achieved (SPEC 52); B6 was closed
 2026-12-22 by a nonlinear SSE stage (profile 34 `neural`, SPEC 51).
@@ -208,6 +214,21 @@ the owner's all-areas directive and is achieved (SPEC 52); B6 was closed
       B=5/10 20/42, B=50 7/42, B=200 5/42, B=600 0/42; baseline
       92/294 = 31.3%; quieter run B=2 35/42, 126/294 = 42.9%).
       B=5/10 still need >=5 MB/s; no auto trial.
+      Aurora3 2026-12-23 (lab /home/timmy/tmpbuild/echo27, SPEC 73):
+      SHIPPED opt-in profile 41 (`aurora3`) / block codec 8
+      (`aurora3blk[:KB]`); official B=50 replay 30/42 wins (71.4%) vs
+      baseline 7/42; Echo 60,354,503 B vs zstd 58,336,774 B; chosen
+      aurora3:28, aurora:9, zf5:3, elzai:2048:1, zfca:1; 28/30 measured
+      files won by aurora3 at 53.95-184.54 MB/s CPU decode (enwik8_8m
+      2,358,898 B vs zstd B=50 2,365,434 B, -0.28%, at 111.95 MB/s;
+      text.txt 43,237 B at 218-232 MB/s); Silesia aurora3 not measured;
+      12 losses (obj1, progp, dickens, mozilla, mr, nci, ooffice,
+      reymont, samba, sao, webster, xml).  Encode gate NOT met vs
+      `aurora:fast` (enwik8 25.0 s vs 12.83 s; paper5 0.593 s vs
+      0.0137 s; grammar 0.90 s vs 0.0105 s; book1 7.2 s vs 0.862 s;
+      kennedy 11.94 s vs 1.596 s), though enwik8 encode 25.0 s is under
+      SPEC 65's 77 s wall gate; no auto trial, existing codec 5 streams
+      byte-identical.  B=1..10/200/600 not replayed with aurora3.
       B5 overall remains NOT MET (needs the selector tokens landed and a
       >=600 MB/s tier).
 - [x] B0. Research infrastructure: core-pinned reproducible benchmark
@@ -310,6 +331,13 @@ the owner's all-areas directive and is achieved (SPEC 52); B6 was closed
       8 MB enwik8 2,380,221 B (+0.48%) at 44.3 s wall median (<=77 s gate)
       / 33.28 s CPU median (2.35x vs default 78.28 s CPU on the same box),
       decode 110.97 MB/s median CPU unchanged; default `aurora` byte-identical.
+      Follow-up Aurora3 (SPEC 73, opt-in profile 41 `aurora3` / codec 8
+      `aurora3blk`): B=50 replay 30/42 wins (baseline 7/42), 28/30
+      measured files won at 53.95-184.54 MB/s CPU decode, enwik8_8m
+      2,358,898 B (-0.28% vs zstd B=50) at 111.95 MB/s; encode slower
+      than `aurora:fast` (25.0 s vs 12.83 s enwik8; small files much
+      slower), so the encode gate is not met; existing codec 5 streams
+      byte-identical.
 - [x] B4. Helix: v5 block container with independently decodable sub-blocks
       and a shared dictionary/model seed (SPEC 52, 2026-12-22).  Shipped as
       opt-in `helix:KB[:zf4|elza|cm[:DICT_KB[:z]]]` (profile 22, container
