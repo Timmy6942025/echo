@@ -69,6 +69,7 @@ profiles when you know what you want:
 ./echo enc in out aurora        # LZ77 + context-modeled static Huffman (codec 5): zstd -19-class size at ~100 MB/s decode
 ./echo enc in out elzaib:1024  # elza + executable (BCJ) filter
 ./echo enc in out zfast        # fast sequence + rANS tier
+./echo enc in out zf5          # zstd -1-class LZ77 + static Huffman, >=200 MB/s in-process decode (profile 38)
 ./echo enc in out prism        # structured records: CSV / key=value log / JSONL transform
 ./echo enc in out helix:1024   # v5 block container: ZF4 sub-blocks, parallel decode
 ```
@@ -105,6 +106,18 @@ Aurora (codec 5, `aurora`) is the fast high-ratio point: 8 MB enwik8
 median CPU decode (range 91.7-108.4) on the shared Pi; text.txt 43,936 B
 (-0.5% vs zstd -19 44,173 B) at 228-261 MB/s.
 
+ZF5 (profile 38, `zf5`; block codec 6, `zf5blk[:KB]`) is the zstd -1-class
+speed point: 42-file portfolio 70,438,495 B aggregate (-10.3% vs zstd -1
+78,523,202 B; 39/42 files smaller) at 227.2 MB/s aggregate in-process
+decode (min of 3 reps, pinned core 1, load 7.2; second run 225.4 MB/s),
+30/42 files >=200 MB/s; enwik8 169.6, x-ray 150.9, sao 161.7, webster
+183.7, mozilla 246.5, nci 295.4, samba 305.2, xml 437.2 MB/s; 10.39
+Ir/byte on enwik8.  B=200 replay with the in-process speeds: 8/42 wins
+(book1, book2, plrabn12, dickens, mr, ooffice, osdb, reymont), 30/42
+served vs zstd 38/42.  CLI decode CPU is I/O+startup bound on the shared
+Pi (73.9 MB/s aggregate; echo raw dec enwik8 61 ms CPU vs zf5 88-97 ms,
+zstd -1 CLI dec 109-121 ms under the same load).
+
 ### Speed
 
 | dimension | Echo | zstd 1.5.7 |
@@ -116,6 +129,7 @@ median CPU decode (range 91.7-108.4) on the shared Pi; text.txt 43,936 B
 | elza decode (`elzai:1024`) | 24.1 MB/s single-thread (8 MB enwik8; shipped binary 25.7 MB/s on 1 MB); 67.7 MB/s on 4 threads | 84.7 MB/s (-19) |
 | elza64 decode (codec 4) | 85.6 MB/s text.txt / 29.9 MB/s enwik256k CPU-time; 42,915 / 79,855 B | 146.4 / 36.9 MB/s; 44,173 / 81,805 B (-19) |
 | aurora decode (codec 5, 8 MB enwik8) | **105.4 MB/s median CPU (range 91.7-108.4) at 2,368,945 B**; 11.96 Ir/byte; text.txt 43,936 B at 228-261 MB/s | 84.7 MB/s at 2,365,824 B (-19) |
+| zf5 decode (profile 38, 42-file portfolio) | **227.2 MB/s aggregate in-process (min of 3 reps, pinned core 1, load 7.2; second run 225.4), 30/42 files >=200 MB/s at 70,438,495 B aggregate** (-10.3% vs zstd -1); enwik8 169.6, x-ray 150.9, sao 161.7, webster 183.7, mozilla 246.5, nci 295.4, samba 305.2, xml 437.2 MB/s; 10.39 Ir/byte enwik8 | zstd -1 78,523,202 B |
 | elza encode | `elzai` 0.037 MB/s (4T, 2 MB blocks); `elzaf` 0.215 MB/s at +1.4% size | 1.3 MB/s (-19) |
 | parallel decode (4 threads, `pturbo`) | **1,005 MB/s** | 344 MB/s (single-threaded decoder) |
 | parallel CM decode (`blocki`, 4 threads) | 2.21x at +1.2% size | - |
@@ -227,6 +241,7 @@ regresses. Explicit profiles when you know the data or the trade-off:
 | `stride` (26; internal to `auto`) | stride-transposed MAX predictor | fixed-width records / tile data (`auto` trial; not an explicit CLI token) |
 | `bcj` (27) | executable filter wrapper (`maxbcj`, `zfastbcj` force the base) | x86/ARM/ARM-Thumb/ARM64/a.out VAX filters; `auto` applies it to detected executables |
 | `zfca` (28) | cache-aware MAXDEC zfast (ca256) | opt-in fast tier variant |
+| `zf5` (38) | LZ77 + 4-stream static Huffman, joint (LL,ML) sequence table, 32 KiB match window; separate object (`src/zf5.c`) | zstd -1-class speed point: 42-file portfolio 70,438,495 B (-10.3% vs zstd -1) at 227.2 MB/s aggregate in-process decode, 30/42 files >=200 MB/s; enwik8 2,992,862 B at 169.6 MB/s; `auto` runs a bounded strict-< trial only when the current best is a fast LZ/raw/block candidate with enc_len > inlen/4 in [64 KiB, 16 MiB] |
 | `ppm` (29) | original PPM (no update exclusion) | compatibility / comparison |
 | `long` (30) | long-range CM racing PPM (128 MB history, 2^21 match tables, 128 MiB PPM pool) | very large text / long-range duplicates: enwik9 202,611,221 B (-5.2% vs zstd -22); up to ~220 MB more table memory |
 | `nci` (31) | fixed-column record contexts | fixed-width records: Silesia nci 1,614,070 B (-3.1% vs zstd -22); opt-in (enwik8 +12.2%) |
@@ -245,6 +260,7 @@ regresses. Explicit profiles when you know the data or the trade-off:
 | `elzaib:KB[:N]` | 3 + BCJ | elza + executable filter | executables: /usr/bin/zstd 397,716 B (-7.1% vs elzai), ooffice 2,296,699 B (-11.5% vs zstd -22) at 20.9 MB/s decode |
 | `elza64:KB[:N]` | 4 | decode-optimised elza: 64-bit range coder + 2-bit speculative trees/literals | large inputs, fastest elza decode: +7 B (+0.016%/+0.009%) vs codec 3, -15.5% Ir, -65% mispredicts, +25.7%/+21.1% CPU-time vs pre-rewrite; 42,915 / 79,855 B vs zstd -19 44,173 / 81,805 B (-2.8% / -2.4%) |
 | `aurora[:KB]` | 5 | LZ77 bt4 + forward DP optimal parse (3 iters, 4 rep offsets, maxlen 4096) + context-modeled static Huffman (16 literal contexts, 4 length/distance contexts, flat tables maxlen 11/9); AUR2 container, 8 MB blocks, raw fallback | fast high-ratio: 8 MB enwik8 2,368,945 B (+0.13% vs zstd -19) at 105.4 MB/s median CPU decode (range 91.7-108.4), 11.96 Ir/byte; text.txt 43,936 B (-0.5% vs zstd -19) at 228-261 MB/s; `auto` runs a bounded strict-< trial in the high-entropy path only |
+| `zf5blk[:KB]` | 6 | ZF5 (profile 38 stream) per block, 8 MB default blocks, raw fallback | zstd -1-class ratio at >=200 MB/s in-process decode; 8 MB enwik8 3,012,650 B at 1024 KB blocks (2,992,862 B standalone); independent blocks |
 
 `auto` applies the matching BCJ filter on detected PE/ELF and a.out VAX
 executables, and trials `elzaf` on medium (128-512 KiB) LZ-friendly binaries.

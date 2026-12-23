@@ -92,6 +92,25 @@ achieved (SPEC 52); B6 was closed 2026-12-22 by a nonlinear SSE stage
       (larger on enwik8/ooffice/dickens/x-ray) were rejected with
       numbers.  Reopen with a higher-IPC sequence loop, on-the-fly/
       chunked literal decoding, or a different entropy layout.
+      B=200 tier reopen 2026-12-23 (lab /home/timmy/tmpbuild/echo20,
+      SPEC 66): gate MET for the B=200 tier codec.  ZF5 v2 (profile 38
+      `zf5` / block codec 6 `zf5blk`, 32 KiB match window, joint (LL,ML)
+      sequence table, noinline 4-stream literal decode, packed base+bits
+      table) reaches 70,438,495 B aggregate on the 42 files (raw streams
+      70,438,277 B) vs zstd -1 78,523,202 B (-10.3%; 39/42 files
+      smaller) and decodes in-process at 227.2 MB/s aggregate (min of 3
+      reps, pinned core 1, load 7.2; second run 225.4 MB/s), 30/42 files
+      >=200 MB/s.  B=200 replay with the in-process speeds: Echo serves
+      30/42 vs zstd 38/42 and wins 8/42 (book1, book2, plrabn12,
+      dickens, mr, ooffice, osdb, reymont) vs 1/42 for the SPEC 64
+      baseline.  enwik8_8m cachegrind Ir 87.12M (10.39 Ir/byte) vs
+      89.74M baseline; hardware IPC 1.28 vs ~0.87.  CLI decode CPU is
+      I/O+startup bound on this box (73.9 MB/s aggregate, 0/42 >=200;
+      echo raw dec enwik8 61 ms CPU vs zf5 88-97 ms, zstd -1 CLI dec
+      109-121 ms under the same load), so the B=200 tier still needs a
+      CLI/I/O path that keeps >=200 MB/s end to end; the codec itself
+      now clears the gate.  B5 overall remains NOT MET (needs the
+      selector tokens landed and the B=600 tier).
 - [ ] B0. Research infrastructure: core-pinned reproducible benchmark
       matrix, thermal logging, Tear PTB1 block-independence and structured
       corruption properties, and an experiment ledger entry for every

@@ -83,6 +83,11 @@ def main():
         roundtrip(f"elzai {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="elzai:4")
     for n in range(1, 25):
+        roundtrip(f"zf5 {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
+                  profile="zf5")
+        roundtrip(f"zf5blk {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
+                  profile="zf5blk:4")
+    for n in range(1, 25):
         roundtrip(f"aurora {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="aurora:4")
         roundtrip(f"helix {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
@@ -194,6 +199,33 @@ def main():
                   + bytes((i * 131 + 7) & 0xFF for i in range(3000))
                   + b"abcabcabc" * 2000)
     roundtrip("aurora multi-chunk", aurora_big, profile="aurora")
+    # ZF5 (profile 38 / block codec 6): text, repetitive, random-ish, and a
+    # multi-block payload that crosses the 4 KiB block boundary.
+    roundtrip("zf5 text", b"the quick brown fox jumps over the lazy dog.\n" * 200,
+              profile="zf5")
+    roundtrip("zf5 repetitive", bytes(range(64)) * 100, profile="zf5")
+    roundtrip("zf5 random-ish", bytes((i * 73 + 19) & 0xFF for i in range(5000)),
+              profile="zf5")
+    roundtrip("zf5 multi-block", aurora_big, profile="zf5")
+    roundtrip("zf5blk multi-block", aurora_big, profile="zf5blk:4")
+    # ZF5 malformed input: a truncated stream must be rejected cleanly.
+    zsrc = os.path.join(TMP, "zf5_trunc.in")
+    zenc = os.path.join(TMP, "zf5_trunc.echo")
+    with open(zsrc, "wb") as f:
+        f.write(b"the quick brown fox jumps over the lazy dog.\n" * 200)
+    run([ECHO, "enc", zsrc, zenc, "zf5"])
+    with open(zenc, "rb") as f:
+        zbuf = f.read()
+    zp = os.path.join(TMP, "zf5_trunc.bad")
+    with open(zp, "wb") as f:
+        f.write(zbuf[:len(zbuf) // 2])
+    r = subprocess.run([ECHO, "dec", zp, os.path.join(TMP, "zf5_trunc.out")],
+                       capture_output=True)
+    if r.returncode != 1:
+        FAILS += 1
+        print(f"FAIL zf5 truncated: expected clean rejection, got rc={r.returncode}")
+    else:
+        print("ok   zf5 truncated rejected")
     # Aurora malformed input: the four-slot distance flag (bit 2 of the block
     # flags byte) is not emitted and its tables are not built; a crafted
     # stream that sets it must be rejected cleanly, never read past them.

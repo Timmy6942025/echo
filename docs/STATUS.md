@@ -1,5 +1,24 @@
 # Status (2026-12-23)
 
+Latest (2026-12-23, ZF5 v2, SPEC 66): B=200 tier codec gate MET.
+New profile 38 (`zf5`) and block codec 6 (`zf5blk[:KB]`): ZF5 with a
+32 KiB match window, joint (LL,ML) sequence table, noinline 4-stream
+literal decode and a packed base+bits sequence loop.  42-file
+portfolio aggregate 70,438,495 B CLI (70,438,277 B raw streams) vs
+zstd -1 78,523,202 B (-10.3%; 39/42 files smaller); in-process decode
+227.2 MB/s aggregate (min of 3 reps, pinned core 1, load 7.2; second
+run 225.4 MB/s), 30/42 files >=200 MB/s; B=200 replay 8/42 wins
+(book1, book2, plrabn12, dickens, mr, ooffice, osdb, reymont), 30/42
+served vs zstd 38/42.  enwik8_8m cachegrind Ir 87.12M (10.39 Ir/byte)
+vs 89.74M baseline, hardware IPC 1.28 vs ~0.87; VmHWM decode enwik8
+13,416 KiB, mozilla 80,360 KiB; encode 153.07 s CPU for 42 files
+(1.48 MB/s).  CLI decode CPU is I/O+startup bound on this box
+(73.9 MB/s aggregate, 0/42 >=200; echo raw dec enwik8 61 ms CPU vs zf5
+88-97 ms, zstd -1 CLI dec 109-121 ms under the same load).  Existing
+profiles/streams untouched; auto's new ZF5 trial is strict-< and gated
+(auto sizes unchanged on the B5 cache files).  make test, UBSAN,
+valgrind, 300 mutations and 42/42 CLI roundtrip pass.
+
 Latest (2026-12-23): tiny-input RSS closed (SPEC 62).  Lazy APM rows,
 compact sparse entry/match maps, the sparse indirect table and the
 decode allocator pin bring text.txt auto peak VmHWM (encode+decode max,

@@ -8566,3 +8566,112 @@ sources preserved in /home/timmy/tmpbuild/innov/):
        ./zf5dec streams/enwik8_enwik8_8m.zf5 enwik8_8m 1
      LD_PRELOAD=/tmp/echo_hwm.so ./zf5dec streams/enwik8_enwik8_8m.zf5 \
        enwik8_8m 1
+
+66. ZF5 v2: B=200 budget tier codec (profile 38 / block codec 6): gate
+   MET (2026-12-23, lab /home/timmy/tmpbuild/echo20).  Reopens SPEC 64
+   with a higher-IPC sequence loop and a 32 KiB match window.  New
+   profile id 38 (`zf5`) and block codec id 6 (`zf5blk[:KB]`); existing
+   profiles, codecs and streams are untouched (zfca/zfast objects are
+   unchanged; auto's new ZF5 trial is strict-< and gated, and the auto
+   sizes on the B5 cache files are unchanged).
+
+   Gate (42-file portfolio, 226,389,465 B raw): ZF5 aggregate
+   70,438,495 B CLI (70,438,277 B raw streams) <= zstd -1 78,523,202 B
+   by 8,084,707 B (-10.3%; 39/42 files smaller than zstd -1).  In-process
+   decode (lab zf7dec_ni, same decoder as ZF5_decompress, min of 3 reps,
+   pinned core 1, load 7.2): 226,389,465 B in 0.9966 s = 227.2 MB/s
+   aggregate, 30/42 files >=200 MB/s; second run 225.4 MB/s, 25/42.
+   B=200 replay (in-process decode speeds, zstd B=200 selection from the
+   B5 cache): 8/42 wins (calgary/book1, calgary/book2, canterbury/
+   plrabn12.txt, silesia/dickens, silesia/mr, silesia/ooffice,
+   silesia/osdb, silesia/reymont), 30/42 served vs zstd 38/42.  CLI
+   decode CPU (whole process, pinned core 1, 3 reps min, load ~6-7):
+   3.0653 s = 73.9 MB/s, 0/42 >=200 - the CLI path is I/O+startup bound
+   on this box (echo raw dec enwik8 = 61 ms CPU vs zf5 88-97 ms; zstd -1
+   CLI dec enwik8 = 109-121 ms CPU under the same load), so the gate is
+   the in-process codec measurement used by SPEC 64.
+
+   Per-file (CLI size, in-process decode MB/s): calgary/bib 34,755
+   282.9; book1 305,187 213.9; book2 198,684 253.8; geo 68,892 190.6;
+   news 136,723 248.2; obj1 10,701 174.9; obj2 80,462 281.8; paper1
+   18,714 219.8; paper2 29,569 241.1; paper3 18,166 194.0; paper4 5,705
+   149.1; paper5 5,201 135.8; paper6 13,598 214.7; pic 51,811 542.1;
+   progc 13,646 248.1; progl 16,615 331.7; progp 11,540 320.9; trans
+   19,304 343.1; canterbury/alice29.txt 53,605 230.4; asyoulik.txt
+   48,550 229.1; cp.html 8,309 224.8; fields.c 3,362 153.9;
+   grammar.lsp 1,396 71.7; kennedy.xls 149,515 373.8; lcet10.txt
+   138,839 222.8; plrabn12.txt 190,565 214.6; ptt5 51,811 538.3; sum
+   13,021 249.4; xargs.1 1,918 75.4; enwik8_8m 2,992,862 169.6;
+   silesia/dickens 3,710,848 210.0; mozilla 18,521,930 246.5; mr
+   3,463,542 209.7; nci 2,675,128 295.4; ooffice 3,114,574 227.2; osdb
+   3,381,983 266.0; reymont 1,816,976 200.3; samba 5,129,067 305.2; sao
+   5,341,833 161.7; webster 11,721,594 183.7; x-ray 6,268,615 150.9;
+   xml 599,379 437.2.
+
+   What changed vs SPEC 64 (same ZF5 wire format, new encoder config and
+   decoder):
+   - Encoder: 32 KiB match window (ZF5_CONF -DZF_ROWWIN=32768, the same
+     cache-aware MAXDEC finder with ZF_HB4=18/ZF_HB8=16/ZF_INSLIMIT=6/
+     ZF_ROWASSOC=16/ZF_ROWPF_SRC=3); the joint (LL,ML) sequence table is
+     always used (seqMode 1; the separate LL/ML seqMode 0 path is no
+     longer emitted).  Size cost vs the 256 KiB-window baseline:
+     +2,851,349 B aggregate (+4.2%), still 8.08 MB under zstd -1.
+   - Decoder: the 4-stream literal Huffman decode is noinline (inlining
+     it into ZF5_decompress caused register spills: x-ray literal phase
+     41.4 -> 23.2 ms, mozilla 84.9 -> 46.2 ms, enwik8 6.2 -> 3.7 ms);
+     the sequence loop uses a packed 64-bit base+bits table (ztab),
+     shift masks, pointer copies and a slow path that returns a struct
+     by value; literals are always copied with copy16 (skipping on ll=0
+     was a wash due to mispredicts).  enwik8_8m cachegrind Ir 87.12M
+     (10.39 Ir/byte) vs 89.74M baseline; D1 misses 1,177,198 (1,031,237
+     rd + 145,961 wr), LLd misses 225,898 (80,051 rd + 145,847 wr),
+     branches 7,720,003, mispredicts 93,774.  In-process hardware
+     counters on the w32 enwik8 stream: 57.75M cycles, 73.7M Ir, IPC
+     1.28 (vs baseline IPC ~0.87); x-ray 107.1M cycles, 145.5M Ir, IPC
+     1.36; webster 329.3M cycles, 320.7M Ir, IPC 0.97.
+
+   VmHWM (LD_PRELOAD bench/bench_hwm.c, CLI): encode enwik8_8m 64,472
+   KiB, x-ray 103,524, webster 191,592, mozilla 218,328; decode
+   enwik8_8m 13,416 KiB, x-ray 21,340, webster 55,908, mozilla 80,360.
+   Encode CPU 153.07 s total for the 42 files (1.48 MB/s aggregate, 2
+   threads, load ~6-7; 5.26 s user CPU on sao vs 4.66 s lab w32).
+
+   Rejected experiments (measured on the lab codec):
+   - Two-phase chunked decoder (zf8dec: decode 64 sequences into arrays,
+     then copy with 3-sequence-ahead prefetch): slower than the fused
+     loop (enwik8 136.6 vs 155.4 MB/s, x-ray 99.5 vs 120.5, sao 100.2
+     vs 123.2 in interleaved runs) - splitting the phases loses the
+     overlap between the serial bit-decode chain and the copies.
+   - ZF_REPBIAS=1 (prefer a rep match within 1 byte of the best): no
+     size change on enwik8 or x-ray (reps are rarely within 1 byte).
+   - minlen 5/6 and far-add penalties: w32m5 +6.0% enwik8 / +12.9%
+     x-ray, w32m6 +8.1% / +23.7%, w64m5 +4.3% / +8.8%, w64m6 +6.5% /
+     +22.8% (size vs baseline); w64 and w128 windows decode slower than
+     w32 (enwik8 224.6/148.7 vs 238.0 MB/s in the sweep, noisy).
+   - 64 KiB window (w64): +3.8% enwik8 / +7.2% x-ray size, no decode
+     gain over w32 in the sweep.
+
+   Integration: `src/zf5.c` (copy of the lab codec under the ZF5_*
+   namespace via `src/zf5_rename.h`, `src/zf5.h` API), built as zf5.o
+   with ZF5_CONF (ZFCA_CONF with ZF_ROWWIN=32768); CLI token `zf5`
+   (profile 38) and `zf5blk[:KB]` (profile 22 block codec 6, 8 MB
+   default blocks, raw fallback); block_decode/blk_decode_fresh handle
+   codec 6; auto runs a bounded strict-< ZF5 trial only when the current
+   best is a fast LZ/raw/block candidate with enc_len > inlen/4 and
+   inlen in [64 KiB, 16 MiB].  `make test` passes (C tests + test.py
+   incl. zf5/zf5blk tiny 1..24 B, text/repetitive/random, multi-block,
+   truncated-stream rejection; hdr_fuzz 1498 cases 0 fails with zf5
+   added; numeric/prism suites); UBSAN clean on tiny/text/rep/random/
+   mix/alice29 encode+decode; valgrind memcheck 0 errors on enwik8
+   decode; 300 payload mutations of a zf5 stream: 132 accepted, 168
+   rejected, 0 crash, 0 hang; 42/42 CLI roundtrip exact.
+
+   Commands (lab /home/timmy/tmpbuild/echo20):
+     python3 run_pf_w.py w32 ZF_ROWWIN=32768   # 42-file encode
+     python3 bench_pf.py w32 ./zf7dec_ni       # in-process decode
+     python3 cli_pf.py                         # CLI encode/decode + replay
+     gcc -O3 -mcpu=native -funroll-loops -std=c11 -DZ7_SKIPLL=0 \
+       zf7dec_ni.c -o zf7dec_ni
+     valgrind --tool=cachegrind --cache-sim=yes --branch-sim=yes \
+       ./echo dec /tmp/enwik8_8m.echo /tmp/cg.out
+     LD_PRELOAD=/tmp/echo_hwm.so ./echo enc enwik8_8m /tmp/e.echo zf5

@@ -127,6 +127,7 @@ RSS is ~31 MB on tele2/numeric/logs/csv (vs old auto 31.6/58.7/32.6/
 | elza decode (gate files, CPU-time, SPEC 57) | **byte-identical rewrite: +25.6% enwik256k / +17.8% text.txt vs pre-rewrite elza** (median; min +20.8% / +19.2%); `elza64` codec 4: +25.7% / +21.1% vs pre-rewrite (min +26.3% / +22.1%) at +7 B (+0.016% / +0.009%) | - |
 | aurora decode (single stream, enwik8 8 MB) | **105.4 MB/s median CPU (range 91.7-108.4) at 2,368,945 B**; 11.96 Ir/byte, 0.113-0.126 s wall incl. I/O under load ~15 (zf4 CLI baseline 70.8 MB/s CPU on the same box) | 84.7 MB/s at 2,365,824 B (zstd -19) |
 | aurora decode (text.txt 400 KB) | **228-261 MB/s in-process, 150-199 MB/s CLI wall at 43,936 B** | 44,173 B (zstd -19) |
+| zf5 decode (profile 38, 42-file portfolio) | **227.2 MB/s aggregate in-process (min of 3 reps, pinned core 1, load 7.2; second run 225.4), 30/42 files >=200 MB/s at 70,438,495 B aggregate** (zstd -1 78,523,202 B, -10.3%); enwik8 169.6, x-ray 150.9, sao 161.7, webster 183.7, mozilla 246.5, nci 295.4, samba 305.2, xml 437.2 MB/s; 10.39 Ir/byte enwik8 | zstd -1 78,523,202 B |
 | elza decode (`elzai:1024`, 4 threads, 8 MB) | **67.7 MB/s at 2,566,125 B** (3.16x scaling; re-measured 2026-12-14 after copy vectorization, was 59.5) | - |
 | elza encode (`elzai`, 4 threads, 2 MB blocks, 8 MB) | 0.037 MB/s | 1.3 MB/s (zstd -19) |
 | elza encode (`elzaf`, fast variant) | **0.215 MB/s at +1.4% size** | 1.3 MB/s (zstd -19) |
@@ -240,6 +241,17 @@ granting all 168 low-budget cells, the measured B=50/200/600 wins
 (7+0+0) cap the total at 175/294 = 59.5%.  No clear path from Aurora
 alone: it cannot serve B=200 (needs zstd -1-class ratio at >=200 MB/s
 decode) or B=600 (needs >=600 MB/s decode at compressed size).
+
+B=200 tier reopen (SPEC 66, lab /home/timmy/tmpbuild/echo20): ZF5 v2
+(profile 38 `zf5` / block codec 6 `zf5blk`) reaches 70,438,495 B
+aggregate (-10.3% vs zstd -1 78,523,202 B) and decodes in-process at
+227.2 MB/s aggregate (30/42 files >=200 MB/s).  B=200 replay with the
+in-process speeds: 8/42 wins (book1, book2, plrabn12, dickens, mr,
+ooffice, osdb, reymont), 30/42 served vs zstd 38/42 (baseline SPEC 64:
+1/42 wins).  CLI decode CPU is I/O+startup bound on this box (73.9 MB/s
+aggregate, 0/42 >=200; echo raw dec enwik8 61 ms CPU vs zf5 88-97 ms,
+zstd -1 CLI dec 109-121 ms under the same load), so the B=200 tier
+still needs a CLI/I/O path that keeps >=200 MB/s end to end.
 
 ## Incompressible data (10 MiB urandom)
 
