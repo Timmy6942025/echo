@@ -10264,7 +10264,7 @@ sources preserved in /home/timmy/tmpbuild/innov/):
       aurora3blk:4, text/repetitive/random/multi-block, truncated and
       crafted rejection) + hdr_fuzz cases=1836 fails=0 + numeric_test /
       pturbo_test / prism_test.
-    - `make tear-test`: 18 pass / 0 fail / 2,576 expect() calls.
+    - `make tear-test`: 18 pass / 0 fail / 2,570 expect() calls.
     - UBSAN (-O1 -g -fsanitize=undefined -fno-sanitize-recover=all):
       CLI clean on grammar/paper5/geo/book1/obj2 encode+decode, enwik8
       decode, and 120 mutated/truncated paper5 frames (0 bad).  ASAN
