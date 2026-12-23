@@ -89,6 +89,27 @@ owner's all-areas directive and is achieved (SPEC 52); B6 was closed
       2.82 MB/s under load (~45 Ir/byte, est. 7.5-10 MB/s idle) but has
       no model source within the size budget.  Reopen only with a
       <50 KB model seed or a ~350 cycles/byte adaptive decoder.
+      Reopen measured 2026-12-23 (lab /home/timmy/tmpbuild/crystal/
+      bwtlab, SPEC 59): NOT MET.  Word replacing transform (WRT v3
+      casefold, 16,384-word dictionary) + xz -9e lc=4,pb=0 = 2,186,916 B
+      (36,916 B over); sorting the dictionary lexicographically +
+      front-coding saves 26 KB on the dictionary but costs 6.8 KB on
+      the stream (2,175,908 B with an empty seed).  A general-English
+      word seed built from /usr/share/doc + /usr/share/man (391,757
+      words, not enwik8; 20K words = 40,236 B elza-compressed, <50 KB)
+      covers 4,836/16,384 dictionary entries (72.9% of occurrences) and
+      brings the best payload to 2,167,208 B (17,208 B over; dict elza
+      33,212 B + stream xz 2,132,240 B = 2,165,452 B).  Brotli q11
+      lgwin=24 2,180,876 B; xz lc/pb sweep lc=4,pb=0 best; length-first
+      codes 2,168,252 B; WRT v4 split case 2,192,816-2,211,632 B; v5
+      bigrams 2,237,876 B.  xz decode meets speed (0.40 s CPU on the
+      5.30 MB payload = 21 MB/s original, exact roundtrip) but Echo has
+      no xz/LZMA decoder; elza on the WRT payload is 2,290,307 B
+      (elzaf:8192, N=4096 payload) and ~100+ KB behind xz.  Word-level
+      adaptive model entropy estimate ~2.1-2.2 MB (borderline, not
+      implemented).  Reopen only with an LZMA-class decoder in Echo, a
+      <50 KB seed covering ~10K+ dictionary entries (e.g., affix model),
+      or a word-level adaptive coder proven under 2.15 MB at >= 5 MB/s.
 ## Achieved
 
 - [x] B1. Aurora: a Brotli-class LZ77 + context-modeled static
