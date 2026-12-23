@@ -132,32 +132,42 @@ the owner's all-areas directive and is achieved (SPEC 52); B6 was closed
       lazy predictor init cut first-byte latency 30-100x and VmHWM 4-5x;
       echo-fast beats zstd -19 flush at every size but loses to zstd -19
       continuous stream at 64 B (+52%) and 256 B (+6%), wins at 1 KiB+
-      (-11% to -37%).  ZF5 small-file decode overhead attempt 2026-12-23
-      (lab /home/timmy/tmpbuild/echo23, SPEC 69): official gate NOT MET
-      under shared-box load; codec improvements verified but not shipped
-      (docs-only).  Lab decoder (const ztab, Kraft-complete table skip,
-      workspace scratch, split stack frames 35,312 -> 3,536 B,
-      no-tree-coalesce-vars + size_t ll/ml/off, CLI prefault + ZF5_warm;
-      no format/encoder change) reaches 10.09 Ir/byte on enwik8 (was
-      10.39; old binary 89.84M Ir, -5.8%) and 9.42M Ir on book1 (old -O2
-      10.30M, -8.6%).  Official CLI decode-CPU replay: best 94/294 =
-      32.0% with 7/42 B=200 wins (echo_lto_new at load ~10: book1 201.3,
-      book2 226.2, enwik8 203.1, mr 218.2, ooffice 219.2, osdb 238.1,
-      webster 234.8; plrabn12 197.3, reymont 184.2); the final binary at
-      load 12.4 gave 92/294 = 31.3% (5/42 B=200 wins: book2 224.4,
+      (-11% to -37%).  ZF5 decoder overhead reductions 2026-12-23 (lab
+      /home/timmy/tmpbuild/echo23, SPEC 69): SHIPPED in profile 38 /
+      block codec 6 (no new ids, no wire-format or encoder change;
+      existing streams decode byte-identically, encoder output
+      byte-identical).  Decoder: const ztab in .rodata + skip
+      zf_init_tables in seqMode 1; Kraft-complete table fill skip;
+      workspace scratch API (ZF5_decompress_scratch/ZF5_totlit/ZF5_warm,
+      ZF5_SCRATCH_TABLES 20480) for litbuf+tables; split seqMode 0/rANS
+      stack frames 35,312 -> 3,536 B; no-tree-coalesce-vars + size_t
+      ll/ml/off in the joint loop; CLI prefault + ZF5_warm before the
+      timed region; new tests/zf5test.c.  Ir: enwik8_8m 84.62M = 10.09
+      Ir/byte (SPEC 66 87.12M / 10.39, -2.9%; old binary 89.84M, -5.8%);
+      book1 9.42M (old -O2 10.30M, -8.6%); enwik8 branches 7,864,110,
+      mispredicts 95,778.  In-process 42-file portfolio 256.2 MB/s
+      aggregate (pinned CPU 3, load 13.06, 3 reps min; 30/42 >=200 MB/s;
+      9 targets book1 189.4, book2 233.0, plrabn12 192.2, enwik8 223.7,
+      mr 248.2, ooffice 229.5, osdb 258.1, reymont 214.1, webster 206.4).
+      Official CLI decode-CPU replay: 87/294 (0/42 B=200 wins) -> best
+      94/294 = 32.0% with 7/42 B=200 wins (echo_lto_new at load ~10:
+      book1 201.3, book2 226.2, enwik8 203.1, mr 218.2, ooffice 219.2,
+      osdb 238.1, webster 234.8; plrabn12 197.3, reymont 184.2); final
+      binary at load 12.4: 92/294 = 31.3% (5/42 B=200 wins: book2 224.4,
       enwik8 208.2, mr 233.7, ooffice 202.4, osdb 206.4; book1 179.2,
-      plrabn12 182.2, reymont 163.2, webster 181.3); earlier final-binary
-      official-method runs under load 7.5-10 gave 2-5/9 targets >=200
-      (91/294 at 4/42 wins; 4/9 at load 7.5) because the 5 borderline
-      files moved between 163 and 202 MB/s; in-process replay remains
-      96/294 (9/9 targets).  VmHWM decode enwik8_8m 13,840 KiB (was
-      13,416), webster 56,584 KiB (was 55,908).  42/42 CLI
-      roundtrip, encoder byte-identical, 300 mutations 132/168/0/0,
-      make test + Tear 18/18 + UBSAN + valgrind clean.  Rejected:
-      in-place tail literals (+9% enwik8 Ir), conditional reload (-0.45%
-      book1 Ir), 32-bit jtab (-2.2% Ir but +34% D1 misses / +105% LLd
-      misses).  Code patch in /home/timmy/tmpbuild/echo23/
-      zf5_overhead.patch; profile 38 / codec 6 unchanged.  B5 overall
+      plrabn12 182.2, reymont 163.2, webster 181.3).  The >=96/294
+      official gate was not reached in a single run under load 7.5-12.4
+      (the 5 borderline files moved 163-202 MB/s; at load ~7 in SPEC 66
+      the slower decoder measured 211-226 MB/s on them); in-process
+      replay remains 96/294 (9/42 B=200 wins at load ~7; 7/42 at load
+      13).  VmHWM decode enwik8_8m 13,672 KiB (was 13,416), webster
+      56,424 KiB (was 55,908).  42/42 CLI roundtrip, encoder byte-identical,
+      auto sizes unchanged on 5 B5 cache files, 300 mutations
+      132/168/0/0, make test non-LTO + LTO (incl. zf5test) + Tear 18/18
+      (2,570 expect calls) + UBSAN + valgrind clean.  Rejected: in-place tail literals (+9% enwik8 Ir),
+      conditional reload (-0.45% book1 Ir), 32-bit jtab (-2.2% Ir but
+      +34% D1 misses / +105% LLd misses).  Shipped per Captain decision
+      as a verified strict improvement; B5 overall
       remains NOT MET (needs the selector tokens landed and the B=600
       tier).
 - [x] B0. Research infrastructure: core-pinned reproducible benchmark

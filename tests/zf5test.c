@@ -74,6 +74,7 @@ int main(void) {
     check(ZF5_totlit((const uint8_t *)"not zf5", 7) == 0, "non-zf5", "totlit 0");
     uint8_t *buf = (uint8_t *)malloc(200000);
     if (!buf) { printf("FAIL alloc\n"); return 1; }
+    buf[0] = 0;
     fill_text(buf, 0); one(buf, 0, "empty");
     fill_text(buf, 1); one(buf, 1, "1B");
     fill_text(buf, 5); one(buf, 5, "5B");
