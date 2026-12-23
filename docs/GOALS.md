@@ -52,6 +52,18 @@ nonlinear SSE stage (profile 34 `neural`, SPEC 51).
 - [ ] B3. Crystal: semi-static / two-pass CM or PPM + rANS.  Gate:
       <= 2,150,000 B on 8 MB enwik8 (within 3% of PPM) at >= 5 MB/s
       single-thread decode, exact roundtrip.
+      Measured 2026-12-22 (lab /home/timmy/tmpbuild/crystal, SPEC 56):
+      NOT MET.  Adaptive PPM meets size (crystal4 8 MB 2,111,284 B,
+      exact roundtrip) but decodes at 1.42 MB/s CPU (1216 cycles/byte,
+      575 inst/byte, 7.3 branch mispredicts/byte, 10.2 L2 refills/byte;
+      shipped ppmv2 0.93 MB/s CPU and 7z PPMd order 6 1.37 MB/s on the
+      same box).  Every semi-static model source fails size: transmitted
+      pruned model T>=16 residual 1,962,372 B + ~790 KB symbol sets;
+      prefix P=1M total 2,588,669 B; cumulative prevblock 64K blocks
+      2,298,294 B.  Static rANS with a free oracle model decodes at
+      2.82 MB/s under load (~45 Ir/byte, est. 7.5-10 MB/s idle) but has
+      no model source within the size budget.  Reopen only with a
+      <50 KB model seed or a ~350 cycles/byte adaptive decoder.
 - [ ] B4. Helix: v5 block format with independently decodable sub-blocks
       and a shared dictionary/model seed.  Gate: >= 4x decode scaling on
       4 cores at <= 1% size loss vs the single-stream profile; old streams
