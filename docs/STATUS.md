@@ -6,8 +6,10 @@ high-ratio point.  8 MB enwik8 2,368,945 B (gate <= 2,400,000 by 31,055
 B; zstd -19 2,365,824, +0.13%) at 11.96 Ir/byte (100.3M Ir/decode,
 down from 12.46 after moving the literal/copy phase into a noinline
 chunk executor, a repeat-offset ring and a 3-token match prefetch);
-in-process CPU decode 94-95 MB/s median (best 105.5 MB/s) on the shared
-Pi under load ~10, wall 0.113-0.126 s including startup and I/O;
+in-process CPU decode 105.4 MB/s median (range 91.7-108.4, 6 interleaved
+runs) on the shared Pi under load ~15, where the zf4 CLI decode baseline
+on the same box measures 70.8 MB/s CPU; wall 0.113-0.126 s including
+startup and I/O;
 encode 231 s, VmHWM 188,364 KiB encode / 14,176 KiB decode.  text.txt
 43,936 B (gate <= zstd -19 44,173 by 237 B) at 228-261 MB/s decode,
 VmHWM 25,176 / 11,156 KiB.  Exact roundtrip; `make test` and Tear pass;

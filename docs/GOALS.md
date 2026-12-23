@@ -98,8 +98,8 @@ owner's all-areas directive and is achieved (SPEC 52); B6 was closed
       81 MB/s; zstd -19 2,365,824 B at ~94 MB/s; Echo elza 2,363,346 B at
       23.5 MB/s.  SHIPPED 2026-12-23 (SPEC 61, codec id 5 `aurora[:KB]`):
       8 MB enwik8 2,368,945 B (<= 2,400,000 by 31,055 B, +0.13% vs zstd
-      -19) at 11.96 Ir/byte (100.3M Ir/decode), 94-95 MB/s median in-process
-      CPU decode (best 105.5 MB/s) on the shared Pi under load ~10; text.txt
+      -19) at 11.96 Ir/byte (100.3M Ir/decode), 105.4 MB/s median in-process
+      CPU decode (range 91.7-108.4) on the shared Pi under load ~15; text.txt
       43,936 B (<= 44,173 by 237 B) at 228-261 MB/s decode; exact roundtrip,
       make test and Tear pass.  auto runs a bounded strict-< trial in the
       high-entropy path only (wins on long-period data, loses to CM/PPM on

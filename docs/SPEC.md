@@ -7843,12 +7843,14 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    B (+0.13%); Brotli q11 2,288,519 B at 81 MB/s; Echo elza 2,363,346 B
    at 23.5 MB/s.  Decode: 100.3M Ir per decode = 11.96 Ir/byte
    (cachegrind, 2 decodes 200,616,867 Ir; D1 1.39M, LLd 617K,
-   mispredicts 753K per decode); in-process CPU-time decode 94-95 MB/s
-   median (best 105.5 MB/s) on the shared Pi under load ~10 from ~10
-   sibling threads, where the same box measures 72-85 MB/s for the
-   pre-optimisation decoder and 100.45 MB/s best for the final stream
-   earlier under load 12; wall decode 0.113-0.126 s (66-74 MB/s)
-   including process startup and file I/O.  Encode wall 231 s under
+   mispredicts 753K per decode); in-process CPU-time decode 105.4 MB/s
+   median (range 91.7-108.4, 6 interleaved runs) on the shared Pi under
+   load ~15 from ~10 sibling threads, where the zf4 CLI decode baseline
+   on the same box measures 70.8 MB/s CPU (documented 123 MB/s on a
+   quiet box); earlier windows under load ~10 measured 94-95 MB/s median
+   (best 105.5 MB/s) and 72-85 MB/s for the pre-optimisation decoder;
+   wall decode 0.113-0.126 s (66-74 MB/s) including process startup and
+   file I/O.  Encode wall 231 s under
    load 12-14, VmHWM 188,364 KiB; decode VmHWM 14,176 KiB.  Exact
    roundtrip (cmp).
 

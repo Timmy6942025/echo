@@ -100,8 +100,8 @@ it is json 19,275 vs 25,303 B `auto` (-23.8%, 2.64x vs zstd -19), logs
 telemetry 12,049 vs 13,083 (-7.9%, 2.00x).
 
 Aurora (codec 5, `aurora`) is the fast high-ratio point: 8 MB enwik8
-2,368,945 B (+0.13% vs zstd -19 2,365,824 B) at 11.96 Ir/byte, 94-95 MB/s
-median CPU decode (best 105.5 MB/s) on the shared Pi; text.txt 43,936 B
+2,368,945 B (+0.13% vs zstd -19 2,365,824 B) at 11.96 Ir/byte, 105.4 MB/s
+median CPU decode (range 91.7-108.4) on the shared Pi; text.txt 43,936 B
 (-0.5% vs zstd -19 44,173 B) at 228-261 MB/s.
 
 ### Speed
@@ -114,7 +114,7 @@ median CPU decode (best 105.5 MB/s) on the shared Pi; text.txt 43,936 B
 | PPM decode (`ppmv2`) | 1.96 MB/s (8 MB enwik8); 1.19 MB/s (enwik9 1 GB) | 34-104 MB/s (-19) |
 | elza decode (`elzai:1024`) | 24.1 MB/s single-thread (8 MB enwik8; shipped binary 25.7 MB/s on 1 MB); 67.7 MB/s on 4 threads | 84.7 MB/s (-19) |
 | elza64 decode (codec 4) | 85.6 MB/s text.txt / 29.9 MB/s enwik256k CPU-time; 42,915 / 79,855 B | 146.4 / 36.9 MB/s; 44,173 / 81,805 B (-19) |
-| aurora decode (codec 5, 8 MB enwik8) | **94-95 MB/s median CPU (best 105.5) at 2,368,945 B**; 11.96 Ir/byte; text.txt 43,936 B at 228-261 MB/s | 84.7 MB/s at 2,365,824 B (-19) |
+| aurora decode (codec 5, 8 MB enwik8) | **105.4 MB/s median CPU (range 91.7-108.4) at 2,368,945 B**; 11.96 Ir/byte; text.txt 43,936 B at 228-261 MB/s | 84.7 MB/s at 2,365,824 B (-19) |
 | elza encode | `elzai` 0.037 MB/s (4T, 2 MB blocks); `elzaf` 0.215 MB/s at +1.4% size | 1.3 MB/s (-19) |
 | parallel decode (4 threads, `pturbo`) | **1,005 MB/s** | 344 MB/s (single-threaded decoder) |
 | parallel CM decode (`blocki`, 4 threads) | 2.21x at +1.2% size | - |
@@ -243,7 +243,7 @@ regresses. Explicit profiles when you know the data or the trade-off:
 | `elzaf:KB[:N]` | 3 | fast-encode elza (shallower search, 1 pass) | `elzaf:2048` (4 threads): 0.215 MB/s encode at +1.4% size vs `elzai:2048` (2,523,564 vs 2,488,066 B), same stream format |
 | `elzaib:KB[:N]` | 3 + BCJ | elza + executable filter | executables: /usr/bin/zstd 397,716 B (-7.1% vs elzai), ooffice 2,296,699 B (-11.5% vs zstd -22) at 20.9 MB/s decode |
 | `elza64:KB[:N]` | 4 | decode-optimised elza: 64-bit range coder + 2-bit speculative trees/literals | large inputs, fastest elza decode: +7 B (+0.016%/+0.009%) vs codec 3, -15.5% Ir, -65% mispredicts, +25.7%/+21.1% CPU-time vs pre-rewrite; 42,915 / 79,855 B vs zstd -19 44,173 / 81,805 B (-2.8% / -2.4%) |
-| `aurora[:KB]` | 5 | LZ77 bt4 + forward DP optimal parse (3 iters, 4 rep offsets, maxlen 4096) + context-modeled static Huffman (16 literal contexts, 4 length/distance contexts, flat tables maxlen 11/9); AUR2 container, 8 MB blocks, raw fallback | fast high-ratio: 8 MB enwik8 2,368,945 B (+0.13% vs zstd -19) at 94-95 MB/s median CPU decode (best 105.5), 11.96 Ir/byte; text.txt 43,936 B (-0.5% vs zstd -19) at 228-261 MB/s; `auto` runs a bounded strict-< trial in the high-entropy path only |
+| `aurora[:KB]` | 5 | LZ77 bt4 + forward DP optimal parse (3 iters, 4 rep offsets, maxlen 4096) + context-modeled static Huffman (16 literal contexts, 4 length/distance contexts, flat tables maxlen 11/9); AUR2 container, 8 MB blocks, raw fallback | fast high-ratio: 8 MB enwik8 2,368,945 B (+0.13% vs zstd -19) at 105.4 MB/s median CPU decode (range 91.7-108.4), 11.96 Ir/byte; text.txt 43,936 B (-0.5% vs zstd -19) at 228-261 MB/s; `auto` runs a bounded strict-< trial in the high-entropy path only |
 
 ## Sessions
 
@@ -305,8 +305,8 @@ unauthenticated, so it is a local demo only.
   context-modeled static Huffman tables (16 literal contexts, 4 length and
   distance contexts, flat tables maxlen 11/9); two-phase chunked decoder
   (1024 tokens, 3-token match prefetch). Codec 5 (`aurora[:KB]`): 8 MB
-  enwik8 2,368,945 B at 11.96 Ir/byte, 94-95 MB/s median CPU decode (best
-  105.5 MB/s); text.txt 43,936 B at 228-261 MB/s.
+  enwik8 2,368,945 B at 11.96 Ir/byte, 105.4 MB/s median CPU decode (range
+  91.7-108.4); text.txt 43,936 B at 228-261 MB/s.
 - **zfast** (`src/zfast.c`): LZ + canonical Huffman / rANS / tANS fast tier;
   `zf4` shared-bit-container tANS; `zfca` cache-aware MAXDEC.
 - **Helix v5** (`src/cli.c`, profile 22 version 5): opt-in

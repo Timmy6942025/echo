@@ -148,9 +148,9 @@ Brotli q11 existence proof (2.29 MB at 81 MB/s) makes the target credible.
 
 **Status (2026-12-23): SHIPPED (SPEC 61, codec id 5 `aurora[:KB]`).**
 8 MB enwik8 2,368,945 B (gate <= 2,400,000 by 31,055 B; zstd -19
-2,365,824, +0.13%) at 11.96 Ir/byte (100.3M Ir/decode), 94-95 MB/s
-median in-process CPU decode (best 105.5 MB/s) on the shared Pi under
-load ~10; text.txt 43,936 B (gate <= 44,173 by 237 B) at 228-261 MB/s
+2,365,824, +0.13%) at 11.96 Ir/byte (100.3M Ir/decode), 105.4 MB/s
+median in-process CPU decode (range 91.7-108.4) on the shared Pi under
+load ~15 (zf4 CLI baseline 70.8 MB/s CPU on the same box); text.txt 43,936 B (gate <= 44,173 by 237 B) at 228-261 MB/s
 decode; exact roundtrip, make test and Tear pass.  The shipped design
 differs from the sketch above in the details: bt4 binary-tree finder +
 forward DP optimal parse (3 iterations), 4 repeat offsets, 2-slot/pow2
@@ -257,7 +257,7 @@ six parallel bets spread effort too thin for a single-researcher tree.
 
 | track | status | first experiment | gate | why |
 |---|---|---|---|---|
-| **B1 Aurora** | **shipped (SPEC 61)** | codec id 5 `aurora[:KB]` | met: 2,368,945 B @ 94-95 MB/s CPU (best 105.5), text 43,936 B @ 228-261 MB/s | fills the biggest envelope hole; Brotli proves it |
+| **B1 Aurora** | **shipped (SPEC 61)** | codec id 5 `aurora[:KB]` | met: 2,368,945 B @ 105.4 MB/s median CPU (range 91.7-108.4), text 43,936 B @ 228-261 MB/s | fills the biggest envelope hole; Brotli proves it |
 | **B5 Envelope selector** | **active** | `auto` with a speed/ratio budget | beat zstd at every budget point | product coherence |
 | **B0 Research infrastructure** | **active (support)** | core-pinned matrix, Tear PTB1 | tear-test extended, roundtrip + corruption per codec | keeps the evidence honest |
 | **B2 Prism** | parked | Python transforms on JSON/CSV/logs | >=30% over auto on 2 files | direct route to a 10x domain win |
@@ -294,8 +294,8 @@ those two have landed (or been closed with evidence).
 ## 7. Decision log
 
 - 2026-12-23: B1 Aurora shipped as codec id 5 (SPEC 61).  8 MB enwik8
-  2,368,945 B at 11.96 Ir/byte (100.3M Ir/decode), 94-95 MB/s median
-  in-process CPU decode (best 105.5 MB/s) under load ~10; text.txt
+  2,368,945 B at 11.96 Ir/byte (100.3M Ir/decode), 105.4 MB/s median
+  in-process CPU decode (range 91.7-108.4) under load ~15; text.txt
   43,936 B at 228-261 MB/s; exact roundtrip, make test and Tear pass.
   auto runs a bounded strict-< trial in the high-entropy path only.
   The decode optimisation pass (noinline literal/copy chunk executor,
