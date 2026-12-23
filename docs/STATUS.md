@@ -1,5 +1,40 @@
 # Status (2026-12-23)
 
+Latest (2026-12-23, Aurora3 profile 41 / block codec 8, SPEC 73): shipped
+opt-in profile 41 (`aurora3`) and block codec 8 (`aurora3blk[:KB]`), a
+>=50 MB/s ratio coder (LZ77 + context-modeled static Huffman literals +
+rANS/Huffman command streams; compact header, sparse literal header,
+two-level literal tables P=9, warm-up streams; separate object
+src/aurora3.c; no auto trial, existing codec 5 streams byte-identical).
+Official B=50 replay with the merged cache: 30/42 wins (71.4%) vs
+baseline 7/42; Echo 60,354,503 B vs zstd 58,336,774 B; chosen aurora3:28,
+aurora:9, zf5:3, elzai:2048:1, zfca:1.  aurora3 was measured on 30 files
+(Canterbury 11 + Calgary 18 + enwik8_8m) and wins 28/30 by size at >=50
+MB/s decode (all 28 wins >=53.95 MB/s CPU decode, range 53.95-184.54;
+enwik8_8m 2,358,898 B vs zstd B=50 2,365,434 B, -0.28%, at 111.95 MB/s;
+text.txt 43,237 B at 218-232 MB/s CLI decode); the remaining B=50 wins
+come from existing profiles (news/osdb via aurora, kennedy via
+elzai:2048, x-ray via zf5); 12 losses (obj1, progp, dickens, mozilla,
+mr, nci, ooffice, reymont, samba, sao, webster, xml); Silesia aurora3
+not measured.  Encode gate NOT met vs `aurora:fast`: enwik8 25.0-27.2 s
+wall/CPU (final merged 27.2 s) vs 12.83 s (2,358,898 vs 2,380,221 B), small files much slower
+(paper5 0.593 s vs 0.0137 s; grammar 0.90 s vs 0.0105 s; book1 7.2 s vs
+0.862 s; kennedy 11.94 s vs 1.596 s); enwik8 encode 25.0-27.2 s is still
+under SPEC 65's 77 s wall gate.  Verification: merged master 23d311b2
+non-LTO build + `make test` RC=0 (all C tests incl. cmfasttest +
+tests/test.py incl. aurora3 tests + hdr_fuzz 2005/0 + numeric/pturbo/
+prism); Tear 18 pass / 0 fail (2,570 expect calls); UBSAN CLI clean on
+grammar/paper5/geo/book1/obj2 encode+decode, enwik8 decode, 120
+mutated/truncated paper5 frames (ASAN unavailable on this Pi:
+AddressSanitizer CHECK failed kSpaceBeg at startup); valgrind 0 errors /
+0 leaks on aurora3 enc/dec paper5, dec enwik8, aurora3blk:4 enc/dec
+paper5; golden aurora text.txt 43,936 B / aurora:fast 44,006 B
+byte-identical; enwik8 stream byte-identical before/after the UBSAN
+fix (lit_bits_sel=3 configs removed, lit_maxlen capped 11); VmHWM
+enwik8_8m 186,664/14,824 KiB enc/dec, paper5 18,664/11,264 KiB;
+cachegrind decode Ir enwik8_8m 164,956,212 (19.66 Ir/byte), book1
+19,724,068 (25.66), paper5 306,534 (25.65), grammar 83,901 (22.55).
+
 Latest (2026-12-23, streaming v5 session header, SPEC 74): the session
 layer gains an opt-in v5 header (`senc3`/`sdec3`, `senc2 ... chdr5`/`v5`,
 `echo_session_enc_set_v5`, bench `--chdr 3`): a 0xE5 session preamble
@@ -709,9 +744,14 @@ Known open items:
   31.3-32.0% official CPU decode replay (SPEC 69 ZF5 decoder overhead
   reductions shipped in profile 38 / codec 6: 5-7/42 B=200 wins, was
   87/294 with 0/42; in-process 96/294 = 32.7% with 9/42 B=200 wins);
-  selector tokens remain lab-only; B=600 tier has no Echo profile; the
-  >=96/294 official gate was not reached in a single run under shared-box
-  load (the 5 borderline files moved 163-202 MB/s).
+  with cmfast (SPEC 72) 124/294 = 42.2% (B=1 40/42, B=2 32/42, B=5/10
+  20/42, B=50 7/42, B=200 5/42, B=600 0/42); with aurora3 (SPEC 73) the
+  B=50 tier is 30/42 wins (baseline 7/42; Echo 60,354,503 B vs zstd
+  58,336,774 B; Silesia aurora3 not measured; B=1..10/200/600 not
+  replayed with aurora3); selector tokens remain lab-only; B=600 tier
+  has no Echo profile; the >=96/294 official gate was not reached in a
+  single run under shared-box load (the 5 borderline files moved
+  163-202 MB/s).
 - Streaming header overhead: fixed by the opt-in v5 header (SPEC 74):
   at 64 B x 1000 echo-fast is +4.8% vs zstd -19 continuous stream
   (0.200 vs 0.191, was +52%) and -9.0% at 256 B (0.157 vs 0.173, was
