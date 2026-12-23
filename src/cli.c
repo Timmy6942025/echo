@@ -2546,9 +2546,18 @@ int main(int argc, char **argv) {
                 blk_force = 4;
                 blk_bsize = 8u << 20;
                 const char *opt = argv[4] + 6;
-                unsigned kb = 0;
-                if (opt[0] == ':' && sscanf(opt + 1, "%u", &kb) == 1 && kb)
-                    blk_bsize = kb * 1024u;
+                while (opt[0] == ':') {
+                    opt++;
+                    if (strncmp(opt, "fast", 4) == 0) {
+                        aurora2_set_fast(1);
+                        opt += 4;
+                    } else {
+                        unsigned kb = 0;
+                        if (sscanf(opt, "%u", &kb) == 1 && kb)
+                            blk_bsize = kb * 1024u;
+                        while (*opt && *opt != ':') opt++;
+                    }
+                }
             }
             else if (strncmp(argv[4], "block", 5) == 0) {
                 profile = ECHO_PROFILE_BLOCK;

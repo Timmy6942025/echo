@@ -67,6 +67,7 @@ profiles when you know what you want:
 ./echo enc in out elzai:2048   # LZ+CM: zstd -19-class size, 24-26 MB/s single-thread decode
 ./echo enc in out elza64:1024  # decode-optimised elza (codec 4): +21-26% decode CPU-time for +7 B
 ./echo enc in out aurora        # LZ77 + context-modeled static Huffman (codec 5): zstd -19-class size at ~100 MB/s decode
+./echo enc in out aurora:fast   # Aurora fast encode: 44.3 s wall median on 8 MB enwik8 at +0.48% size
 ./echo enc in out elzaib:1024  # elza + executable (BCJ) filter
 ./echo enc in out zfast        # fast sequence + rANS tier
 ./echo enc in out prism        # structured records: CSV / key=value log / JSONL transform
@@ -103,7 +104,13 @@ telemetry 12,049 vs 13,083 (-7.9%, 2.00x).
 Aurora (codec 5, `aurora`) is the fast high-ratio point: 8 MB enwik8
 2,368,945 B (+0.13% vs zstd -19 2,365,824 B) at 11.96 Ir/byte, 105.4 MB/s
 median CPU decode (range 91.7-108.4) on the shared Pi; text.txt 43,936 B
-(-0.5% vs zstd -19 44,173 B) at 228-261 MB/s.
+(-0.5% vs zstd -19 44,173 B) at 228-261 MB/s.  `aurora:fast` is the
+encode-speed preset: 8 MB enwik8 2,380,221 B (+0.48% vs `aurora`, +0.61%
+vs zstd -19) at 44.3 s wall median (51.1/37.5 s runs, load ~8-10; 33.28 s
+CPU median vs 78.28 s for `aurora` on the same box) and 110.97 MB/s median
+CPU decode (load ~8; unchanged); text.txt 44,006 B (+0.16%) at 0.916 s
+CPU median (2.31x faster, load ~8-10).  Default `aurora` streams are
+byte-identical (SPEC 65).
 
 ### Speed
 
@@ -115,7 +122,8 @@ median CPU decode (range 91.7-108.4) on the shared Pi; text.txt 43,936 B
 | PPM decode (`ppmv2`) | 1.96 MB/s (8 MB enwik8); 1.19 MB/s (enwik9 1 GB) | 34-104 MB/s (-19) |
 | elza decode (`elzai:1024`) | 24.1 MB/s single-thread (8 MB enwik8; shipped binary 25.7 MB/s on 1 MB); 67.7 MB/s on 4 threads | 84.7 MB/s (-19) |
 | elza64 decode (codec 4) | 85.6 MB/s text.txt / 29.9 MB/s enwik256k CPU-time; 42,915 / 79,855 B | 146.4 / 36.9 MB/s; 44,173 / 81,805 B (-19) |
-| aurora decode (codec 5, 8 MB enwik8) | **105.4 MB/s median CPU (range 91.7-108.4) at 2,368,945 B**; 11.96 Ir/byte; text.txt 43,936 B at 228-261 MB/s | 84.7 MB/s at 2,365,824 B (-19) |
+| aurora decode (codec 5, 8 MB enwik8) | **105.4 MB/s median CPU (range 91.7-108.4) at 2,368,945 B**; 11.96 Ir/byte; text.txt 43,936 B at 228-261 MB/s; `aurora:fast` 110.97 MB/s median CPU at 2,380,221 B (13.04 Ir/byte) | 84.7 MB/s at 2,365,824 B (-19) |
+| aurora encode (codec 5, 8 MB enwik8) | `aurora` 231 s wall (SPEC 61, load 12-14); `aurora:fast` **44.3 s wall median (<=77 s gate), 33.28 s CPU median at 2,380,221 B (+0.48%)** | 1.3 MB/s (zstd -19) |
 | elza encode | `elzai` 0.037 MB/s (4T, 2 MB blocks); `elzaf` 0.215 MB/s at +1.4% size | 1.3 MB/s (-19) |
 | parallel decode (4 threads, `pturbo`) | **1,005 MB/s** | 344 MB/s (single-threaded decoder) |
 | parallel CM decode (`blocki`, 4 threads) | 2.21x at +1.2% size | - |
@@ -181,7 +189,7 @@ regresses. Explicit profiles when you know the data or the trade-off:
 | text, max ratio | smallest | `auto` (PPM v2), `ppmv2`; `long` for very large inputs |
 | text, CM with nonlinear SSE | smaller than `text` | `neural` |
 | large input, ratio + usable decode | | `elzai:KB` or `elza64:KB` |
-| high-ratio, ~100 MB/s decode | | `aurora` (8 MB blocks; `aurora:KB` for smaller blocks) |
+| high-ratio, ~100 MB/s decode | | `aurora` (8 MB blocks; `aurora:KB` for smaller blocks); `aurora:fast` for faster encode at +0.51% on 8 MB enwik8 |
 | large input, faster encode | | `elzaf:KB` |
 | executables | best ratio | `elzaib:KB` (fast decode) or `bin` (slower CM) |
 | fixed-column records | | `nci` / `ncisg` (`auto` trials it on record-like text) |
@@ -245,6 +253,7 @@ regresses. Explicit profiles when you know the data or the trade-off:
 | `elzaib:KB[:N]` | 3 + BCJ | elza + executable filter | executables: /usr/bin/zstd 397,716 B (-7.1% vs elzai), ooffice 2,296,699 B (-11.5% vs zstd -22) at 20.9 MB/s decode |
 | `elza64:KB[:N]` | 4 | decode-optimised elza: 64-bit range coder + 2-bit speculative trees/literals | large inputs, fastest elza decode: +7 B (+0.016%/+0.009%) vs codec 3, -15.5% Ir, -65% mispredicts, +25.7%/+21.1% CPU-time vs pre-rewrite; 42,915 / 79,855 B vs zstd -19 44,173 / 81,805 B (-2.8% / -2.4%) |
 | `aurora[:KB]` | 5 | LZ77 bt4 + forward DP optimal parse (3 iters, 4 rep offsets, maxlen 4096) + context-modeled static Huffman (16 literal contexts, 4 length/distance contexts, flat tables maxlen 11/9); AUR2 container, 8 MB blocks, raw fallback | fast high-ratio: 8 MB enwik8 2,368,945 B (+0.13% vs zstd -19) at 105.4 MB/s median CPU decode (range 91.7-108.4), 11.96 Ir/byte; text.txt 43,936 B (-0.5% vs zstd -19) at 228-261 MB/s; `auto` runs a bounded strict-< trial in the high-entropy path only |
+| `aurora:fast[:KB]` | 5 | encode-speed Aurora preset: greedy depth 8/nice 32/hashbits 18, DP depth 48/nice 128/hashbits 18, 29-entry length candidates, tail 1, 1 DP pass on text-like blocks (>=90% printable ASCII/whitespace) and 2 DP passes on binary blocks; same AUR2 format/decoder | 8 MB enwik8 2,380,221 B (+0.48% vs `aurora`, +0.61% vs zstd -19) at 44.3 s wall median (<=77 s gate) / 33.28 s CPU median, decode 110.97 MB/s median CPU (13.04 Ir/byte); text.txt 44,006 B (+0.16%) at 0.916 s CPU median; 29-file Canterbury+Calgary spot check all within +1.21% (kennedy -2.87%); explicit opt-in, default `aurora` byte-identical |
 
 `auto` applies the matching BCJ filter on detected PE/ELF and a.out VAX
 executables, and trials `elzaf` on medium (128-512 KiB) LZ-friendly binaries.
@@ -327,7 +336,12 @@ unauthenticated, so it is a local demo only.
   distance contexts, flat tables maxlen 11/9); two-phase chunked decoder
   (1024 tokens, 3-token match prefetch). Codec 5 (`aurora[:KB]`): 8 MB
   enwik8 2,368,945 B at 11.96 Ir/byte, 105.4 MB/s median CPU decode (range
-  91.7-108.4); text.txt 43,936 B at 228-261 MB/s.
+  91.7-108.4); text.txt 43,936 B at 228-261 MB/s. `aurora:fast` is the
+  encode-speed preset (shallower finder, 29-entry length candidates, tail 1,
+  1 DP pass on text-like blocks and 2 on binary blocks; same format and
+  decoder): 8 MB enwik8 2,380,221 B (+0.48%) at 44.3 s wall median / 33.28 s
+  CPU median, decode 110.97 MB/s median CPU; default `aurora` streams are
+  byte-identical (SPEC 65).
 - **zfast** (`src/zfast.c`): LZ + canonical Huffman / rANS / tANS fast tier;
   `zf4` shared-bit-container tANS; `zfca` cache-aware MAXDEC.
 - **Helix v5** (`src/cli.c`, profile 22 version 5): opt-in
@@ -495,6 +509,21 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
   alternative is out of reach because zstd -19 is already 1.8-3.5x above the
   per-column entropy floor; peak RSS is ~31 MB on tele2/numeric/logs/csv
   (9.3 MB telemetry).
+- **Aurora fast trade-off.** `aurora:fast` is explicit opt-in (not in
+  `auto`): 8 MB enwik8 +0.48% size at 44.3 s wall median (33.28 s CPU) vs
+  `aurora`'s 231 s wall (SPEC 61, load 12-14), decode CPU-time unchanged
+  (110.97 MB/s median, load ~8) but the fast stream's decode Ir is 13.04 vs
+  11.96 Ir/byte (+9.0%) because the 1-DP parse emits more tokens/literals.
+  Text-like blocks (>=90% printable ASCII/whitespace) use 1 DP pass; binary
+  blocks use 2 DP passes to avoid large regressions (1 DP pass was +34.0% on
+  kennedy.xls, +5.6% on ptt5/pic, +4.0% on geo, +2.08% on osdb, +1.04% on
+  sao). On binary files the speedup is smaller (~1.3x CPU on kennedy) and
+  sizes are close to or better than `aurora` (kennedy -2.87%); the 29-file
+  Canterbury+Calgary spot check is within +1.21% (worst canterbury/sum),
+  Silesia nci +1.11%, xml +0.27%, osdb +0.42%, sao +0.36%, ooffice
+  +0.17%, reymont +0.93%, x-ray +0.04%, mr +0.17%, dickens +0.54%,
+  samba +0.40%, webster +0.55%, mozilla +0.90%; all 42 portfolio files are
+  within +1.21% (worst canterbury/sum).
 - **Security.** No encryption or authentication; run under TLS/QUIC. The
   compact profile has no integrity field and assumes reliable transport; use
   robust/ESP/2 on untrusted links. CRC is verified after the decoder has

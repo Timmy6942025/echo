@@ -80,6 +80,20 @@ before distance, literal refill threshold 16). On 8 MB enwik8 it is
 in-process CPU decode (best 105.5 MB/s) on the shared Pi; text.txt
 43,936 B at 228-261 MB/s (SPEC 61).
 
+`aurora:fast` (SPEC 65) is the encode-speed preset on the same AUR2
+format and decoder: greedy depth 8 / nice 32 / hashbits 18, DP depth 48 /
+nice 128 / hashbits 18, a 29-entry length candidate list, tail 1, and an
+adaptive DP pass count (1 pass for text-like blocks with >=90% printable
+ASCII/whitespace, 2 passes for binary blocks, where the greedy price
+model is a poor fit).  Pure optimizations shared with the default preset:
+8-byte match extension in the bt4 insert and path-free DP backtracking
+(no 32 MB path array; tokens are reversed in place).  On 8 MB enwik8
+`aurora:fast` is 2,380,221 B (+0.48%) at 44.3 s wall median / 33.28 s CPU
+median (default 78.28 s CPU on the same box; SPEC 61's 231 s wall under
+load 12-14), decode 110.97 MB/s median CPU (13.04 Ir/byte for the fast
+stream vs 11.96); text.txt 44,006 B (+0.16%) at 0.916 s CPU median.
+Default `aurora` streams are byte-identical.
+
 ## zfast (src/zfast.c)
 
 LZ + canonical Huffman / rANS / tANS fast tier, the fast speed point
@@ -114,7 +128,8 @@ persistent predictor usable on unreliable links.
 - large input, ratio with usable decode speed: `elzai:KB` (optionally
   `:N` passes);
 - high-ratio at ~100 MB/s decode: `aurora` (8 MB blocks; `aurora:KB`
-  for smaller blocks);
+  for smaller blocks); `aurora:fast` for faster encode at +0.51% on
+  8 MB enwik8;
 - speed: `zfast`, `zf4`; parallel turbo is the `encpt`/`decpt`
   command, not a profile;
 - structured records: `nci`; executables: `bin`.
