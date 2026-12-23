@@ -7726,14 +7726,15 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    Verdict: the shipped 18-model MAX does not meet the <= 1% size gate
    with 16 MB sub-blocks even with the best shared dictionary seed
    (+1.0724% at 256 KB ZF4 dict); the 4T critical-path decode scaling
-   gate passes (4.33x, or 3.90x using 4T total CPU / 4).  The boundary
-   result does not transfer from the pruned 12-model lab predictor to
-   the shipped MAX.  To meet the gate, the CM model needs a cheaper
-   reset (a pruned model set, or a dictionary store compressed with CM
-   instead of ZF4, or a model seed that costs < ~15 KB), or a different
-   block size/model.  Commands: build `make CFLAGS="-O2 -mcpu=native
-   -std=c11 -Isrc" echo`; encode `./echo enc data/enwik8_64m out.enc
-   helix:16384:cm:256:z`; decode `./echo dec out.enc back 4`; harness
+   gate passes (4.33x, or 3.90x using 4T total CPU as the 1T baseline).
+   The boundary result does not transfer from the pruned 12-model lab
+   predictor to the shipped MAX.  To meet the gate, the CM model needs a
+   cheaper reset (a pruned model set, or a dictionary store compressed
+   with CM instead of ZF4, or a model seed that costs < ~15 KB), or a
+   different block size/model.  Commands: build `make CFLAGS="-O2
+   -mcpu=native -std=c11 -Isrc" echo`; encode `./echo enc
+   data/enwik8_64m out.enc helix:16384:cm:256:z`; decode `./echo dec
+   out.enc back 4`; harness
    `cc -O2 -mcpu=native -std=c11 -Isrc -DECHO_DROP=96 -o v5_cm_bench
    v5_cm_bench.c echo.o zfast.o -lpthread -lm` then `taskset -c 0-3
    ./v5_cm_bench out.enc 67108864 4 1 data/enwik8_64m` (and `1` for
