@@ -7823,6 +7823,310 @@ sources preserved in /home/timmy/tmpbuild/innov/):
     open only for a format-level change (the opt-in zf4 profile already
     ships faster at +17-204 B).
 
+58. Helix v5 CM with 16 MB sub-blocks: gate NOT MET (2026-12-23, no repo
+   code change; existing `helix:...:cm:...` path measured).  Gate: <= 1%
+   size loss vs single-stream CM (`max`) with >= 2.5x 4-thread
+   critical-path decode scaling, exact roundtrip, old streams decode,
+   streaming header+manifest small, VmHWM reported.
+
+   The A3 boundary result (2.55x at +0.57% with 16 MB blocks and 4
+   threads, 64 MB enwik8) was measured with the lab pruned 12-model
+   predictor, not the shipped 18-model MAX.  Re-measured with the
+   shipped non-LTO build (`make CFLAGS="-O2 -mcpu=native -std=c11 -Isrc"
+   echo`, binary 590,208 B) on the gate files:
+
+   - text.txt (400,000 B, md5 45980250b1af6d7b450cbc5a698c60e8):
+     single-stream max 42,355 B; `helix:16384:cm` 42,383 B (+28 B,
+     +0.0661%); header+manifest 33 B (CLI 5 + v5 20 + manifest 8);
+     payload 42,350 B; roundtrip exact.  VmHWM: helix encode 10,148 KiB,
+     decode 4T 10,600 KiB; max encode 10,088 KiB, decode 10,336 KiB.
+     zstd -19 44,173 B (helix -4.05% smaller).
+   - enwik8 8 MB slice (8,388,608 B, md5
+     237766a94951aff8a1cc309f4800a458): single-stream max 2,428,477 B;
+     `helix:16384:cm` 2,428,507 B (+30 B, +0.0012%); header+manifest
+     36 B (CLI 6 + v5 20 + manifest 10); payload 2,428,471 B; roundtrip
+     exact.  VmHWM: helix encode 52,644 KiB, decode 4T 58,752 KiB; max
+     encode 55,084 KiB, decode 50,756 KiB.  zstd -19 2,365,824 B
+     (helix +2.65% larger).
+   - enwik8 64 MB slice (first 64 MiB of enwik8, 67,108,864 B, md5
+     304c02945f53a4f43c8b350d7b832017): single-stream max 18,964,168 B.
+     `helix:16384:cm` (4 x 16 MB blocks, no dict) 19,184,019 B =
+     +219,851 B (+1.1593%); header+manifest 66 B (CLI 6 + v5 20 +
+     manifest 40); payload 19,183,953 B; block payloads 4,817,115 /
+     4,765,832 / 4,789,723 / 4,811,283 B.  Block 0 + 20 B header/
+     manifest = 4,817,135 B, exactly the known single-stream MAX 16 MB
+     size.  Shared dictionary seed (prefix stored once, ZF4-compressed,
+     warm-up per block): 64 KB dict 19,174,441 B (+1.1088%; dict store
+     25,432 B, payload 19,148,940 B); 256 KB dict 19,167,536 B
+     (+1.0724%, best; dict store 93,623 B, payload 19,073,844 B);
+     512 KB dict 19,171,716 B (+1.0944%; dict store 190,201 B, payload
+     18,981,446 B).  The 1% limit is 19,153,809.68 B; the best config is
+     13,726 B over.  The reset loss is ~73 KB per 16 MB boundary (~1.53%
+     of a block's compressed size), so larger inputs with 16 MB blocks
+     approach ~1.5% loss, not <= 1%.  Roundtrip exact on all streams.
+   - Decode scaling (64 MB 256z stream, in-process harness
+     /home/timmy/tmpbuild/echo14/v5_cm_bench.c, taskset -c 0-3 for 4T
+     and taskset -c 3 for 1T, box load 10-16 from sibling threads):
+     1T wall 1055.781 s (0.06 MB/s), CPU 427.432 s, VmHWM 159,260 KiB;
+     4T wall 300.111 s (0.22 MB/s), total CPU 385.607 s, max per-thread
+     CPU 98.795 s, VmHWM 290,604 KiB.  Critical-path scaling = 427.432 /
+     98.795 = 4.33x (>= 2.5x gate passes); wall speedup 3.52x.  Caveat:
+     the 1T run was pinned to CPU 3 while 4T used CPUs 0-3, and the 1T
+     CPU exceeds the 4T total CPU (427.4 vs 385.6 s), so 4.33x is an
+     upper bound; using the 4T total CPU as the 1T baseline gives
+     385.607 / 98.795 = 3.90x, still >= 2.5x.  64 MB 256z encode
+     VmHWM: 274,472 KiB (wall 552.948 s = 0.12 MB/s under load; output
+     byte-identical to the earlier encode, 19,167,536 B).
+   - zstd 1.5.7 comparison at the equivalent setting (`zstd -19 -q -f -o
+     /tmp/enwik8_64m.zst19 data/enwik8_64m`): 18,125,373 B; helix 256z
+     19,167,536 B is +5.75% larger than zstd -19 (single-stream max
+     18,964,168 B is +4.63% larger).
+   - Old streams decode: no code change; existing v1/v2/zfblk and v5
+     streams decode.  `make CFLAGS="-O2 -mcpu=native -std=c11 -Isrc"
+     test` passes (EXIT=0: codertest 400,000 cases, prototest,
+     sessiontest, bcjtest, ppmtest, tests/test.py including v5
+     roundtrips, multi-thread decode, corruption fuzz and old
+     containers, hdr_fuzz, numeric_test, pturbo_test).
+
+   Verdict: the shipped 18-model MAX does not meet the <= 1% size gate
+   with 16 MB sub-blocks even with the best shared dictionary seed
+   (+1.0724% at 256 KB ZF4 dict); the 4T critical-path decode scaling
+   gate passes (4.33x, or 3.90x using 4T total CPU as the 1T baseline).
+   The boundary result does not transfer from the pruned 12-model lab
+   predictor to the shipped MAX.  To meet the gate, the CM model needs a
+   cheaper reset (a pruned model set, or a dictionary store compressed
+   with CM instead of ZF4, or a model seed that costs < ~15 KB), or a
+   different block size/model.  Commands: build `make CFLAGS="-O2
+   -mcpu=native -std=c11 -Isrc" echo`; encode `./echo enc
+   data/enwik8_64m out.enc helix:16384:cm:256:z`; decode `./echo dec
+   out.enc back 4`; harness
+   `cc -O2 -mcpu=native -std=c11 -Isrc -DECHO_DROP=96 -o v5_cm_bench
+   v5_cm_bench.c echo.o zfast.o -lpthread -lm` then `taskset -c 0-3
+   ./v5_cm_bench out.enc 67108864 4 1 data/enwik8_64m` (and `1` for
+   1T); VmHWM `gcc -shared -fPIC -O2 -o /tmp/echo_hwm.so
+   bench/bench_hwm.c && LD_PRELOAD=/tmp/echo_hwm.so ./echo enc ...`;
+   zstd `zstd -19 -q -f -o /tmp/enwik8_64m.zst19 data/enwik8_64m`.
+   Lab: /home/timmy/tmpbuild/echo14 (data slices, v5_cm_bench.c,
+   parse_v5.py, encoded streams).
+
+59. B3 Crystal reopen: <50 KB model seed / WRT + seed gate NOT MET
+   (2026-12-23, lab only, no repo code change).  Gate: <= 2,150,000 B
+   on the 8 MB enwik8 slice (md5 237766a94951aff8a1cc309f4800a458) at
+   >= 5 MB/s single-thread decode, exact roundtrip.  Lab
+   /home/timmy/tmpbuild/crystal/bwtlab.  Result: NOT MET.  Best
+   measured size 2,165,452 B (WRT v3 casefold + lexicographically
+   sorted dictionary + 20K general-English word seed, dictionary
+   compressed with elza 33,212 B + stream with xz -9e lc=4,pb=0
+   2,132,240 B) = 15,452 B over the gate; single-stream xz payload
+   2,167,208 B = 17,208 B over.  The xz decoder meets the speed gate
+   (5.30 MB payload decode 0.357-0.392 s user + 0.040-0.066 s sys =
+   ~0.40 s CPU = 13.2 MB/s payload / 21 MB/s original, exact roundtrip
+   `xz -d -c` + `cmp`), but Echo has no xz/LZMA decoder; the closest
+   Echo codec, elza (elzaf:8192), is 2,249,405 B on the best 20K seed
+   payload (99,405 B over the gate; 82,197 B behind xz) and 2,290,307 B
+   on the WRT v3 N=4096 payload (5,945,281 B, xz 2,207,016 B; +83,291 B
+   vs xz), so no shippable candidate exists.
+
+   Word replacing transform (WRT; reversible tokenizer replacing
+   [A-Za-z]{2,} words with 1-byte/2-byte/3-byte codes, 0x7F
+   capitalization marker, 0xFF escape for literals >= 0x80, dictionary
+   transmitted in the payload; all sizes are `xz -9e --lzma2=lc=4,pb=0`
+   on the 8 MB slice):
+   - plain xz -9e lc=4,pb=0 raw 8 MB: 2,303,476 B (baseline).
+   - WRT v1 N=4096 no casefold: 2,248,904 B.
+   - WRT v2 N=4096: 2,220,736 B; WRT v3 N=4096: 2,207,016 B
+     (dict_raw 35,321, stream_raw 5,909,957, payload_raw 5,945,281).
+   - WRT v3 N=16384 no casefold: 2,204,200 B (dict_raw 145,869,
+     stream_raw 5,153,913, payload_raw 5,299,785).
+   - WRT v3 N=16384 casefold (best plain WRT): 2,186,916 B
+     (dict_raw 146,639, stream_raw 5,228,685, payload_raw 5,375,327).
+   - WRT v3 N=16384 casefold alnum: 2,195,876 B (dict_raw 144,682,
+     stream_raw 5,192,526, payload_raw 5,337,211).
+   - WRT v4 split lowercase/capitalized code spaces: trail=1
+     2,211,632 B (dict_raw 154,053, stream_raw 4,461,125, payload_raw
+     4,615,181); trail=0 2,192,816 B (dict_raw 146,652, stream_raw
+     5,102,567, payload_raw 5,249,222) - both worse than v3's 0x7F
+     marker scheme.
+   - WRT v5 bigram dictionary (split case spaces, N=16384): 2,237,876 B
+     (dict_raw 172,944, stream_raw 5,003,477, payload_raw 5,176,424) -
+     bigrams hurt (dictionary grows, 1-byte codes stolen from single
+     words).
+   - WRT adaptive first-appearance dictionary: 2,238,068 B.
+   - WRT v3 N=4096 + elza (elzaf:8192): 2,290,307 B (lit=400,990
+     match=1,855,165 rep=30,830 total=2,286,985; payload 5,945,281 B,
+     xz 2,207,016 B, +83,291 B vs xz; distance coding ~83 KB behind
+     LZMA).  elza on the best 20K seed payload: 2,249,405 B (lit=
+     504,064 match=1,707,187 rep=35,340 total=2,246,591; 194 s encode
+     under load; +82,197 B vs xz 2,167,208 B).  elzai optimal parse on
+     the 5.37 MB v3 casefold payload did not finish in 900 s under load
+     (no result); aurora encode on the same payload did not finish in
+     60 s (no result).
+
+   Dictionary and stream decomposition (v3 casefold, 16,384 words):
+   - dictionary alone: frequency order 146,639 B raw / 65,696 B xz;
+     sorted lexicographic front-coded 83,646 B raw / 39,360 B xz;
+     sorted plain 146,639 B raw / 54,500 B xz.  Sorting + front-coding
+     saves 26,336 B on the dictionary because 2-byte codes are
+     order-insensitive (only the 63 1-byte code positions are sent,
+     126 B), but the lexicographic 2-byte code assignment costs
+     6,760 B on the stream (5,228,685 B raw: 2,125,480 B xz with
+     frequency codes vs 2,132,240 B xz with lexicographic codes).
+   - stream alone: 5,228,685 B raw / 2,125,480 B xz (frequency codes).
+   - sorted dictionary + empty seed (S=1): 2,175,908 B (dict_xz
+     39,508 B).
+   - sorted dictionary + 10K seed: 2,168,392 B (dict_xz 36,772 B,
+     seed_fc_raw 44,514 B, seed_xz 21,548 B).
+   - sorted dictionary + 20K seed: 2,167,208 B (dict_xz 35,628 B,
+     seed_fc_raw 92,577 B, seed_xz 44,116 B; seed elza 40,236 B,
+     ppmv2 40,891 B, aurora 46,110 B; dict elza 33,212 B, ppmv2
+     33,868 B, aurora 37,618 B, zf4 40,127 B).
+   - length-first 2-byte code ordering (short words first): 2,168,252 B
+     (worse than lexicographic 2,167,208 B).
+   - Brotli q11 lgwin=24 on the 20K seed payload: 2,180,876 B (10K:
+     2,181,925 B) - worse than xz by 13.7 KB.
+   - xz lc/pb sweep on the 20K seed payload: lc=4,pb=0 2,167,208 B
+     (best); lc=4,pb=1 2,168,428; lc=3,pb=0 2,177,228; lc=3,pb=1
+     2,178,716; lc=2,pb=0 2,181,740; lc=0,pb=0 2,210,812.
+
+   General-English word seed (not enwik8): built from /usr/share/doc
+   (plain files) + /usr/share/man (gzipped), 19,395 files, 391,757
+   unique lowercase words (general_freq.txt), top S by frequency,
+   sorted lexicographically and front-coded.  Coverage of the 16,384
+   dictionary entries (859,244 occurrences): top 5,000 (21,591 B fc)
+   2,305 entries / 503,294 occ; top 10,000 (44,514 B fc) 3,579 entries
+   / 576,113 occ (67.0%); top 15,000 (67,601 B fc) 4,303 / 607,565;
+   top 20,000 (92,577 B fc) 4,836 / 626,304 (72.9%); top 25,000
+   (116,163 B fc) 5,307; top 30,000 (141,344 B fc) 5,681.  Hunspell
+   /usr/share/hunspell/en_US.dic (76,742 words, 387,285 B front-coded)
+   covers 10,417/16,384 entries (712,776 occ, 83.0%) but is far over
+   the 50 KB seed budget.  The seed is stored in the binary compressed
+   with elza (40,236 B for 20K words, <50 KB) and decoded at init.
+   The remaining 11,548 dictionary literals (sorted front-coded) cost
+   ~35.6 KB compressed; closing the 17 KB gap needs a seed covering
+   ~6,000 more dictionary entries, which no general <50 KB word list
+   provides.
+
+   Word-level adaptive model estimate (not implemented; Python
+   entropy simulation on the 8 MB slice, 1,142,704 words, 2,508,622
+   non-word bytes, 283,460 unknown-word occurrences / 50,395 distinct):
+   word order-0 1,343,818 B (9.41 bits/word), order-1 856,891 B
+   (6.00 bits/word, 24,705 ctx), order-2 402,693 B (2.82 bits/word,
+   368,083 ctx - sparse/overfit); non-word byte order-0 1,169,670 B
+   (3.73 bits/byte), order-1 773,549 B (2.47), order-2 601,281 B
+   (1.92, 7,821 ctx), order-3 511,248 B (1.63, 34,982 ctx); unknown
+   chars order-1 525,612 B (3.32 bits/char), order-2 405,823 B
+   (2.56), order-3 274,882 B (1.74), 1,267,087 chars.  A realistic
+   adaptive word PPM (order-2/1/0 escapes + char model + byte model)
+   lands ~2.1-2.2 MB - borderline, not clearly under the gate, and
+   not attempted.
+
+   Commands: WRT v3 `python3 wrt_test3.py /home/timmy/tmpbuild/ppm2/
+   enwik8m 16384 63 64 1 lc=4,pb=0 0`; v4/v5 `python3 wrt_test4.py`
+   / `wrt_test5.py`; seed `python3 seed_test.py /home/timmy/tmpbuild/
+   ppm2/enwik8m general_freq.txt 20000 16384 lc=4,pb=0 seed20k`;
+   general freq `python3 genfreq.py`; word model `python3
+   wordmodel_sim.py /home/timmy/tmpbuild/ppm2/enwik8m`; xz decode
+   `taskset -c 2 xz -d -c /tmp/seed20k_payload.xz > /tmp/out && cmp
+   /tmp/seed20k_payload.bin /tmp/out`; Echo codecs on dict/seed
+   `./echo enc /tmp/seed20k_dict.bin out elza` (master 5e8215ca
+   build in /home/timmy/tmpbuild/crystal/echo_master); elza on WRT
+   `./echo enc /tmp/seed20k_payload.bin out elzaf:8192` (lab
+   /home/timmy/tmpbuild/crystal/elzalab).
+
+   What is needed to reopen: an LZMA-class decoder in Echo (the xz
+   path is 15-17 KB over the gate even with the seed, and elza is
+   ~100+ KB behind xz on the WRT payload), or a seed that covers
+   ~10K+ of the 16,384 dictionary entries within 50 KB (e.g., a
+   morphological/affix model), or a word-level adaptive coder proven
+   under 2.15 MB at >= 5 MB/s.
+
+60. Calgary obj1/obj2 closure: a.out VAX BCJ filter + medium-binary
+    elzaf auto trial (2026-12-23).  Both remaining Calgary losses are
+    closed; Calgary is 18/18 vs zstd --ultra -22 (789,636 vs 920,934 B,
+    -14.26%; old auto 796,389 B = -13.52%, 16/18).  No new profile id
+    was needed: obj1 uses BCJ filter id 5 with the existing BIN base
+    profile, and obj2 uses the existing profile 22 block container
+    (codec 3 elza) emitted by a new bounded auto trial.
+
+    obj1 (21,504 B a.out VAX executable): auto 10,097 -> 8,800 B
+    (-1,297 B, -12.8% vs old auto; zstd --ultra -22 9,832 B, so
+    -1,032 B / -10.50%; old loss was +265 B).  src/bcj.c adds
+    BCJ_FILTER_VAX (id 5): vax_code transforms each 0xEF byte followed
+    by a 32-bit little-endian PC-relative displacement (mode E,
+    register 15 = PC) by adding the address after the operand (i+5);
+    the decoder subtracts the same address.  The 0xEF byte is left in
+    place and the four displacement bytes are skipped, so the scan
+    positions are identical on both sides and the transform is
+    reversible for any bytes.  bcj_detect recognizes 4.3BSD a.out
+    ZMAGIC/OMAGIC/NMAGIC headers (0x10b/0x107/0x108) with a consistent
+    text+data layout and a VAX code-density heuristic (>=32 0xEF
+    operands in the text section, >=50% of their targets inside the
+    image; obj1: 737 operands, 464 in range).  Auto's existing BCJ path
+    applies the filter and uses the BIN base profile; the wrapper is
+    [filter id 5][base profile 25][payload].  Old decoders reject the
+    new stream cleanly ("bad bcj frame"); the new decoder reads old
+    obj1 streams.  Cachegrind Ir: encode 217,834,306 -> 133,323,559
+    (-38.8%, auto skips the trial cascade on detected executables),
+    decode 126,380,217 -> 126,889,794 (+0.4%).  True VmHWM (LD_PRELOAD
+    bench_hwm.c): encode 6,388-6,396 -> 5,960-5,980 KiB; decode
+    7,004-7,016 -> 7,384-7,400 KiB (+384 KiB, BIN table geometry).
+    CPU time (5 reps, taskset -c 1, load ~13): encode user+sys
+    0.27-0.29 -> 0.17-0.19 s; decode 0.16-0.18 -> 0.15-0.18 s
+    (unchanged; wall medians were noisy under load: encode 443 -> 375
+    ms, decode 499 -> 779 ms).  Rejected VAX variants: EF-only with
+    i+1 (BIN 8,803) and i+0 (8,805) vs i+5 (8,798); adding CF/AF/FF
+    transforms hurt zstd (8,649/8,654/8,835 vs 8,631 for EF-only);
+    neural+VAX is 8,625 B (-175 B) but neural is much worse on ELF
+    (462,033 vs 402,982 on /usr/bin/zstd) and would need NEURAL in the
+    BCJ wrapper, so it was not shipped.
+
+    obj2 (246,814 B Mac resource fork, 15 CODE resources / 68k code):
+    auto 71,737 -> 66,281 B (-5,456 B, -7.6% vs old auto; zstd --ultra
+    -22 70,217 B, so -3,936 B / -5.61%; old loss was +1,520 B).  The
+    new auto trial in src/cli.c runs only for non-text, non-numeric
+    inputs in [128 KiB, 512 KiB] whose zfast length is within 25% of
+    the current best (LZ-friendly structure).  It encodes with
+    block_encode(..., 1 MiB, 0, 1, 2) (elzaf: fast-encode elza, same
+    block codec 3 stream, one block for <=512 KiB) and admits strict-<
+    only.  obj2: zfast 83,168 <= 71,737*1.25 = 89,671, elzaf 66,281 <
+    71,737; the stream is profile 22 block codec 3, which old decoders
+    already read (verified: old binary decodes the new obj2 stream).
+    The gate rejects pic/ptt5 (zfast 54,295 vs 32,562; 1.67x) and geo
+    (70,312 vs 48,205; 1.46x), where elzaf loses (44,553 and 58,728
+    B).  Cachegrind Ir: encode 3,486,548,550 -> 3,907,188,138 (+12.1%;
+    elzaf alone 405,633,427), decode 1,323,795,283 -> 16,117,002
+    (-98.8%; elzaf alone 16,117,013).  True VmHWM: encode
+    10,868-10,876 -> 11,204-11,224 KiB (+344 KiB); decode 10,088 ->
+    2,060 KiB (-8,028 KiB, -79.6%).  CPU time (3 reps): encode
+    1.76-1.94 -> 2.63-2.71 s (+44%); decode 1.31-1.52 -> 0.019-0.023 s
+    (~65x faster; wall median 3,759 -> 146 ms, 25.7x).  Rejected
+    alternatives: 68k branch filter (0x6X00 + 16-bit displacement ->
+    absolute target) hurt zstd (70,217 -> 70,732) and echo bin
+    (70,826 -> 71,451); 68k PC-relative EA heuristic hurt zstd
+    (77,374); elzai:1024 is 65,972 B (-309 B vs elzaf) but ~2.5x
+    encode time (elzai:1024:1 66,075; elzaf:1024:2 66,184; :4
+    66,162), so elzaf is the auto trial and elzai stays explicit.
+
+    Regression checks: the other 16 Calgary files are byte-identical
+    (old vs new auto exact sizes match; new total 789,636 B).
+    Canterbury 11/11 unchanged (404,790 B, all roundtrip OK);
+    tests/data 19 files old vs new byte-identical (total 1,515,525 B,
+    all roundtrip OK); all Silesia files are >512 KiB and not a.out,
+    so the new paths are not taken (outputs byte-identical by
+    construction; not re-run).  make test passes (codertest 400,000
+    cases, prototest, sessiontest, bcjtest, ppmtest, tests/test.py
+    including the new a.out VAX and medium-binary elzaf cases, hdr_fuzz
+    1329 cases, numeric_test, pturbo_test); UBSAN bcj_test and valgrind
+    memcheck (obj1 auto, obj2 elzaf, 128 KiB synthetic auto) 0 errors;
+    bench/bench_scorecard.py passes (16 wins / 0 losses / 1 tie).
+    Commands: build `make CFLAGS="-O2 -mcpu=native -std=c11 -Isrc"
+    echo`; sizes `taskset -c 2 ./echo enc <file> out auto`; zstd
+    `zstd --ultra -22 -q -f -o out.zst <file>`; cachegrind
+    `taskset -c 0 valgrind --tool=cachegrind
+    --cachegrind-out-file=/dev/null ./echo enc obj1 out auto`;
+    VmHWM `gcc -shared -fPIC -O2 -o /tmp/echo_hwm.so
+    bench/bench_hwm.c && LD_PRELOAD=/tmp/echo_hwm.so ./echo enc ...`.
+
 61. Aurora: Brotli-class LZ77 + context-modeled static Huffman codec
    (codec id 5, `aurora[:KB]`; 2026-12-23).  A new block codec
    (`src/aurora2.c`, AUR2 container: 16-byte file header + 8-byte block
@@ -8013,3 +8317,123 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    trial runs because the empirical byte entropy is biased low at 512 B)
    are still above zstd -19; they are outside the text.txt gate and
    would need separate evidence.
+
+63. B5 Envelope selector re-run with Aurora: gate NOT MET (2026-12-23,
+   lab only, no repo code change; selector tokens remain lab-only).
+   Re-ran the SPEC 55 42-file budget replay after Aurora (codec 5,
+   `aurora[:KB]`, SPEC 61) merged at master 5e8215ca.  The B5 lab
+   selector tokens (`level=1..10`, `budget=DEC:B`/`budget=ENC:B`/
+   `decbudget=B`/`encbudget=B`, `elza`) were rebuilt on master in the
+   lab worktree with `aurora` added to the selector candidate list
+   (after `elza`, before `zfca`; the slow-encoder skip at budgets
+   >=20 MB/s exempts `aurora` so its fast decode is considered).
+   `bench/bench_budget.py` replays the measured profile portfolio
+   directly; the selector tokens are not used by the replay.
+
+   Method: new non-LTO `-O2 -mcpu=native` binary (sha256
+   e0e7f35b5a672d547b87fc5bde5e0e9a4791bc0258c2b446fa74f08da12d5956)
+   built from master 5e8215ca + lab selector + Aurora candidate.
+   All 452 non-Aurora Echo profile entries (raw, turbo, lz, lzsf, lzs,
+   zfast, zf4, zfca on all 42 files; auto, ppmv2, elzaf:2048, elza on
+   the 29 Canterbury+Calgary files) plus 42 `aurora` entries (494
+   total) were re-measured with the new binary into a schema-v3 cache;
+   the libzstd 1.5.7 baseline entries (levels 1,3,5,9,12,15,19,22 on
+   Canterbury/Calgary/enwik8 and 1,19 on Silesia, 284 entries) were
+   reused unchanged from the SPEC 55 cache.  Control: the 452
+   non-Aurora Echo sizes are byte-identical to SPEC 55 (0 size diffs),
+   and the replay without `aurora` reproduces 76/294 exactly.  Speeds
+   are in-process CPU time on the shared Pi under load average ~10-17
+   from sibling threads; the fast/slow passes were pinned to CPU 0,
+   the Aurora Silesia pass was split across CPUs 1/2/3 (worker A:
+   enwik8+dickens+mozilla+xml+sao; worker B: mr+nci+ooffice+osdb+
+   x-ray+reymont+samba; worker C: webster) because CPU 0 was occupied
+   by a sibling CM encode.  Exact sizes are deterministic; speeds are
+   load-depressed.
+
+   Result (CPU-time decode, primary; exact sizes deterministic):
+     B    echo MB  zstd MB  wins   %      echo chosen (top)
+     1    58.55    56.69    20/42  47.6%  elza:25, aurora:15,
+                                          elzaf:2048:2
+     2    58.55    56.69    20/42  47.6%  same
+     5    58.55    56.69    20/42  47.6%  same
+     10   58.55    56.69    20/42  47.6%  same
+     50   61.08    58.34     7/42  16.7%  aurora:25, zfca:8, turbo:4,
+                                          raw:2
+     200  18.76    69.34     0/42   0.0%  turbo:7, raw:7, zfca:1, lz:1
+     600   0.00     0.00     0/42   0.0%  -
+     overall 87/294 = 29.6% (baseline 76/294 = 25.9%; delta +11
+     points).  Wall-time decode (secondary; full coverage on the new
+     cache, so the baseline control is 77/294 = 26.2%, not SPEC 55's
+     partial 55/294): with Aurora 89/294 = 30.3% (B=1..10 20/42 each,
+     B=50 9/42, B=200 0/42, B=600 0/42; +12 points).
+   B=50 wins (7): calgary/bib (aurora 31,263 vs zstd -22 31,924,
+   dec 76.7 MB/s), calgary/news (121,303 vs 122,693, dec 80.7),
+   calgary/pic (40,877 vs 43,537, dec 185.5), canterbury/kennedy.xls
+   (elza 58,765 vs 64,814, dec 53.0), canterbury/ptt5 (40,877 vs
+   43,537, dec 186.1), silesia/osdb (3,037,978 vs 3,100,173, dec 60.9),
+   silesia/x-ray (zfast 6,637,951 vs zstd -1 6,772,118, dec 61.2).
+   New wins vs SPEC 55: B=1..10 silesia/osdb (3,037,978 vs 3,100,173,
+   dec 60.9) and silesia/sao (4,882,972 vs 5,000,572, dec 38.2) - 8
+   points; B=50 calgary/bib, calgary/news, silesia/osdb - 3 points.
+   B=200: Echo serves 17/42 (18.76 MB) with turbo:7, raw:7, zfca:1,
+   lz:1; zstd serves 38/42 (69.34 MB); 0 wins.  Aurora qualifies at
+   B=200 only on silesia/xml (201.3 MB/s) and loses there to zstd -19
+   (473,170 vs 452,941).  B=600: neither tool serves any cell.
+
+   Aurora aggregate on the 42 files: 58,619,050 B; decode CPU
+   7.7-201.3 MB/s (median 62.0; >=50 on 26/42, >=100 on 7/42, >=200 on
+   1/42); encode CPU 0.029-0.38 MB/s (median 0.173; 1,616.5 s total
+   for one pass over 42 files).  Aurora beats zstd -19 on 7/42 files
+   (calgary/bib, calgary/geo, calgary/news, calgary/pic,
+   canterbury/ptt5, silesia/osdb, silesia/sao) and zstd -22 on 5/30
+   files (the five small ones); it is +3.4% larger (+1,924,305 B) vs
+   zstd -19 aggregate (56,694,745 B) and 25.3% smaller vs zstd -1
+   (78,523,202 B).  It wins new budget points at B=1..10 (osdb, sao:
+   8 points) and B=50 (bib, news, osdb: 3 points); at B=1..10 the two
+   Aurora-chosen cells (pic, ptt5) were already wins with elza, and
+   B=200/600 remain 0/42 because Aurora's decode is 7.7-201.3 MB/s
+   (median 62.0; below 200 on 41/42 files) and no Echo profile reaches
+   600 MB/s with compressed size.
+
+   Upper bound: even granting all 168 low-budget cells, the measured
+   B=50/200/600 wins (7+0+0) cap the total at 175/294 = 59.5% < 90%.
+   Gate: >=90% of 294 points = 265 wins required; measured 87/294 =
+   29.6%; the gate is not met.  No clear path appears from Aurora
+   alone: it is zstd -19-class in size (slightly larger on most files,
+   smaller on 7/42) and median 62 MB/s decode, so it cannot serve
+   B=200 (needs zstd -1-class ratio at >=200 MB/s decode) or B=600
+   (needs >=600 MB/s decode at compressed size).  Closing B5 still
+   needs a codec with zstd -1-class ratio at >=200 MB/s decode and a
+   >=600 MB/s compressed tier, or a decode-speed reopen.  Selector
+   tokens remain lab-only/uncommitted (worktree
+   /home/timmy/.capy/worktrees/jam_01MAG9EBTV64TYTHSEMTJE5BXN/echo);
+   `bench/bench_budget.py` is landed and now includes `aurora` in its
+   default profile list.
+
+   Commands (lab cache on persistent disk; schema v3, offline replay):
+     python3 bench/bench_budget.py --corpora-root /home/timmy/echo/corpora \
+       --cache /home/timmy/tmpbuild/b5_aurora/cache_aurora.json \
+       --workdir /home/timmy/tmpbuild/b5_aurora/work --no-echo --no-zstd \
+       --offline --echo-profiles raw turbo lz lzsf lzs zfast zf4 zfca \
+         elzaf:2048 elza auto ppmv2 aurora \
+       --speed cpu --budgets 1 2 5 10 50 200 600
+   Measurement passes (new binary; zstd entries reused from SPEC 55;
+   the Aurora pass was split into three worker caches on CPUs 1/2/3
+   and merged into cache_aurora.json, the single-pass command is the
+   canonical form):
+     python3 bench/bench_budget.py --corpora-root /home/timmy/echo/corpora \
+       --cache /home/timmy/tmpbuild/b5_aurora/cache_aurora.json \
+       --workdir /home/timmy/tmpbuild/b5_aurora/work --no-zstd \
+       --echo-profiles raw turbo lz lzsf lzs zfast zf4 zfca \
+       --speed cpu --reps 3 --reps-large 1 --timeout 3600 --cpu 0
+     python3 bench/bench_budget.py --corpora-root /home/timmy/echo/corpora \
+       --cache /home/timmy/tmpbuild/b5_aurora/cache_aurora.json \
+       --workdir /home/timmy/tmpbuild/b5_aurora/work --no-zstd \
+       --corpora canterbury calgary \
+       --echo-profiles auto ppmv2 elzaf:2048 elza \
+       --speed cpu --reps 3 --reps-large 1 --timeout 3600 --cpu 0
+     python3 bench/bench_budget.py --corpora-root /home/timmy/echo/corpora \
+       --cache /home/timmy/tmpbuild/b5_aurora/cache_aurora.json \
+       --workdir /home/timmy/tmpbuild/b5_aurora/work --no-zstd \
+       --echo-profiles aurora --speed cpu --reps 3 --reps-large 1 \
+       --timeout 7200 --cpu 0

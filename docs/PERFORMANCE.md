@@ -9,7 +9,7 @@ see `corpora/README.md`) and `bench_scorecard.py` (project dimensions).
 | corpus | echo wins | aggregate vs zstd best point |
 |---|---|---|
 | Canterbury (11 files) | 11/11 | **-21.6%** (404,790 vs 516,281 B at zstd best point; re-measured 2026-12-15) |
-| Calgary (18 files) | 16/18 | **-12.8%** (loses obj1 +265, obj2 +1,520 B; per-profile sweep 2026-12-15: obj1 best is text 9,981 vs zstd 9,833, obj2 best is bin 70,826 vs 70,228 - no single profile wins, so routing is not the cause) |
+| Calgary (18 files) | 18/18 | **-14.3%** (789,636 vs 920,934 B at zstd --ultra -22; obj1 8,800 vs 9,832, obj2 66,281 vs 70,217; old auto 796,389 B = -13.5%, 16/18; SPEC 60) |
 | Silesia (12 files) | 12/12 | **-12.0%** aggregate (46,557,913 vs 52,895,350 B at zstd -22, full re-measure 2026-12-15; each file: dickens 1.20x, mozilla 1.03x, mr 1.30x, nci 1.03x, ooffice 1.10x, osdb 1.25x, reymont 1.17x, samba 1.05x, sao 1.06x, webster 1.25x, xml 1.02x, x-ray 1.39x) |
 | enwik8 (100 MB) | 1/1 | **-10.3% smaller** than zstd -22 (22,670,476 vs 25,272,471 B; PPM-v2 auto) |
 | enwik9 (1 GB), `long` | 1/1 | **-5.2% vs zstd -22** (202,611,221 vs 213,721,214 B; auto re-measured 2026-12-15: 186,371,543 = ppmv2, not the stale 221,026,428) |
@@ -35,6 +35,13 @@ large inputs: up to ~220 MB more table memory than the shipped PPM
 MDL/SDF data; also samba -4.5%, but enwik8 +12.2%, so it stays opt-in.
 Since SPEC 44 auto runs a bounded NCI trial on record-like text and
 reaches the same size on nci (1,614,070).
+
+`auto` now closes both Calgary losses (SPEC 60): obj1 (a.out VAX
+executable) uses the new VAX BCJ filter (filter id 5) with the BIN base
+profile, 8,800 B vs zstd --ultra -22 9,832 B (-10.5%); obj2 (Mac
+resource fork / 68k code) uses the new medium-binary elzaf auto trial,
+66,281 B vs 70,217 B (-5.6%).  Calgary is 18/18, 789,636 B vs
+920,934 B (-14.3%); the other 16 files are byte-identical.
 
 `neural` profile (opt-in, id 34) on text.txt: 40,511 B = **-3.49% vs
 `text`** (41,978 B) and **-8.3% vs zstd -19** (44,173 B); enwik8 8 MB
@@ -194,6 +201,46 @@ size aggregate: with a 128 MiB cap (all 42 files served) 55.1 MB vs zstd's
 inputs); at 16 MiB 23.4 MB vs 76.8 MB (34/42). Memory is the one budget where
 the ratio-optimal CM profiles survive (zstd -22 peaks at 708 MiB on mozilla).
 
+## Speed/ratio budget replay with Aurora (42-file portfolio, 2026-12-23)
+
+`bench/bench_budget.py` replays the 42-file standard portfolio
+(Canterbury 11 + Calgary 18 + Silesia 12 + enwik8 8 MiB slice,
+226,389,465 B) at decode budgets 1, 2, 5, 10, 50, 200, 600 MB/s against
+libzstd 1.5.7 levels 1..22.  Exact sizes are deterministic; speeds are
+in-process CPU time from the non-LTO `-O2 -mcpu=native` build on the
+shared Pi under load average ~10-17, so absolute speeds are
+load-depressed.  All 452 non-Aurora Echo entries were re-measured with
+the new binary (sizes byte-identical to SPEC 55; the replay without
+`aurora` reproduces 76/294 exactly) plus `aurora` on all 42 files; the
+zstd baseline was reused.  Full details and commands: SPEC 63.
+
+| decode budget (CPU time) | Echo MB | zstd MB | wins | echo chosen (top) |
+|---|---|---|---|---|
+| B=1, 2, 5, 10 | 58.55 | 56.69 | 20/42 each | elza:25, aurora:15, elzaf:2048:2 |
+| B=50 | 61.08 | 58.34 | 7/42 | aurora:25, zfca:8, turbo:4, raw:2 |
+| B=200 | 18.76 (17/42) | 69.34 (38/42) | 0/42 | turbo:7, raw:7, zfca:1, lz:1 |
+| B=600 | 0.00 | 0.00 | 0/42 | - |
+
+Overall CPU decode: 87/294 = 29.6% (baseline 76/294 = 25.9%; +11
+points).  New wins: B=1..10 silesia/osdb (Aurora 3,037,978 vs zstd -19
+3,100,173, dec 60.9 MB/s) and silesia/sao (4,882,972 vs 5,000,572, dec
+38.2) - 8 points; B=50 calgary/bib (31,263 vs zstd -22 31,924, dec
+76.7), calgary/news (121,303 vs 122,693, dec 80.7), silesia/osdb
+(3,037,978 vs 3,100,173, dec 60.9) - 3 points.  B=50 wins total 7:
+bib, news, pic, kennedy, ptt5, osdb, x-ray.  Wall-time decode
+(secondary, full coverage): 89/294 = 30.3% (baseline control 77/294 =
+26.2%; B=1..10 20/42 each, B=50 9/42, B=200/600 0/42).  Aurora
+aggregate 58,619,050 B vs zstd -19 56,694,745 B (+3.4%) and zstd -1
+78,523,202 B (-25.3%); beats zstd -19 on 7/42 files (bib, geo, news,
+pic, ptt5, osdb, sao) and zstd -22 on 5/30 files.  Aurora decode CPU
+7.7-201.3 MB/s (median 62.0; >=50 on 26/42, >=100 on 7/42, >=200 on
+1/42); encode CPU 0.029-0.38 MB/s (median 0.173; 1,616.5 s total for
+one pass over 42 files).  The gate (>=90% = 265 wins) is not met: even
+granting all 168 low-budget cells, the measured B=50/200/600 wins
+(7+0+0) cap the total at 175/294 = 59.5%.  No clear path from Aurora
+alone: it cannot serve B=200 (needs zstd -1-class ratio at >=200 MB/s
+decode) or B=600 (needs >=600 MB/s decode at compressed size).
+
 ## Incompressible data (10 MiB urandom)
 
 echo falls back to raw: 10,485,765 B at ~315 MB/s (zstd -1: 10,486,014 B).
@@ -202,11 +249,12 @@ echo falls back to raw: 10,485,765 B at ~315 MB/s (zstd -1: 10,486,014 B).
 
 echo wins decisively on small/classic corpora, incompressible overhead,
 memory at large inputs, and multithreaded throughput; it now beats
-zstd -22 on every Silesia file (-12.0% aggregate) and on large text
-(enwik8 -10.3%, enwik9 ppmv2 -12.8%).  Peak RSS at the 400 KiB size
-profile is now a win (11,572 vs 12,036 KiB), and 512 B-16 KiB auto
-peak RSS is below zstd -19 (SPEC 62); the remaining measured RSS loss is
-64 KiB (9,468 vs 3,896 KiB).
+zstd -22 on every Silesia file (-12.0% aggregate), every Calgary file
+(18/18, -14.3%) and on large text (enwik8 -10.3%, enwik9 ppmv2 -12.8%).
+Peak RSS at the 400 KiB size profile is now a win (11,224 vs 12,232 KiB
+in the latest scorecard; 11,572 vs 12,036 in SPEC 49), and 512 B-16 KiB
+auto peak RSS is below zstd -19 (SPEC 62); the remaining measured RSS
+loss is 64 KiB (9,468 vs 3,896 KiB).
 
 The predictor profiles decode 100x+ slower than zstd - the fast tier
 (zfast/ZF4) is the zstd-class speed point, and the parallel containers

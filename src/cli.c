@@ -3415,6 +3415,33 @@ int main(int argc, char **argv) {
                         profile = ECHO_PROFILE_TEXT; lanes = 1;
                     } else free(tc);
                 }
+                /* Medium binary LZ trial: elzaf (fast-encode elza, same
+                 * block codec 3 stream) can beat the CM on binary code
+                 * with long cross-block repeats (Calgary obj2: 66,281 vs
+                 * 71,737 B).  Gated to non-text, non-numeric inputs in
+                 * [128 KiB, 512 KiB] whose zfast length is within 25% of
+                 * the current best (LZ-friendly structure); strict-<
+                 * admission keeps every other file byte-identical. */
+                if (!autofast && !use_text && !numeric_like && enc_len > 0 &&
+                    inlen >= 128u * 1024u && inlen <= 512u * 1024u) {
+                    size_t zcap = ZF_compressBound(inlen);
+                    uint8_t *zb = malloc(zcap ? zcap : 1);
+                    size_t zl = zb ? ZF_compress(in, inlen, zb, zcap) : 0;
+                    free(zb);
+                    if (zl && zl <= enc_len + enc_len / 4) {
+                        if (predictor_ready) {
+                            echo_predictor_free(&p);
+                            predictor_ready = 0;
+                        }
+                        size_t el = 0;
+                        uint8_t *ec = block_encode(in, inlen, &el, 1u << 20,
+                                                   0, 1, 2, 0);
+                        if (ec && el < enc_len) {
+                            free(enc); enc = ec; enc_len = el;
+                            profile = ECHO_PROFILE_BLOCK; lanes = 1;
+                        } else free(ec);
+                    }
+                }
                 free(fastc);
             }
         have_encoding: ;

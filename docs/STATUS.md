@@ -14,6 +14,43 @@ numeric 46,912, source 53,796, english 65,406, binary 110,364, random
 200,004).  make test and Tear pass (18 pass, 0 fail, 2,569 expect
 calls).  64 KiB auto is 9,468 KiB (still above zstd; not gated).
 
+Latest (2026-12-23, B5 re-run with Aurora): the 42-file budget replay
+was re-run after Aurora merged (SPEC 63).  All 452 non-Aurora Echo
+entries were re-measured with the new binary (sizes byte-identical to
+SPEC 55; replay without aurora reproduces 76/294 exactly) plus aurora
+on all 42 files; the libzstd 1.5.7 baseline was reused.  CPU-time
+decode budget points won: 87/294 = 29.6% (baseline 76/294 = 25.9%;
+up 11 points): B=1..10 20/42 each (silesia/osdb and silesia/sao new),
+B=50 7/42 (calgary/bib, calgary/news, silesia/osdb new), B=200 0/42,
+B=600 0/42.  Wall decode 89/294 = 30.3% (baseline control 77/294 =
+26.2% on the full-coverage cache).  Aurora aggregate 58,619,050 B vs
+zstd -19 56,694,745 B (+3.4%), beats zstd -19 on 7/42 files; decode
+CPU 7.7-201.3 MB/s (median 62.0; >=200 on 1/42), encode CPU
+0.029-0.38 MB/s.  Upper bound granting all 168 low-budget cells:
+168 + 7 + 0 + 0 = 175/294 = 59.5% < 90%; gate not met, no clear path
+from Aurora alone (B=200/600 still need a zstd -1-class codec at
+>=200 MB/s decode and a >=600 MB/s compressed tier).  Selector tokens
+remain lab-only/uncommitted; `bench/bench_budget.py` now includes
+`aurora` in its default profile list.
+
+Latest (2026-12-23, Calgary obj1/obj2, SPEC 60): both remaining
+Calgary losses are closed; Calgary is 18/18 vs zstd --ultra -22
+(789,636 vs 920,934 B, -14.3%; old auto 796,389 B = -13.5%, 16/18).
+obj1 (21,504 B a.out VAX executable) drops 10,097 -> 8,800 B (-10.5%
+vs zstd 9,832) via a new VAX PC-relative BCJ filter (filter id 5) with
+the existing BIN base profile; old decoders reject the new stream
+cleanly.  obj2 (246,814 B Mac resource fork / 68k code) drops
+71,737 -> 66,281 B (-5.6% vs zstd 70,217) via a new bounded auto trial
+of elzaf on medium (128-512 KiB) non-text, non-numeric binaries whose
+zfast length is within 25% of the current best; the stream is the
+existing profile 22 block codec 3, so old decoders read it.  The other
+16 Calgary files are byte-identical; Canterbury (404,790 B) and
+tests/data (1,515,525 B) are byte-identical.  obj1 encode Ir -38.8%
+(auto skips the trial cascade on detected executables), decode Ir
++0.4%; obj2 decode CPU 1.38 -> 0.021 s (65x) and VmHWM 10,088 -> 2,060
+KiB, encode CPU 1.85 -> 2.67 s (+44%) and VmHWM 10,876 -> 11,220 KiB
+(+344 KiB).  make test passes; no new profile id was needed.
+
 Latest (2026-12-23): Aurora ships as codec id 5 (`aurora[:KB]`, SPEC 61)
 - a Brotli-class LZ77 + context-modeled static Huffman codec for the fast
 high-ratio point.  8 MB enwik8 2,368,945 B (gate <= 2,400,000 by 31,055
@@ -270,11 +307,12 @@ record contexts) - nci 1,614,070 B (-3.1% vs zstd -22), the first
 nci win; opt-in (enwik8 +12.2%).
 
 Current verified results vs zstd 1.5.7 (best point per corpus):
-Canterbury 11/11 wins, -20.8%; Calgary 16/18, -12.8%;
-Silesia 9/12, -8.7%; enwik8 (100 MB) -3.9% vs zstd -22.
-Scorecard: 16 wins / 1 tie - the last loss (peak RSS at the size
-profile) is now a win: 10,412 vs 12,232 KiB median. Every scorecard
-dimension was independently re-verified on 2026-12-12 (ledger).
+Canterbury 11/11 wins, -21.6%; Calgary 18/18, -14.3%;
+Silesia 12/12, -12.0%; enwik8 (100 MB) -10.3% vs zstd -22.
+Scorecard: 16 wins / 0 losses / 1 tie - the last loss (peak RSS at the
+size profile) is now a win: 11,572 vs 12,036 KiB (SPEC 49). Every
+scorecard dimension was independently re-verified on 2026-12-12
+(ledger).
 
 Open items being worked:
 - Structural decode innovation push COMPLETE (2026-12-13): PPM decode
@@ -362,6 +400,10 @@ Closed since the last update (verdicts in SPEC.md):
   counterexample tokens replay clean (1 pass / 0 fail each) - no bug
 - budget-selector replay: FAIL at every speed budget (fast tier loses
   to zstd at matched speed); memory-budget replay is a win at 128 MiB
+- budget-selector replay with Aurora (SPEC 63): 87/294 = 29.6% CPU
+  decode budget points won (baseline 76/294 = 25.9%; +11: B=1..10
+  20/42 each, B=50 7/42, B=200 0/42, B=600 0/42); gate not met (needs
+  265/294); upper bound 175/294 = 59.5%
 - binary/ooffice CM (`bin` profile): INTEGRATED opt-in only - explicit
   `bin`: ooffice 2,356,012 B (below zstd -22), roundtrip exact,
   VmHWM 54,732 KiB <= baseline; the auto trial stays rejected on the

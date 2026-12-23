@@ -16,14 +16,15 @@ measured reference envelope, the candidate designs and the 90-day roadmap.
 A goal is ACHIEVED only when a shipped, regression-free change meets the
 stated gate; a lab prototype is evidence, not completion.
 
-Focus (2026-12-22): **B1 Aurora** (the fast high-ratio engine) is active;
-**B5 Envelope selector** is closed with evidence (gate not met, see
-below).  B0 is the supporting infrastructure.  B2 and B3 are parked
-until B1 has shipped or been closed with evidence; they stay in the
-ledger below so the work is not lost, but they are not picked up by the
-heartbeat automation.  B4 Helix was attacked in Wave 1 under the
-owner's all-areas directive and is achieved (SPEC 52); B6 was closed
-2026-12-22 by a nonlinear SSE stage (profile 34 `neural`, SPEC 51).
+Focus (2026-12-23): **B1 Aurora** shipped as codec 5 (SPEC 61);
+**B5 Envelope selector** was re-run with Aurora (SPEC 63) and remains
+closed with evidence (gate not met, see below).  B0 is the supporting
+infrastructure.  B2 and B3 are parked until B1 has shipped or been
+closed with evidence; they stay in the ledger below so the work is not
+lost, but they are not picked up by the heartbeat automation.  B4 Helix
+was attacked in Wave 1 under the owner's all-areas directive and is
+achieved (SPEC 52); B6 was closed 2026-12-22 by a nonlinear SSE stage
+(profile 34 `neural`, SPEC 51).
 
 ### Active
 
@@ -52,6 +53,24 @@ owner's all-areas directive and is achieved (SPEC 52); B6 was closed
       lab-only/uncommitted in the B5 worktree; bench/bench_budget.py is
       landed.  Closed with evidence; do not re-run without a codec
       change (Aurora/Crystal or the decode-speed reopen).
+      Re-run 2026-12-23 with Aurora (lab /home/timmy/tmpbuild/b5_aurora,
+      SPEC 63): NOT MET.  All 452 non-Aurora Echo entries re-measured
+      with the new binary (sizes byte-identical to SPEC 55; replay
+      without aurora reproduces 76/294) plus aurora on all 42 files;
+      zstd 1.5.7 baseline reused.  CPU-time decode: B=1..10 20/42 each
+      (osdb, sao new), B=50 7/42 (bib, news, osdb new), B=200 0/42,
+      B=600 0/42; overall 87/294 = 29.6% (+11 points vs 76/294).
+      Wall decode 89/294 = 30.3% (baseline control 77/294 = 26.2% on
+      the full-coverage cache).  Aurora aggregate 58,619,050 B vs zstd
+      -19 56,694,745 B (+3.4%), beats zstd -19 on 7/42 files; decode
+      CPU 7.7-201.3 MB/s (median 62.0; >=200 on 1/42), encode CPU
+      0.029-0.38 MB/s.  Upper bound granting all 168 low-budget cells:
+      168 + 7 + 0 + 0 = 175/294 = 59.5% < 90%.  No clear path from
+      Aurora alone (cannot serve B=200/600); closing B5 still needs a
+      zstd -1-class codec at >=200 MB/s decode and a >=600 MB/s
+      compressed tier, or a decode-speed reopen.  Selector tokens
+      remain lab-only/uncommitted; bench/bench_budget.py now includes
+      aurora in its default profile list.
 - [ ] B0. Research infrastructure: core-pinned reproducible benchmark
       matrix, thermal logging, Tear PTB1 block-independence and structured
       corruption properties, and an experiment ledger entry for every
@@ -89,6 +108,27 @@ owner's all-areas directive and is achieved (SPEC 52); B6 was closed
       2.82 MB/s under load (~45 Ir/byte, est. 7.5-10 MB/s idle) but has
       no model source within the size budget.  Reopen only with a
       <50 KB model seed or a ~350 cycles/byte adaptive decoder.
+      Reopen measured 2026-12-23 (lab /home/timmy/tmpbuild/crystal/
+      bwtlab, SPEC 59): NOT MET.  Word replacing transform (WRT v3
+      casefold, 16,384-word dictionary) + xz -9e lc=4,pb=0 = 2,186,916 B
+      (36,916 B over); sorting the dictionary lexicographically +
+      front-coding saves 26 KB on the dictionary but costs 6.8 KB on
+      the stream (2,175,908 B with an empty seed).  A general-English
+      word seed built from /usr/share/doc + /usr/share/man (391,757
+      words, not enwik8; 20K words = 40,236 B elza-compressed, <50 KB)
+      covers 4,836/16,384 dictionary entries (72.9% of occurrences) and
+      brings the best payload to 2,167,208 B (17,208 B over; dict elza
+      33,212 B + stream xz 2,132,240 B = 2,165,452 B).  Brotli q11
+      lgwin=24 2,180,876 B; xz lc/pb sweep lc=4,pb=0 best; length-first
+      codes 2,168,252 B; WRT v4 split case 2,192,816-2,211,632 B; v5
+      bigrams 2,237,876 B.  xz decode meets speed (0.40 s CPU on the
+      5.30 MB payload = 21 MB/s original, exact roundtrip) but Echo has
+      no xz/LZMA decoder; elza on the WRT payload is 2,290,307 B
+      (elzaf:8192, N=4096 payload) and ~100+ KB behind xz.  Word-level
+      adaptive model entropy estimate ~2.1-2.2 MB (borderline, not
+      implemented).  Reopen only with an LZMA-class decoder in Echo, a
+      <50 KB seed covering ~10K+ dictionary entries (e.g., affix model),
+      or a word-level adaptive coder proven under 2.15 MB at >= 5 MB/s.
 ## Achieved
 
 - [x] B1. Aurora: a Brotli-class LZ77 + context-modeled static
