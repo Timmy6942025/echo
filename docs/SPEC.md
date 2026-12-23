@@ -7822,3 +7822,79 @@ sources preserved in /home/timmy/tmpbuild/innov/):
     in instructions than it saves in mispredicts on the A72.  A2 stays
     open only for a format-level change (the opt-in zf4 profile already
     ships faster at +17-204 B).
+
+62. Tiny-input RSS: lazy APM, compact sparse maps, allocator pin
+   (2026-12-23, INTEGRATED).  The brief's baseline numbers
+   (11,316/11,624/11,496 KiB at 512 B/4 KiB/16 KiB) came from the
+   pre-SPEC-49 docs; on aac778e9 the shipped PGO binary measured
+   4,752/5,092/5,912 KiB (PERFORMANCE.md) and the non-LTO baseline
+   4,568/4,836/5,768 KiB, against zstd -19 at 2,488/2,500/2,824 KiB
+   (PERFORMANCE.md; re-measured 2,496/2,508/2,952 KiB with the same
+   harness).  Five non-model changes bring the shipped PGO binary to
+   2,156/2,168/2,776 KiB (encode+decode max, best of 3), below zstd -19
+   at every gated size, with byte-identical streams:
+   (1) Lazy APM row initialization in echo.c for inputs <= 64 KiB
+   (ECHO_LAZY_APM_MAX): EchoApm gains an init bitmap and lazy flag;
+   apm_fill() clears the bitmap, apm_fill_all() fills every row for
+   larger inputs, apm_pp()/apm_pp_b() ensure the row on first touch, and
+   predictor_prepare_apm() runs at pos 0 in echo_encode(),
+   echo_encode_limit(), echo_encode_cont_begin() and echo_decode().
+   Rows are initialized to the same ramp on first access, so output is
+   identical; MAX/NCI large inputs keep the branchless eager hot path
+   (TEXT/SMALL keep the lazy check).
+   (2) Lazy/sparse PPM APM in ppm_lite.c for inputs <= 64 KiB
+   (PPM_LAZY_APM_MAX): packed sparse rows + uint16 hash index for apm,
+   lazy bitmap for apm2, dense eager tables for larger inputs, and a
+   3/4 compact idx load factor for lazy inputs (1/2 for large).
+   (3) Two-level sparse entry map in echo.c: EchoSparseMap holds packed
+   EchoEntry (32 B) plus a uint16 open-addressed index (entry_index+1,
+   0 empty); the entry's unused pad field stores the dense index, so the
+   per-entry footprint is 32 B instead of 36 B.  Entries grow 1.25x,
+   the index grows at 3/4 load, and the map densifies when entries+index
+   would exceed the dense table or nused reaches 65535.  The prefetch
+   uses the index slot.
+   (4) Packed sparse match maps in echo.c: uint32_t entries
+   (slot<<16)|val, 0 empty; on-demand growth at 1/2 load up to 2^16
+   slots then densify; a session that grows past 65535 bytes densifies
+   the maps in push_byte() before 16-bit positions overflow;
+   etable_sparse_convert() starts match maps at cap 1024.
+   (5) Decode-path allocator pin in cli.c: after the header length bound
+   check, inputs <= 64 KiB call mallopt(M_MMAP_THRESHOLD, 16*1024), the
+   same pin the encode branch already used; output is unaffected.
+   Measured (text.txt prefixes, best-of-3 VmHWM, encode+decode max,
+   `gcc -shared -fPIC -O2 -o /tmp/echo_hwm.so bench/bench_hwm.c` then
+   `LD_PRELOAD=/tmp/echo_hwm.so ./echo enc <prefix> /tmp/e.bin auto` and
+   `LD_PRELOAD=/tmp/echo_hwm.so ./echo dec /tmp/e.bin /tmp/e.out`):
+     512 B:  2,156 KiB (was 4,568 non-LTO / 4,752 shipped; zstd 2,496)
+     4 KiB:  2,168 KiB (was 4,836 / 5,092; zstd 2,508)
+     16 KiB: 2,776 KiB (was 5,768 / 5,912; zstd 2,952)
+     64 KiB: 9,140 KiB (was 9,368 / 9,512; zstd 3,976, not gated)
+   Sizes are unchanged: 512 B 283 B, 4 KiB 1,171 B, 16 KiB 4,318 B,
+   64 KiB 13,700 B; golden sizes on the merged master exact (text.txt
+   41,978; source 53,796; english 65,406; binary 110,364; random 200,004;
+   record corpora with SPEC 53 prism: telemetry 12,049, tele2 33,718,
+   logs 71,729, json 19,275, csv 148,607, numeric 46,912).  Streams
+   verified byte-identical to a clean 2d2ebb69 non-LTO build on 476
+   tiny-prefix comparisons (8 corpora x 512 B/4 KiB/16 KiB/32 KiB/64 KiB
+   x 14 profiles) and all 19 full-file auto streams.  make test passes
+   (all C and Python suites); make tear-test passes (18 pass, 0 fail,
+   2,558 expect calls).  Scorecard: 16 wins / 0 losses / 1 tie of 17; size-profile RSS
+   11,112 vs zstd -19 12,108 KiB (prior SPEC 49 run 11,572 vs 12,036),
+   speed-profile RSS 2,076 vs 3,464 KiB; all size dimensions unchanged.
+   Decode Ir (cachegrind, non-LTO, 70,000-byte telemetry.txt prefix,
+   eager path): 383,113,217 -> 376,814,645 (-1.64%) after outlining the
+   sparse match-map growth/densify helpers (match_tab_grow,
+   match_tab_densify, match_maps_densify) and keeping the MAX/NCI APM
+   hot path branchless (apm_pp_b_eager; begin_byte ensures the byte's
+   eight rows when lazy); the 16 KiB text.txt lazy path is 99,535,232 ->
+   104,242,170 (+4.73%), the cost of lazy APM/sparse lookups on tiny
+   inputs.  Considered/rejected: bias-correcting the small-sample byte entropy to
+   skip the MAX trial on random 512 B (it would route bitstream 512 B to
+   the high-entropy branch and lose SMALL: 318 -> 476 B); changing
+   profile geometry for tiny inputs (would change streams and need a new
+   profile id); skipping the MAX trial on tiny high-entropy inputs
+   (unverified ratio risk on bitstream-like data).  Remaining
+   opportunities: 16 KiB non-text prefixes and random 512 B (the MAX
+   trial runs because the empirical byte entropy is biased low at 512 B)
+   are still above zstd -19; they are outside the text.txt gate and
+   would need separate evidence.

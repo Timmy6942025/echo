@@ -1,6 +1,6 @@
 # Status (2026-12-23)
 
-Latest (2026-12-23): tiny-input RSS closed (SPEC 58).  Lazy APM rows,
+Latest (2026-12-23): tiny-input RSS closed (SPEC 62).  Lazy APM rows,
 compact sparse entry/match maps and the decode allocator pin bring
 text.txt auto peak VmHWM (encode+decode max, best of 3) to 2,156 KiB at
 512 B, 2,168 KiB at 4 KiB and 2,776 KiB at 16 KiB, below zstd -19
