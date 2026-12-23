@@ -1,5 +1,35 @@
 # Status (2026-12-23)
 
+Latest (2026-12-23, integration verification, SPEC 68): merged master
+83a5856a (PR #22 ESP32 refresh on top of 8414672c PR #21 streaming) was
+verified end-to-end on the Pi 4B.  Default `make` (LTO, no PGO) builds
+./echo and ./echo_text (1,114,608 B each); `make test` passes (all C
+tests + tests/test.py + hdr_fuzz 1,498 cases + numeric 7/7 + pturbo +
+prism_test); `make tear-test` passes 18/18 (2,570 expect calls, 70.9 s)
+with the LTO binary; scorecard 16 wins / 0 losses / 1 tie (fresh LTO
+numbers: size total 756,926 vs 1,045,843 B; target domain 285,378 vs
+551,031; numeric 285,435 vs 588,193; size-profile RSS 11,484 vs 11,968
+KiB; speed-profile RSS 2,152 vs 3,404 KiB; bulk encode/decode 5/5;
+parallel 4-thread 244/80 MB/s encode, 520/223 MB/s decode).  One
+corrupt-input crash fixed: a session frame with profile byte 5
+(ECHO_PROFILE_AUTO) reached decode_one() with an uninitialised CM
+predictor and SIGSEGV'd in echo_predictor_begin_byte;
+session_profile_valid() now rejects AUTO (regression test sessiontest
+6f2; no valid-stream change).  Fresh corpora: Canterbury 404,790 B
+(11/11), Calgary 789,636 B (18/18), enwik8 100 MB 22,670,476 B vs zstd
+--ultra -22 25,272,471 B (-10.3%), Silesia 46,362,103 B vs zstd --ultra
+-22 52,369,178 B (-11.5%, 11/12; nci is +2.2% vs zstd -22).  Correction:
+the recorded Silesia zstd -22 baseline 52,895,350 B is not zstd --ultra
+-22 (`zstd -22` without `--ultra` clamps to -19); the true zstd --ultra
+-22 baseline is 526,172 B smaller, and the earlier "nci -3.1% vs zstd
+-22" claim was against zstd -19.  Docs refreshed (README/PERFORMANCE/STATUS/
+GOALS/EXPERIMENTS): ZF5 233.9 MB/s shipped-decoder decode (9/42 wins,
+33/42 served, 96/294 = 32.7% B=200 in-process replay), encode 77.67 s
+CPU sequential, aurora:fast +0.48%, auto adds the zf5 trial, hdr_fuzz
+1,498, Tear 18 tests, B0 ticked; enwik8 100 MB VmHWM 334 MB (was 388);
+tiny RSS wins are PGO-build-specific (LTO 2,608/2,660/2,928 vs zstd -19
+2,500/2,632/2,872 KiB).
+
 Latest (2026-12-23, ESP32/embedded refresh, SPEC 71): the esp32/ porting
 guide is rebuilt and re-measured on master 8414672c (host Pi 4B, no ESP32
 hardware).  Build fix: esp32/build.sh now compiles and links the full CLI
@@ -57,13 +87,17 @@ New profile 38 (`zf5`) and block codec 6 (`zf5blk[:KB]`): ZF5 with a
 literal decode and a packed base+bits sequence loop.  42-file
 portfolio aggregate 70,438,495 B CLI (70,438,277 B raw streams) vs
 zstd -1 78,523,202 B (-10.3%; 39/42 files smaller); in-process decode
-227.2 MB/s aggregate (min of 3 reps, pinned core 1, load 7.2; second
-run 225.4 MB/s), 30/42 files >=200 MB/s; B=200 replay 8/42 wins
-(book1, book2, plrabn12, dickens, mr, ooffice, osdb, reymont), 30/42
-served vs zstd 38/42.  enwik8_8m cachegrind Ir 87.12M (10.39 Ir/byte)
-vs 89.74M baseline, hardware IPC 1.28 vs ~0.87; VmHWM decode enwik8
-13,416 KiB, mozilla 80,360 KiB; encode 153.07 s CPU for 42 files
-(1.48 MB/s).  CLI decode CPU is I/O+startup bound on this box
+233.9 MB/s aggregate (shipped decoder, min of 3-5 reps per file, pinned
+core 1, load ~7; three runs 217.2/246.1/233.9 MB/s, 24/32/30 files
+>=200 MB/s), 30/42 files >=200 MB/s; B=200 replay 9/42 wins (book1,
+book2, plrabn12, enwik8_8m, mr, ooffice, osdb, reymont, webster), 33/42
+served vs zstd 38/42 (96/294 = 32.7%; range 7-9/42 wins, 94-96/294).
+enwik8_8m cachegrind Ir 87.12M decode-only (10.39 Ir/byte; fresh CLI
+total 91.29M = 10.88 Ir/byte incl. startup/I/O) vs 89.74M baseline,
+hardware IPC 1.28 vs ~0.87; VmHWM decode enwik8 13,416 KiB, mozilla
+80,360 KiB; encode 77.67 s CPU for 42 files sequential (2.92 MB/s
+aggregate, fresh non-LTO master; the lab's 153.07 s was inflated by
+concurrent RUSAGE_CHILDREN accounting).  CLI decode CPU is I/O+startup bound on this box
 (73.9 MB/s aggregate, 0/42 >=200; echo raw dec enwik8 61 ms CPU vs zf5
 88-97 ms, zstd -1 CLI dec 109-121 ms under the same load).  Existing
 profiles/streams untouched; auto's new ZF5 trial is strict-< and gated
@@ -409,13 +443,19 @@ construction; table memory at large inputs (see PERFORMANCE).  And `nci` (id 31,
 record contexts) - nci 1,614,070 B (-3.1% vs zstd -22), the first
 nci win; opt-in (enwik8 +12.2%).
 
-Current verified results vs zstd 1.5.7 (best point per corpus):
-Canterbury 11/11 wins, -21.6%; Calgary 18/18, -14.3%;
-Silesia 12/12, -12.0%; enwik8 (100 MB) -10.3% vs zstd -22.
-Scorecard: 16 wins / 0 losses / 1 tie - the last loss (peak RSS at the
-size profile) is now a win: 11,572 vs 12,036 KiB (SPEC 49). Every
-scorecard dimension was independently re-verified on 2026-12-12
-(ledger).
+Current verified results vs zstd 1.5.7 (best point per corpus, fresh
+2026-12-23, SPEC 68):
+Canterbury 11/11 wins, -21.6% (404,790 vs 516,281 B); Calgary 18/18,
+-14.3% (789,636 vs 920,934 B); Silesia 11/12, -11.5% (46,362,103 vs
+52,369,178 B at zstd --ultra -22; nci is +2.2% vs zstd -22, the earlier
+-3.1% claim was against zstd -19); enwik8 (100 MB) -10.3% (22,670,476 vs
+25,272,471 B at zstd --ultra -22).
+Scorecard: 16 wins / 0 losses / 1 tie of 17 (fresh LTO run 2026-12-23:
+size total 756,926 vs 1,045,843 B; target domain 285,378 vs 551,031;
+numeric 285,435 vs 588,193; size-profile RSS 11,484 vs 11,968 KiB;
+speed-profile RSS 2,152 vs 3,404 KiB; bulk encode/decode 5/5; parallel
+4-thread 244/80 MB/s encode, 520/223 MB/s decode; binary 1,114,608 vs
+1,316,424 B; dependencies 4 vs 7; determinism tie).
 
 Open items being worked:
 - Structural decode innovation push COMPLETE (2026-12-13): PPM decode
@@ -526,9 +566,18 @@ Closed since the last update (verdicts in SPEC.md):
   wire break (no header field for the table size)
 
 Known open items:
-- Silesia losses remain on nci (+19.2%) and samba (+0.8%) under `auto`;
-  `bin` covers ooffice, `long` covers samba and `nci` covers nci when
-  opted in.
+- Silesia nci: auto 1,614,070 B is +2.2% vs zstd --ultra -22
+  (1,579,587 B); the earlier "-3.1% vs zstd -22" claim compared against
+  zstd -19 (1,664,988 B).  The other 11 Silesia files win vs zstd -22
+  (aggregate -11.5%, SPEC 68).
+- B5 envelope selector gate (>=90% of 294 budget points): 87/294 =
+  29.6% official CPU decode replay (SPEC 63/66; 96/294 = 32.7% with
+  in-process zf5 speeds); selector tokens remain lab-only; B=600 tier
+  has no Echo profile; official B=200 is 0/42 because CLI decode is
+  I/O+startup bound (in-process 9/42 wins, 33/42 served).
+- Streaming header overhead: at 64 B x 1000 echo-fast is +52% vs zstd
+  -19 continuous stream (0.291 vs 0.191; payload-only 0.184 vs 0.191)
+  and +6% at 256 B; wins at 1 KiB+ (-11% to -37%) (SPEC 67).
 - CM decode speed gap vs zstd is architectural (~100x for the CM/PPM
   predictors); the fast tier is the zstd-class point, and the new
   `elza` coder closes the ratio-optimal gap to 3.5x (24-60 MB/s at

@@ -9221,6 +9221,138 @@ sources preserved in /home/timmy/tmpbuild/innov/):
        --echo-codecs echo-fast echo-smart --zstd-levels 1 19 \
        --json /tmp/bench_cli.json
 
+68. Integration verification at merged master: build, tests, scorecard,
+   corpora, docs refresh (2026-12-23, INTEGRATED).  Verified merged master
+   83a5856a (PR #22 ESP32 refresh on top of 8414672c PR #21 streaming)
+   end-to-end on the Pi 4B; fixed one corrupt-input crash and corrected
+   stale numbers in README/PERFORMANCE/STATUS.
+
+   Build: default `make` (LTO, no PGO) builds ./echo and ./echo_text
+   (1,114,608 B each) with BUILD_RC=0 (log /tmp/echo22_lto_build2.log);
+   non-LTO `make CFLAGS="-O2 -mcpu=native -std=c11 -Isrc" echo` also
+   builds.  The merged tree includes PR #22's 1-line echo.c bounds fix
+   (ECHO_MATCH_CANDS capped at 3; default build byte-identical).
+
+   Tests (LTO binary, merged tree + fix):
+   - `make test`: TEST_RC=0 (log /tmp/echo22_maketest_final.log):
+     codertest 400,000 cases / 0 failures; prototest passed; sessiontest
+     passed (incl. new 6f2 AUTO-profile rejection); ppmtest 0 failures;
+     prismtest passed; tests/test.py all tests passed; hdr_fuzz
+     cases=1498 fails=0; numeric_test 7 passed / 0 failed; pturbo_test
+     0 failures; prism_test all passed.
+   - `make tear-test`: 18 pass, 0 fail, 2,570 expect() calls, 70.90 s,
+     TEAR_RC=0 (log /tmp/echo22_tear_final.log).  The previously failing
+     "sdec2 never crashes on mutated session streams" now passes.
+
+   Corrupt-input crash fixed (found by LTO Tear on 8414672c): the mutated
+   session frame ec21000000000000050013020020 (14 B; profile byte 5 =
+   ECHO_PROFILE_AUTO) reached decode_one() with an uninitialised CM
+   predictor and SIGSEGV'd in echo_predictor_begin_byte (gdb backtrace:
+   echo_predictor_begin_byte <- decode_byte <- echo_decode <- decode_one
+   <- echo_session_recv <- main; /tmp/echo22_fix/echo_dbg).  AUTO is a
+   selector, never a wire profile (echo_session_enc_init maps unsupported
+   profiles to MAX), but session_profile_valid() accepted p <=
+   ECHO_PROFILE_LZ (0..7) including 5.  Fix: reject ECHO_PROFILE_AUTO in
+   session_profile_valid(); regression test tests/sessiontest.c 6f2
+   (crafted v2 frame with profile AUTO returns ECHO_ERR_PROFILE, no
+   output).  `./echo sdec2 < /tmp/echo22_crash.bin` now exits 0 with
+   "session: 0 frames ok, 1 bad -> 0 bytes"; no valid-stream change.
+
+   Standard corpora (fresh, non-LTO unless noted; all roundtrip OK):
+   - Canterbury 11 files: 404,790 B (matches; log /tmp/echo22_sizes_cc8.log).
+   - Calgary 18 files: 789,636 B (matches; obj1 8,800, obj2 66,281).
+   - enwik8 8 MB auto: 2,082,697 B (matches).
+   - enwik8 100 MB auto: 22,670,476 B (matches; wall 1587 s; log
+     /tmp/echo22_enwik8_100m.log); zstd --ultra -22 25,272,471 B (matches;
+     log /tmp/echo22_zstd_enwik8.log) = -10.3%.
+   - enwik9 (1 GB) was not re-run (too slow); its numbers are the
+     2026-12-15 measurements (ppmv2 186,371,543 B, long 202,611,221 B) and
+     the zstd -22 baseline 213,721,214 B is genuine -22 (e9.zst frame
+     window 128 MiB, verified with `zstd -lv`), unlike the Silesia
+     2026-12-15 baseline.
+   - Silesia auto (fresh; log /tmp/echo22_silesia.log): dickens 2,365,327;
+     mozilla 14,690,734; mr 2,190,263 (fwdelta profile 36, was 2,386,073);
+     nci 1,614,070; ooffice 2,356,012; osdb 2,482,523; reymont 1,151,141;
+     samba 3,720,755; sao 4,723,377; webster 6,938,834; x-ray 3,684,408;
+     xml 444,659; total 46,362,103 B.  zstd --ultra -22 fresh
+     per-file (logs /tmp/echo22_zstd_spot.log, /tmp/echo22_zstd_rest.log):
+     dickens 2,849,068; mozilla 14,914,120; mr 3,102,402; nci 1,579,587;
+     ooffice 2,595,256; osdb 3,100,124; reymont 1,348,522; samba 3,866,386;
+     sao 5,000,576; webster 8,431,645; x-ray 5,129,828; xml 451,664; total
+     52,369,178 B.  Echo wins 11/12: nci 1,614,070 vs 1,579,587 = +2.18%
+     (loss); aggregate -11.47% (46,362,103 vs 52,369,178 B).
+     Correction: the recorded Silesia "zstd -22" baseline 52,895,350 B is not
+     zstd --ultra -22: `zstd -22` without `--ultra` clamps to level 19
+     (verified: zstd -19 nci = 1,664,988, mr = 3,106,737, xml = 453,209,
+     reymont = 1,348,462 exactly match the recorded numbers), and the
+     fresh zstd --ultra -22 total is 52,369,178 B (526,172 B smaller).
+     The earlier "nci -3.1% vs zstd -22" claim was against zstd -19; vs
+     zstd --ultra -22 nci is +2.2% (loss).  The Silesia aggregate is
+     still a win (-11.47%) and 11/12 files win.
+   - ZF5 42-file portfolio (fresh): CLI 70,438,495 B / raw 70,438,277 B
+     (matches SPEC 66), 42/42 roundtrip, encode 77.67 s CPU sequential
+     (2.92 MB/s; log /tmp/echo22_zf5_portfolio.log); in-process decode
+     fresh 204.6 MB/s (O3 harness, 26/42 >=200) / 213.9 MB/s (O2 harness,
+     24/42 >=200) under load ~9-10; recorded shipped-decoder 233.9 MB/s
+     (three runs 217.2/246.1/233.9, 24/32/30 >=200); B=200 replay 9/42
+     wins, 33/42 served, 96/294 = 32.7%.  zf5blk:1024 enwik8 3,012,650 B;
+     zf5 enwik8 2,992,862 B; helix:1024 3,207,629 B; aurora 8 MB
+     2,368,945 B; aurora:fast 2,380,221 B; text.txt aurora 43,936,
+     aurora:fast 44,006, neural 40,511 (all match; /tmp/echo22_quick.log).
+     Cachegrind CLI dec enwik8 zf5: 91,289,522 I refs (10.88 Ir/byte incl.
+     CLI); decode-only 87.12M (10.39 Ir/byte).
+   - Tiny RSS (LTO build, fresh): 512 B 2,608; 4 KiB 2,660; 16 KiB 2,928;
+     64 KiB 9,364 KiB (zstd -19 fresh 2,500/2,632/2,872/3,788).  The
+     recorded 2,292/2,276/2,784/9,340 KiB are the shipped PGO build
+     (SPEC 62, 2026-12-22); the LTO build is ~300 KiB higher at 512 B-4 KiB
+     and is slightly above zstd -19 at 512 B-16 KiB, so the tiny-RSS wins
+     are PGO-build-specific.
+   - enwik8 100 MB VmHWM (LTO, LD_PRELOAD bench/bench_hwm.c): 334,296
+     KiB (334.3 MB), encode 22,670,476 B, wall 1238 s (log
+     /tmp/echo22_enwik8_hwm.log).
+   - Scorecard (LTO build, fresh): 16 wins / 0 losses / 1 tie of 17 (log
+     /tmp/echo22_scorecard.log): size all corpora 756,926 vs 1,045,843 B;
+     target domain 285,378 vs 551,031 B; numeric 285,435 vs 588,193 B;
+     tiny messages size 254 vs 337 B; tiny latency 17,479 vs 65,246 ms;
+     speed-profile RSS 2,152 vs 3,404 KiB; size-profile RSS 11,484 vs
+     11,968 KiB; binary 1,114,608 vs 1,316,424 B; dependencies 4 vs 7;
+     determinism tie; incompressible 200,004 vs 200,019 B; segmented
+     163,476 vs 317,720 B; bulk encode/decode 5/5; model bytes win;
+     feature surface win; parallel 4-thread enc 244/80 MB/s, dec 520/223
+     MB/s.
+
+   Docs fixes (README.md, docs/PERFORMANCE.md, docs/STATUS.md,
+   docs/GOALS.md, docs/README.md, docs/EXPERIMENTS.md):
+   - ZF5 headline: 233.9 MB/s shipped-decoder in-process decode (three
+     runs 217.2/246.1/233.9; 30/42 >=200 in the 233.9 run), 9/42 wins /
+     33/42 served / 96/294 = 32.7% B=200 in-process replay (was 8/42 /
+     30/42 with dickens, not reproducible); encode 77.67 s CPU sequential
+     (2.92 MB/s; lab 153.07 s was inflated by concurrent RUSAGE_CHILDREN
+     accounting); fresh CLI cachegrind 91.29M total (10.88 Ir/byte).
+   - aurora:fast +0.48% (was +0.51%); auto profile list adds the zf5
+     trial; hdr_fuzz 1,498 cases (was 1,329); Tear 18 tests (was 16);
+     GOALS B0 ticked with evidence; focus/B5 limitation updated.
+   - PERFORMANCE enwik8 auto 2,082,697 B (was 2,086,454).
+   - Silesia/nci correction (above) in README/PERFORMANCE/STATUS and a
+     correction note in EXPERIMENTS.md.
+   - STATUS "Current verified results" refreshed (was 2026-12-12 era:
+     11,572 vs 12,036 KiB, Silesia 12/12 -12.0%).
+   - Scorecard/RSS numbers refreshed to the fresh LTO run (size-profile
+     RSS 11,484 vs 11,968 KiB; speed-profile RSS 2,152 vs 3,404 KiB;
+     size total 756,926 vs 1,045,843 B; target domain 285,378 vs 551,031 B;
+     numeric 285,435 vs 588,193; bulk encode/decode 5/5; parallel enc
+     244/80 MB/s, dec 520/223 MB/s).
+
+   Commands:
+     make
+     make test
+     make tear-test
+     python3 bench/bench_scorecard.py
+     ./echo enc <corpus> /tmp/out.echo auto; ./echo dec /tmp/out.echo /tmp/out.dec
+     zstd -q -f --ultra -22 -o /tmp/out.zst <corpus>
+     LD_PRELOAD=/tmp/echo22_hwm.so ./echo enc <corpus> /tmp/out.echo auto
+     (full logs under /tmp/echo22_*.log)
+
 71. ESP32/embedded refresh: host build fixed and re-measured on master
    8414672c (2026-12-23, SPEC 71).  Refreshed `esp32/` (README.md,
    RESULTS.md, build.sh, bench.sh, echo_mcu_config.h) against the current
