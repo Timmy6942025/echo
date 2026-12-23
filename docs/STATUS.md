@@ -1,6 +1,6 @@
 # Status (2026-12-22)
 
-Latest (2026-12-22, A1/A2 decode reopen, SPEC 52): the elza decoder is
+Latest (2026-12-22, A1/A2 decode reopen, SPEC 57): the elza decoder is
 rewritten byte-identically (src/elza.c: branchless dec_direct, unrolled
 trees/literals, flat g_nxt, mask-form range update, state tables) -
 -10% Ir, -50% mispredicts, +18-26% decode CPU-time on the gate files,
@@ -13,7 +13,7 @@ mispredicts, interleaved CPU-time +25.7% enwik256k and +21.1% text.txt
 size loss, shipped.  Existing codec 3 streams are untouched; old
 decoders reject codec 4 cleanly.  A2 (zfast decode) closed negative:
 16-bit rANS, 2-literal loop, branchless bit readers and a 4-literal
-zstd-style reader all failed the +15% gate at equal size (SPEC 52).
+zstd-style reader all failed the +15% gate at equal size (SPEC 57).
 make test and Tear pass.
 
 Latest (2026-12-22): the record_like() gate is tightened from 12.5% to

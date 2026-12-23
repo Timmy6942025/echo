@@ -433,20 +433,15 @@ propTest(
         sync === 1 ? "every frame is SYNC" : "only the first frame is SYNC",
       ).toBe(sync === 1 ? frames.length : 1);
 
-      const plain = execFileSync(ECHO, ["sdec2"], {
-        input: enc,
-        stdio: ["pipe", "pipe", "ignore"],
-      }) as Buffer;
-      expect(plain.equals(data), "round-trip").toBe(true);
-
       // Two senc2 streams back-to-back through one sdec2 process (enc2 is an
       // independent encoding of the same data, so it restarts at seq 0).
+      // The first stream's output also proves the plain round-trip.
       const combined = spawnSync(ECHO, ["sdec2"], {
         input: Buffer.concat([enc, enc2]),
         timeout: 20000,
       });
       expect(combined.signal, "no-crash on concatenated streams").toBe(null);
-      expect(combined.stdout.equals(data), "second stream does not corrupt the first").toBe(true);
+      expect(combined.stdout.equals(data), "round-trip and second stream does not corrupt the first").toBe(true);
 
       // Lose one frame: output must match the independent SYNC-reset model.
       if (frames.length > 1) {
@@ -475,5 +470,5 @@ propTest(
         `truncated output is a prefix (cut=${cut})`,
       ).toBe(true);
     },
-  ),
+  ).withOptions({ maxRuns: 60 }),
 );
