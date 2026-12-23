@@ -7823,6 +7823,92 @@ sources preserved in /home/timmy/tmpbuild/innov/):
     open only for a format-level change (the opt-in zf4 profile already
     ships faster at +17-204 B).
 
+58. Helix v5 CM with 16 MB sub-blocks: gate NOT MET (2026-12-23, no repo
+   code change; existing `helix:...:cm:...` path measured).  Gate: <= 1%
+   size loss vs single-stream CM (`max`) with >= 2.5x 4-thread
+   critical-path decode scaling, exact roundtrip, old streams decode,
+   streaming header+manifest small, VmHWM reported.
+
+   The A3 boundary result (2.55x at +0.57% with 16 MB blocks and 4
+   threads, 64 MB enwik8) was measured with the lab pruned 12-model
+   predictor, not the shipped 18-model MAX.  Re-measured with the
+   shipped non-LTO build (`make CFLAGS="-O2 -mcpu=native -std=c11 -Isrc"
+   echo`, binary 590,208 B) on the gate files:
+
+   - text.txt (400,000 B, md5 45980250b1af6d7b450cbc5a698c60e8):
+     single-stream max 42,355 B; `helix:16384:cm` 42,383 B (+28 B,
+     +0.0661%); header+manifest 33 B (CLI 5 + v5 20 + manifest 8);
+     payload 42,350 B; roundtrip exact.  VmHWM: helix encode 10,148 KiB,
+     decode 4T 10,600 KiB; max encode 10,088 KiB, decode 10,336 KiB.
+     zstd -19 44,173 B (helix -4.05% smaller).
+   - enwik8 8 MB slice (8,388,608 B, md5
+     237766a94951aff8a1cc309f4800a458): single-stream max 2,428,477 B;
+     `helix:16384:cm` 2,428,507 B (+30 B, +0.0012%); header+manifest
+     36 B (CLI 6 + v5 20 + manifest 10); payload 2,428,471 B; roundtrip
+     exact.  VmHWM: helix encode 52,644 KiB, decode 4T 58,752 KiB; max
+     encode 55,084 KiB, decode 50,756 KiB.  zstd -19 2,365,824 B
+     (helix +2.65% larger).
+   - enwik8 64 MB slice (first 64 MiB of enwik8, 67,108,864 B, md5
+     304c02945f53a4f43c8b350d7b832017): single-stream max 18,964,168 B.
+     `helix:16384:cm` (4 x 16 MB blocks, no dict) 19,184,019 B =
+     +219,851 B (+1.1593%); header+manifest 66 B (CLI 6 + v5 20 +
+     manifest 40); payload 19,183,953 B; block payloads 4,817,115 /
+     4,765,832 / 4,789,723 / 4,811,283 B.  Block 0 + 20 B header/
+     manifest = 4,817,135 B, exactly the known single-stream MAX 16 MB
+     size.  Shared dictionary seed (prefix stored once, ZF4-compressed,
+     warm-up per block): 64 KB dict 19,174,441 B (+1.1088%; dict store
+     25,432 B, payload 19,148,940 B); 256 KB dict 19,167,536 B
+     (+1.0724%, best; dict store 93,623 B, payload 19,073,844 B);
+     512 KB dict 19,171,716 B (+1.0944%; dict store 190,201 B, payload
+     18,981,446 B).  The 1% limit is 19,153,809.68 B; the best config is
+     13,726 B over.  The reset loss is ~73 KB per 16 MB boundary (~1.53%
+     of a block's compressed size), so larger inputs with 16 MB blocks
+     approach ~1.5% loss, not <= 1%.  Roundtrip exact on all streams.
+   - Decode scaling (64 MB 256z stream, in-process harness
+     /home/timmy/tmpbuild/echo14/v5_cm_bench.c, taskset -c 0-3 for 4T
+     and taskset -c 3 for 1T, box load 10-16 from sibling threads):
+     1T wall 1055.781 s (0.06 MB/s), CPU 427.432 s, VmHWM 159,260 KiB;
+     4T wall 300.111 s (0.22 MB/s), total CPU 385.607 s, max per-thread
+     CPU 98.795 s, VmHWM 290,604 KiB.  Critical-path scaling = 427.432 /
+     98.795 = 4.33x (>= 2.5x gate passes); wall speedup 3.52x.  Caveat:
+     the 1T run was pinned to CPU 3 while 4T used CPUs 0-3, and the 1T
+     CPU exceeds the 4T total CPU (427.4 vs 385.6 s), so 4.33x is an
+     upper bound; using the 4T total CPU as the 1T baseline gives
+     385.607 / 98.795 = 3.90x, still >= 2.5x.  64 MB 256z encode
+     VmHWM: 274,472 KiB (wall 552.948 s = 0.12 MB/s under load; output
+     byte-identical to the earlier encode, 19,167,536 B).
+   - zstd 1.5.7 comparison at the equivalent setting (`zstd -19 -q -f -o
+     /tmp/enwik8_64m.zst19 data/enwik8_64m`): 18,125,373 B; helix 256z
+     19,167,536 B is +5.75% larger than zstd -19 (single-stream max
+     18,964,168 B is +4.63% larger).
+   - Old streams decode: no code change; existing v1/v2/zfblk and v5
+     streams decode.  `make CFLAGS="-O2 -mcpu=native -std=c11 -Isrc"
+     test` passes (EXIT=0: codertest 400,000 cases, prototest,
+     sessiontest, bcjtest, ppmtest, tests/test.py including v5
+     roundtrips, multi-thread decode, corruption fuzz and old
+     containers, hdr_fuzz, numeric_test, pturbo_test).
+
+   Verdict: the shipped 18-model MAX does not meet the <= 1% size gate
+   with 16 MB sub-blocks even with the best shared dictionary seed
+   (+1.0724% at 256 KB ZF4 dict); the 4T critical-path decode scaling
+   gate passes (4.33x, or 3.90x using 4T total CPU as the 1T baseline).
+   The boundary result does not transfer from the pruned 12-model lab
+   predictor to the shipped MAX.  To meet the gate, the CM model needs a
+   cheaper reset (a pruned model set, or a dictionary store compressed
+   with CM instead of ZF4, or a model seed that costs < ~15 KB), or a
+   different block size/model.  Commands: build `make CFLAGS="-O2
+   -mcpu=native -std=c11 -Isrc" echo`; encode `./echo enc
+   data/enwik8_64m out.enc helix:16384:cm:256:z`; decode `./echo dec
+   out.enc back 4`; harness
+   `cc -O2 -mcpu=native -std=c11 -Isrc -DECHO_DROP=96 -o v5_cm_bench
+   v5_cm_bench.c echo.o zfast.o -lpthread -lm` then `taskset -c 0-3
+   ./v5_cm_bench out.enc 67108864 4 1 data/enwik8_64m` (and `1` for
+   1T); VmHWM `gcc -shared -fPIC -O2 -o /tmp/echo_hwm.so
+   bench/bench_hwm.c && LD_PRELOAD=/tmp/echo_hwm.so ./echo enc ...`;
+   zstd `zstd -19 -q -f -o /tmp/enwik8_64m.zst19 data/enwik8_64m`.
+   Lab: /home/timmy/tmpbuild/echo14 (data slices, v5_cm_bench.c,
+   parse_v5.py, encoded streams).
+
 60. Calgary obj1/obj2 closure: a.out VAX BCJ filter + medium-binary
     elzaf auto trial (2026-12-23).  Both remaining Calgary losses are
     closed; Calgary is 18/18 vs zstd --ultra -22 (789,636 vs 920,934 B,
