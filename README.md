@@ -141,10 +141,10 @@ ESP32-S3 port and measured MCU profiles.
 
 The CM/PPM profiles decode roughly two orders of magnitude slower than zstd
 (0.3-0.9 MB/s vs 34-104 MB/s at zstd -19); `elzai` trades some of that back (24 MB/s single-thread, ~68 MB/s on
-4 threads) at zstd -19-class size. Peak memory is higher than zstd on tiny
-inputs (512 B: 4.8 MB vs 2.5 MB; 16 KiB: 5.9 MB vs 2.8 MB at zstd -19),
-roughly matched at 400 KiB (11.6 MB vs 12.0 MB) and lower on large ones
-(enwik8: 388 MB vs 850 MB at zstd -22). On Silesia,
+4 threads) at zstd -19-class size. Peak memory is below zstd at 512 B-16 KiB
+(2.2/2.2/2.8 MB vs 2.5/2.5/3.0 MB at zstd -19), higher at 64 KiB (9.1 vs
+4.0 MB), roughly matched at 400 KiB (11.1-11.6 MB vs 12.0-12.1 MB) and
+lower on large ones (enwik8: 388 MB vs 850 MB at zstd -22). On Silesia,
 `auto` now beats zstd -22 on all 12 files (e.g. nci 1,614,070 vs
 1,664,988; ooffice 2,356,012 vs 2,595,311). `elza`'s block independence costs size at 100 MB+
 (+11.3% vs zstd on enwik8). Echo targets links and storage where ratio matters

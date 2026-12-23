@@ -125,7 +125,7 @@ the NCI trial: the 400 KiB scorecard row is now 11,572 KiB (encode
 11,540 / decode 9,992) against zstd -19's 12,036 KiB, so the
 size-profile RSS dimension is a win (16 wins / 0 losses / 1 tie), and
 64 KiB text.txt auto drops from 30,116 to 9,512 KiB.  The 2026-12-22
-tiny-input RSS work (SPEC 50) adds lazy APM rows, compact sparse
+tiny-input RSS work (SPEC 58) adds lazy APM rows, compact sparse
 entry/match maps and the decode allocator pin: 512 B/4 KiB/16 KiB auto
 are now 2,156/2,168/2,776 KiB (encode+decode max, best of 3), below
 zstd -19 at every gated size, with byte-identical streams.  64 KiB is
@@ -148,7 +148,7 @@ memory at large inputs, and multithreaded throughput; it now beats
 zstd -22 on every Silesia file (-12.0% aggregate) and on large text
 (enwik8 -10.3%, enwik9 ppmv2 -12.8%).  Peak RSS at the 400 KiB size
 profile is now a win (11,572 vs 12,036 KiB), and 512 B-16 KiB auto
-peak RSS is below zstd -19 (SPEC 50); the remaining measured RSS loss is
+peak RSS is below zstd -19 (SPEC 58); the remaining measured RSS loss is
 64 KiB (9,140 vs 3,976 KiB).
 
 The predictor profiles decode 100x+ slower than zstd - the fast tier
