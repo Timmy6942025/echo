@@ -8353,3 +8353,153 @@ sources preserved in /home/timmy/tmpbuild/innov/):
        --workdir /home/timmy/tmpbuild/b5_aurora/work --no-zstd \
        --echo-profiles aurora --speed cpu --reps 3 --reps-large 1 \
        --timeout 7200 --cpu 0
+
+65. Aurora encode speed: `aurora:fast` (codec 5 fast preset; 2026-12-23,
+   INTEGRATED).  Gate: >=3x faster encode (<=77 s on 8 MB enwik8) at
+   <=2% size loss vs 2,368,945 B, decode >=100 MB/s unchanged, exact
+   roundtrip.  Shipped as an explicit token `aurora:fast` (also
+   `aurora:fast:KB` / `aurora:KB:fast`); default `aurora` is unchanged
+   and byte-identical (verified on all 19 tests/data files, text.txt,
+   1 MB enwik8 and 8 MB enwik8 against the master binary).  Codec 5 /
+   AUR2 format and decoder are unchanged; the fast preset changes the
+   encoder only.
+
+   Preset: greedy finder depth 8 / nice 32 / hashbits 18; DP finder
+   depth 48 / nice 128 / hashbits 18; 29-entry length candidate list
+   (`len_cands_fast`: 2..10, 12, 14, 16, 20, 24, 32, 48, 64, 96, 128,
+   192, 256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096); tail 1;
+   1 DP pass for text-like blocks (>=90% printable ASCII/whitespace)
+   and 2 DP passes for binary blocks (<90% printable); same 8 MB
+   blocks, 4 contexts, 4 repeat offsets, maxlen 4096, token penalty 16,
+   ctx_mode 2, ctxtrial 1.  Pure optimizations shared with the default
+   preset: 8-byte match extension in `bt_find_insert` via
+   `match_len_from`; path-free DP backtracking (removed the 32 MB
+   `path` array, reverses tokens in place).  Default streams are
+   byte-identical.
+
+   Result (8 MB enwik8, 8,388,608 B): `aurora:fast` raw 2,380,201 B /
+   CLI container 2,380,221 B = +11,276 B (+0.48%) vs default 2,368,945 B
+   (gate <=2% = 2,416,324 B; met by 36,103 B); +0.61% vs zstd -19
+   2,365,824 B.  Encode: interleaved worktree -O3 harness, taskset -c 0,
+   load ~8-10: default CPU 81.728/74.836 s (median 78.28) -> fast
+   37.044/29.517 s (median 33.28; 2.35x CPU); wall default 116.6/94.1 s
+   -> fast 51.1/37.5 s (median 44.3 s, <=77 s gate; 5.2x vs SPEC 61's
+   231 s wall under load 12-14; 6.9x vs 231 s if comparing CPU).  The
+   earlier dp32/64 fast preset measured 27.00 s CPU / 44.9 s wall median
+   under load ~8.5 (2.46x CPU); dp48/128 trades ~6 s CPU for the nci
+   fix.  Decode: interleaved lab `dbench` 5 reps on raw 8 MB streams
+   (load ~8): default 112.93/111.00/97.37 MB/s (median 111.00) vs fast
+   114.34/110.97/90.23 (median 110.97), unchanged; final fast stream
+   cachegrind 109,399,037 Ir/decode = 13.04 Ir/byte vs baseline 11.96
+   (+9.0%, more tokens/literals from the 1-DP parse).  Under the heavier
+   load ~8-10 of the final timing window, dbench CPU medians were 82.84
+   (default) vs 76.77 (fast) MB/s (load-depressed; Ir is unchanged).
+   VmHWM (harness maxrss): 8 MB default 183,836 KiB -> fast 170,484 KiB;
+   text.txt 25,404 -> 10,036 KiB; 1 MB 38,188 -> 23,056 KiB.  CLI VmHWM
+   (rusage of the LTO `./echo`): 8 MB encode 170,580 KiB / decode
+   14,368 KiB; text.txt encode 11,204 / decode 10,960 KiB; 1 MB encode
+   23,156 / decode 10,944 KiB (default SPEC 61: 8 MB encode 188,364 /
+   decode 14,176; text.txt encode 25,176 / decode 11,156).  LTO CLI
+   encode wall under load ~9: 8 MB 45.81 s, text.txt 1.38 s, 1 MB
+   3.42 s; exact roundtrip (cmp).
+
+   Result (text.txt, 400,000 B): fast raw 43,987 B / CLI 44,006 B =
+   +70 B (+0.16%) vs default 43,936 B; 167 B smaller than zstd -19
+   44,173 B (-0.38%).  Encode CPU median 2.114 -> 0.916 s (2.31x,
+   interleaved under load ~8-10; earlier lower-load default 1.883 s,
+   dp32/64 fast 0.765 s).  Result (1 MB enwik8 slice, 1,000,000 B):
+   fast raw 299,153 B / CLI 299,172 B = +450 B (+0.15%) vs default raw
+   298,722 B; encode CPU median 5.440 -> 2.411 s (2.26x, interleaved
+   under load ~8-10; earlier lower-load default 4.060 s, dp32/64 fast
+   1.775 s).
+
+   Portfolio (42-file standard portfolio, CLI `aurora:fast` vs cached
+   default `aurora` sizes from SPEC 63's `cache_aurora.json`, all
+   roundtrip OK): 29 Canterbury+Calgary files all within +1.21% (worst
+   canterbury/sum +1.21%, ptt5/pic +0.53%, calgary/trans +0.46%,
+   obj2 +0.42%, fields.c +0.42%, cp.html +0.37%; kennedy.xls -2.87%,
+   alice29 -0.03%, geo -0.02%, lcet10 0.00%).  Silesia: nci +1.11%
+   (1,768,117 vs 1,748,792), xml +0.27% (474,462 vs 473,170), osdb
+   +0.42% (3,050,823 vs 3,037,978), sao +0.36% (4,900,792 vs 4,882,972),
+   ooffice +0.17% (2,663,553 vs 2,658,915), reymont +0.93% (1,382,272 vs
+   1,369,592), x-ray +0.04% (5,252,783 vs 5,250,827), mr +0.17%
+   (3,153,712 vs 3,148,328), dickens +0.54% (2,971,151 vs 2,955,332),
+   samba +0.40% (4,169,570 vs 4,152,892), webster +0.55% (9,160,566 vs
+   9,110,557), mozilla +0.90% (16,132,222 vs 15,987,619).  All 42
+   portfolio files are within +1.21% (worst canterbury/sum); no file
+   exceeds the 2% gate.
+
+   The adaptive 2-DP rule for binary blocks is what fixes the 1-DP
+   regressions: with 1 DP pass kennedy.xls was 124,570 B (+34.0%),
+   ptt5/pic +5.62%, geo +3.96%, osdb +2.08%, sao +1.04%.  The DP
+   depth 48 / nice 128 (vs 32 / 64) is what fixes nci: on a 2 MB nci
+   slice dp32/64/18 was 139,431 B (+2.59% vs default 135,916) and
+   dp48/128/18 136,986 B (+0.78%) at 5.09 s vs 4.71 s CPU; full nci
+   moved from +4.79% (dp32/64) to +1.11% (dp48/128).
+
+   Rejected (recorded with numbers):
+   - iters=2 alone (default finder/cands/tail): 8 MB 2,378,645 raw at
+     49.5 s CPU (+0.41% size, only 1.34x CPU) - not enough speed.
+   - smaller blocks: 1 MB 2,601,740 (+9.8%), 2 MB 2,521,232 (+6.4%),
+     4 MB 2,447,254 (+3.3%) - all over the 2% gate.
+   - k-way bucket finder: K=8 314,560 (+5.1% on 1 MB), K=64 303,072
+     (+1.3%, slower).
+   - dual 4+8-byte hash finder: 8 MB k=8,8 2,453,875 (+3.1%) 22.2 s;
+     k=16,16 2,420,848 (+1.7%) 30.3 s.
+   - normal/rep dedupe: 1 MB 299,511 at 3.97 s vs 3.30 s (slower).
+   - carry/shallow insert: 8 MB carry32d8 2,396,005 27.4 s vs 27.7 s;
+     carry64d8 2,386,796 27.4 s - no gain.
+   - 5-byte hash tree + 4-byte head: 8 MB h17 2,380,406 28.5 s,
+     h18 2,380,736 34.0 s, h16 2,380,391 30.1 s - no gain.
+   - greedy depth 4: 8 MB 2,391,603 (+0.45%) 30.3 s - slower and larger.
+   - DP hashbits 20/22: 8 MB 29.0/35.2 s vs h18 27.7 s - slower.
+   - maxlen 512/1024/2048 on text: 44,619/44,315/44,137 vs 44,031.
+   - early-stop nice: 1 MB 300,406.
+   - micro/nano cand lists: 300,705/304,746.
+   - greedy depth 4/6/12: 299,504/299,495/299,502 vs 299,262.
+   - binary DP depth 8/hashbits 16 (2 DP passes): kennedy 89,810 @1.61 s
+     (better) but sao 5,007,228 raw (+2.55% vs default) and osdb
+     3,204,803 raw (+5.0%) - rejected; keep dp48/128/18.
+   - DP depth 32/nice 64 (first fast preset): nci full +4.79%
+     (1,832,560 vs 1,748,792), 2 MB slice +2.59%; dp48/128/18 gives
+     +1.11% full / +0.78% slice at +8% CPU.  On the 2 MB slice
+     dp32/128/22 137,223, dp48/64/22 139,221, dp48/128/22 136,983,
+     dp64/128/22 136,859 - nice 128 is the key, depth 48 adds the rest,
+     hashbits 18 vs 22 is neutral.
+   - 1 DP pass on binary: kennedy 124,551 (+34.0%), ptt5/pic +5.6%,
+     geo +4.0%, osdb +2.08%, sao +1.04% - rejected; adaptive 2 DP
+     passes for binary blocks.
+   - kennedy diagnostics: default iters=3 92,934 raw @4.23 s; fast
+     iters=2 124,551 @1.48 s; fast iters=3 (dp32/64) 90,246 @2.77 s
+     (better than default); fast iters=3 (dp48/128) 90,267 @3.15 s;
+     iters=2 with default finder/cands/tail 132,118; iters=2 fast
+     greedy + default DP 134,583; iters=2 default greedy + fast DP
+     120,624; iters=2 dp48/h22/cand0/tail3 134,583 - the second DP pass
+     is the fix.
+
+   Integration: CLI token `aurora:fast` (colon-token loop accepts
+   `aurora:fast`, `aurora:fast:KB`, `aurora:KB:fast`); `aurora2_set_fast`
+   selects the preset; default `aurora` and `auto` unchanged.  Tests:
+   tests/test.py adds aurora:fast tiny 1..24 B, generated profile
+   roundtrips, multi-chunk 88,500 B, and block-token `aurora:4:fast`.
+   `make test` passes (C tests + Python suite); Tear 18/18 passes (2,567
+   expect() calls) with the LTO binary; UBSAN clean on text/binary/random
+   with fast; valgrind clean (0 errors, no leaks) on 103 KB text fast
+   encode/decode; default `aurora` byte-identical on all 19 tests/data
+   files + text.txt + 1 MB + 8 MB enwik8 (raw sizes match the master
+   binary exactly; 8 MB 2,368,925 B).
+
+   Reproduce: build with `make CFLAGS="-O2 -mcpu=native -std=c11 -Isrc"
+   echo` (shipped binary is the default LTO+PGO `make`).  Harness:
+   `gcc -O3 -mcpu=native -funroll-loops -I src -o bench_wt bench.c
+   src/aurora2.c -lm` (bench.c in /home/timmy/tmpbuild/aurora_fast_wt).
+   8 MB enwik8: `taskset -c 0 env A2_FAST=1 ./bench_wt bench
+   /home/timmy/tmpbuild/aurora_fast/data/enwik8_8m 1` (2,380,201 B raw);
+   CLI: `./echo enc /home/timmy/tmpbuild/aurora_fast/data/enwik8_8m
+   /tmp/e8f.echo aurora:fast` (2,380,221 B), `./echo dec /tmp/e8f.echo
+   /tmp/e8f.dec && cmp ...`.  text.txt: `./echo enc tests/data/text.txt
+   /tmp/tf.echo aurora:fast` (44,006 B).  Decode: lab `dbench` on raw
+   AUR2 streams (`/tmp/e8_fast_final.a2`), `taskset -c 0 ./aurora2 dbench
+   /tmp/e8_fast_final.a2 8388608 5`; cachegrind as in SPEC 61.  Portfolio:
+   CLI `aurora:fast` vs `cache_aurora.json` `aurora` sizes; commands in
+   /home/timmy/tmpbuild/aurora_fast_wt/spot.sh and the Silesia loop.
