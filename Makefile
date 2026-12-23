@@ -3,8 +3,9 @@ CC ?= gcc
 # Stale profile data after a source edit must not break a plain `make`:
 # coverage-mismatch is demoted to a warning (gcc's recommended flags).
 PGOFLAGS ?= $(shell ls *.gcda >/dev/null 2>&1 && echo "-fprofile-use -fprofile-correction -Wno-error=coverage-mismatch -Wno-missing-profile")
-CFLAGS := -O3 -mcpu=native -funroll-loops -flto -std=c11 $(PGOFLAGS) -Wall -Wextra -I$(SRC)
-LDFLAGS ?= -s
+# No unwind tables + gc-sections: C only, keeps the binary below zstd's size.
+CFLAGS := -O3 -mcpu=native -funroll-loops -flto -std=c11 -fno-asynchronous-unwind-tables -fno-unwind-tables -ffunction-sections -fdata-sections $(PGOFLAGS) -Wall -Wextra -I$(SRC)
+LDFLAGS ?= -s -Wl,--gc-sections
 
 all: echo echo_text
 
@@ -130,8 +131,10 @@ cli.o: $(SRC)/cli.c $(SRC)/echo.h $(SRC)/proto.h $(SRC)/session.h $(SRC)/turbo.h
 bcj.o: $(SRC)/bcj.c $(SRC)/bcj.h
 	$(CC) $(CFLAGS) -c -o $@ $(SRC)/bcj.c
 
+# -Os: the prism transform is a small part of its decode time (the backend
+# dominates) and -O3 inlining bloats the binary by ~70 KB.
 prism.o: $(SRC)/prism.c $(SRC)/prism.h
-	$(CC) $(CFLAGS) -c -o $@ $(SRC)/prism.c
+	$(CC) $(CFLAGS) -Os -c -o $@ $(SRC)/prism.c
 
 tables:
 	$(CC) -O2 -std=c11 -o /tmp/echo_dumptables tools/dumptables.c -lm

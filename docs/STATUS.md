@@ -1,5 +1,67 @@
 # Status (2026-12-23)
 
+Latest (2026-12-23, integration verification at merged master 1f0d0ad2,
+SPEC 75): verified the merged tree end-to-end on the Pi 4B and fixed a
+binary-size regression plus two aurora3 decoder correctness bugs found
+by the official replay.  Final LTO `make -j2` RC=0 (272.8 s): ./echo and
+./echo_text 1,311,244 B each (echo sha256
+cd4e57382c0cdce9fdad8220217090632140a70224e872348ee44387e3ff58a3;
+echo_text sha256
+cbade00284a6b8cb98ee0aabd64d1d066f3b18cdc54fd2d634f0d6dc9d59c686),
+5,180 B below /usr/bin/zstd 1,316,424 B.  LTO `make test` RC=0 (298.1 s:
+all C tests + tests/test.py 664 ok incl. new aurora3 regressions +
+hdr_fuzz 2005/0 + numeric 7/0 + pturbo 0 failures + prism all passed);
+`make tear-test` RC=0 (18 pass / 0 fail / 2,555 expect() calls, 18.63 s).
+Scorecard (quiet box load ~1.0): 16 wins / 0 losses / 1 tie of 17 (size
+all 756,926 vs 1,045,843 B; target 285,378 vs 551,031; numeric 285,435
+vs 588,193; tiny size 254 vs 337 B; tiny latency 5,286 vs 9,142 ms;
+speed RSS 2,212 vs 3,328 KiB; size RSS 11,684 vs 12,092 KiB; binary
+1,311,244 vs 1,316,424 B; deps 4 vs 7; determinism tie; incompressible
+200,004 vs 200,019 B; segmented 163,476 vs 317,720 B; bulk enc/dec 5/5;
+model bytes win; feature surface win; parallel 4T enc 745/226 MB/s, dec
+1,291/366 MB/s).  Binary-size fix (build flags only, no stream change):
+-fno-asynchronous-unwind-tables -fno-unwind-tables, -ffunction-sections
+-fdata-sections + -Wl,--gc-sections, and prism.o -Os (1,442,320 ->
+1,376,784 -> 1,376,780 -> 1,311,244 B); prism -Os trade-off measured
+(encode +6-22%, decode +0-7%, sizes unchanged); saved-binary A/B shows
+aurora3 decode speed unchanged across flag variants (alice29 97.7-99.5,
+obj2 98.5-100.9, paper3 89.8-99.6, grammar 66.5-77.5 MB/s).  Aurora3
+decoder fix (encoder output byte-identical): (a) len_bucket was computed
+from the length code with an out-of-bounds lc_bucket[32] read and did
+not match the encoder's prev_ctx length thresholds (4/8/16); (b) the
+decoder packed src_off into 24 bits of a uint64_t token, truncating
+match source offsets >=16 MiB.  Both fixed (len_bucket from decoded
+len; A3Tok struct {run,len,src_off}); all five previously failing
+Silesia files now roundtrip (mozilla, nci, samba, webster, xml) and new
+tests/test.py regressions `aurora3 long match` (2,567 -> 312 B) and
+`aurora3 far backref` (17,829,888 -> 1,073,538 B) pass.  Standard
+corpora (fresh, final LTO binary, all roundtrip OK): Canterbury 404,790
+vs 516,281 B (-21.60%, 11/11); Calgary 789,636 vs 920,934 B (-14.26%,
+18/18); Silesia 46,362,103 vs 52,369,178 B (-11.47%, 11/12; nci
+1,614,070 vs 1,579,587 B, +2.18%); enwik8 8 MB 2,082,697 vs 2,365,744 B
+(-11.96%); enwik8 100 MB 22,670,476 vs 25,272,471 B (-10.30%).  Official B5 replay (full
+DEFAULT_ECHO portfolio, pinned CPU 0, reps 3 / reps-large 1, load
+1.5-3.3, 3,056.8 s): 186/294 = 63.3% (previous pre-fix replay 185/294 =
+62.9% with five Silesia aurora3 entries missing).  Per budget: B=1
+41/42 (97.6%, 53.05 vs 56.69 MB), B=2 41/42 (97.6%, 53.94 vs 56.69 MB),
+B=5 33/42 (78.6%, 56.84 vs 56.69 MB), B=10 33/42, B=50 27/42 (64.3%,
+58.30 vs 58.34 MB), B=200 11/42 (26.2%, 70.13 vs 69.33 MB; Echo serves
+39/42, zstd 38/42), B=600 0/42 (Echo serves 18/42, zstd 0/42).  B=50
+is 27/42 vs SPEC 73's 30/42: Silesia aurora3 is now measured (sao
+becomes a win; dickens, mr, ooffice, reymont, xml lose by size;
+mozilla/nci/samba/webster are covered by aurora and lose), and four
+small files (geo, paper2, paper4, grammar.lsp) fell below 50 MB/s in
+the replay under load (33.49/42.15/47.28/41.34) while direct idle-box
+min-of-7 measurements give 72.93/77.25/84.09/55.54 MB/s; their aurora3
+sizes beat zstd B=50, so at >=50 MB/s B=50 would be 31/42 and overall
+190/294 = 64.6%.  B=600 ceiling: raw in-process memcpy on Silesia is
+2,127-2,790 MB/s min (2,011-2,751 median; enwik8_8m 2,454/2,326), so
+the hardware memcpy ceiling is 2.0-2.8 GB/s, not 600 MB/s; CLI raw
+decode is 675-721 MB/s on large Silesia files, the fastest compressed
+profiles are below 600 MB/s (zf6 451 MB/s in-process), and zstd serves
+0/42 at B=600, so no B=600 cell can be won under the both-serve-and-
+smaller rule.  B5 overall remains NOT MET (gate >=90%).
+
 Latest (2026-12-23, Aurora3 profile 41 / block codec 8, SPEC 73): shipped
 opt-in profile 41 (`aurora3`) and block codec 8 (`aurora3blk[:KB]`), a
 >=50 MB/s ratio coder (LZ77 + context-modeled static Huffman literals +
@@ -614,18 +676,19 @@ record contexts) - nci 1,614,070 B (-3.1% vs zstd -22), the first
 nci win; opt-in (enwik8 +12.2%).
 
 Current verified results vs zstd 1.5.7 (best point per corpus, fresh
-2026-12-23, SPEC 68):
-Canterbury 11/11 wins, -21.6% (404,790 vs 516,281 B); Calgary 18/18,
--14.3% (789,636 vs 920,934 B); Silesia 11/12, -11.5% (46,362,103 vs
-52,369,178 B at zstd --ultra -22; nci is +2.2% vs zstd -22, the earlier
--3.1% claim was against zstd -19); enwik8 (100 MB) -10.3% (22,670,476 vs
-25,272,471 B at zstd --ultra -22).
-Scorecard: 16 wins / 0 losses / 1 tie of 17 (fresh LTO run 2026-12-23:
-size total 756,926 vs 1,045,843 B; target domain 285,378 vs 551,031;
-numeric 285,435 vs 588,193; size-profile RSS 11,484 vs 11,968 KiB;
-speed-profile RSS 2,152 vs 3,404 KiB; bulk encode/decode 5/5; parallel
-4-thread 244/80 MB/s encode, 520/223 MB/s decode; binary 1,114,608 vs
-1,316,424 B; dependencies 4 vs 7; determinism tie).
+2026-12-23, SPEC 75):
+Canterbury 11/11 wins, -21.60% (404,790 vs 516,281 B); Calgary 18/18,
+-14.26% (789,636 vs 920,934 B); Silesia 11/12, -11.47% (46,362,103 vs
+52,369,178 B; nci 1,614,070 vs 1,579,587 B, +2.18%); enwik8 8 MB
+2,082,697 vs 2,365,744 B (-11.96%); enwik8 100 MB 22,670,476 vs
+25,272,471 B (-10.30%).
+Scorecard: 16 wins / 0 losses / 1 tie of 17 (fresh LTO run 2026-12-23,
+SPEC 75: size total 756,926 vs 1,045,843 B; target domain 285,378 vs
+551,031; numeric 285,435 vs 588,193; tiny size 254 vs 337 B; tiny
+latency 5,286 vs 9,142 ms; size-profile RSS 11,684 vs 12,092 KiB;
+speed-profile RSS 2,212 vs 3,328 KiB; bulk encode/decode 5/5; parallel
+4-thread 745/226 MB/s encode, 1,291/366 MB/s decode; binary 1,311,244
+vs 1,316,424 B; dependencies 4 vs 7; determinism tie).
 
 Open items being worked:
 - Structural decode innovation push COMPLETE (2026-12-13): PPM decode
@@ -746,12 +809,29 @@ Known open items:
   87/294 with 0/42; in-process 96/294 = 32.7% with 9/42 B=200 wins);
   with cmfast (SPEC 72) 124/294 = 42.2% (B=1 40/42, B=2 32/42, B=5/10
   20/42, B=50 7/42, B=200 5/42, B=600 0/42); with aurora3 (SPEC 73) the
-  B=50 tier is 30/42 wins (baseline 7/42; Echo 60,354,503 B vs zstd
+  B=50 tier was 30/42 wins (baseline 7/42; Echo 60,354,503 B vs zstd
   58,336,774 B; Silesia aurora3 not measured; B=1..10/200/600 not
-  replayed with aurora3); selector tokens remain lab-only; B=600 tier
-  has no Echo profile; the >=96/294 official gate was not reached in a
-  single run under shared-box load (the 5 borderline files moved
-  163-202 MB/s).
+  replayed with aurora3).  The SPEC 75 official replay with the full
+  DEFAULT_ECHO portfolio (all 42 files, including Silesia aurora3, after
+  the aurora3 decoder fix) is 186/294 = 63.3% (B=1 41/42, B=2 41/42,
+  B=5/10 33/42, B=50 27/42, B=200 11/42, B=600 0/42; Echo serves 39/42
+  at B=200 and 18/42 at B=600, zstd 38/42 and 0/42).  B=50 is 27/42 vs
+  SPEC 73's 30/42: Silesia aurora3 is now measured (sao becomes a win;
+  dickens, mr, ooffice, reymont, xml lose by size;
+  mozilla/nci/samba/webster are covered by aurora and lose), and four
+  small files (geo, paper2, paper4, grammar.lsp) fell below 50 MB/s in
+  the replay under load (33.49/42.15/47.28/41.34) while direct idle-box
+  min-of-7 measurements give 72.93/77.25/84.09/55.54 MB/s; their aurora3
+  sizes beat zstd B=50, so at >=50 MB/s B=50 would be 31/42 and overall
+  190/294 = 64.6%.  B=600 ceiling: raw in-process memcpy on Silesia is
+  2,127-2,790 MB/s min (2,011-2,751 median; enwik8_8m 2,454/2,326), so
+  the hardware memcpy ceiling is 2.0-2.8 GB/s, not 600 MB/s; CLI raw
+  decode is 675-721 MB/s on large Silesia files, the fastest compressed
+  profiles are below 600 MB/s (zf6 451 MB/s in-process), and zstd serves
+  0/42 at B=600, so no B=600 cell can be won under the
+  both-serve-and-smaller rule.  Selector tokens remain lab-only; the
+  >=96/294 official gate was not reached in a single run under
+  shared-box load (the 5 borderline files moved 163-202 MB/s).
 - Streaming header overhead: fixed by the opt-in v5 header (SPEC 74):
   at 64 B x 1000 echo-fast is +4.8% vs zstd -19 continuous stream
   (0.200 vs 0.191, was +52%) and -9.0% at 256 B (0.157 vs 0.173, was
@@ -768,4 +848,10 @@ reset-desync (regression test in sessiontest 6k); decoder
 8-byte header acceptance for profiles 22-31; bench_scorecard relative-path
 bug; bench_pareto --resume coercion; stale-PGO Makefile tolerance;
 1-byte block-profile container collision (last block re-coded with
-zfast, covered by tests/test.py). Full history in [SPEC.md](SPEC.md).
+zfast, covered by tests/test.py); aurora3 decoder previous-length
+context bucket (out-of-bounds lc_bucket read for lc>=32 and mismatch
+with the encoder's 4/8/16 thresholds) and 24-bit src_off truncation
+(offsets >=16 MiB; now a 3x uint32 A3Tok struct), encoder output
+byte-identical, regression tests in tests/test.py; binary-size
+regression (prism.o -Os, section GC/unwind flags, 1,311,244 B vs
+1,316,424 B zstd). Full history in [SPEC.md](SPEC.md).
