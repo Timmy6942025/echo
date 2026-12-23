@@ -1,16 +1,18 @@
 # Status (2026-12-23)
 
 Latest (2026-12-23): tiny-input RSS closed (SPEC 62).  Lazy APM rows,
-compact sparse entry/match maps and the decode allocator pin bring
-text.txt auto peak VmHWM (encode+decode max, best of 3) to 2,156 KiB at
-512 B, 2,168 KiB at 4 KiB and 2,776 KiB at 16 KiB, below zstd -19
-(2,496/2,508/2,952 KiB measured with the same harness; the brief's
+compact sparse entry/match maps, the sparse indirect table and the
+decode allocator pin bring text.txt auto peak VmHWM (encode+decode max,
+best of 3) to 2,300 KiB at 512 B, 2,356 KiB at 4 KiB and 2,804 KiB at
+16 KiB, below zstd -19 (2,488/2,628/2,884 KiB measured with the same
+harness in the final run; earlier 2,496/2,508/2,952 KiB; the brief's
 targets were 2,488/2,564/2,944).  Streams are byte-identical to a clean
-aac778e9 build (476 tiny-prefix comparisons across 14 profiles plus all
+5e8215ca build (476 tiny-prefix comparisons across 14 profiles plus all
 19 full-file auto streams); golden sizes are exact (text.txt 41,978,
-telemetry 13,083, tele2 48,673, logs 93,233, json 25,303, csv 161,662,
-numeric 71,738, source 53,796).  make test and Tear pass.  64 KiB auto
-is 9,140 KiB (still above zstd; not gated).
+telemetry 12,049, tele2 33,718, logs 71,729, json 19,275, csv 148,607,
+numeric 46,912, source 53,796, english 65,406, binary 110,364, random
+200,004).  make test and Tear pass (18 pass, 0 fail, 2,569 expect
+calls).  64 KiB auto is 9,468 KiB (still above zstd; not gated).
 
 Latest (2026-12-23): Aurora ships as codec id 5 (`aurora[:KB]`, SPEC 61)
 - a Brotli-class LZ77 + context-modeled static Huffman codec for the fast

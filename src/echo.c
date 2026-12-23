@@ -460,7 +460,7 @@ static inline void mtab_set(EchoPredictor *p, int t, uint32_t slot, uint32_t val
         uint32_t v = mp[s];
         if (v == 0) {
             if (!val) return;
-            if ((p->match_nused[t] + 1) * 2 > p->match_cap[t]) {
+            if ((p->match_nused[t] + 1) * 4 > p->match_cap[t] * 3) {
                 if (p->match_cap[t] * 2 <= p->match_mask + 1) {
                     match_tab_grow(p, t);
                     mp = (uint32_t *)p->match_map[t];
@@ -481,6 +481,59 @@ static inline void mtab_set(EchoPredictor *p, int t, uint32_t slot, uint32_t val
         if ((v >> 16) == slot) { mp[s] = (slot << 16) | val; return; }
         if ((v & 0xFFFF) == 0 && first_tomb == UINT32_MAX) first_tomb = s;
         s = (s + 1) & capm;
+    }
+}
+
+static __attribute__((noinline)) void ind_map_grow(EchoPredictor *p) {
+    uint32_t ncap = p->ind_cap << 1;
+    uint32_t *nmap = calloc(ncap, sizeof(uint32_t));
+    if (!nmap) abort();
+    uint32_t mask = ncap - 1;
+    for (uint32_t i = 0; i < p->ind_cap; i++) {
+        uint32_t v = p->ind_map[i];
+        if (!v) continue;
+        uint32_t key = v >> 9;
+        uint32_t s = (key * 2654435761u) & mask;
+        while (nmap[s]) s = (s + 1) & mask;
+        nmap[s] = v;
+    }
+    free(p->ind_map);
+    p->ind_map = nmap;
+    p->ind_cap = ncap;
+}
+
+static inline uint8_t ind_get(const EchoPredictor *p, uint32_t key) {
+    if (!p->ind_map) return p->ind_tab[key];
+    uint32_t mask = p->ind_cap - 1;
+    uint32_t s = (key * 2654435761u) & mask;
+    for (;;) {
+        uint32_t v = p->ind_map[s];
+        if (!v) return 0;
+        if ((v >> 9) == key) return (uint8_t)((v & 0x1FF) - 1);
+        s = (s + 1) & mask;
+    }
+}
+
+static inline void ind_set(EchoPredictor *p, uint32_t key, uint8_t val) {
+    if (!p->ind_map) { p->ind_tab[key] = val; return; }
+    uint32_t mask = p->ind_cap - 1;
+    uint32_t s = (key * 2654435761u) & mask;
+    uint32_t entry = (key << 9) | ((uint32_t)val + 1);
+    for (;;) {
+        uint32_t v = p->ind_map[s];
+        if (!v) {
+            if ((p->ind_nused + 1) * 4 > p->ind_cap * 3) {
+                ind_map_grow(p);
+                mask = p->ind_cap - 1;
+                s = (key * 2654435761u) & mask;
+                continue;
+            }
+            p->ind_map[s] = entry;
+            p->ind_nused++;
+            return;
+        }
+        if ((v >> 9) == key) { p->ind_map[s] = entry; return; }
+        s = (s + 1) & mask;
     }
 }
 
@@ -508,6 +561,14 @@ static void etable_sparse_convert(EchoPredictor *p, size_t hint) {
         p->match_map[t] = calloc(cap, sizeof(uint32_t));
         if (!p->match_map[t]) abort();
         p->match_cap[t] = cap; p->match_nused[t] = 0;
+    }
+    if (p->ind_tab) {
+        tbl_free(p->ind_tab); p->ind_tab = NULL;
+    }
+    if (!p->ind_map) {
+        p->ind_map = calloc(1024, sizeof(uint32_t));
+        if (!p->ind_map) abort();
+        p->ind_cap = 1024; p->ind_nused = 0;
     }
 }
 
@@ -935,6 +996,7 @@ void echo_predictor_init(EchoPredictor *p) {
     memset(p->nci_prev2, 0, sizeof(p->nci_prev2));
     p->ind_tab = tbl_alloc(65536, 1);
     if (!p->ind_tab) abort();
+    p->ind_map = NULL; p->ind_cap = 0; p->ind_nused = 0;
     p->ind_pred = 0;
 
     /* APM1 context also carries the low bit of the absolute position. */
@@ -1036,6 +1098,11 @@ void echo_predictor_reset(EchoPredictor *p) {
     memset(p->nci_cur, 0, sizeof(p->nci_cur));
     memset(p->nci_prev, 0, sizeof(p->nci_prev));
     memset(p->nci_prev2, 0, sizeof(p->nci_prev2));
+    if (p->ind_map) {
+        free(p->ind_map); p->ind_map = NULL; p->ind_cap = 0; p->ind_nused = 0;
+        p->ind_tab = tbl_alloc(65536, 1);
+        if (!p->ind_tab) abort();
+    }
     memset(p->ind_tab, 0, 65536);
     p->ind_pred = 0;
     apm_fill(&p->apm1);
@@ -1068,6 +1135,7 @@ void echo_predictor_free(EchoPredictor *p) {
     tbl_free(p->match_tab_s);   p->match_tab_s = NULL;
     for (int t = 0; t < 4; t++) { free(p->match_map[t]); p->match_map[t] = NULL; p->match_cap[t] = 0; p->match_nused[t] = 0; }
     tbl_free(p->ind_tab);   p->ind_tab = NULL;
+    free(p->ind_map);       p->ind_map = NULL;
     apm_free(&p->apm1);     p->apm1.t = NULL;
     apm_free(&p->apm2);     p->apm2.t = NULL;
 #if ECHO_APM3_BLEND > 0
@@ -1852,7 +1920,7 @@ __attribute__((noinline)) void echo_predictor_push_byte(EchoPredictor *p, uint8_
 
     {
         uint32_t ih = (uint32_t)(hash1(((uint64_t)p->prev[1] << 8) | p->prev[0]) & 0xFFFF);
-        p->ind_tab[ih] = b;
+        ind_set(p, ih, b);
     }
     p->hist8 = (p->hist8 << 8) | b;
 #if ECHO_NEON
@@ -1881,7 +1949,7 @@ __attribute__((noinline)) void echo_predictor_push_byte(EchoPredictor *p, uint8_
     {
         pairh = hash1(((uint64_t)p->prev[1] << 8) | p->prev[0]);
         uint32_t ih = (uint32_t)(pairh & 0xFFFF);
-        p->ind_pred = p->ind_tab[ih];
+        p->ind_pred = ind_get(p, ih);
     }
 
     if ((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') ||

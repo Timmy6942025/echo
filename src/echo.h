@@ -403,6 +403,9 @@ typedef struct {
     uint64_t word_hash;
     uint32_t pos;
     uint8_t *ind_tab;      /* order-2 context -> last byte that followed */
+    uint32_t *ind_map;     /* sparse order-2 map for tiny inputs (key<<9 | val+1) */
+    uint32_t ind_cap;
+    uint32_t ind_nused;
     uint8_t ind_pred;
     uint8_t sparse_any;   /* any entry table in sparse mode (begin_byte dispatch) */
     uint8_t bin_mode;     /* binary profile: alignment-aware contexts */
