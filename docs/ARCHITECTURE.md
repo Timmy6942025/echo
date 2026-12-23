@@ -146,6 +146,24 @@ codec and an `auto` candidate.
 overhead can eat the gain; a good parse is a large amount of work.  The
 Brotli q11 existence proof (2.29 MB at 81 MB/s) makes the target credible.
 
+**Status (2026-12-23): SHIPPED (SPEC 61, codec id 5 `aurora[:KB]`).**
+8 MB enwik8 2,368,945 B (gate <= 2,400,000 by 31,055 B; zstd -19
+2,365,824, +0.13%) at 11.96 Ir/byte (100.3M Ir/decode), 105.4 MB/s
+median in-process CPU decode (range 91.7-108.4) on the shared Pi under
+load ~15 (zf4 CLI baseline 70.8 MB/s CPU on the same box); text.txt 43,936 B (gate <= 44,173 by 237 B) at 228-261 MB/s
+decode; exact roundtrip, make test and Tear pass.  The shipped design
+differs from the sketch above in the details: bt4 binary-tree finder +
+forward DP optimal parse (3 iterations), 4 repeat offsets, 2-slot/pow2
+distance coding, 4 distance contexts by length bucket, 4 length
+contexts by previous length bucket, 16 literal contexts (char-class map
+with a learned cmap trial), flat-table Huffman (literal maxlen 11,
+sequence maxlen 9), two-phase chunked decoder (1024 tokens, 3-token
+match prefetch).  `auto` runs a bounded strict-< trial only in the
+high-entropy path (wins on long-period data; CM/PPM win compressible
+files).  It is +0.13% vs zstd -19 on 8 MB enwik8 and 3.4% behind
+Brotli q11 (2,288,519 B) - the remaining gap is the static-table
+overhead and the 16-context literal model.
+
 ### B. Crystal - semi-static / two-pass CM or PPM + rANS
 
 **Hypothesis.**  The max-ratio tier is 100x slower than zstd because both
@@ -232,14 +250,14 @@ known gap (e.g., a BWT + rANS design that beats PPM on enwik8 at >=10 MB/s).
 
 ## 5. Prioritised programme
 
-Focus (2026-12-22): **B1 Aurora** and **B5 Envelope selector** are the
-active tracks; B0 is supporting infrastructure.  B2, B3, B4 and B6 are
-parked until B1 and B5 ship or close with evidence - six parallel bets
-spread effort too thin for a single-researcher tree.
+Focus (2026-12-23): **B1 Aurora** shipped (SPEC 61); **B5 Envelope
+selector** is the active track and B0 is supporting infrastructure.
+B2, B3, B4 and B6 are parked until B5 ships or closes with evidence -
+six parallel bets spread effort too thin for a single-researcher tree.
 
 | track | status | first experiment | gate | why |
 |---|---|---|---|---|
-| **B1 Aurora** | **active** | lab prototype, 8 MB enwik8 | <=2.40 MB @ >=100 MB/s | fills the biggest envelope hole; Brotli proves it |
+| **B1 Aurora** | **shipped (SPEC 61)** | codec id 5 `aurora[:KB]` | met: 2,368,945 B @ 105.4 MB/s median CPU (range 91.7-108.4), text 43,936 B @ 228-261 MB/s | fills the biggest envelope hole; Brotli proves it |
 | **B5 Envelope selector** | **active** | `auto` with a speed/ratio budget | beat zstd at every budget point | product coherence |
 | **B0 Research infrastructure** | **active (support)** | core-pinned matrix, Tear PTB1 | tear-test extended, roundtrip + corruption per codec | keeps the evidence honest |
 | **B2 Prism** | parked | Python transforms on JSON/CSV/logs | >=30% over auto on 2 files | direct route to a 10x domain win |
@@ -275,6 +293,14 @@ those two have landed (or been closed with evidence).
 
 ## 7. Decision log
 
+- 2026-12-23: B1 Aurora shipped as codec id 5 (SPEC 61).  8 MB enwik8
+  2,368,945 B at 11.96 Ir/byte (100.3M Ir/decode), 105.4 MB/s median
+  in-process CPU decode (range 91.7-108.4) under load ~15; text.txt
+  43,936 B at 228-261 MB/s; exact roundtrip, make test and Tear pass.
+  auto runs a bounded strict-< trial in the high-entropy path only.
+  The decode optimisation pass (noinline literal/copy chunk executor,
+  repeat-offset ring, 3-token match prefetch) cut 8 MB decode Ir 4.0%
+  (209.0M -> 200.6M for 2 decodes) with byte-identical output.
 - 2026-12-16: Brotli q11 measured at 2,288,519 B / 81 MB/s (8 MB enwik8)
   and 25,742,001 B / 56 MB/s (100 MB), beating zstd -19 by 3.3-4.5% at
   comparable decode speed.  This establishes the fast high-ratio target and

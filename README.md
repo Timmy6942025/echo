@@ -6,14 +6,47 @@
 [![Docs](https://img.shields.io/badge/docs-SPEC.md-informational.svg)](docs/SPEC.md)
 
 Echo is a lossless compressor built around one idea: **both ends run the same
-predictor, so no model, dictionary or statistics are ever transmitted - only
-the residual bits.** One fixed-point context-mixing predictor persists across
-every message and stream of a session, which suits machine-generated traffic
+fixed-point predictor, so no model, dictionary or statistics are ever
+transmitted - only the residual bits.** One predictor persists across every
+message and stream of a session, which suits machine-generated traffic
 (logs, telemetry, records, text) and makes streaming cheaper than stateless
 formats: there is no model to re-learn or send per frame.
 
 Around the predictor sit a family of codecs plus a session transport layer
 (multi-stream framing, reorder buffering, loss repair, digests, SOCKS5 relay).
+
+## At a glance
+
+All numbers measured on a Raspberry Pi 4B (Cortex-A72, 4 cores), single
+thread unless noted. Full tables and methodology are in
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md); every experiment, integrated or
+rejected, is in [docs/SPEC.md](docs/SPEC.md).
+
+- **Size vs zstd 1.5.7:** beats zstd's best point in aggregate on every
+  standard corpus - Canterbury 11/11 (-21.6% aggregate), Calgary 18/18
+  (-14.3%), Silesia 12/12 (-12.0%), enwik8 100 MB -10.3%, enwik9 1 GB -12.8%
+  with `ppmv2`.
+- **Project scorecard:** 16 wins, 0 losses, 1 tie of 17 dimensions
+  (`bench/bench_scorecard.py`).
+- **Ratio at usable decode speed:** `elza64` (codec 4) is 2.4-2.8% smaller
+  than zstd -19 on the gate files at 30-86 MB/s decode CPU-time (zstd -19:
+  37-146 MB/s); `elzai` is zstd -19-class size at 24-26 MB/s single-thread.
+- **Fast tier:** `zfast`/`zf4` are 3.2-7.1% smaller than zstd -1 across
+  Canterbury+Calgary, Silesia and enwik8.
+- **Parallel decode:** 1,005 MB/s on 4 threads (`pturbo`) vs 344 MB/s for
+  zstd's single-threaded decoder; Helix v5 ZF4 sub-blocks scale 4.33x on 4
+  threads at +0.34% vs `zfast`.
+- **Machine data:** 10x-6,558x smaller than zstd -22 on regular-interval
+  timestamps, fixed-size telemetry records and ramps (class-specific; 22
+  workloads, [docs/HUNT.md](docs/HUNT.md)); the `fwdelta` profile (36) extends
+  this to 64-bit/jittered lanes and 12/16-byte records (ts64_gaps 7,983 B =
+  57.0x, ts64_1hz 74 B = 6,082x; PCM audio 517,769 B = 1.76x).
+- **Structured records:** `prism` (profile 35) is a reversible columnar
+  transform for CSV / key=value logs / JSONL coded by the NCI_SG backend:
+  tele2 33,718 B vs 48,673 B `auto` (-30.7%) and 2.25x smaller than zstd -19;
+  numeric.bin 46,912 B vs 71,738 (-34.6%) and 3.47x smaller than zstd -19;
+  json -23.8%, logs -23.1%, csv -8.1%, telemetry -7.9% vs `auto`; decode
+  1.8-12.2x faster than the old `auto` decode.
 
 ## Quick start
 
@@ -23,61 +56,206 @@ make                        # builds ./echo (and ./echo_text)
 ./echo dec file.echo file.txt
 ```
 
-`auto` (the default) picks the smallest profile for the input. Explicit
+`auto` (the default) runs bounded trials and keeps the smallest profile for
+the input; it falls back to raw when nothing beats the input. Explicit
 profiles when you know what you want:
 
 ```sh
-./echo enc in out max          # full context-mixing model, smallest
-./echo enc in out elzai:2048   # LZ+CM: zstd -19-class size, 20-70 MB/s decode
-./echo enc in out elzai:2048:8 # same, 8 DP passes (smaller, slower encode)
-./echo enc in out ppmv2        # PPM v2: best text ratio, table/pool scale with input
+./echo enc in out max          # full 18-input context-mixing model
+./echo enc in out ppmv2        # PPM v2: best text ratio, geometry scales with input
+./echo enc in out neural       # text CM + nonlinear SSE stage: -3.2-3.5% vs text
+./echo enc in out elzai:2048   # LZ+CM: zstd -19-class size, 24-26 MB/s single-thread decode
+./echo enc in out elza64:1024  # decode-optimised elza (codec 4): +21-26% decode CPU-time for +7 B
+./echo enc in out aurora        # LZ77 + context-modeled static Huffman (codec 5): zstd -19-class size at ~100 MB/s decode
 ./echo enc in out elzaib:1024  # elza + executable (BCJ) filter
 ./echo enc in out zfast        # fast sequence + rANS tier
+./echo enc in out prism        # structured records: CSV / key=value log / JSONL transform
 ./echo enc in out helix:1024   # v5 block container: ZF4 sub-blocks, parallel decode
 ```
 
 ## Results vs zstd 1.5.7
 
-Measured on a Raspberry Pi 4B (Cortex-A72, 4 cores), single thread unless
-noted. Full tables and methodology in [docs/PERFORMANCE.md](docs/PERFORMANCE.md);
-every experiment is in [docs/SPEC.md](docs/SPEC.md).
+### Size (best point per corpus)
 
-| workload | Echo | zstd | |
+| corpus | Echo | zstd 1.5.7 | result |
 |---|---|---|---|
-| enwik8 (100 MB), `auto` | **22,670,476 B** | 25,272,471 B (-22) | 10.3% smaller |
-| enwik8 8 MB, `auto` | **2,082,697 B** | 2,365,824 B (-22) | 12.0% smaller |
-| enwik8 8 MB, `elzai` | **2,363,346 B @ 24 MB/s** | 2,365,824 B (-19) @ 85 MB/s | zstd-class size, ~20x faster than PPM |
-| enwik9 (1 GB), `long` | **202,611,221 B** | 213,721,214 B (-22) | 5.2% smaller |
-| enwik9 (1 GB), `ppmv2` | **186,371,543 B** | 213,721,214 B (-22) | 12.8% smaller |
-| Canterbury (11 files) | wins 11/11 | best point per file | 21.6% smaller aggregate |
-| Calgary (18 files) | wins 16/18 | best point per file | 12.8% smaller aggregate |
-| Silesia (12 files) | wins 12/12 | best point per file | 12.0% smaller aggregate |
-| fast tier vs zstd -1 | **3.2-7.1% smaller** | | Canterbury+Calgary / Silesia / enwik8 |
-| parallel decode, 4 threads | **1,005 MB/s** | 344 MB/s | zstd's decoder is single-threaded |
-| numeric sensor streams | **285,435 B** | 588,193 B (-19) | 2.06x smaller |
-| project scorecard | **16 wins, 0 losses, 1 tie** | | 17 dimensions, `bench/bench_scorecard.py` |
+| Canterbury (11 files) | 404,790 B (`auto`) | 516,281 B (best point) | **-21.6%**, wins 11/11 |
+| Calgary (18 files) | 789,636 B (`auto`) | best point per file | **-14.3%**, wins 18/18 |
+| Silesia (12 files) | 46,557,913 B (`auto`) | 52,895,350 B (-22) | **-12.0%**, wins 12/12 |
+| enwik8 (100 MB) | 22,670,476 B (`auto`) | 25,272,471 B (-22) | **-10.3%** |
+| enwik8 (8 MB) | 2,082,697 B (`auto`) | 2,365,824 B (-22) | **-12.0%** |
+| enwik9 (1 GB) | 186,371,543 B (`ppmv2`) | 213,721,214 B (-22) | **-12.8%** |
+| enwik9 (1 GB) | 202,611,221 B (`long`) | 213,721,214 B (-22) | **-5.2%** |
+| numeric sensor streams (5 files) | 285,435 B (`auto`) | 588,193 B (-19) | **-51.5%** |
+| structured records (`prism`) | 33,718 / 46,912 B (tele2 / numeric.bin) | 75,792 / 162,713 B (-19) | **2.25x / 3.47x** smaller; -30.7% / -34.6% vs `auto` |
+| project scorecard | 16 wins, 0 losses, 1 tie | | 17 dimensions |
 
-## Which profile for what
+Calgary's 18/18 wins include obj1 (8,800 vs 9,832 B, -10.5%) via the
+a.out VAX BCJ filter and obj2 (66,281 vs 70,217 B, -5.6%) via the bounded
+`elzaf` auto trial (SPEC 60). The scorecard tie is determinism (both tools are
+deterministic). The numeric row is the five-file scorecard total; the
+scorecard was re-run 2026-12-22 ([docs/STATUS.md](docs/STATUS.md)). The
+`prism` row is tele2.txt / numeric.bin; on the other four structured corpora
+it is json 19,275 vs 25,303 B `auto` (-23.8%, 2.64x vs zstd -19), logs
+71,729 vs 93,233 (-23.1%, 1.80x), csv 148,607 vs 161,662 (-8.1%, 1.82x),
+telemetry 12,049 vs 13,083 (-7.9%, 2.00x).
+
+Aurora (codec 5, `aurora`) is the fast high-ratio point: 8 MB enwik8
+2,368,945 B (+0.13% vs zstd -19 2,365,824 B) at 11.96 Ir/byte, 105.4 MB/s
+median CPU decode (range 91.7-108.4) on the shared Pi; text.txt 43,936 B
+(-0.5% vs zstd -19 44,173 B) at 228-261 MB/s.
+
+### Speed
+
+| dimension | Echo | zstd 1.5.7 |
+|---|---|---|
+| fast tier size vs zstd -1 | **3.2% smaller** (Canterbury+Calgary, wins 24/29), **4.1%** (Silesia, wins 11/12), **7.1%** (enwik8 96 MB) | - |
+| fast encode / decode (`zfast`/`zf4`) | ~350 MB/s / ~230-350 MB/s | ~476 MB/s / ~600 MB/s (-1) |
+| CM encode / decode (`auto`/`max`) | 0.1-0.4 MB/s / 0.3-0.9 MB/s | 1.3 MB/s / 34-104 MB/s (-19) |
+| PPM decode (`ppmv2`) | 1.96 MB/s (8 MB enwik8); 1.19 MB/s (enwik9 1 GB) | 34-104 MB/s (-19) |
+| elza decode (`elzai:1024`) | 24.1 MB/s single-thread (8 MB enwik8; shipped binary 25.7 MB/s on 1 MB); 67.7 MB/s on 4 threads | 84.7 MB/s (-19) |
+| elza64 decode (codec 4) | 85.6 MB/s text.txt / 29.9 MB/s enwik256k CPU-time; 42,915 / 79,855 B | 146.4 / 36.9 MB/s; 44,173 / 81,805 B (-19) |
+| aurora decode (codec 5, 8 MB enwik8) | **105.4 MB/s median CPU (range 91.7-108.4) at 2,368,945 B**; 11.96 Ir/byte; text.txt 43,936 B at 228-261 MB/s | 84.7 MB/s at 2,365,824 B (-19) |
+| elza encode | `elzai` 0.037 MB/s (4T, 2 MB blocks); `elzaf` 0.215 MB/s at +1.4% size | 1.3 MB/s (-19) |
+| parallel decode (4 threads, `pturbo`) | **1,005 MB/s** | 344 MB/s (single-threaded decoder) |
+| parallel CM decode (`blocki`, 4 threads) | 2.21x at +1.2% size | - |
+| parallel fast decode (Helix v5 ZF4, 1 MB blocks, 4 threads, 8 MB enwik8) | **4.33x critical-path scaling** (1T CPU 0.0637 s, 4T max thread 0.0147 s; 3,207,629 B = +0.343% vs zfast) | zstd -1: 3,443,447 B (+7.3% vs helix), single-thread decode 0.043-0.080 s CPU |
+| incompressible (10 MiB urandom) | 10,485,765 B at ~315 MB/s | 10,486,014 B (-1) |
+
+### Memory (peak RSS, encode)
+
+| input | Echo `auto` | zstd -19 |
+|---|---|---|
+| 512 B | 4,752 KiB | **2,488 KiB** |
+| 4 KiB | 5,092 | **2,500** |
+| 16 KiB | 5,912 | **2,824** |
+| 64 KiB | 9,512 | **3,788** |
+| 400 KiB text | **11,572** | 12,036 |
+| 1 MiB | 22,340 | **21,572** |
+| enwik8 (100 MB) | **388 MB** | 850 MB (zstd -22) |
+
+At matched memory budgets on the 42-file standard portfolio echo wins the
+size aggregate: 128 MiB cap 55.1 MB vs zstd 59.1 MB (all 42 files); 64 MiB
+31.0 vs 64.7 MB (echo serves 40/42); 16 MiB 23.4 vs 76.8 MB (34/42).
+
+### Machine data (A6 hunt)
+
+On 1 MiB workloads generated by `bench/gen_hunt.py` (zstd 1.5.7 -22 vs echo
+`auto`, roundtrip verified), 22 workloads measure 10.0x-6,558x smaller:
+regular-interval timestamps (ts32_1hz 212,500/41 = 5,183x; ts32_gaps
+267,179/14,146 = 18.9x; ts32_gaps1 266,378/3,701 = 72.0x; ts32_ms
+466,403/3,653 = 127.7x; ts64_1hz 450,041/6,705 = 67.1x), fixed-size
+telemetry records (tsrec8 156,997/52 = 3,019x; tsrec8_gaps 267,177/7,163 =
+37.3x; tsrec8_sensors 329,845/32,825 = 10.0x; sensor_frame12
+124,254/11,191 = 11.1x; telemetry_frame16 142,098/14,192 = 10.0x) and ramps
+(i16_ramp 131,169/20 = 6,558x; f32_linear 108,693/3,769 = 28.8x). The
+factor is class-specific: these are low-entropy fixed-width fields where
+zstd is 2-8x above raw; high-entropy fields or non-ramp float columns dilute
+it below 10x (telemetry_col 6.3x, logrec16 8.0x, f32_sine 1.75x). Full table
+and negative classes in [docs/HUNT.md](docs/HUNT.md).
+
+The `fwdelta` profile (36, auto trial) extends this to 64-bit/jittered lanes
+and 12/16-byte records (1 MiB, zstd -22, roundtrip verified): ts64_gaps
+455,207 -> 7,983 B (57.0x), ts64_1hz 450,041 -> 74 B (6,082x), ts32_ms_jit1
+769,141 -> 58,481 B (13.15x), ts32_ms_jit05 759,578 -> 56,217 B (13.51x),
+ts32_ms 466,403 -> 114 B (4,091x), ts32_10hz_ms 464,139 -> 114 B (4,071x),
+ts32_1khz_us 560,614 -> 112 B (5,006x), ts32_gaps 267,179 -> 13,976 B
+(19.12x), ts32_gaps10 267,723 -> 23,072 B (11.60x), sensor_frame12
+124,254 -> 6,472 B (19.20x), telemetry_frame16 142,098 -> 8,581 B (16.56x),
+telemetry_col 91,315 -> 8,557 B (10.67x), tsrec8_ts_temp_status 233,834 ->
+18,443 B (12.68x), f32_linear 108,693 -> 742 B (146.5x), f64_linear 45,545
+-> 670 B (68.0x), pcm16_audio 912,531 -> 517,769 B (1.76x). Rows where the
+old winner was already better (ts32_1hz 41 B, tsrec8 52 B, etc.) keep their
+old encoding under strict-< admission. Details in
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md) and SPEC 54.
+
+## Profiles
+
+`auto` is the default and the right choice for most inputs: it runs bounded
+trials and admits a candidate only when strictly smaller, so no corpus
+regresses. Explicit profiles when you know the data or the trade-off:
 
 | data | goal | profile |
 |---|---|---|
-| anything under ~64 KB | smallest | `auto` |
-| text up to ~1 MB | smallest | `auto` (PPM wins while elza's model is cold) |
-| large text/binary | high ratio, 20-70 MB/s decode | `elzai:2048` (bigger blocks on 100 MB+: `elzai:8192`) |
-| large data, faster encode | | `elzaf:2048` (5.8x faster encode, +1.4% size) |
-| executables, best ratio | | `elzaib:KB` (fast decode) or `bin` (slower, CM) |
-| maximum ratio, time no object | | `ppmv2` (big text), `long`, `bin` (executables), `nci` (records) |
-| throughput | | `zfast` / `zf4`; `pturbo` decodes over 1 GB/s in parallel |
+| anything, default | smallest | `auto` |
+| text, max ratio | smallest | `auto` (PPM v2), `ppmv2`; `long` for very large inputs |
+| text, CM with nonlinear SSE | smaller than `text` | `neural` |
+| large input, ratio + usable decode | | `elzai:KB` or `elza64:KB` |
+| high-ratio, ~100 MB/s decode | | `aurora` (8 MB blocks; `aurora:KB` for smaller blocks) |
+| large input, faster encode | | `elzaf:KB` |
+| executables | best ratio | `elzaib:KB` (fast decode) or `bin` (slower CM) |
+| fixed-column records | | `nci` / `ncisg` (`auto` trials it on record-like text) |
+| CSV / key=value logs / JSONL records | smallest | `auto` (prism trial) or explicit `prism` |
+| fixed-width timestamps/counters, 12/16-byte records | smallest | `auto` (bounded `fwdelta` trial) or explicit `fwdelta` |
+| smooth 16-bit sensor streams | | `numeric`, `delta`, `varint` |
+| speed | | `zfast` / `zf4`; `turbo` + `encpt`/`decpt` parallel |
 | parallel fast decode | | `helix:KB` (v5 ZF4 sub-blocks; 4.33x critical-path scaling at +0.34% vs zfast) |
+| parallel CM decode | | `blocki:KB` |
+| incompressible | | `raw` (`auto` falls back) |
 
-Other profiles: `fast`, `lite`, `text`, `small`, `numeric`, `turbo`, `local`,
-`byte`, `o5`, `ppm`, `delta`, `varint`, `bcj`, `zfblk:KB`, `blocki:KB` (parallel
-CM blocks), `helix:KB[:zf4|elza|cm[:DICT_KB[:z]]]` (v5 block container) - see
-[docs/PERFORMANCE.md](docs/PERFORMANCE.md) and `src/cli.c`.
+### All profiles
+
+| profile (wire id) | what it is | when to use / verified result |
+|---|---|---|
+| `max` (0) | full 18-input CM + logistic mixer + 2 APM/SSE stages | binary/fallback; explicit max-ratio CM |
+| `fast` (1) | CM with O5-O10 and POS4 dropped (~25% faster) | CM ratio with less CPU |
+| `lite` (2) | minimal CM model set | MCU / very slow CPU |
+| `numeric` (3) | 16-bit LE delta coder, 1/2/4 lanes | smooth sensor streams: 2.14x-4.60x smaller than zstd -19 at 30-40 MB/s |
+| `raw` (4) | store bytes verbatim (compact 1-4 B frame) | incompressible data; `auto` fallback |
+| `auto` (5) | bounded portfolio selector: numeric/delta/varint, fwdelta, prism on record-like text, FLZ, PPM v2, text/MAX CM, FAST, small, NCI on record-like text, text on compressible binaries, stride, local/turbo/aurora on high-entropy, BCJ on executables; strict-< admission; raw fallback | default for everything |
+| `byte` (6) | order-3 adaptive byte-level CDF coder | small/telemetry speed option (~22 MB/s) |
+| `lz` (7) | LZ77 + canonical Huffman | fast LZ (12-25 MB/s) |
+| `autofast` (8) | speed-priority auto, no predictor | fast general-purpose path |
+| `lzs` (9) | LZ77 size-tuned (hash15, 2 candidates, min4, lazy1, 4 reps) | size-tuned LZ |
+| `o5` (10) | order-5 byte coder with digit-class context history | telemetry (~15 MB/s) |
+| `lzsf` (11) | faster LZ config (hash12, 4 candidates, 8 insertions) | fast LZ |
+| `text` (12) | text-tuned CM (512 mixer contexts, margin 3, separate object) | text CM baseline; `neural` is 3.2-3.5% smaller |
+| `adlz` (13) | LZ + L1-resident adaptive literal coder | experimental LZ variant |
+| `fastx` (14) | LZ tuned h13/c3/min4/greedy/reps4/ins6 | fast LZ variant |
+| `inl` (15) | greedy single-hash LZ | fast LZ variant |
+| `turbo` (16) | LZ4-style token stream | speed profile; `encpt`/`decpt` parallel container decodes 1,005 MB/s on 4 threads |
+| `delta` (17) | 16-bit LE delta transform + MAX CM | broad smooth deltas (noisy sine) |
+| `varint` (18) | zigzag delta varints + MAX CM | staircases / held values |
+| `local` (19) | 96-byte block order-0 / alphabet-rank coder | near-uniform segmented data: segments.bin 163,602 B (-48.5% vs zstd -19) |
+| `small` (20) | small-input tuned predictor | `auto` trial <= 4 KiB |
+| `zfast` (21) | ZF1 LZ + rANS/Huffman fast tier | speed: ~350 MB/s encode, ~230-350 MB/s decode; 3.2-7.1% smaller than zstd -1 |
+| `block` / `blocki:KB[:G]` (22) | per-block codec switching container / independent CM blocks | parallel CM decode: 2.21x on 4 threads at +1.2% size |
+| `helix:KB` (22, v5) | v5 block container: front-loaded manifest, shared dictionary store (raw or ZF4), independently decodable sub-blocks, per-block codec/entropy ids; sub-codecs `zf4`, `elza`, `cm` with optional `DICT_KB` and `z` | parallel fast decode: `helix:1024` 3,207,629 B (+0.343% vs zfast), 4.33x critical-path scaling on 4 threads, -6.85% vs zstd -1 on 8 MB enwik8; elza/CM shared-dict paths miss the <=1% size gate (+4.0% / +5.5%) |
+| `zfblk:KB` (23) | block-parallel ZF4 container | parallel fast decode |
+| `zf4` (24) | ZF4 shared-bit-container tANS codec | fastest tier (123 MB/s decode on 8 MB enwik8; +17-204 B vs zfast) |
+| `bin` (25) | binary-tuned CM (alignment-aware contexts) | executables/binaries: ooffice 2,356,012 B (-9.2% vs zstd -22); `auto` uses it with BCJ on detected ELFs and a.out VAX executables (binary.bin 110,364 B, 1.16x over zstd -22) |
+| `stride` (26; internal to `auto`) | stride-transposed MAX predictor | fixed-width records / tile data (`auto` trial; not an explicit CLI token) |
+| `bcj` (27) | executable filter wrapper (`maxbcj`, `zfastbcj` force the base) | x86/ARM/ARM-Thumb/ARM64/a.out VAX filters; `auto` applies it to detected executables |
+| `zfca` (28) | cache-aware MAXDEC zfast (ca256) | opt-in fast tier variant |
+| `ppm` (29) | original PPM (no update exclusion) | compatibility / comparison |
+| `long` (30) | long-range CM racing PPM (128 MB history, 2^21 match tables, 128 MiB PPM pool) | very large text / long-range duplicates: enwik9 202,611,221 B (-5.2% vs zstd -22); up to ~220 MB more table memory |
+| `nci` (31) | fixed-column record contexts | fixed-width records: Silesia nci 1,614,070 B (-3.1% vs zstd -22); opt-in (enwik8 +12.2%) |
+| `ppmv2` (32) | PPM with update exclusion + second escape APM; geometry scales with input | best text ratio: enwik9 186,371,543 B (-12.8% vs zstd -22), 8 MB enwik8 2,082,697 B; decode 1.96 MB/s (8 MB) / 1.19 MB/s (1 GB) |
+| `ncisg` (33) | NCI with size-gated tables | `auto`'s NCI trial on record-like text |
+| `neural` (34) | text CM + nonlinear SSE stage (APM2 keyed on partial-byte tree node x previous-byte high nibble, 4096 rows; APM1 blend 2/4) | smallest text CM: -3.49% vs `text` on text.txt, -3.39% on 8 MB enwik8, -3.19% on 1 MB; decode Ir +0.01%; opt-in, compact container only |
+| `prism` (35) | reversible columnar transform for CSV / key=value log / JSONL records: parses records into shapes (skeleton + typed columns), emits a PZ2 stream coded by the NCI_SG backend (profile 33); inputs with NUL bytes, < 64 B or > 4 MiB skip the transform (explicit `prism` falls back to NCI_SG for >= 64 B, raw for tiny); `auto` runs a bounded `record_like()`-gated trial with strict-< admission | structured records: tele2 33,718 B vs 48,673 auto (-30.73%) and 2.25x smaller than zstd -19; numeric.bin 46,912 vs 71,738 (-34.61%) and 3.47x; json 19,275 vs 25,303 (-23.82%); logs 71,729 vs 93,233 (-23.06%); csv 148,607 vs 161,662 (-8.08%); telemetry 12,049 vs 13,083 (-7.90%); decode 1.8-12.2x faster than old auto; ~31 MB peak RSS on tele2/numeric/logs/csv, 9.3 MB telemetry; compact header only |
+| `fwdelta` (36) | fixed-width lane delta: sample detector finds record stride s in {2..64} and widths w in {2,4,8} dividing s (L=s/w <= 16 lanes); per-lane order-1/2 zigzag-varint deltas, first record raw, optional byte-plane transpose, MAX/text CM backend | 32/64-bit timestamp/counter lanes and 12/16-byte records: ts64_gaps 7,983 B (57.0x vs zstd -22), ts64_1hz 74 B (6,082x), ts32_ms_jit1 58,481 B (13.15x), sensor_frame12 6,472 B (19.20x), telemetry_frame16 8,581 B (16.56x), PCM audio 517,769 B (1.76x); `auto` runs it as a bounded strict-< trial for non-text inputs >= 4 KiB; compact header only |
+
+### Block codecs (profile 22)
+
+| token | codec | what it is | when to use / verified result |
+|---|---|---|---|
+| `elzai:KB[:N]` | 3 | LZ77 + LZMA-style binary CM + price-metered DP parse; `:N` DP passes 1..16 (default 2), best-of | large inputs: zstd -19-class size at 24-26 MB/s single-thread decode, 67.7 MB/s on 4 threads (1 MB blocks); encode 0.01-0.07 MB/s |
+| `elzaf:KB[:N]` | 3 | fast-encode elza (shallower search, 1 pass) | `elzaf:2048` (4 threads): 0.215 MB/s encode at +1.4% size vs `elzai:2048` (2,523,564 vs 2,488,066 B), same stream format; `auto` trials it on medium (128-512 KiB) LZ-friendly binaries (SPEC 60) |
+| `elzaib:KB[:N]` | 3 + BCJ | elza + executable filter | executables: /usr/bin/zstd 397,716 B (-7.1% vs elzai), ooffice 2,296,699 B (-11.5% vs zstd -22) at 20.9 MB/s decode |
+| `elza64:KB[:N]` | 4 | decode-optimised elza: 64-bit range coder + 2-bit speculative trees/literals | large inputs, fastest elza decode: +7 B (+0.016%/+0.009%) vs codec 3, -15.5% Ir, -65% mispredicts, +25.7%/+21.1% CPU-time vs pre-rewrite; 42,915 / 79,855 B vs zstd -19 44,173 / 81,805 B (-2.8% / -2.4%) |
+| `aurora[:KB]` | 5 | LZ77 bt4 + forward DP optimal parse (3 iters, 4 rep offsets, maxlen 4096) + context-modeled static Huffman (16 literal contexts, 4 length/distance contexts, flat tables maxlen 11/9); AUR2 container, 8 MB blocks, raw fallback | fast high-ratio: 8 MB enwik8 2,368,945 B (+0.13% vs zstd -19) at 105.4 MB/s median CPU decode (range 91.7-108.4), 11.96 Ir/byte; text.txt 43,936 B (-0.5% vs zstd -19) at 228-261 MB/s; `auto` runs a bounded strict-< trial in the high-entropy path only |
+
+`auto` applies the matching BCJ filter on detected PE/ELF and a.out VAX
+executables, and trials `elzaf` on medium (128-512 KiB) LZ-friendly binaries.
 
 ## Sessions
 
-The session layer is where the "predictor persists" design pays off:
+The session layer is where the "predictor persists" design pays off. ESP/2
+frames carry a global sequence number, stream id, profile, lengths, optional
+CRC32C and a 64-bit rolling transcript digest; the receiver buffers a 64-slot
+reorder window, releases frames in sender order, and recovers from loss with
+explicit SYNC frames and optional XOR/GF(256) FEC.
 
 ```sh
 ./echo senc2 512 fast streams 4 digest 20 < IN > S
@@ -87,68 +265,223 @@ The session layer is where the "predictor persists" design pays off:
 ./echo senc2 512 smart < IN > S                 # per-message codec choice
 ```
 
+On the 112 KB, 2000-message JSON session corpus (64 B messages):
+`senc2 64 fast chdr4` produces 16,432 B vs plain per-message zstd -19
+124,470 B (7.6x smaller) and dictionary-assisted zstd -19 57,175 B (3.5x
+smaller). At 1 KB messages the fair factor is 1.05x at 1 MB and 1.21x at
+10 MB against dictionary-assisted zstd -19 (1.77x-1.80x against plain
+per-message zstd). The v4 lean header (`chdr4`) cuts header bytes per message
+from 8.75 to 6.75 at 64 B and 9.97 to 7.97 at 1 KB; 4 MiB of 64 B messages
+shrinks from 1,335,255 B (v2) to 1,122,135 B (v3) to 991,063 B (v4).
+Periodic SYNC costs ratio: 512-byte frames with interval 50 produced 0.216
+vs 0.159 with a single continuous model. Full details in
+[docs/SPEC.md](docs/SPEC.md) sections 5-6 and 48.
+
+The SOCKS5 relay (`make socks-test`, 20/20 end-to-end cases) runs one
+persistent encoder/decoder per direction; the local relay control channel is
+unauthenticated, so it is a local demo only.
+
 ## How it works
 
-- **Predictor** (`src/echo.c`): a fixed-point context-mixing model (18 model
-  inputs, logistic mixer, APM/SSE stages). Encoder and decoder run the exact
-  same integer arithmetic, so the decoder never needs the model.
-- **PPM-lite** (`src/ppm_lite.c`): order-N byte model with escape estimation;
-  the ratio king on text.
-- **elza** (`src/elza.c`): LZ77 with an LZMA-style binary arithmetic coder and a
-  price-metered optimal parse - the speed/ratio middle tier. Ships as block
-  codec 3 in the block container.
-- **zfast** (`src/zfast.c`): LZ + canonical Huffman / rANS / tANS fast tier.
-- **Session** (`src/session.c`, `src/proto.c`): ESP/2 framing, sequence numbers,
-  reorder window, CRC32C + periodic digests, explicit resync, FEC.
-
-The format is stable: old streams keep decoding, and new profiles/codecs are
-added without changing existing ones. See [docs/SPEC.md](docs/SPEC.md) for the
-format and the full experiment ledger.
+- **Predictor** (`src/echo.c`): a fixed-point context-mixing model with 18
+  model inputs (13 byte-context models including the zero-run model, 5
+  per-bit models including two match models), a logistic mixer and two
+  APM/SSE stages. Encoder and decoder run the exact same integer arithmetic,
+  so the decoder never needs the model. Compiled several times with
+  different `-D` flags and rename headers into `max`, `text`, `small`,
+  `fast`, `lite`, `long`, `bin`, `nci`, `neural`.
+- **PPM-lite** (`src/ppm_lite.c`): byte-level PPM with escape coding,
+  exclusion, an APM on the escape decision, a hash context table and a
+  pooled symbol store. Update exclusion (profile 32 `ppmv2`) keeps only
+  contexts at or above the coding order learning the byte. Geometry scales
+  with the declared input size: order 6 / 2^20 pairs / 8 MB pool below
+  16 MiB; order 8 / 2^21 / 32 MB at 16 MiB and above; order 10 / 2^22 /
+  128 MB above 128 MiB.
+- **elza** (`src/elza.c`, `src/elza64.c`): LZ77 with an LZMA-style binary
+  arithmetic coder (literals, lengths, distances, four repeat offsets, a
+  12-state machine) and a price-metered shortest-path DP parse. Two-stage
+  parse: a greedy pass meters real prices, then the DP parses the block; the
+  encoder keeps the smallest exact parse over `:N` passes. Codec 3
+  (`elzai`/`elzaf`/`elzaib`); codec 4 (`elza64`) uses a 64-bit range coder
+  and 2-bit speculative tree/literal decode. `auto` trials `elzaf` on medium
+  (128-512 KiB) LZ-friendly binaries (SPEC 60).
+- **Aurora** (`src/aurora2.c`): LZ77 with a bt4 match finder and forward DP
+  optimal parse (3 iterations, 4 repeat offsets, maxlen 4096) and
+  context-modeled static Huffman tables (16 literal contexts, 4 length and
+  distance contexts, flat tables maxlen 11/9); two-phase chunked decoder
+  (1024 tokens, 3-token match prefetch). Codec 5 (`aurora[:KB]`): 8 MB
+  enwik8 2,368,945 B at 11.96 Ir/byte, 105.4 MB/s median CPU decode (range
+  91.7-108.4); text.txt 43,936 B at 228-261 MB/s.
+- **zfast** (`src/zfast.c`): LZ + canonical Huffman / rANS / tANS fast tier;
+  `zf4` shared-bit-container tANS; `zfca` cache-aware MAXDEC.
+- **Helix v5** (`src/cli.c`, profile 22 version 5): opt-in
+  `helix:KB[:zf4|elza|cm[:DICT_KB[:z]]]` block container with a 20-byte
+  header, front-loaded manifest, shared dictionary store (raw or ZF4),
+  independently decodable sub-blocks and per-block codec/entropy ids; v1/v2
+  block containers and `zfblk` v1 are untouched.
+- **Transforms** (`src/numeric.c`, `src/prism.c`, `src/bcj.c`, `src/cli.c`):
+  16-bit delta/varint/numeric, prism columnar transform, fixed-width lane
+  delta (`fwdelta`), stride transpose, local block coder, executable BCJ
+  filters (x86, ARM, ARM-Thumb, ARM64, a.out VAX; `auto` applies them on
+  detected executables).
+- **Session** (`src/session.c`, `src/proto.c`): ESP/2 framing, sequence
+  numbers, 64-slot reorder window, CRC32C + periodic 64-bit transcript
+  digests, explicit resync, XOR/GF(256) FEC, lean v4 header.
+- **Format stability**: old streams keep decoding; new profiles/codecs are
+  added without changing existing ones; non-model optimisations produce
+  byte-identical streams. See [docs/SPEC.md](docs/SPEC.md) for the format and
+  the full experiment ledger.
 
 ## Build and test
 
 ```sh
-make              # build ./echo and ./echo_text
-make test         # coder, protocol, session, round-trip/fuzz, parallel, corruption
-make tear-test    # Tear property tests (needs bun; tests/tear/README.md)
-make socks-test   # SOCKS5 end-to-end cases
-make pgo          # profile-guided build (the shipped binary)
+make                 # builds ./echo and ./echo_text (LTO link takes ~4 min on the Pi 4B)
+make test            # C tests (coder, proto, session, bcj, ppm) + Python suites
+make stress          # CLI property tests + framed-stream fuzz
+make socks-test      # SOCKS5 end-to-end cases
+make tear-test       # Tear property tests (needs bun; tests/tear/README.md)
+make pgo             # profile-guided build (the shipped binary)
 ```
 
-`./echo_text` is a stdio-only build for constrained targets; `esp32/` has the
+For fast iteration use a non-LTO build:
+`make CFLAGS="-O2 -mcpu=native -std=c11 -Isrc"`.
+
+`make test` runs `codertest` (400,000 random bit sequences), `prototest`,
+`sessiontest`, `bcjtest`, `ppmtest`, `prismtest`, `tests/test.py`,
+`tests/prism_test.py`, `tests/hdr_fuzz.py` (1,329 cases),
+`tests/numeric_test.py` (7/7) and `tests/pturbo_test.py`.
+`make tear-test` runs the Tear property suites (16 tests, ~78 s under load;
+see [tests/tear/README.md](tests/tear/README.md)), including PTB1 block
+independence, structured ESP/2 corruption, a stateful session model and
+roundtrip + corruption coverage for every shipped codec. `./echo_text` is
+the same CLI built with the text-tuned predictor object; `esp32/` has the
 ESP32-S3 port and measured MCU profiles.
+
+Benchmark scripts:
+
+| script | what it measures |
+|---|---|
+| `python3 bench/bench_scorecard.py` | 17-dimension Echo vs zstd scorecard (16 wins / 0 losses / 1 tie) |
+| `python3 bench/bench_matrix.py` | core-pinned, thermally logged matrix: exact sizes, wall medians, true VmHWM (`bench/bench_hwm.c` LD_PRELOAD), CSV/JSON, contention reporting |
+| `python3 bench/bench_pareto.py` | standard-corpus Pareto (size, encode, decode, RSS vs zstd levels); corpora in `corpora/` (not bundled) |
+| `python3 bench/bench_budget.py` | budget-selector replay: Echo vs zstd at matched speed budgets on the 42-file portfolio (Canterbury+Calgary+Silesia+8 MiB enwik8); exact sizes, in-process speeds, JSON cache, pinned to one CPU by default |
+| `python3 bench/gen_hunt.py [outdir]` | deterministic A6 hunt workloads (timestamps, telemetry records, ramps, negative classes); default `/tmp/hunt` |
+| `python3 bench/bench_monitor.py <cmd>` | SoC temperature, frequency and throttle logging around a command |
+| `python3 bench/bench_messages.py` (`make messages`), `bench/bench_numeric.py` (`make numeric`) | session-message and numeric-profile benchmarks |
+
+`bench/bench_matrix.py` defaults are modest (tests/data text/json/telemetry/
+binary, `zfast`+`auto`, zstd -1/-19, 3 reps, 16 MB cap) so it can run
+alongside other work; widen with `--files`, `--corpora`, `--profiles`,
+`--zstd-levels`, `--reps`.
 
 ## Documentation
 
 | file | contents |
 |---|---|
+| [AGENTS.md](AGENTS.md) | build/test commands, source map and contribution invariants |
+| [docs/ALGORITHMS.md](docs/ALGORITHMS.md) | how each codec works and why |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | architecture audit, measured reference envelope, candidate designs and research gates |
 | [docs/OBJECTIVE.md](docs/OBJECTIVE.md) | the envelope goal and the rules for what counts as progress |
-| [docs/SPEC.md](docs/SPEC.md) | format design + every experiment, integrated or rejected |
-| [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | measured vs zstd tables, ratio/speed surface |
+| [docs/GOALS.md](docs/GOALS.md) | goal ledger (active: B1 Aurora; B0 support; B2 Prism, B4 Helix and B6 neural achieved; B5 closed with evidence) |
+| [docs/SPEC.md](docs/SPEC.md) | format design + every experiment, integrated or rejected, with numbers |
+| [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | measured vs zstd tables, ratio/speed surface, peak RSS |
 | [docs/STATUS.md](docs/STATUS.md) | current verified state and open items |
-| [docs/STRESS_RESULTS.md](docs/STRESS_RESULTS.md) | stress and robustness results |
+| [docs/HUNT.md](docs/HUNT.md) | A6 hunt log: 10x-6,558x on timestamps/telemetry/ramps, negative classes, entropy bound |
+| [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) | measurement protocol and running experiment log |
+| [docs/RESEARCH.md](docs/RESEARCH.md) | open research directions, closed directions, literature |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | priorities and current bottlenecks |
+| [docs/STRESS_RESULTS.md](docs/STRESS_RESULTS.md) | stress, fuzz and robustness results |
+| [docs/README.md](docs/README.md) | documentation index |
+| [corpora/README.md](corpora/README.md) | standard external corpora (not bundled) |
+| [tests/tear/README.md](tests/tear/README.md) | Tear property tests |
+| [esp32/README.md](esp32/README.md) | ESP32-S3 porting guide and measured MCU profiles |
 
 ## Compatibility
 
-- The container header is versioned; decoders reject unknown versions and
-  unknown codecs cleanly instead of misdecoding.
-- Adding a profile or block codec never changes the bytes of an existing one.
-- Corrupt input is handled by explicit checks (digests, bounds checks) and is
-  fuzz-tested; `make test` includes the corruption suite.
+- The container header is versioned; decoders reject unknown versions,
+  unknown codecs and unknown BCJ filter ids cleanly instead of misdecoding
+  (e.g. old decoders reject
+  profile 34/35 with "unknown profile N", codec 4 and Helix v5 with "block
+  decode failed").
+- Adding a profile or block codec never changes the bytes of an existing
+  one; non-model optimisations produce byte-identical streams (verified
+  against the old binary and the golden sizes).
+- The 5-bit 8-byte header covers profiles 0-31; profiles 32+ use the compact
+  container with a full-byte profile field.
+- Corrupt input is handled by explicit checks (digests, bounds checks) and
+  fuzz-tested; `make test` includes the corruption suites and Tear includes
+  mutated-stream/session no-crash and structured corruption properties.
+- x86-64 functional validation: the tree cross-builds with
+  `gcc-x86-64-linux-gnu` and the full suite passes under `qemu-x86_64`; CLI
+  stream sizes are byte-identical to ARM (correctness only, not speed;
+  SPEC 41).
+- ESP/2 v4 lean header (`chdr4`) is opt-in; v2/v3 parsing is untouched and
+  old decoders reject v4 with `ECHO_ERR_MAGIC` while still decoding v3
+  byte-exactly.
 
 ## Limitations, plainly
 
-The CM/PPM profiles decode roughly two orders of magnitude slower than zstd
-(0.3-0.9 MB/s vs 34-104 MB/s at zstd -19); `elzai` trades some of that back (24 MB/s single-thread, ~68 MB/s on
-4 threads) at zstd -19-class size. Peak memory is higher than zstd on tiny
-inputs (512 B: 4.8 MB vs 2.5 MB; 16 KiB: 5.9 MB vs 2.8 MB at zstd -19),
-roughly matched at 400 KiB (11.6 MB vs 12.0 MB) and lower on large ones
-(enwik8: 388 MB vs 850 MB at zstd -22). On Silesia,
-`auto` now beats zstd -22 on all 12 files (e.g. nci 1,614,070 vs
-1,664,988; ooffice 2,356,012 vs 2,595,311). `elza`'s block independence costs size at 100 MB+
-(+11.3% vs zstd on enwik8). Echo targets links and storage where ratio matters
-more than decode CPU - or use the fast tier when it doesn't.
+- **Decode speed of CM/PPM.** The predictor profiles decode 0.3-0.9 MB/s
+  (CM) and 1.19-1.96 MB/s (PPM) vs zstd -19's 34-104 MB/s - roughly 100x
+  slower. The fast tier is the zstd-class speed point (~230-350 MB/s decode
+  vs zstd -1 ~600 MB/s; encode ~350 vs ~476 MB/s). `elza`/`elza64` close the
+  ratio-optimal gap to 3.5x: zstd -19-class size at 24-26 MB/s single-thread
+  (`elzai`) or 30-86 MB/s CPU-time (`elza64`) vs zstd -19's 37-146 MB/s;
+  `elza` encode is slow (0.01-0.07 MB/s; `elzaf` 0.215 MB/s at +1.4% size).
+  CM decode 10 MB/s at zstd -22-class size is proven unreachable (structural
+  per-byte cost); 3x CM decode at <=1% size loss is a boundary result (2.55x
+  at +0.57%).
+- **Memory on small inputs.** Peak RSS is higher than zstd on tiny inputs
+  (512 B: 4,752 vs 2,488 KiB; 16 KiB: 5,912 vs 2,824 KiB at zstd -19),
+  roughly matched at 400 KiB (11,572 vs 12,036 KiB) and lower on large ones
+  (enwik8: 388 MB vs 850 MB at zstd -22). The fast profiles use ~1.9 MB at
+  16/64 KiB, below zstd. At matched memory budgets on the 42-file portfolio
+  echo wins the size aggregate (128 MiB cap 55.1 vs 59.1 MB; 64 MiB 31.0 vs
+  64.7 MB, 40/42 served; 16 MiB 23.4 vs 76.8 MB, 34/42 served).
+- **What is out of reach.** Universal 3x is impossible
+  (`bench/proof_impossible.py`: random.bin 200,000 B, entropy 7.999 bits/B;
+  zstd -19 200,019 B; 3x would need 66,673 B, below entropy). 10x ratio only
+  exists where zstd is already 10x above entropy; the 10x-6,558x factors are
+  class-specific (regular-interval timestamps/counters, fixed-size telemetry
+  records and ramps; high-entropy fields or non-ramp float columns dilute
+  below 10x). B3 Crystal's semi-static/two-pass gate is not met (adaptive
+  PPM meets size but decodes 1.1-1.4 MB/s; every semi-static model source
+  tested fails the size gate; SPEC 56). The general-purpose level ladder is
+  still a gap: Echo is a family of named profiles plus `auto`, not a
+  zstd-style -1..-22 ladder ([docs/OBJECTIVE.md](docs/OBJECTIVE.md),
+  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)). The B5 envelope-selector
+  gate (>=90% of speed/ratio budget points won on the 42-file portfolio) is
+  not met: 76/294 = 25.9% of CPU decode budget points (B=1..10 18/42 each,
+  B=50 4/42, B=200 0/42, B=600 0/42); at B=50 zstd -19 is 56.69 MB vs
+  `zfca` 67.74 MB (+19.5%), at B=200 zstd -1 is 69.34 MB vs Echo 118.86 MB
+  (30/42 served), at B=600 neither tool serves any cell; selector tokens are
+  lab-only, `bench/bench_budget.py` is landed (SPEC 55).
+- **Known losses and costs.** Calgary is 18/18 vs zstd's best point:
+  obj1 8,800 vs 9,832 B via the a.out VAX BCJ filter and obj2 66,281 vs
+  70,217 B via the bounded `elzaf` auto trial, which costs +44% encode CPU
+  and +344 KiB VmHWM on obj2 (SPEC 60).
+  `elza`'s block independence costs size at 100 MB+ (+11.3% vs zstd on
+  enwik8). `long` costs up to ~220 MB more table memory than `ppmv2` at
+  large inputs and decodes slower on 1 GB (1,139 vs 840 s). `nci` is opt-in
+  because enwik8 is +12.2%. Helix v5's shared-dictionary paths for elza and
+  CM miss the <=1% size gate (+4.0% elza 2 MB blocks with a 64 KB ZF4
+  dictionary; +5.5% CM 2 MB blocks); the ZF4 fast tier is what meets the
+  gate. `fwdelta` targets fixed-width binary columns and is not a general
+  text codec; on hunt rows where the old winner was already better
+  (ts32_1hz 41 B, tsrec8 52 B, etc.) strict-< keeps the old encoding.
+  `prism` skips inputs > 4 MiB or with NUL bytes; the 5x-vs-zstd-19
+  alternative is out of reach because zstd -19 is already 1.8-3.5x above the
+  per-column entropy floor; peak RSS is ~31 MB on tele2/numeric/logs/csv
+  (9.3 MB telemetry).
+- **Security.** No encryption or authentication; run under TLS/QUIC. The
+  compact profile has no integrity field and assumes reliable transport; use
+  robust/ESP/2 on untrusted links. CRC is verified after the decoder has
+  consumed the frame into its model, so a corrupt frame forces resync (no
+  rollback). The SOCKS5 relay control channel is unauthenticated (local demo
+  only).
+- **ESP32-S3.** No ESP32 timing is claimed as measured; `balanced` keeps
+  92-96% of full compression at 1.66 MiB per predictor; `full` (22.68 MiB)
+  does not fit 8 MB PSRAM.
 
 ## Layout
 
@@ -157,22 +490,31 @@ more than decode CPU - or use the fast tier when it doesn't.
 | `src/` | codec sources: predictor, codecs, session layer, CLI |
 | `tests/` | C test programs, Python suites, Tear property tests |
 | `tests/data/` | test and benchmark corpora used by the suites and bench scripts |
-| `bench/` | benchmark and corpus-generation scripts |
+| `bench/` | benchmark, corpus-generation and monitoring scripts |
 | `tools/` | table generator and debug programs |
-| `docs/` | objective, spec, performance, status, stress results |
+| `docs/` | objective, spec, performance, status, hunt, architecture, algorithms, experiments, research, roadmap |
 | `corpora/` | standard benchmark corpora (not bundled; see `corpora/README.md`) |
 | `esp32/` | ESP32-S3 porting guide and measured MCU profiles |
 
 See [AGENTS.md](AGENTS.md) for the build/test commands, source map and
-contribution invariants. Current focus is B1 Aurora and B5 Envelope
-selector in [docs/GOALS.md](docs/GOALS.md).
+contribution invariants. Current focus is B1 Aurora and B5 Envelope selector
+in [docs/GOALS.md](docs/GOALS.md).
 
 ## Contributing
 
-Bug reports and pull requests are welcome. Please run `make test` before
-sending a change, and include the measurement that shows the effect - Echo
-accepts changes on data, not on intuition (see
-[docs/OBJECTIVE.md](docs/OBJECTIVE.md)).
+Bug reports and pull requests are welcome. Run `make test` (and
+`make tear-test` if bun is available) before sending a change, and include
+the measurement that shows the effect - Echo accepts changes on data, not on
+intuition. Every claim needs exact sizes on more than one corpus, CPU
+arbitrated by Ir, memory by VmHWM, correctness, a zstd comparison at an
+equivalent setting, and the command that produced the number; rejections are
+recorded with numbers in [docs/SPEC.md](docs/SPEC.md). Format invariants:
+new profiles/codecs never change the bytes of an existing one; old streams
+keep decoding; non-model optimisations produce byte-identical streams;
+strict-< admission in `auto`. Update `docs/SPEC.md` (next item number),
+`docs/STATUS.md` and `docs/PERFORMANCE.md` when numbers move, and keep this
+README's profile list and results table current when a PR adds a profile or
+changes a headline number.
 
 ## License
 
