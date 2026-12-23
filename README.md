@@ -33,6 +33,7 @@ profiles when you know what you want:
 ./echo enc in out ppmv2        # PPM v2: best text ratio, table/pool scale with input
 ./echo enc in out elzaib:1024  # elza + executable (BCJ) filter
 ./echo enc in out zfast        # fast sequence + rANS tier
+./echo enc in out helix:1024   # v5 block container: ZF4 sub-blocks, parallel decode
 ```
 
 ## Results vs zstd 1.5.7
@@ -71,10 +72,12 @@ every experiment is in [docs/SPEC.md](docs/SPEC.md).
 | maximum ratio, time no object | | `ppmv2` (big text), `long`, `bin` (executables), `nci` (records) |
 | fixed-width timestamps/counters, 12/16-byte records | smallest | `auto` (bounded `fwdelta` trial) |
 | throughput | | `zfast` / `zf4`; `pturbo` decodes over 1 GB/s in parallel |
+| parallel fast decode | | `helix:KB` (v5 ZF4 sub-blocks; 4.33x critical-path scaling at +0.34% vs zfast) |
 
 Other profiles: `fast`, `lite`, `text`, `small`, `numeric`, `turbo`, `local`,
 `byte`, `o5`, `ppm`, `delta`, `varint`, `fwdelta`, `bcj`, `zfblk:KB`, `blocki:KB` (parallel
-CM blocks) - see [docs/PERFORMANCE.md](docs/PERFORMANCE.md) and `src/cli.c`.
+CM blocks), `helix:KB[:zf4|elza|cm[:DICT_KB[:z]]]` (v5 block container) - see
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md) and `src/cli.c`.
 
 ## Sessions
 

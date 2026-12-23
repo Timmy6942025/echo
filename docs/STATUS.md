@@ -1,5 +1,17 @@
 # Status (2026-12-22)
 
+Latest (2026-12-22, B4 Helix): the v5 block container ships as opt-in
+`helix:KB[:zf4|elza|cm[:DICT_KB[:z]]]` (profile 22, version 5; v1/v2
+block and zfblk v1 streams untouched and byte-identical on old profiles).
+The ZF4 fast tier meets the B4 gate on 8 MB enwik8: `helix:1024`
+3,207,629 B = +0.343% vs single-stream zfast (3,196,672 B), 4T
+critical-path decode scaling 4.33x (1T CPU 0.0637 s, 4T max thread
+0.0147 s; 5.26x vs single-stream zfast CPU), header+manifest 84 B with
+the first sub-block independently decodable.  The shared-dictionary
+paths for elza and CM are implemented and measured but miss the <=1%
+size gate (+4.0% elza 2 MB blocks with a 64 KB ZF4 dictionary; +5.5%
+CM 2 MB blocks); full numbers in SPEC 52.  make test and Tear pass.
+
 Latest (2026-12-22): new profile 36 (`fwdelta`, SPEC 54) - fixed-width
 lane delta for 32/64-bit timestamp/counter lanes and 12/16-byte records,
 wired into auto as a bounded strict-< trial.  On the A6 hunt workloads
@@ -33,6 +45,7 @@ Scorecard re-run: 16 wins / 0 losses / 1 tie of 17; size all corpora
 numeric 285,435 vs 588,193; peak RSS size profile 11,068 vs 11,968 KiB;
 bulk encode/decode 5/5 corpora; parallel 4-thread 80/30 MB/s encode,
 247/54 MB/s decode (shared Pi load ~12).
+
 Latest (2026-12-22, A1/A2 decode reopen, SPEC 57): the elza decoder is
 rewritten byte-identically (src/elza.c: branchless dec_direct, unrolled
 trees/literals, flat g_nxt, mask-form range update, state tables) -

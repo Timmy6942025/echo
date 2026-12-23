@@ -16,13 +16,14 @@ measured reference envelope, the candidate designs and the 90-day roadmap.
 A goal is ACHIEVED only when a shipped, regression-free change meets the
 stated gate; a lab prototype is evidence, not completion.
 
-Focus (2026-12-22): two tracks are active - **B1 Aurora** (the fast
-high-ratio engine) and **B5 Envelope selector** (the speed/ratio
-interface).  B0 is the supporting infrastructure.  B2, B3 and B4 are
-parked until B1 and B5 have shipped or been closed with evidence; they
-stay in the ledger below so the work is not lost, but they are not
-picked up by the heartbeat automation.  B6 was closed 2026-12-22 by a
-nonlinear SSE stage (profile 34 `neural`, SPEC 51).
+Focus (2026-12-22): **B1 Aurora** (the fast high-ratio engine) is active;
+**B5 Envelope selector** is closed with evidence (gate not met, see
+below).  B0 is the supporting infrastructure.  B2 and B3 are parked
+until B1 has shipped or been closed with evidence; they stay in the
+ledger below so the work is not lost, but they are not picked up by the
+heartbeat automation.  B4 Helix was attacked in Wave 1 under the
+owner's all-areas directive and is achieved (SPEC 52); B6 was closed
+2026-12-22 by a nonlinear SSE stage (profile 34 `neural`, SPEC 51).
 
 ### Active
 
@@ -36,6 +37,27 @@ nonlinear SSE stage (profile 34 `neural`, SPEC 51).
       every speed/ratio budget point on the standard corpora, including
       small inputs and streaming.  Gate: >= 90% of budget points won on
       the 42-file portfolio, no correctness regressions.
+      Measured 2026-12-22 (lab /home/timmy/tmpbuild/b5, SPEC 55):
+      NOT MET.  42-file portfolio (Canterbury 11 + Calgary 18 + Silesia
+      12 + enwik8 8 MiB slice, 226,389,465 B), libzstd 1.5.7 levels
+      1..22, budgets 1/2/5/10/50/200/600 MB/s.  CPU-time decode (primary;
+      reproduces baseline pattern): B=1..10 18/42 each, B=50 4/42,
+      B=200 0/42, B=600 0/42; overall 76/294 = 25.9% vs the 90% gate.
+      Wall decode 55/294 = 18.7% (partial Echo wall coverage on Silesia);
+      CPU encode 47/294 = 16.0%; wall encode 25/294 = 8.5% (measured
+      unpinned; elzaf/elzai encode can use up to 4 workers; the tool now
+      pins to one CPU).  Even
+      granting all 168 low-budget cells, measured B=50/200/600 wins
+      (4+0+0) cap the total at 172/294 = 58.5% < 90%.  Gap: B=50 zstd
+      -19 56.69 MB vs zfca 67.74 MB (+19.5%); elza/elzaf:2048 ~6% behind
+      zstd -19 on xml/enwik8 at 20-60 MB/s CPU / 6-27 MB/s wall; B=200
+      zstd -1 serves 38/42 (69.34 MB) vs Echo 30/42 (118.86 MB) with
+      turbo/raw/zfca/lz (zfast 4.1% smaller in aggregate but decodes
+      56-181 MB/s CPU < 200); B=600 neither tool serves any cell.
+      Selector tokens (level=1..10, budget=DEC/ENC:B, elza) are
+      lab-only/uncommitted in the B5 worktree; bench/bench_budget.py is
+      landed.  Closed with evidence; do not re-run without a codec
+      change (Aurora/Crystal or the decode-speed reopen).
 - [ ] B0. Research infrastructure: core-pinned reproducible benchmark
       matrix, thermal logging, Tear PTB1 block-independence and structured
       corruption properties, and an experiment ledger entry for every
@@ -64,13 +86,20 @@ nonlinear SSE stage (profile 34 `neural`, SPEC 51).
       2.82 MB/s under load (~45 Ir/byte, est. 7.5-10 MB/s idle) but has
       no model source within the size budget.  Reopen only with a
       <50 KB model seed or a ~350 cycles/byte adaptive decoder.
-- [ ] B4. Helix: v5 block format with independently decodable sub-blocks
-      and a shared dictionary/model seed.  Gate: >= 4x decode scaling on
-      4 cores at <= 1% size loss vs the single-stream profile; old streams
-      still decode; streaming latency not worse.
-
 ## Achieved
 
+- [x] B4. Helix: v5 block container with independently decodable sub-blocks
+      and a shared dictionary/model seed (SPEC 52, 2026-12-22).  Shipped as
+      opt-in `helix:KB[:zf4|elza|cm[:DICT_KB[:z]]]` (profile 22, container
+      version 5; v1/v2 and zfblk v1 untouched).  Gate met by the ZF4 fast
+      tier: 8 MB enwik8 `helix:1024` 3,207,629 B = +0.343% vs single-stream
+      zfast (3,196,672 B), 4T critical-path decode scaling 4.33x (1T CPU
+      0.0637 s, 4T max thread 0.0147 s; 5.26x vs single-stream zfast CPU),
+      old streams decode, streaming header+manifest 84 B with the first
+      sub-block independently decodable.  elza and CM shared-dictionary
+      paths are implemented and measured but miss the <=1% size gate
+      (+4.0% elza 2 MB blocks with 64 KB ZF4 dict; +5.5% CM 2 MB blocks);
+      evidence in SPEC 52.
 - [x] B6. Neural mixer: a tiny quantized MLP or nonlinear SSE stage.
       Gate: >= 3% ratio at <= 10% decode cost on text + enwik8; otherwise
       record the negative result and close the direction.  ACHIEVED

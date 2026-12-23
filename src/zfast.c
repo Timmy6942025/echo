@@ -27,8 +27,9 @@
 #define ZF_DEFERC8 1
 #endif
 #include <string.h>
+#include <stdatomic.h>
 
-static const char *g_zf_error = "ok";
+static _Thread_local const char *g_zf_error = "ok";
 const char *ZF_error(void) { return g_zf_error; }
 
 #ifndef ZF_HB4
@@ -395,25 +396,32 @@ static inline int zml_sym(uint32_t l) {
     return l < 1024 ? zml_lut_[l] : zml_sym_scan(l);
 }
 static void zf_init_tables(void) {
-    static int done = 0;
-    if (done) return;
-    for (int i = 0; i < ZNLL; i++) {
-        uint32_t lo = ZLL_BASE[i], hi = ZLL_BASE[i + 1];
-        if (lo >= 1024) break;
-        if (hi > 1024) hi = 1024;
-        for (uint32_t v = lo; v < hi; v++) zll_lut_[v] = (uint8_t)i;
+    static _Atomic int state = 0;   /* 0 = uninit, 1 = filling, 2 = done */
+    if (atomic_load_explicit(&state, memory_order_acquire) == 2) return;
+    int expected = 0;
+    if (atomic_compare_exchange_strong_explicit(&state, &expected, 1,
+            memory_order_acq_rel, memory_order_acquire)) {
+        for (int i = 0; i < ZNLL; i++) {
+            uint32_t lo = ZLL_BASE[i], hi = ZLL_BASE[i + 1];
+            if (lo >= 1024) break;
+            if (hi > 1024) hi = 1024;
+            for (uint32_t v = lo; v < hi; v++) zll_lut_[v] = (uint8_t)i;
+        }
+        for (uint32_t v = 0; v < 4 && v < 1024; v++) zml_lut_[v] = 1;
+        for (int i = 2; i < ZNML; i++) {
+            uint32_t lo = ZML_BASE[i], hi = ZML_BASE[i + 1];
+            if (lo >= 1024) break;
+            if (hi > 1024) hi = 1024;
+            for (uint32_t v = lo; v < hi; v++) zml_lut_[v] = (uint8_t)i;
+        }
+        for (int i = 0; i < ZNLL; i++) { uint32_t d = ZLL_BASE[i+1]-ZLL_BASE[i]; int b=0; while ((1u<<b)<d) b++; ZLL_BITS[i]=(uint8_t)b; }
+        for (int i = 0; i < ZNML; i++) { uint32_t d = ZML_BASE[i+1]-ZML_BASE[i]; int b=0; while ((1u<<b)<d) b++; ZML_BITS[i]=(uint8_t)b; }
+        atomic_store_explicit(&state, 2, memory_order_release);
+    } else {
+        while (atomic_load_explicit(&state, memory_order_acquire) != 2) { }
     }
-    for (uint32_t v = 0; v < 4 && v < 1024; v++) zml_lut_[v] = 1;
-    for (int i = 2; i < ZNML; i++) {
-        uint32_t lo = ZML_BASE[i], hi = ZML_BASE[i + 1];
-        if (lo >= 1024) break;
-        if (hi > 1024) hi = 1024;
-        for (uint32_t v = lo; v < hi; v++) zml_lut_[v] = (uint8_t)i;
-    }
-    for (int i = 0; i < ZNLL; i++) { uint32_t d = ZLL_BASE[i+1]-ZLL_BASE[i]; int b=0; while ((1u<<b)<d) b++; ZLL_BITS[i]=(uint8_t)b; }
-    for (int i = 0; i < ZNML; i++) { uint32_t d = ZML_BASE[i+1]-ZML_BASE[i]; int b=0; while ((1u<<b)<d) b++; ZML_BITS[i]=(uint8_t)b; }
-    done = 1;
 }
+void ZF_init(void) { zf_init_tables(); }
 
 /* ---- rANS ---- */
 typedef struct {
