@@ -8,12 +8,12 @@ LDFLAGS ?= -s
 
 all: echo echo_text
 
-echo: echo.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echonn.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o elza_fast.o elza64.o prism.o aurora2.o zf5.o
+echo: echo.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echonn.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o elza_fast.o elza64.o prism.o aurora2.o zf5.o zf6.o
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS) -lpthread -lm
 	-strip --strip-section-headers $@ 2>/dev/null
 
 # Text-tuned build: smaller mixer, slower counter decay, shorter match scan.
-echo_text: echo_text.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echonn.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o elza_fast.o elza64.o prism.o aurora2.o zf5.o
+echo_text: echo_text.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echonn.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o elza_fast.o elza64.o prism.o aurora2.o zf5.o zf6.o
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS) -lpthread -lm
 	-strip --strip-section-headers $@ 2>/dev/null
 
@@ -98,6 +98,17 @@ ZF5_CONF := -DZF_ROW=1 -DZF_ROWSTEPS=256 -DZF_LAZY_FULL=1 -DZF_LAZY_DEPTH=3 \
 
 zf5.o: $(SRC)/zf5.c $(SRC)/zfast.h $(SRC)/zf5.h $(SRC)/zf5_rename.h
 	$(CC) $(CFLAGS) -include zf5_rename.h $(ZF5_CONF) -c -o $@ $(SRC)/zf5.c
+
+# ZF6: ultra-fast LZ77 + 4-stream token Huffman codec (profile 39 / block
+# codec 7).  Same match finder as zf5 with a 64 KiB window and a full
+# ntok candidate search; separate object under the ZF6_* namespace.
+ZF6_CONF := -DZF_ROW=1 -DZF_ROWSTEPS=256 -DZF_LAZY_FULL=1 -DZF_LAZY_DEPTH=3 \
+            -DZF_HB4=18 -DZF_HB8=16 -DZF_INSLIMIT=6 -DZF_PROBEGATE=1000000 \
+            -DZF_ROWBREAK=4096 -DZF_TAB8SKIP=1000000 -DZF_NOTAIL8=0 \
+            -DZF_ROWWIN=65535 -DZF_ROWASSOC=16 -DZF_ROWPF_SRC=3
+
+zf6.o: $(SRC)/zf6.c $(SRC)/zfast.h $(SRC)/zf6.h $(SRC)/zf6_rename.h
+	$(CC) $(CFLAGS) -include zf6_rename.h $(ZF6_CONF) -c -o $@ $(SRC)/zf6.c
 
 pturbo.o: $(SRC)/pturbo.c $(SRC)/pturbo.h $(SRC)/turbo.h
 	$(CC) $(CFLAGS) -c -o $@ $(SRC)/pturbo.c

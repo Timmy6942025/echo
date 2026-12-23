@@ -10,6 +10,7 @@
 #include "zfast.h"
 #include "zfca.h"
 #include "zf5.h"
+#include "zf6.h"
 #include "pturbo.h"
 #include "plz.h"
 #include "pecho.h"
@@ -1062,6 +1063,7 @@ static uint8_t *stride_auto_try(const uint8_t *in, size_t inlen,
 #define BLK_CODEC_ELZA64 4
 #define BLK_CODEC_AURORA 5
 #define BLK_CODEC_ZF5   6
+#define BLK_CODEC_ZF6   7
 #define BLK_VERSION     1
 
 static void blk_put32(uint8_t *p, uint32_t v) {
@@ -1218,6 +1220,38 @@ static uint8_t *block_encode(const uint8_t *in, size_t inlen, size_t *outlen,
             total += cl;
             if (stats)
                 fprintf(stderr, "blk %zu zf5=%zu pick=%u\n", b, cl, ent[b].codec);
+            off += n;
+        }
+        indep = 1;
+        goto assemble;
+    }
+
+    if (force_elza == 6) {
+        /* ZF6 blocks: self-contained per block (v2 container), raw fallback
+         * when the coded block is not smaller than the input. */
+        size_t off = 0;
+        for (size_t b = 0; b < nblk; b++) {
+            size_t n = inlen - off;
+            if (n > bsize) n = bsize;
+            size_t cap = ZF6_compressBound(n);
+            uint8_t *c = malloc(cap ? cap : 1);
+            if (!c) abort();
+            size_t cl = ZF6_compress(in + off, n, c, cap);
+            if (!cl || cl > n) {
+                free(c);
+                c = malloc(n ? n : 1);
+                if (!c) abort();
+                if (n) memcpy(c, in + off, n);
+                cl = n;
+                ent[b].codec = BLK_CODEC_RAW;
+            } else {
+                ent[b].codec = BLK_CODEC_ZF6;
+            }
+            ent[b].enc_len = (uint32_t)cl;
+            pay[b] = c;
+            total += cl;
+            if (stats)
+                fprintf(stderr, "blk %zu zf6=%zu pick=%u\n", b, cl, ent[b].codec);
             off += n;
         }
         indep = 1;
@@ -1426,6 +1460,8 @@ static int blk_decode_fresh(const uint8_t *src, size_t cl, uint8_t codec,
         return aurora2_decompress(src, cl, dst, n) == n;
     if (codec == BLK_CODEC_ZF5)
         return ZF5_decompress(src, cl, dst, n) == n;
+    if (codec == BLK_CODEC_ZF6)
+        return ZF6_decompress(src, cl, dst, n) == n;
     if (cl != n) return 0;
     if (n) memcpy(dst, src, n);
     return 1;
@@ -1931,7 +1967,7 @@ static uint8_t *block_decode(const uint8_t *in, size_t inlen, size_t *outlen,
     size_t total = 0;
     for (size_t b = 0; b < nblk; b++) {
         uint8_t codec = in[9 + 5 * b];
-        if (codec > BLK_CODEC_ZF5) return NULL;
+        if (codec > BLK_CODEC_ZF6) return NULL;
         total += blk_get32(in + 10 + 5 * b);
     }
     if (total != inlen - hdr) return NULL;
@@ -1976,6 +2012,11 @@ static uint8_t *block_decode(const uint8_t *in, size_t inlen, size_t *outlen,
                 echo_predictor_reset(&p);
             } else if (codec == BLK_CODEC_ZF5) {
                 if (ZF5_decompress(in + io, cl, out + ro, n) != n) {
+                    free(out); echo_predictor_free(&p); return NULL;
+                }
+                echo_predictor_reset(&p);
+            } else if (codec == BLK_CODEC_ZF6) {
+                if (ZF6_decompress(in + io, cl, out + ro, n) != n) {
                     free(out); echo_predictor_free(&p); return NULL;
                 }
                 echo_predictor_reset(&p);
@@ -2528,6 +2569,17 @@ int main(int argc, char **argv) {
                 if (opt[0] == ':' && sscanf(opt + 1, "%u", &kb) == 1 && kb)
                     blk_bsize = kb * 1024u;
             }
+            else if (strcmp(argv[4], "zf6") == 0) profile = ECHO_PROFILE_ZF6;
+            else if (strncmp(argv[4], "zf6blk", 6) == 0) {
+                profile = ECHO_PROFILE_BLOCK;
+                blk_indep = 1;
+                blk_force = 6;
+                blk_bsize = 8u << 20;
+                const char *opt = argv[4] + 6;
+                unsigned kb = 0;
+                if (opt[0] == ':' && sscanf(opt + 1, "%u", &kb) == 1 && kb)
+                    blk_bsize = kb * 1024u;
+            }
             else if (strcmp(argv[4], "ppm") == 0) profile = ECHO_PROFILE_PPM;
             else if (strcmp(argv[4], "ppmv2") == 0) profile = ECHO_PROFILE_PPMV2;
             else if (strcmp(argv[4], "bcj") == 0) { profile = ECHO_PROFILE_AUTO; bcj_mode = 1; }
@@ -2703,6 +2755,7 @@ int main(int argc, char **argv) {
             profile == ECHO_PROFILE_ADLZ || profile == 14u || profile == 15u ||
             profile == 16u || profile == ECHO_PROFILE_ZFAST || profile == ECHO_PROFILE_ZF4 ||
             profile == ECHO_PROFILE_ZFCA || profile == ECHO_PROFILE_ZF5 ||
+            profile == ECHO_PROFILE_ZF6 ||
             profile == ECHO_PROFILE_O5 || profile == ECHO_PROFILE_AUTO ||
             profile == ECHO_PROFILE_SMALL || profile == ECHO_PROFILE_LONG ||
             profile == ECHO_PROFILE_AUTOFAST || profile == ECHO_PROFILE_LOCAL ||
@@ -2731,6 +2784,7 @@ int main(int argc, char **argv) {
             profile != 16u &&
             profile != ECHO_PROFILE_ZFAST && profile != ECHO_PROFILE_ZF4 &&
             profile != ECHO_PROFILE_ZFCA && profile != ECHO_PROFILE_ZF5 &&
+            profile != ECHO_PROFILE_ZF6 &&
             profile != ECHO_PROFILE_BLOCK && profile != ECHO_PROFILE_ZFBLK &&
             profile != ECHO_PROFILE_PPM && profile != ECHO_PROFILE_PPMV2 &&
             profile != ECHO_PROFILE_PRISM &&
@@ -2806,6 +2860,11 @@ int main(int argc, char **argv) {
             /* ZF5: 32 KiB-window LZ77 + 4-stream static Huffman. */
             uint8_t *dst = malloc(ZF5_compressBound(inlen));
             size_t dl = ZF5_compress(in, inlen, dst, ZF5_compressBound(inlen));
+            LZ_OR_RAW(dl, dst);
+        } else if (profile == ECHO_PROFILE_ZF6) {
+            /* ZF6: 64 KiB-window LZ77 + 4-stream token Huffman. */
+            uint8_t *dst = malloc(ZF6_compressBound(inlen));
+            size_t dl = ZF6_compress(in, inlen, dst, ZF6_compressBound(inlen));
             LZ_OR_RAW(dl, dst);
         } else if (profile == ECHO_PROFILE_ADLZ) {
             FLZParams prm;
@@ -4265,6 +4324,7 @@ int main(int argc, char **argv) {
             profile == 14u || profile == 15u || profile == 16u ||
             profile == ECHO_PROFILE_ZFAST || profile == ECHO_PROFILE_ZF4 ||
             profile == ECHO_PROFILE_ZFCA || profile == ECHO_PROFILE_ZF5 ||
+            profile == ECHO_PROFILE_ZF6 ||
             profile == ECHO_PROFILE_BLOCK || profile == ECHO_PROFILE_ZFBLK ||
             profile == ECHO_PROFILE_PPM || profile == ECHO_PROFILE_PPMV2 ||
             profile == ECHO_PROFILE_PRISM || profile == ECHO_PROFILE_FWDELTA);
@@ -4290,6 +4350,7 @@ int main(int argc, char **argv) {
             profile != 16u &&
             profile != ECHO_PROFILE_ZFAST && profile != ECHO_PROFILE_ZF4 &&
             profile != ECHO_PROFILE_ZFCA && profile != ECHO_PROFILE_ZF5 &&
+            profile != ECHO_PROFILE_ZF6 &&
             profile != ECHO_PROFILE_BLOCK && profile != ECHO_PROFILE_ZFBLK &&
             profile != ECHO_PROFILE_PPM && profile != ECHO_PROFILE_PPMV2 &&
             profile != ECHO_PROFILE_PRISM &&
@@ -4300,7 +4361,7 @@ int main(int argc, char **argv) {
         int flat_out = (profile == ECHO_PROFILE_O5 || profile == ECHO_PROFILE_ADLZ ||
                         profile == 16u || profile == ECHO_PROFILE_ZFAST ||
                         profile == ECHO_PROFILE_ZF4 || profile == ECHO_PROFILE_ZFCA ||
-                        profile == ECHO_PROFILE_ZF5 ||
+                        profile == ECHO_PROFILE_ZF5 || profile == ECHO_PROFILE_ZF6 ||
                         profile == 14u || profile == 15u ||
                         profile == ECHO_PROFILE_LZ || profile == ECHO_PROFILE_LZS ||
                         profile == ECHO_PROFILE_LZSF || profile == ECHO_PROFILE_BYTE ||
@@ -4362,6 +4423,12 @@ int main(int argc, char **argv) {
                                        zf5_scratch, zf5_scratch_cap) != outlen) {
                 fprintf(stderr, "zf5 decode failed: %s\n", ZF5_error());
                 free(zf5_scratch);
+                return 1;
+            }
+        } else if (profile == ECHO_PROFILE_ZF6) {
+            outlen = (size_t)orig;
+            if (ZF6_decompress(in + hdr_len, inlen - hdr_len, out, outlen) != outlen) {
+                fprintf(stderr, "zf6 decode failed: %s\n", ZF6_error());
                 return 1;
             }
         } else if (profile == 14u || profile == 15u || profile == ECHO_PROFILE_LZ || profile == ECHO_PROFILE_LZS ||

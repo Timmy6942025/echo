@@ -88,6 +88,11 @@ def main():
         roundtrip(f"zf5blk {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="zf5blk:4")
     for n in range(1, 25):
+        roundtrip(f"zf6 {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
+                  profile="zf6")
+        roundtrip(f"zf6blk {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
+                  profile="zf6blk:4")
+    for n in range(1, 25):
         roundtrip(f"aurora {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="aurora:4")
         roundtrip(f"aurora fast {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
@@ -312,6 +317,120 @@ def main():
             print(f"FAIL zf5 lit OOB: expected clean rejection, got rc={r.returncode}")
         else:
             print("ok   zf5 lit OOB rejected")
+    # ZF6 (profile 39 / block codec 7): text, repetitive, random-ish, and a
+    # multi-block payload that crosses the 4 KiB block boundary.
+    roundtrip("zf6 text", b"the quick brown fox jumps over the lazy dog.\n" * 200,
+              profile="zf6")
+    roundtrip("zf6 repetitive", bytes(range(64)) * 100, profile="zf6")
+    roundtrip("zf6 random-ish", bytes((i * 73 + 19) & 0xFF for i in range(5000)),
+              profile="zf6")
+    roundtrip("zf6 multi-block", aurora_big, profile="zf6")
+    roundtrip("zf6blk multi-block", aurora_big, profile="zf6blk:4")
+    # ZF6 malformed input: a truncated stream must be rejected cleanly.
+    z6src = os.path.join(TMP, "zf6_trunc.in")
+    z6enc = os.path.join(TMP, "zf6_trunc.echo")
+    with open(z6src, "wb") as f:
+        f.write(b"the quick brown fox jumps over the lazy dog.\n" * 200)
+    run([ECHO, "enc", z6src, z6enc, "zf6"])
+    with open(z6enc, "rb") as f:
+        z6buf = f.read()
+    z6p = os.path.join(TMP, "zf6_trunc.bad")
+    with open(z6p, "wb") as f:
+        f.write(z6buf[:len(z6buf) // 2])
+    r = subprocess.run([ECHO, "dec", z6p, os.path.join(TMP, "zf6_trunc.out")],
+                       capture_output=True)
+    if r.returncode != 1:
+        FAILS += 1
+        print(f"FAIL zf6 truncated: expected clean rejection, got rc={r.returncode}")
+    else:
+        print("ok   zf6 truncated rejected")
+    # ZF6 crafted streams: malformed header/lens/table/token/escape/offset
+    # must be rejected cleanly (no OOB read/write).
+    def zf6_varint(v):
+        out = bytearray()
+        while True:
+            b = v & 0x7F
+            v >>= 7
+            if v:
+                out.append(b | 0x80)
+            else:
+                out.append(b)
+                return bytes(out)
+
+    def zf6_cli_frame(raw_len, payload):
+        return bytes([0xB0]) + zf6_varint(raw_len) + bytes([39]) + payload
+
+    def zf6_stream(raw_len, seq_count, rec_len, ext_len, tail_len, ntok,
+                   tok_mode, lens_bytes, table, tokstream, rec, ext, tail):
+        hdr = (b"ZF6\0" + zf6_varint(raw_len) + zf6_varint(seq_count) +
+               zf6_varint(rec_len) + zf6_varint(ext_len) +
+               zf6_varint(tail_len) + zf6_varint(ntok) + bytes([tok_mode]))
+        if tok_mode == 1:
+            hdr += lens_bytes
+        return hdr + table + tokstream + rec + ext + tail + b"\x00" * 32
+
+    def zf6_table(entries):
+        return b"".join(e.to_bytes(4, "little") for e in entries)
+
+    esc = 0x80000000
+    normal = 0x400  # ll=0, ml=4, rk=0
+    crafted = [
+        ("bad magic", b"ZF7\0" + b"\x00" * 40),
+        ("short header", b"ZF6\0" + zf6_varint(100) + b"\x00" * 40),
+        ("ntok too large", zf6_stream(100, 0, 0, 0, 0, 4096, 0, b"",
+                                      b"", b"", b"", b"", b"")),
+        ("bad huffman lens", zf6_stream(100, 1, 0, 0, 0, 2, 1,
+                                        zf6_varint(0) * 4 + bytes([0xCC]),
+                                        zf6_table([normal, esc]), b"", b"", b"", b"")),
+        ("bad table last", zf6_stream(100, 0, 0, 0, 0, 2, 0, b"",
+                                      zf6_table([normal, normal]), b"", b"", b"", b"")),
+        ("bad token", zf6_stream(0, 1, 0, 0, 0, 2, 0, b"",
+                                 zf6_table([normal, esc]), b"\x05", b"", b"", b"")),
+        ("truncated payload", zf6_stream(0, 0, 100, 0, 0, 2, 0, b"",
+                                         zf6_table([normal, esc]), b"", b"", b"", b"")),
+        ("bad escape", zf6_stream(0, 1, 0, 0, 0, 2, 0, b"",
+                                  zf6_table([normal, esc]), b"\x01", b"", b"", b"")),
+        ("bad offset zero", zf6_stream(100, 1, 2, 0, 0, 2, 0, b"",
+                                       zf6_table([0xC0400, esc]), b"\x00",
+                                       b"\x00\x00", b"", b"")),
+        ("bad offset huge", zf6_stream(100, 1, 2, 0, 0, 2, 0, b"",
+                                       zf6_table([0xC0400, esc]), b"\x00",
+                                       b"\xff\xff", b"", b"")),
+    ]
+    for name, payload in crafted:
+        zp = os.path.join(TMP, "zf6_crafted.bad")
+        with open(zp, "wb") as f:
+            f.write(zf6_cli_frame(100, payload))
+        r = subprocess.run([ECHO, "dec", zp, os.path.join(TMP, "zf6_crafted.out")],
+                           capture_output=True)
+        if r.returncode != 1:
+            FAILS += 1
+            print(f"FAIL zf6 crafted {name}: expected clean rejection, got rc={r.returncode}")
+        else:
+            print(f"ok   zf6 crafted {name} rejected")
+    # ZF6 Huffman token mode with seqCount 1 and 5: the four token streams
+    # are split ceil(n/4) each, so the tail streams are empty; the decoder
+    # must not underflow their lengths (regression: n3 = n - 3*seg).
+    lens1 = bytes([0x11])  # token 0 len 1, token 1 len 1
+    tab1 = zf6_table([0x401, esc])  # ll=1, ml=4, rk=0 (rep offset 1)
+    for name, raw_len, seq_count, hlen, tokstream, rec, want in [
+        ("tokmode1 seq1", 5, 1, [1, 0, 0, 0], b"\x00", b"A", b"AAAAA"),
+        ("tokmode1 seq5", 25, 5, [1, 1, 1, 0], b"\x00\x00\x00", b"ABCDE",
+         b"AAAAABBBBBCCCCCDDDDDEEEEE"),
+    ]:
+        payload = zf6_stream(raw_len, seq_count, len(rec), 0, 0, 2, 1,
+                             bytes(hlen) + lens1, tab1, tokstream, rec,
+                             b"", b"")
+        zp = os.path.join(TMP, "zf6_huff.bad")
+        zo = os.path.join(TMP, "zf6_huff.out")
+        with open(zp, "wb") as f:
+            f.write(zf6_cli_frame(raw_len, payload))
+        r = subprocess.run([ECHO, "dec", zp, zo], capture_output=True)
+        if r.returncode != 0 or open(zo, "rb").read() != want:
+            FAILS += 1
+            print(f"FAIL zf6 {name}: rc={r.returncode}")
+        else:
+            print(f"ok   zf6 {name}")
     roundtrip("aurora fast multi-chunk", aurora_big, profile="aurora:fast")
     roundtrip("aurora fast block token", aurora_big, profile="aurora:4:fast")
     # Aurora malformed input: the four-slot distance flag (bit 2 of the block

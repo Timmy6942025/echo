@@ -61,6 +61,10 @@ ZF5_CONF=(-DZF_ROW=1 -DZF_ROWSTEPS=256 -DZF_LAZY_FULL=1 -DZF_LAZY_DEPTH=3
           -DZF_HB4=18 -DZF_HB8=16 -DZF_INSLIMIT=6 -DZF_PROBEGATE=1000000
           -DZF_ROWBREAK=4096 -DZF_TAB8SKIP=1000000 -DZF_NOTAIL8=0
           -DZF_ROWWIN=32768 -DZF_ROWASSOC=16 -DZF_ROWPF_SRC=3)
+ZF6_CONF=(-DZF_ROW=1 -DZF_ROWSTEPS=256 -DZF_LAZY_FULL=1 -DZF_LAZY_DEPTH=3
+          -DZF_HB4=18 -DZF_HB8=16 -DZF_INSLIMIT=6 -DZF_PROBEGATE=1000000
+          -DZF_ROWBREAK=4096 -DZF_TAB8SKIP=1000000 -DZF_NOTAIL8=0
+          -DZF_ROWWIN=65535 -DZF_ROWASSOC=16 -DZF_ROWPF_SRC=3)
 
 src_newer() {
     [ -n "$(find "$SRC" -maxdepth 1 -type f \( -name '*.c' -o -name '*.h' \) \
@@ -101,6 +105,7 @@ build_common elza64 elza64.c -Delza_dp_iters=elza64_dp_iters -Delza_compress_bou
 build_common prism prism.c
 build_common aurora2 aurora2.c
 build_common zf5 zf5.c -include "$SRC/zf5_rename.h" "${ZF5_CONF[@]}"
+build_common zf6 zf6.c -include "$SRC/zf6_rename.h" "${ZF6_CONF[@]}"
 build_common echotxt echo.c -include "$SRC/txt_rename.h" -DTXT_BUILD -DECHO_MIXCTX=512 -DECHO_MIX_LAYOUT=9 -DECHO_MIX_SHIFT=11 -DECHO_COUNT_LIMIT=1023 -DECHO_MATCH_MARGIN=3 -DECHO_MATCH_VMAX=32 -DECHO_APM_BLEND1=3 -DECHO_ET_IDX_TOP=1 -DECHO_HIBITS_HI=7 -DECHO_APM1_CTX=15 -DECHO_APM1_ROWS=4096 -DECHO_APM2_CTX=28 -DECHO_APM2_ROWS=1024 -DECHO_APM2_RATE=10 -DECHO_ECOUNT_LIMIT=29 -DECHO_DROP=2048
 build_common echonn echo.c -include "$SRC/nn_rename.h" -DTXT_BUILD -DECHO_MIXCTX=512 -DECHO_MIX_LAYOUT=9 -DECHO_MIX_SHIFT=11 -DECHO_COUNT_LIMIT=1023 -DECHO_MATCH_MARGIN=3 -DECHO_MATCH_VMAX=32 -DECHO_APM_BLEND1=2 -DECHO_ET_IDX_TOP=1 -DECHO_HIBITS_HI=7 -DECHO_APM1_CTX=15 -DECHO_APM1_ROWS=4096 -DECHO_APM2_CTX=64 -DECHO_APM2_ROWS=4096 -DECHO_APM2_RATE=10 -DECHO_APM_BLEND2=2 -DECHO_ECOUNT_LIMIT=29 -DECHO_DROP=2048
 build_common echosmall echo.c -include "$SRC/sm_rename.h" -DSMALL_BUILD -DECHO_MIXCTX=512 -DECHO_MIX_LAYOUT=12 -DECHO_MIX_SHIFT=9 -DECHO_COUNT_LIMIT=255 -DECHO_MATCH_MARGIN=3 -DECHO_MATCH_VMAX=16 -DECHO_APM_BLEND1=3 -DECHO_ET_IDX_TOP=1 -DECHO_HIBITS=17 -DECHO_HIBITS_HI=7 -DECHO_APM1_CTX=15 -DECHO_APM1_ROWS=4096 -DECHO_APM2_CTX=28 -DECHO_APM2_ROWS=1024 -DECHO_APM2_RATE=9 -DECHO_ECOUNT_LIMIT=15 -DECHO_DROP=8192 -DECHO_MIX_PRIOR=196608 -DECHO_MIX_BIAS=8192 -DECHO_MATCH_CANDS=1 -DECHO_RUN_BITS=5 -DECHO_SMALL_FLAT=1
@@ -108,7 +113,7 @@ build_common echosmall echo.c -include "$SRC/sm_rename.h" -DSMALL_BUILD -DECHO_M
 COMMON_OBJS=()
 for o in proto session numeric fb fb5 fblocal fastlz fastlzh adlit plz pecho \
          turbo pturbo ranku zfast zfca bcj ppm_lite elza elza_fast elza64 \
-         prism aurora2 zf5 echotxt echonn echosmall; do
+         prism aurora2 zf5 zf6 echotxt echonn echosmall; do
     COMMON_OBJS+=("$COMMON/$o.o")
 done
 

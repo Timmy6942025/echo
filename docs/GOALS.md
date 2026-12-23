@@ -20,7 +20,9 @@ Focus (2026-12-23): **B1 Aurora** shipped as codec 5 (SPEC 61) with the
 `aurora:fast` encode preset (SPEC 65); **B5 Envelope selector** was
 re-run with Aurora (SPEC 63) and with ZF5 v2 (SPEC 66: profile 38 `zf5`
 / block codec 6 `zf5blk` clears the B=200 tier codec gate in-process)
-and remains closed with evidence (overall gate not met, see below).
+and ZF6 (SPEC 70: profile 39 `zf6` / block codec 7 `zf6blk` shipped
+opt-in, 1.27-1.80x zstd -1 decode at -2.75% size) and remains closed
+with evidence (overall gate not met, see below).
 Streaming latency (SPEC 67) shipped `senc2`/`sdec2` streaming and lazy
 session predictor init.  B0 is the supporting infrastructure (gate met,
 see below).  B2 Prism is achieved (SPEC 53); B3 Crystal remains parked
@@ -167,9 +169,34 @@ the owner's all-areas directive and is achieved (SPEC 52); B6 was closed
       (2,570 expect calls) + UBSAN + valgrind clean.  Rejected: in-place tail literals (+9% enwik8 Ir),
       conditional reload (-0.45% book1 Ir), 32-bit jtab (-2.2% Ir but
       +34% D1 misses / +105% LLd misses).  Shipped per Captain decision
-      as a verified strict improvement; B5 overall
-      remains NOT MET (needs the selector tokens landed and the B=600
-      tier).
+      as a verified strict improvement;
+      (-11% to -37%).  B=600 tier 2026-12-23 (lab
+      /home/timmy/tmpbuild/echo24, SPEC 70): ZF6 shipped as opt-in
+      profile 39 `zf6` / block codec 7 `zf6blk[:KB]` (LZ77 + 4-stream
+      token Huffman, 64 KiB window, dual-width decoder).  42-file
+      portfolio 76,367,733 B raw streams vs zstd -1 78,523,202 B
+      (-2.75%; 16/42 files smaller); in-process decode
+      435.3/486.8/399.6/467.3 MB/s aggregate (median 451.3; shipped
+      decoder, min of 5-7 reps per file, pinned core 2/3, load
+      7.8-10.6; 2-5/42 files >=600 MB/s, 41/42 >=200) vs same-method
+      zstd -1 257.9-342.4 MB/s (median 271.5; B5 cache 264.4 MB/s,
+      0/42 >=600) = 1.27-1.80x zstd -1 decode at 2.15 MB smaller and
+      2.1x zf5 decode.  The absolute >=600 MB/s gate is not met under
+      the shared-box load (pre-hardening runs 424.1/474.9/497.3 MB/s
+      at load 11.2-14.6); the B=600 replay gate is unreachable because
+      bench_budget.py counts a win only when both sides serve the cell
+      and zstd -1 serves 0/42 at B=600 (max 546.0 MB/s; the 69.34 MB
+      figure is zstd's B=200 selection).  ZF6 is opt-in (no auto trial,
+      existing profiles/streams byte-identical).  B5 replay with
+      zf5+zf6 (measured before SPEC 69's zf5 decoder reductions; merged
+      replay at least SPEC 69's 92-94/294 official / 96/294 in-process
+      plus the ZF6-only wins): official CLI decode-CPU replay 91/294 =
+      31.0% (B=200 4/42 wins: book1, mr, reymont, webster; B=600 0/42;
+      was 87/294), in-process replay 98/294 = 33.3% (B=200 11/42 wins
+      incl. sao and x-ray; B=600 0/42 wins, Echo serves 4/42 vs zstd
+      0/42; was 96/294).
+      B5 overall remains NOT MET (needs the selector tokens landed and a
+      >=600 MB/s tier).
 - [x] B0. Research infrastructure: core-pinned reproducible benchmark
       matrix, thermal logging, Tear PTB1 block-independence and structured
       corruption properties, and an experiment ledger entry for every

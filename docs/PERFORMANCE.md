@@ -368,6 +368,31 @@ enwik8 Ir), conditional reload (-0.45% book1 Ir), 32-bit jtab (-2.2% Ir
 but +34% D1 misses / +105% LLd misses).  Shipped per Captain decision as
 a verified strict improvement; B5 overall remains NOT MET.
 
+B=600 tier: ZF6 shipped opt-in (SPEC 70, lab /home/timmy/tmpbuild/echo24).
+ZF6 (profile 39 `zf6` / block codec 7 `zf6blk[:KB]`; LZ77 + 4-stream
+token Huffman, 64 KiB window, dual-width decoder) reaches 76,367,733 B
+aggregate on the 42-file portfolio (-2.75% vs zstd -1 78,523,202 B;
+16/42 files smaller) and decodes in-process at 435.3 / 486.8 / 399.6 /
+467.3 MB/s aggregate (median 451.3; 2-5/42 files >=600 MB/s, 41/42
+>=200; shipped decoder, min of 5-7 reps per file, pinned core 2/3,
+load 7.8-10.6).  Same-method zstd -1 on the same box: 342.4 / 270.8 /
+272.1 / 257.9 MB/s (median 271.5), 0/42 >=600; B5 cache zstd -1
+aggregate 264.4 MB/s (max 546.0 MB/s), 0/42 >=600.  ZF6 is 1.27-1.80x
+zstd -1 decode at 2.15 MB smaller and 2.1x zf5 decode.  The absolute
+>=600 MB/s gate is not met under the shared-box load (pre-hardening
+runs 424.1/474.9/497.3 MB/s at load 11.2-14.6), and the B=600 replay
+gate is unreachable because bench_budget.py counts a win only when
+both sides serve the cell and zstd -1 serves 0/42 at B=600; ZF6 ships
+as an explicit opt-in profile (no auto trial, auto outputs unchanged).
+Ir/byte 4.61 (enwik8_8m) / 3.27 (mozilla); peak RSS harness 21,704 /
+127,740 KiB.  B5 replay (measured before SPEC 69's zf5 decoder
+reductions; merged replay at least SPEC 69's 92-94/294 official /
+96/294 in-process plus the ZF6-only wins): official CLI decode-CPU
+replay with zf5+zf6 91/294 = 31.0% (B=200 4/42 wins: book1, mr,
+reymont, webster; B=600 0/42); in-process replay 98/294 = 33.3% (B=200
+11/42 wins incl. sao and x-ray; B=600 0/42 wins, Echo serves 4/42 vs
+zstd 0/42).
+
 ## Streaming latency: session layer vs zstd streaming (SPEC 67)
 
 `bench/bench_stream.py` (`make stream-bench`) compares the ESP/2 session

@@ -9527,6 +9527,244 @@ sources preserved in /home/timmy/tmpbuild/innov/):
        --cache cache_zf5_new.json --workdir work --no-echo --no-zstd --offline \
        --echo-profiles raw turbo lz lzsf lzs zfast zf4 zfca elzaf:2048 elza auto \
        ppmv2 aurora zf5 --speed cpu --budgets 1 2 5 10 50 200 600
+70. B=600 ultra-fast tier: ZF6 LZ77 + token-Huffman codec (profile 39 /
+   block codec 7): shipped opt-in (2026-12-23, lab
+   /home/timmy/tmpbuild/echo24).  Brief: a new codec decoding at
+   >=600 MB/s aggregate in-process on the 42-file portfolio
+   (226,389,465 B raw) at zstd -1-class size (aggregate <= zstd -1
+   78,523,202 B), or >=21/42 B=600 wins in bench_budget.py with the new
+   profile in DEFAULT_ECHO; ship profile 39 / block codec 7 on a pass,
+   else record the negative result.  Result: the size gate passes
+   (76,367,733 B, -2.75% vs zstd -1), the absolute >=600 MB/s decode
+   gate is not met under the shared-box load (399.6-486.8 MB/s
+   in-process, median 451.3), but the same-box comparison shows zstd -1
+   at 257.9-342.4 MB/s (median 271.5; B5 cache 264.4 MB/s, 0/42 >=600),
+   so ZF6 is 1.27-1.80x zstd -1 decode at 2.15 MB smaller and 2.1x zf5
+   decode.  Captain decision: ship ZF6 as an opt-in profile 39 (`zf6`)
+   / block codec 7 (`zf6blk[:KB]`), no auto trial; existing profiles,
+   codecs and streams are byte-identical (auto unchanged).
+
+   Gate analysis (42-file portfolio, 226,389,465 B raw):
+   - Size: 76,367,733 B raw streams (shipped ZF6_compress, full
+     candidate encoder) <= zstd -1 78,523,202 B by 2,155,469 B (-2.75%;
+     16/42 files smaller than zstd -1; zstd -1 sizes from the SPEC 63
+     cache cache_aurora.json).  ZF5 (SPEC 66) is 70,438,495 B at
+     227.2 MB/s; ZF6 trades 5.93 MB of ratio for 2.1x decode speed.
+   - Decode (shipped ZF6_decompress, in-process CLOCK_THREAD_CPUTIME_ID,
+     min of 5-7 reps per file, taskset-pinned, 42/42 roundtrip verified
+     by memcmp): four portfolio runs of the final codec on the shared
+     Pi 4B (all 4 cores busy with sibling threads, load 7.8-10.6):
+     435.3, 486.8, 399.6 and 467.3 MB/s aggregate (median 451.3;
+     2-5/42 files >=600 MB/s; 41/42 >=200).  The quietest run (load
+     7.8-9.2) gave 486.8 MB/s (5/42 >=600: ptt5, pic, samba, nci,
+     xml).  Same-method zstd -1 (libzstd 1.5.7, in-process CPU
+     time, same files/reps/pinning, same load): 342.4, 270.8, 272.1 and
+     257.9 MB/s (median 271.5), 0/42 >=600; ZF6 is 1.27-1.80x zstd -1
+     decode at 2.15 MB smaller.  The B5 cache zstd -1 aggregate is
+     264.4 MB/s (sum size / sum dec_cpu_mbs time), max file 546.0 MB/s
+     (calgary/pic), 0/42 >=600, so the box is comparable to the cache
+     conditions and the absolute 600 MB/s gate is not met.  Pre-hardening
+     runs (before the off-1 encoding, 1 add per rk==3 sequence) gave
+     424.1/474.9/497.3 MB/s (median 474.9) at load 11.2-14.6.  On an
+     idle box the decoder might reach 600 MB/s (3.27-4.61 Ir/byte; at
+     1.8 GHz 600 MB/s needs IPC ~1.0-1.4), but that is unverified here.
+   - Alternative gate unreachable: bench_budget.py counts a win only
+     when both Echo and zstd serve the cell (best_e and best_z
+     non-None), and the official B5 cache has zstd -1 serving 0/42
+     cells at B=600 (max dec_cpu_mbs 546.0), so B=600 wins are 0/42
+     regardless of Echo.  The brief's "zstd -1 serves the B=600 cells at
+     69.34 MB aggregate" is the zstd B=200 selection (38/42 served,
+     69,337,938 B); at B=600 zstd serves 0/42 (0 B).  With ZF6's
+     per-file speeds added, Echo serves 2-5/42 cells at B=600 (files
+     >=600 MB/s), 0 wins.
+   - Per-file sizes (B) and in-process decode MB/s from the 467.3 MB/s
+     run:
+   canterbury/alice29.txt 58,492 302.6; canterbury/asyoulik.txt 53,647 244.6;
+   canterbury/cp.html 11,056 288.8; canterbury/fields.c 4,569 264.3;
+   canterbury/grammar.lsp 2,025 212.4; canterbury/kennedy.xls 118,594 606.2;
+   canterbury/lcet10.txt 151,119 355.1; canterbury/plrabn12.txt 200,892 316.9;
+   canterbury/ptt5 67,991 912.2; canterbury/sum 15,730 282.6;
+   canterbury/xargs.1 2,742 185.6; calgary/bib 39,528 305.1;
+   calgary/book1 322,690 379.9; calgary/book2 217,484 413.9;
+   calgary/geo 83,408 321.2; calgary/news 158,024 364.7;
+   calgary/obj1 12,564 314.9; calgary/obj2 90,852 324.6;
+   calgary/paper1 22,421 233.4; calgary/paper2 33,735 223.3;
+   calgary/paper3 21,880 208.6; calgary/paper4 7,670 206.9;
+   calgary/paper5 7,002 211.0; calgary/paper6 16,899 228.3;
+   calgary/pic 67,991 856.6; calgary/progc 16,975 234.4;
+   calgary/progl 20,587 311.8; calgary/progp 14,636 320.3;
+   calgary/trans 23,711 405.9; silesia/dickens 3,922,072 400.5;
+   silesia/mozilla 19,994,878 493.0; silesia/mr 3,736,292 491.9;
+   silesia/nci 3,131,229 657.1; silesia/ooffice 3,337,216 357.5;
+   silesia/osdb 3,607,718 529.6; silesia/reymont 1,925,475 480.1;
+   silesia/samba 5,741,298 569.6; silesia/sao 5,395,903 367.6;
+   silesia/webster 12,938,520 407.8; silesia/x-ray 6,732,557 319.4;
+   silesia/xml 742,318 493.3; enwik8/enwik8_8m 3,297,343 377.4.
+
+   Codec (shipped, src/zf6.c, separate object zf6.o under the ZF6_*
+   namespace via zf6_rename.h, ZF6_CONF in the Makefile): ZF6 format
+   ("ZF6\0" magic): interleaved record stream (2-byte LE offset-1 only
+   for rk==3, then ll inline literal bytes), separate extras stream
+   (escape: rk byte + varint ll + varint ml), separate tail literals,
+   256-2048-entry 32-bit token table (ll 8 bits | ml 10 bits << 8 | rk
+   2 bits << 18 | escape bit 31; entry ntok-1 = escape; unused normal
+   entries 0x400), 4-stream static Huffman token codes (11-bit table,
+   maxBits 11, nibbled code lengths), 32-byte zero padding.  Encoder:
+   zf5 match finder with a 64 KiB window (ZF_ROWWIN=65535) +
+   full-candidate ntok search {32,64,128,256,512,1024,2048} picking the
+   smallest total (mozilla picks 512, enwik8_8m 256; encode ~1.2-2.1
+   MB/s).  Decoder: dual-width tokens (uint8_t for ntok<=256, uint16_t
+   for ntok>256), unrolled-by-4 fast loop with 16-byte copies (ldr
+   q31/str q31), wildcopy16 for long literals/matches, overlap copy for
+   off<16, noinline slow path with exact bounds checks; 64 KiB slow
+   prefix so the fast loop's 16-bit offsets are in-bounds (off-1
+   encoding makes off==0 impossible; off<=65536), 5,248 B op_safe and
+   1,024 B rec_safe margins (the fast loop requires recp < rec_safe so
+   recLen <= 1024 stays on the slow path); tokMode 0 validates every
+   token < ntok.  Cachegrind (decoder functions only): enwik8_8m
+   38.64M Ir = 4.61 Ir/byte (fast 27.28M, huff 8.26M, slow 2.84M, main
+   0.27M), 2.4% branch mispredicts; mozilla 167.51M Ir = 3.27 Ir/byte
+   (fast 112.34M, huff 31.20M, slow 22.57M, main 1.40M), 7.5%
+   mispredicts.  Peak RSS (harness holding raw + stream + output):
+   enwik8_8m 21,704 KiB, mozilla 127,740 KiB.  CLI decode CPU is
+   I/O+startup bound on this box (enwik8_8m 0.089 s = 94.5 MB/s vs
+   452-467 MB/s in-process).
+
+   Integration: profile id 39 (`zf6`) and block codec id 7
+   (`zf6blk[:KB]`) in src/numeric.h and src/cli.c (encode/decode
+   dispatch, raw fallback LZ_OR_RAW, block container v1/v2 decode);
+   Makefile zf6.o rule + echo/echo_text objects; esp32/build.sh common
+   list; bench/bench_budget.py DEFAULT_ECHO adds `zf6`; tests/test.py
+   (tiny 1..24 B, text/repetitive/random-ish, multi-block, truncated
+   rejection, 10 crafted-stream rejections, 2 valid tokMode=1 streams)
+   and tests/hdr_fuzz.py (zf6 frames).  No auto trial: auto outputs are unchanged.
+
+   B5 replay (bench/bench_budget.py, cache_aurora.json + zf5/zf6
+   entries, same method as SPEC 63/66; measured before SPEC 69's ZF5
+   decoder overhead reductions landed, so the zf5 contribution is the
+   SPEC 66 baseline: with SPEC 69's zf5 the official replay is 92-94/294
+   with zf5 alone (5-7/42 B=200 wins) and the merged zf5+zf6 replay is
+   at least that plus the ZF6-only wins):
+   - Official replay with zf5 and zf6 measured by the same CLI
+     decode-CPU method as the cache (ECHO_CPU_TIME decode operation,
+     load ~9-10; zf6 dec_cpu_mbs 26.3-341.2, median 174.7, >=200 on
+     13/42; encode CPU 0.21-5.18 MB/s, median 1.17): B=1..10 20/42
+     each (unchanged, echo 58.55 MB), B=50 7/42 (unchanged, echo
+     60.42 MB; zf5 wins silesia/x-ray 6,268,615 vs zstd -1 6,772,118 at
+     82.1 MB/s), B=200 4/42 wins (was 0/42: calgary/book1 zf6 322,695
+     vs zstd -1 349,758 at 221.0 MB/s; silesia/mr 3,736,298 vs 3,813,409
+     at 218.2; silesia/reymont 1,925,481 vs 2,149,170 at 200.5;
+     silesia/webster 12,938,526 vs 13,661,986 at 215.7), echo serves
+     21/42 (29.78 MB) vs zstd 38/42 (69.34 MB); B=600 0/42 (both serve
+     0); overall 91/294 = 31.0% (was 87/294 = 29.6%; +4 points).
+   - In-process replay with zf5 (SPEC 66 in-process speeds) and zf6
+     (final codec in-process speeds, 467.3 MB/s run): B=1..10 20/42
+     each, B=50 7/42, B=200 11/42 wins (was 9/42 with zf5 alone; new
+     wins silesia/sao zf6 5,395,903 vs zstd -1 6,250,010 at 367.6 MB/s
+     and silesia/x-ray zf6 6,732,557 vs 6,772,118 at 319.4 MB/s), echo
+     serves 41/42 (71.04 MB) vs zstd 38/42 (69.34 MB); B=600 0/42 wins
+     (Echo serves 4/42 with zf6, zstd serves 0/42); overall 98/294 =
+     33.3% (was 96/294 = 32.7%; +2 points).  The 486.8 MB/s and
+     435.3 MB/s runs give the same 98/294 (B=600 served 5/42 and 3/42).
+
+   Rejected experiments (numbers on the lab decoder/encoder):
+   - two-level token table (zf9, magic ZF9): worse size on pic/lcet10
+     (+1 KB / +0.7 KB) and slower decode.
+   - 12-bit Huffman table (maxBits 12, 8 KB table, ntok up to 2048):
+     enwik8 3,285,713 B (-11.6 KB), pic 67,961 (-678 B), but uint16
+     decode slower (368-429 vs 436-456 MB/s on enwik8); 12-bit with
+     ntok<=256 gave 3,290,883 B, speed inconclusive.
+   - copy8 variant (branch on ll<=8/ml<=8): slower on all files (extra
+     branches/mispredicts).
+   - 32-byte match copy: much slower (326 vs 438 MB/s on enwik8).
+   - unroll U=1/2/4/8: fast Ir 30.97/28.21/26.35/25.90M; U=4 kept.
+   - -O3: worse (29.9M fast Ir vs 26.35M at -O2).
+   - clang 18: more Ir (42.9M vs 40.5M total on enwik8_8m), no speed
+     win (mozilla 335-353 vs 367-468 MB/s, noisy).
+   - restructured fast loop (v2): 39.43M vs 40.46M Ir on enwik8_8m but
+     slower wall (338-435 vs 421-435 MB/s, noisy).
+   - smaller window W=32767/40959/49151: +5.4%/+3.7%/+2.2% size on
+     enwik8 (not viable for the size gate).
+   - rep bias ZF_REPBIAS=1: 3,297,433 vs 3,297,343 (+90 B, negligible).
+   - copy cost: nocopy variant 870-1186 MB/s, nomatch (literal copy
+     only) 675-768 MB/s, full 450-480 MB/s on enwik8 -> copies are ~2/3
+     of decode time (memory-bound).
+   - literal-Huffman + fixed-token estimate (lhest on the 42 streams):
+     77,813,964 B (+1.45 MB vs 76.37 MB, still 709 KB under the gate)
+     with an estimated ~10-30% fewer Ir on the dominant files but
+     slower on literal-heavy files (x-ray, sao, ooffice, osdb); not
+     built (thin size margin, uncertain 600 MB/s gain).
+
+   Verification (final tree, merged master fc4b00ef + ZF6):
+   - Build: non-LTO `make CFLAGS="-O2 -mcpu=native -std=c11 -Isrc"
+     echo echo_text` and default LTO `make` (echo/echo_text 1,180,160 B
+     each) both RC=0; the LTO zf6 stream on enwik8_8m is identical to
+     non-LTO (3,297,349 B CLI) and roundtrips.
+   - `make test` non-LTO and LTO: RC=0 (codertest 400,000 cases / 0
+     failures, prototest, sessiontest incl. 6f2, bcjtest, ppmtest 0
+     failures, prismtest, tests/test.py all tests passed with 576 ok
+     lines incl. zf6 1..24 B, zf6blk, text/repetitive/random-ish,
+     multi-block, truncated rejection, 10 crafted-stream rejections and
+     2 valid tokMode=1 crafted streams, hdr_fuzz cases=1667 fails=0,
+     numeric_test 7 passed / 0 failed, pturbo_test 0 failures,
+     prism_test all passed).
+   - `make tear-test` (LTO): 18 pass, 0 fail, 2,590 expect() calls,
+     124.48 s.
+   - UBSAN (-fsanitize=undefined -fno-sanitize-recover=all, -O0):
+     tests/test.py all tests passed (405 ok), no runtime errors.  ASAN
+     cannot start in this container (sanitizer_allocator_primary64
+     address_range.Init CHECK), so valgrind was used for memory errors.
+   - valgrind (debug -O1 -g binary): zf6 and zf6blk:4 encode+decode on
+     64 KiB text, 4 KiB binary, 1 B, 24 B, 6,400 B repetitive and
+     5,000 B random-ish inputs, plus the 10 crafted streams: 0 errors,
+     all roundtrips OK.
+   - Bug found and fixed during verification: the encoder's Huffman
+     token-stream split read tokid[ns..3*seg) past the tokid array for
+     ns in {1,2,5} (valgrind: invalid read of size 2 at zf6.c:477;
+     pre-fix zf6blk:4 on the 6,400 B repetitive input segfaulted), and
+     the decoder's zf6_huff_decode4_* underflowed n3 = n - 3*seg for
+     seqCount in {1,2,5} in tokMode 1 (crafted streams SIGSEGV'd the
+     pre-fix binary).  Fix: clamp lo/hi to ns in zf6_emit and compute
+     n0..n3 with clamping in the decoder; regression tests tokmode1
+     seq1/seq5.  Encoder output is byte-identical to pre-fix on all
+     tested inputs (mode 1 never wins for ns <= 5); existing streams
+     unchanged.
+   - Byte-identity vs pristine master 83a5856a (built from git archive,
+     non-LTO): 16 files (12 tests/data + alice29.txt, book1, xml,
+     dickens) x 15 profiles (auto zf5 zfca zfast zf4 aurora elza
+     elzaf:2048 raw turbo lz lzsf lzs max ppm) = 240 pairs, 0 diffs,
+     0 fails.  Shipped zf6 streams match the lab pf6_final streams
+     byte-for-byte on alice29.txt, book1, xml, mozilla, webster, pic
+     and enwik8_8m.
+   - 42/42 CLI roundtrip (zf6 enc + dec + cmp): 42 OK, CLI total
+     76,367,951 B (raw streams 76,367,733 B); zf6blk:1024 enwik8_8m
+     3,330,499 B roundtrip OK.
+   - VmHWM (LD_PRELOAD bench/bench_hwm.c, LTO binary): enwik8_8m encode
+     68,440 KiB / decode 13,672 KiB; mozilla encode 210,664 KiB /
+     decode 77,924 KiB (non-LTO: 68,328/13,528 and 210,532/77,668).
+
+   Commands:
+     make CFLAGS="-O2 -mcpu=native -std=c11 -Isrc" test
+     make test                      # final LTO build
+     make tear-test
+     ./echo enc tests/data/telemetry.txt /tmp/t.zf6 zf6
+     ./echo dec /tmp/t.zf6 /tmp/t.out && cmp tests/data/telemetry.txt /tmp/t.out
+     python3 bench/bench_budget.py --corpora-root /home/timmy/echo/corpora \
+       --cache /home/timmy/tmpbuild/echo24/b5_zf6_clean.json \
+       --workdir /home/timmy/tmpbuild/echo24/b5_work --no-echo --no-zstd \
+       --offline --echo-profiles raw turbo lz lzsf lzs zfast zf4 zfca \
+         elzaf:2048 elza auto ppmv2 aurora zf5 zf6 \
+       --speed cpu --budgets 1 2 5 10 50 200 600
+     gcc -O2 -mcpu=native -std=c11 -Isrc -include zf6_rename.h \
+       -DZF_ROW=1 -DZF_ROWSTEPS=256 -DZF_LAZY_FULL=1 -DZF_LAZY_DEPTH=3 \
+       -DZF_HB4=18 -DZF_HB8=16 -DZF_INSLIMIT=6 -DZF_PROBEGATE=1000000 \
+       -DZF_ROWBREAK=4096 -DZF_TAB8SKIP=1000000 -DZF_NOTAIL8=0 \
+       -DZF_ROWWIN=65535 -DZF_ROWASSOC=16 -DZF_ROWPF_SRC=3 \
+       -c -o zf6_final.o src/zf6.c
+     valgrind --tool=cachegrind --cache-sim=no --branch-sim=yes \
+       --cachegrind-out-file=cg.out ./zf6bench_final enwik8_8m \
+       pf6_final/enwik8_enwik8_8m.zf6 1
+
 
 71. ESP32/embedded refresh: host build fixed and re-measured on master
    8414672c (2026-12-23, SPEC 71).  Refreshed `esp32/` (README.md,
