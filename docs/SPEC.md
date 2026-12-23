@@ -324,6 +324,13 @@ Frames are given a global sequence number by the sender. The receiver:
 
 `./echo senc2 512 fast streams 4 digest 20 < in > stream` and
 `./echo sdec2 < stream > out` demonstrate this end to end.
+`./echo senc3 64 fast < in > stream` (or `senc2 ... chdr5`) emits the
+opt-in version-5 framing (SPEC 74): a `0xE5` preamble carries profile,
+lanes, fixed message size, round-robin stream count and CRC flag; data
+frames are 1-byte short frames (`0x00..0x7F` = clen, implicit
+seq/stream/plain_len) or extended `0x80..0xBF` frames (flags and
+explicit fields), with `0xE6` overriding profile/lanes.  `sdec2`/`sdec3`
+auto-detect the preamble; old v2/v3/v4 frames and parsing are unchanged.
 
 ---
 
@@ -9871,3 +9878,126 @@ sources preserved in /home/timmy/tmpbuild/innov/):
      sha256sum -c esp32/build/bench/source_hashes.txt
      ./esp32/echo_mcu enc tests/data/telemetry.txt /tmp/t.enc max
      ./esp32/echo_mcu dec /tmp/t.enc /tmp/t.dec && cmp tests/data/telemetry.txt /tmp/t.dec
+
+74. Streaming v5 session header: 1-byte per-message frames (2026-12-23,
+   INTEGRATED).  Brief: cut the per-message header overhead so a 64 B
+   message stream is within +10% of zstd -19 stream (ideally <=) and
+   256 B <= zstd -19 stream, with no regression at 1 KiB-1 MiB, first-byte
+   latency and init time not worse than SPEC 67 (3.8-35 ms first byte,
+   0.1-0.5 ms init), VmHWM not worse (2.3-5.2 MB), exact roundtrip, and
+   old senc2/sdec2 streams byte-identical.  The prior chdr5 attempt was
+   rejected because it changed the format for existing streams; this is
+   an opt-in v5 session header/frame version.
+
+   Format (src/session.h, src/session.c).  A v5 stream starts with a
+   session preamble frame:
+     0xE5 | profile(5) | (lanes-1)<<5 | flags
+     flags: bit0 fixed-size messages, bit1 implicit round-robin streams,
+            bit2 CRC on every frame
+     [varint fixed_len]  if bit0
+     [varint nstreams]   if bit1
+   Data frames are then one of:
+     0x00..0x7F  short: clen in the low 7 bits; implicit seq = expect_seq,
+                 stream = seq % nstreams (or 0), plain_len = fixed_len,
+                 profile/lanes from the preamble; no flags/trailer.
+     0x80..0xBF  extended: bits 0-2 flags (SYNC/CRC/DIGEST), bit 3
+                 explicit seq, bit 4 explicit stream, bit 5 explicit
+                 plain_len; then varints [seq] [stream] [plain_len] clen,
+                 payload, [crc32c(32)] [digest(64)].
+     0xE6        profile/lanes override byte, then a short or extended
+                 frame (smart per-frame ZFAST/RAW, numeric lane changes).
+   The encoder emits the preamble on the first send (fixed_len = first
+   message length; later differing lengths set explicit plain_len) and
+   uses short frames when the frame is fixed-size, clen <= 127, no flags,
+   implicit stream, and profile/lanes match the preamble.  SYNC, CRC,
+   DIGEST and FEC frames carry explicit seq; plain v5 short frames assume
+   reliable in-order delivery (like zstd stream mode), while CRC mode
+   carries explicit seq on every frame and SYNC/FEC restore full loss
+   recovery.  The preamble replaces the initial SYNC flag (saves 2 B on
+   frame 0); FEC parity frames stay v2 and cover data frames only (the
+   preamble is excluded from the XOR group).
+
+   API/CLI/bench: echo_session_enc_set_v5(s, nstreams) (src/session.h);
+   senc2 ... chdr5 / v5 and senc3 (senc3 = senc2 with v5 default);
+   sdec2/sdec3 auto-detect the 0xE5 preamble; bench_stream.py --chdr 3
+   (harness and CLI) selects v5.  Old senc2 output is unchanged (chdr 0/1/2
+   paths untouched); old decoders reject 0xE5/0xE6/0x80..0xBF with
+   ECHO_ERR_MAGIC.
+
+   Measured (Raspberry Pi 4B, Cortex-A72, shared host loadavg 7.5-10.5;
+   sizes exact, wall times are medians under contention; non-LTO
+   -O3 -mcpu=native -funroll-loops build; harness
+   /home/timmy/tmpbuild/echo29/v5_build/bench_stream, baseline
+   /home/timmy/tmpbuild/echo29/bench_stream_base from master 01c0a557;
+   command: python3 bench/bench_stream.py --no-cli --classes logs
+   telemetry json text --sizes ... --counts ... --echo-codecs echo-fast
+   --zstd-levels 19 --zstd-modes flush stream --chdr 3).
+   Gate: 64 B four-class mean +4.8% vs zstd -19 stream (within +10%),
+   256 B mean -9.0% (<=), 1 KiB -14.2% (no regression), 64 KiB/1 MiB
+   no regression - MET on the aggregate; per-class telemetry remains a
+   payload/model gap (below).  Mean over the 4 classes (logs, telemetry,
+   json, text):
+   - 64 B x 1000: echo-fast v5 0.200 (12,826 / 6,004 / 7,071 / 25,192 B)
+     vs zstd -19 stream 0.191 (12,343 / 4,223 / 7,407 / 24,801 B) =
+     +4.8% (was +52% with chdr4: 0.291, 18,693 / 11,871 / 12,938 /
+     31,059 B); vs zstd -19 flush 0.434 = -54%.  Header 1.005 B/msg
+     (was 6.872; 5 B preamble + 1 B/frame).  Per-class vs stream: logs
+     +3.9%, telemetry +42.2%, json -4.5%, text +1.6%.
+   - 256 B x 1000: v5 0.157 (42,187 / 17,514 / 20,556 / 80,998 B) vs
+     zstd -19 stream 0.173 (48,080 / 16,269 / 28,910 / 83,968 B) =
+     -9.0% (was +6% with chdr4: 0.184, 49,052 / 24,380 / 27,422 /
+     87,856 B); vs zstd -19 flush 0.273 = -42%.  Header 1.010 B/msg
+     (was 7.874; text has a few extended frames at 3 B).  Per-class vs
+     stream: logs -12.2%, telemetry +7.6%, json -28.9%, text -3.5%.
+   - 1 KiB x 1000: v5 0.143 (156,920 / 62,076 / 72,046 / 295,607 B) vs
+     zstd -19 stream 0.167 (190,593 / 64,698 / 114,503 / 313,779 B) =
+     -14.2% (was -11% with chdr4: 0.149, 162,786 / 68,941 / 78,910 /
+     301,473 B); vs zstd -19 flush 0.198 = -28%.  Header 2.008 B/msg
+     (was 8.37; logs/text extended 3 B, telemetry/json short 1 B).
+     Per-class vs stream: logs -17.7%, telemetry -4.1%, json -37.0%,
+     text -5.8%.
+   - 64 KiB x 20 (logs/json): v5 logs 195,138 B (0.1489) vs chdr4
+     195,251 B (0.1490) vs zstd -19 stream 243,468 B (0.1858) and flush
+     243,687 B (0.1859); v5 json 89,506 B (0.0683) vs chdr4 89,619 B
+     (0.0684) vs zstd -19 stream 146,242 B (0.1116) and flush 146,804 B
+     (0.1120).  Header 3.35 B/msg (was 9.0; 7 B preamble + 3 B/frame).
+   - 1 MiB x 2 (logs/json): v5 logs 309,804 B (0.1477) vs chdr4 309,809 B
+     (0.1477) vs zstd -19 stream/flush 386,587 B (0.1843); v5 json
+     141,422 B (0.0674) vs chdr4 141,427 B (0.0674) vs zstd -19
+     stream/flush 233,335 B (0.1113).  Header 7.5 B/msg (was 10.0; 7 B
+     preamble + 4 B/frame).
+   - First-byte latency (harness, 64 B x 1000): 4.7-14.4 ms (was
+     5.5-10.3 ms; same range under load); init 0.1-0.5 ms (unchanged);
+     VmHWM 2,616-5,956 KiB at 64 B x 1000 (was 2,612-5,976), 4,592-8,368
+     KiB at 256 B x 1000 (was 4,568-8,368), 7,856-13,660 KiB at 1 KiB x
+     1000 (was 7,896-13,636), 64 KiB 15.2 MB (was 15.2), 1 MiB 19.2 MB
+     (was 18.9) - not worse within noise.  CLI (logs/json, 64/1024 B x
+     100, 2 reps, core 3): v5 wire 1,668 / 1,037 / 17,678 / 8,448 B vs
+     chdr4 2,163 / 1,532 / 18,172 / 9,040 B; first-byte 13-73 ms (enc) /
+     19-52 ms (dec) vs 11-42 / 11-50 ms under concurrent sweep load;
+     VmHWM 2,280-5,224 KiB vs 2,280-5,220 KiB.  Dedicated rep-3 A/B at
+     64/256 B x 100 (core 3, 4 classes, fast): init 0.027-0.079 ms (two
+     scheduling outliers 3.89/5.61 ms; chdr4 also hit 3.89 ms), first
+     byte 1.67-7.98 ms (chdr4 2.90-8.33 ms), VmHWM 2,276-4,352 KiB
+     (chdr4 2,276-4,332; +20 KiB allocator rounding at 256 B, text 64 B
+     212 KiB lower), per-message medians within noise (64 B enc/dec
+     0.197-0.318 / 0.202-0.353 ms vs chdr4 0.202-0.352 / 0.196-0.371).
+   - Per-class telemetry remains a payload gap, not header: at 64 B the
+     CM payload alone is 0.078 vs zstd -19 stream 0.066 (5.0 vs 4.2 B/msg);
+     at 256 B payload 0.0645 vs 0.0636 (+1.4%) and the 1 B/msg header
+     takes total to +7.6%.  Header is 1.0 B/msg; closing telemetry needs
+     a model/profile change, not a framing change.
+
+   Verification: tests/sessiontest.c 12-15 (v5 compact/robust preamble +
+   short/extended frames, variable lengths + explicit stream + smart
+   profile override + sync/digest, FEC repair of a v5 frame, CRC
+   corruption detection); tests/test.py 3f (40 mutated/truncated v5
+   streams x 3 option sets, no crash/hang); old v2/v3/v4 byte-identical:
+   72 harness comparisons (4 classes x 64/256/1024 B x fast/smart x
+   chdr 0/1/2, count 20) base vs new wire bytes equal; old sdec2 rejects
+   a v5 stream with 0 frames ok / 1 bad / 0 bytes; new sdec2/sdec3 decodes
+   old v4 and v5 streams exactly; make test (rc 0, 524.6 s on the loaded
+   Pi), sessiontest built with -fsanitize=undefined
+   -fno-sanitize-recover=all clean (rc 0), valgrind 3.24.0
+   --error-exitcode=99 clean on senc3/sdec3 compact, robust and FEC
+   streams, make tear-test 18 pass / 0 fail.

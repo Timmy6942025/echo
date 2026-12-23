@@ -3992,12 +3992,14 @@ int main(int argc, char **argv) {
     }
 
     /* ---- ESP/2 multi-stream session demo. ---- */
-    if (argc >= 2 && strcmp(argv[1], "senc2") == 0) {
+    if (argc >= 2 && (strcmp(argv[1], "senc2") == 0 ||
+                      strcmp(argv[1], "senc3") == 0)) {
         size_t msgsize = (argc >= 3) ? (size_t)strtoul(argv[2], NULL, 10) : 512;
         if (!msgsize) msgsize = 512;
         unsigned profile = ECHO_PROFILE_MAX;
         uint32_t sync = 0, digest = 0, fec = 0, fec_compact = 0, fec_q = 0;
         uint32_t fecma_pm = 0; int fecma = 0, chdr = 0, smart = 0;
+        int v5 = (argv[1][4] == '3');
         int nstreams = 4;
         for (int i = 3; i < argc; i++) {
             if (strcmp(argv[i], "fast") == 0) profile = ECHO_PROFILE_FAST;
@@ -4019,10 +4021,14 @@ int main(int argc, char **argv) {
                 fec = (uint32_t)strtoul(argv[++i], NULL, 10), fec_q = 1;
             else if (strcmp(argv[i], "fecma") == 0 && i + 1 < argc)
                 fecma = 1, fecma_pm = (uint32_t)strtoul(argv[++i], NULL, 10);
-            else if (strcmp(argv[i], "chdr") == 0)
+            else if (strcmp(argv[i], "chdr") == 0) {
                 chdr = 1;
-            else if (strcmp(argv[i], "chdr4") == 0)
+                v5 = 0;
+            } else if (strcmp(argv[i], "chdr4") == 0) {
                 chdr = 2;
+                v5 = 0;
+            } else if (strcmp(argv[i], "chdr5") == 0 || strcmp(argv[i], "v5") == 0)
+                v5 = 1;
         }
         /* Adaptive FEC: expected loss (permille) -> (mode, group).
          * Base mapping from the sync-50 seg-eff sweep (seeds 1-25):
@@ -4071,7 +4077,8 @@ int main(int argc, char **argv) {
         echo_session_enc_set_fec(&s, fec);
         echo_session_enc_set_fec_compact(&s, (int)fec_compact);
         echo_session_enc_set_fec_q(&s, (int)fec_q);
-        echo_session_enc_set_compact_hdr(&s, chdr);
+        if (v5) echo_session_enc_set_v5(&s, (uint32_t)nstreams);
+        else echo_session_enc_set_compact_hdr(&s, chdr);
         echo_session_enc_set_perframe(&s, smart);
         EchoBuf out; echo_buf_init(&out);
         uint8_t *msg = malloc(msgsize);
@@ -4129,7 +4136,8 @@ int main(int argc, char **argv) {
         return 0;
     }
 
-    if (argc >= 2 && strcmp(argv[1], "sdec2") == 0) {
+    if (argc >= 2 && (strcmp(argv[1], "sdec2") == 0 ||
+                      strcmp(argv[1], "sdec3") == 0)) {
         EchoSessionDecoder s;
         echo_session_dec_init(&s, ECHO_PROFILE_COMPACT);
         EchoBuf out; echo_buf_init(&out);

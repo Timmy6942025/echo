@@ -1,5 +1,6 @@
 /* In-process streaming latency/throughput harness for Echo's session layer
- * (ESP/2 senc2/sdec2 path) vs libzstd streaming.
+ * (ESP/2 senc2/sdec2 path; --chdr 3 selects the opt-in v5 header) vs
+ * libzstd streaming.
  *
  * One invocation measures one (codec, message stream, msgsize, count)
  * configuration and prints a single JSON object.  The Python driver
@@ -162,6 +163,47 @@ static int frame_header_info(const uint8_t *f, size_t len, size_t *payload_off,
                              uint64_t *clen) {
     size_t pos = 0;
     if (len < 1) return -1;
+    if (f[0] == ECHO_SESSION_V5_MAGIC) {
+        if (len < 3) return -1;
+        pos = 3;
+        uint8_t fl = f[2];
+        uint64_t v; size_t u;
+        if (fl & ECHO_SESSION_V5_F_FIXED) {
+            if (get_varint_h(f + pos, len - pos, &v, &u)) return -1;
+            pos += u;
+        }
+        if (fl & ECHO_SESSION_V5_F_STREAMS) {
+            if (get_varint_h(f + pos, len - pos, &v, &u)) return -1;
+            pos += u;
+        }
+        *payload_off = pos;
+        *clen = 0;
+        return 0;
+    }
+    if (f[0] == ECHO_SESSION_V5_OVR) {
+        if (len < 3) return -1;
+        pos = 2;
+    }
+    if (f[pos] <= 0x7F) {
+        *payload_off = pos + 1;
+        *clen = f[pos];
+        return 0;
+    }
+    if ((f[pos] & 0xC0) == 0x80) {
+        uint8_t b0 = f[pos++];
+        int ex_plain = (b0 >> 5) & 1;
+        int ex_stream = (b0 >> 4) & 1;
+        int ex_seq = (b0 >> 3) & 1;
+        uint64_t v; size_t u;
+        if (ex_seq) { if (get_varint_h(f + pos, len - pos, &v, &u)) return -1; pos += u; }
+        if (ex_stream) { if (get_varint_h(f + pos, len - pos, &v, &u)) return -1; pos += u; }
+        if (ex_plain) { if (get_varint_h(f + pos, len - pos, &v, &u)) return -1; pos += u; }
+        if (get_varint_h(f + pos, len - pos, &v, &u)) return -1;
+        pos += u;
+        *payload_off = pos;
+        *clen = v;
+        return 0;
+    }
     if (f[0] == ECHO_SESSION_MAGIC) {
         if (len < 2) return -1;
         unsigned ver = f[1] >> 4;
@@ -248,12 +290,12 @@ int main(int argc, char **argv) {
         else { fprintf(stderr, "unknown arg %s\n", argv[i]); return 2; }
     }
     if (!o.codec || !o.source || o.msgsize == 0 || o.count == 0 || o.reps < 1) {
-        fprintf(stderr, "usage: bench_stream --codec C --source F --msgsize N --count N [--reps R] [--zstd-mode flush|stream] [--streams S] [--chdr 0|1|2] [--class NAME] [--dump-wire F]\n");
+        fprintf(stderr, "usage: bench_stream --codec C --source F --msgsize N --count N [--reps R] [--zstd-mode flush|stream] [--streams S] [--chdr 0|1|2|3] [--class NAME] [--dump-wire F]\n");
         return 2;
     }
     if (o.streams < 1) o.streams = 1;
     if (o.chdr < 0) o.chdr = 0;
-    if (o.chdr > 2) o.chdr = 2;
+    if (o.chdr > 3) o.chdr = 3;
 
     size_t raw_len = o.msgsize * o.count;
     size_t src_len = 0;
@@ -329,7 +371,8 @@ int main(int argc, char **argv) {
             double t0 = now_s();
             double c0 = cpu_now_s();
             echo_session_enc_init(&enc, ECHO_PROFILE_COMPACT, echo_profile, o.sync, 0);
-            echo_session_enc_set_compact_hdr(&enc, o.chdr);
+            if (o.chdr >= 3) echo_session_enc_set_v5(&enc, (uint32_t)o.streams);
+            else echo_session_enc_set_compact_hdr(&enc, o.chdr);
             echo_session_enc_set_perframe(&enc, echo_smart);
             enc_init = now_s() - t0;
             double enc_cpu_init = cpu_now_s() - c0;
@@ -355,13 +398,23 @@ int main(int argc, char **argv) {
             echo_buf_free(&out);
             echo_session_enc_free(&enc);
             for (size_t i = 0; i < o.count; i++) {
-                size_t poff = 0; uint64_t cl = 0;
-                if (frame_header_info(wire + frame_off[i], frame_len[i], &poff, &cl) != 0) {
-                    all_ok = 0;
-                    continue;
+                size_t off = frame_off[i], end = frame_off[i] + frame_len[i];
+                while (off < end) {
+                    size_t poff = 0; uint64_t cl = 0;
+                    if (frame_header_info(wire + off, end - off, &poff, &cl) != 0) {
+                        all_ok = 0;
+                        break;
+                    }
+                    if (poff > end - off) { all_ok = 0; break; }
+                    hbytes += poff;
+                    size_t flen = 0;
+                    if (echo_session_frame_length(wire + off, end - off, &flen) != ECHO_OK ||
+                        flen == 0 || flen > end - off) {
+                        all_ok = 0;
+                        break;
+                    }
+                    off += flen;
                 }
-                if (poff > frame_len[i]) { all_ok = 0; continue; }
-                hbytes += poff;
             }
 
             EchoSessionDecoder dec;
@@ -375,12 +428,18 @@ int main(int argc, char **argv) {
             for (size_t i = 0; i < o.count; i++) {
                 double a = now_s();
                 double ca = cpu_now_s();
-                size_t flen = 0;
-                EchoStatus st = echo_session_frame_length(wire + frame_off[i], frame_len[i], &flen);
-                if (st == ECHO_OK)
-                    st = echo_session_recv(&dec, wire + frame_off[i], flen, &dout, NULL);
-                EchoStatus fs;
-                while ((fs = echo_session_flush(&dec, &dout, NULL)) == ECHO_OK) {}
+                size_t off = frame_off[i], end = frame_off[i] + frame_len[i];
+                EchoStatus st = ECHO_OK;
+                while (off < end) {
+                    size_t flen = 0;
+                    st = echo_session_frame_length(wire + off, end - off, &flen);
+                    if (st == ECHO_OK)
+                        st = echo_session_recv(&dec, wire + off, flen, &dout, NULL);
+                    if (st != ECHO_OK) break;
+                    EchoStatus fs;
+                    while ((fs = echo_session_flush(&dec, &dout, NULL)) == ECHO_OK) {}
+                    off += flen;
+                }
                 double cb = cpu_now_s();
                 double b = now_s();
                 if (st != ECHO_OK) all_ok = 0;

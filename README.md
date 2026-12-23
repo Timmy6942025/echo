@@ -321,6 +321,9 @@ explicit SYNC frames and optional XOR/GF(256) FEC.
 ./echo sdec2 < S > OUT
 ./echo senc2 512 fast sync 50 fecq 8 < IN > S   # repair 2 losses per group
 ./echo senc2 512 smart < IN > S                 # per-message codec choice
+./echo senc3 512 fast < IN > S                  # v5 session header, 1 B/msg at 64 B
+./echo senc2 512 fast chdr5 < IN > S             # same, opt-in flag
+./echo sdec3 < S > OUT                           # sdec2 auto-detects v5
 ```
 
 On the 112 KB, 2000-message JSON session corpus (64 B messages):
@@ -331,6 +334,18 @@ smaller). At 1 KB messages the fair factor is 1.05x at 1 MB and 1.21x at
 per-message zstd). The v4 lean header (`chdr4`) cuts header bytes per message
 from 8.75 to 6.75 at 64 B and 9.97 to 7.97 at 1 KB; 4 MiB of 64 B messages
 shrinks from 1,335,255 B (v2) to 1,122,135 B (v3) to 991,063 B (v4).
+The opt-in v5 session header (`senc3`, or `chdr5`/`v5` on `senc2`;
+`sdec2`/`sdec3` auto-detect it) adds a small preamble and 1-byte short
+frames for fixed-size messages (`clen` <= 127), with extended frames and
+varints above that: header bytes fall to 1.005 B/msg at 64 B (from 6.87),
+1.01 B/msg at 256 B (from 7.87) and 2.01 B/msg at 1 KiB (from 8.37;
+3.35 B/msg at 64 KiB, 7.5 at 1 MiB). On the `bench_stream` four-class mean
+at 1000 messages,
+echo-fast is 0.200 vs zstd -19 continuous stream 0.191 (+4.8%, was +52%)
+at 64 B, 0.157 vs 0.173 (-9.0%, was +6%) at 256 B, and 0.143 vs 0.167
+(-14.2%) at 1 KiB; 64 KiB and 1 MiB do not regress. Old v2/v3/v4 streams
+are byte-identical and keep decoding; old decoders reject v5 with
+`ECHO_ERR_MAGIC` (SPEC 74).
 Periodic SYNC costs ratio: 512-byte frames with interval 50 produced 0.216
 vs 0.159 with a single continuous model. Full details in
 [docs/SPEC.md](docs/SPEC.md) sections 5-6 and 48.
@@ -447,7 +462,7 @@ Benchmark scripts:
 | `python3 bench/gen_hunt.py [outdir]` | deterministic A6 hunt workloads (timestamps, telemetry records, ramps, negative classes); default `/tmp/hunt` |
 | `python3 bench/bench_monitor.py <cmd>` | SoC temperature, frequency and throttle logging around a command |
 | `python3 bench/bench_messages.py` (`make messages`), `bench/bench_numeric.py` (`make numeric`) | session-message and numeric-profile benchmarks |
-| `python3 bench/bench_stream.py` (`make stream-bench`) | streaming latency/throughput: Echo session layer (senc2/sdec2, fast/smart, chdr4) vs zstd streaming (flush/stream, levels 1-19) on logs/telemetry/JSON/text, 64 B-16 KiB x 1-1000 messages; per-message and first-byte latency, throughput, overhead, VmHWM. Default matrix is modest (4 classes, 64 B/1 KiB x 1/100 messages, zstd -1/-19, harness + CLI); widen with `--sizes`, `--counts`, `--zstd-levels all`, `--no-cli`/`--no-harness` (full runs in SPEC 67) |
+| `python3 bench/bench_stream.py` (`make stream-bench`) | streaming latency/throughput: Echo session layer (senc2/sdec2, fast/smart, chdr4 or `--chdr 3` v5/`senc3`) vs zstd streaming (flush/stream, levels 1-19) on logs/telemetry/JSON/text, 64 B-16 KiB x 1-1000 messages; per-message and first-byte latency, throughput, overhead, VmHWM. Default matrix is modest (4 classes, 64 B/1 KiB x 1/100 messages, zstd -1/-19, harness + CLI); widen with `--sizes`, `--counts`, `--zstd-levels all`, `--no-cli`/`--no-harness` (full runs in SPEC 67; v5/SPEC 74 used 64 B-1 MiB with `--chdr 3`) |
 
 `bench/bench_matrix.py` defaults are modest (tests/data text/json/telemetry/
 binary, `zfast`+`auto`, zstd -1/-19, 3 reps, 16 MB cap) so it can run
@@ -495,9 +510,14 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
   `gcc-x86-64-linux-gnu` and the full suite passes under `qemu-x86_64`; CLI
   stream sizes are byte-identical to ARM (correctness only, not speed;
   SPEC 41).
-- ESP/2 v4 lean header (`chdr4`) is opt-in; v2/v3 parsing is untouched and
-  old decoders reject v4 with `ECHO_ERR_MAGIC` while still decoding v3
-  byte-exactly.
+- ESP/2 v4 lean header (`chdr4`) and v5 session header (`senc3`/`chdr5`)
+  are opt-in; v2/v3/v4 parsing and outputs are untouched. Old decoders
+  reject v4/v5 with `ECHO_ERR_MAGIC` while still decoding v2/v3/v4
+  byte-exactly. v5 short frames carry implicit seq/stream/plain_len for
+  reliable in-order transports; CRC, SYNC, digest and FEC frames carry
+  explicit seq (v5 CRC mode carries it on every frame). At 64 B telemetry
+  the CM payload alone (0.078) still trails zstd -19 stream (0.066) - a
+  model payload gap, not header overhead.
 
 ## Limitations, plainly
 
