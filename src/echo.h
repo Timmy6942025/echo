@@ -309,7 +309,9 @@ typedef struct {
 
 typedef struct {
     uint16_t *t;      /* nctx * ECHO_APM_KNOTS */
+    uint8_t *init;    /* row-initialised bitmap (lazy small-input mode) */
     int nctx;
+    int lazy;
 } EchoApm;
 
 typedef struct {

@@ -184,6 +184,12 @@ static const int entry_bits[ECHO_NENTRY] = {
  * store, so output is identical. */
 #define ECHO_SPARSE_MAX 32768
 #endif
+#ifndef ECHO_LAZY_APM_MAX
+/* Inputs up to this size initialise APM rows lazily: the tables are
+ * mostly untouched at tiny sizes, and the lazy path is byte-identical.
+ * Larger inputs keep the eager fill and the check-free hot path. */
+#define ECHO_LAZY_APM_MAX 65536
+#endif
 #ifndef ECHO_SCALE_MIN
 /* Aligned with the match-table growth gate (ECHO_MATCH_GATE, 4 MiB):
  * entry tables only grow for genuinely large inputs.  At 2 MiB the
@@ -272,18 +278,68 @@ static inline size_t etable_index(const EchoEntryTable *t, uint64_t h) {
 #endif
 }
 
-typedef struct { uint32_t idx; EchoEntry ent; } EchoSparseEntry;
+/* Sparse entry map: a packed array of EchoEntry (nused entries) plus a
+ * compact uint16_t open-addressed index (entry_index + 1, 0 = empty).
+ * The entry's unused `pad` field stores the dense-table index, so the
+ * per-entry footprint is the same 32 bytes as the dense table instead of
+ * 36 bytes, and the index is 2 bytes per slot.  Semantics are identical
+ * to the dense array: same idx/fingerprint reset, same entry values. */
+typedef struct {
+    EchoEntry *ent;
+    uint16_t *idx;
+    uint32_t ecap, icap, nused;
+} EchoSparseMap;
+
+static void etable_sparse_free(EchoEntryTable *t) {
+    EchoSparseMap *m = (EchoSparseMap *)t->map;
+    if (m) { free(m->ent); free(m->idx); free(m); }
+    t->map = NULL; t->cap = 0; t->nused = 0;
+}
+
+static void etable_sparse_init(EchoEntryTable *t, uint32_t ecap, uint32_t icap) {
+    EchoSparseMap *m = calloc(1, sizeof(*m));
+    if (!m) abort();
+    m->ecap = ecap; m->icap = icap;
+    m->ent = calloc(ecap, sizeof(EchoEntry));
+    m->idx = calloc(icap, sizeof(uint16_t));
+    if (!m->ent || !m->idx) abort();
+    t->map = m; t->cap = 1; t->nused = 0;
+}
+
+static void etable_sparse_grow_entries(EchoSparseMap *m) {
+    uint32_t ncap = m->ecap ? m->ecap + (m->ecap >> 2) : 256;
+    EchoEntry *ne = realloc(m->ent, (size_t)ncap * sizeof(EchoEntry));
+    if (!ne) abort();
+    m->ent = ne; m->ecap = ncap;
+}
+
+static void etable_sparse_grow_index(EchoSparseMap *m) {
+    uint32_t nicap = m->icap ? m->icap << 1 : 512;
+    uint16_t *ni = calloc(nicap, sizeof(uint16_t));
+    if (!ni) abort();
+    uint32_t mask = nicap - 1;
+    for (uint32_t i = 0; i < m->nused; i++) {
+        uint32_t idx = m->ent[i].pad;
+        uint32_t s = (idx * 2654435761u) & mask;
+        while (ni[s]) s = (s + 1) & mask;
+        ni[s] = (uint16_t)(i + 1);
+    }
+    free(m->idx); m->idx = ni; m->icap = nicap;
+}
 
 static void etable_densify(EchoPredictor *p, int k) {
     EchoEntryTable *t = &p->et[k];
     uint32_t slots = t->mask + 1;
     EchoEntry *dense = tbl_alloc(slots, sizeof(EchoEntry));
     if (!dense) abort();
-    EchoSparseEntry *mp = (EchoSparseEntry *)t->map;
-    for (uint32_t i = 0; i < t->cap; i++)
-        if (mp[i].ent.chk) dense[mp[i].idx] = mp[i].ent;
-    free(mp);
-    t->e = dense; t->map = NULL; t->cap = 0; t->nused = 0;
+    EchoSparseMap *m = (EchoSparseMap *)t->map;
+    for (uint32_t i = 0; i < m->nused; i++) {
+        uint32_t idx = m->ent[i].pad;
+        dense[idx] = m->ent[i];
+        dense[idx].pad = 0;
+    }
+    etable_sparse_free(t);
+    t->e = dense;
     p->sparse_any = 0;
     for (int j = 0; j < ECHO_NENTRY; j++) if (p->et[j].cap) { p->sparse_any = 1; break; }
 }
@@ -293,70 +349,62 @@ static void etable_densify(EchoPredictor *p, int k) {
  * that table's map moves.  The map is a pure key->entry store; its size
  * never changes what is stored, so output is identical to the dense
  * table's. */
-static void etable_sparse_grow(EchoPredictor *p, int k) {
-    EchoEntryTable *t = &p->et[k];
-    EchoSparseEntry *mp = (EchoSparseEntry *)t->map;
-    uint32_t ncap = t->cap << 1;
-    EchoSparseEntry *nmap = calloc(ncap, sizeof(EchoSparseEntry));
-    if (!nmap) abort();
-    uint32_t capm = ncap - 1;
-    for (uint32_t i = 0; i < t->cap; i++) {
-        if (!mp[i].ent.chk) continue;
-        uint32_t s = (mp[i].idx * 2654435761u) & capm;
-        while (nmap[s].ent.chk) s = (s + 1) & capm;
-        nmap[s] = mp[i];
-    }
-    free(mp);
-    t->map = nmap;
-    t->cap = ncap;
-}
-
 static inline EchoEntry *etable_sparse_ensure(EchoPredictor *p, int k, uint32_t idx, uint32_t fp) {
     EchoEntryTable *t = &p->et[k];
-    uint32_t s = (idx * 2654435761u) & (t->cap - 1);
+    EchoSparseMap *m = (EchoSparseMap *)t->map;
+    if (m->nused >= 65535 ||
+        m->nused + (m->icap >> 4) >= t->mask + 1) {
+        /* Densify once the packed sparse map (entries + index) would be
+         * larger than the dense table. */
+        etable_densify(p, k);
+        EchoEntry *e = &t->e[idx];
+        if (e->chk != fp) { *e = entry_fresh; e->chk = fp; }
+        return e;
+    }
+    if ((m->nused + 1) * 4 > m->icap * 3)
+        etable_sparse_grow_index(m);
+    uint32_t mask = m->icap - 1;
+    uint32_t s = (idx * 2654435761u) & mask;
     for (;;) {
-        EchoSparseEntry *mp = (EchoSparseEntry *)t->map;
-        uint32_t capm = t->cap - 1;
-        EchoSparseEntry *se = &mp[s];
-        if (se->ent.chk == 0) {
-            /* Load 3/4: grow while a sparse map is still cheaper than
-             * dense (cap <= slots/2), else densify. */
-            if ((t->nused + 1) * 4 > t->cap * 3) {
-                if (t->cap * 2 <= t->mask + 1) {
-                    etable_sparse_grow(p, k);
-                    s = (idx * 2654435761u) & (t->cap - 1);
-                    continue;
-                }
-                etable_densify(p, k);
-                EchoEntry *e = &t->e[idx];
-                if (e->chk != fp) { *e = entry_fresh; e->chk = fp; }
-                return e;
-            }
-            se->idx = idx; se->ent = entry_fresh; se->ent.chk = fp;
-            t->nused++;
-            return &se->ent;
+        uint16_t v = m->idx[s];
+        if (v == 0) {
+            if (m->nused == m->ecap) etable_sparse_grow_entries(m);
+            uint32_t ei = m->nused++;
+            EchoEntry *e = &m->ent[ei];
+            *e = entry_fresh; e->chk = fp; e->pad = idx;
+            m->idx[s] = (uint16_t)(ei + 1);
+            t->nused = m->nused;
+            return e;
         }
-        if (se->idx == idx) {
-            if (se->ent.chk != fp) { se->ent = entry_fresh; se->ent.chk = fp; }
-            return &se->ent;
+        EchoEntry *e = &m->ent[v - 1];
+        if (e->pad == idx) {
+            if (e->chk != fp) { *e = entry_fresh; e->chk = fp; e->pad = idx; }
+            return e;
         }
-        s = (s + 1) & capm;
+        s = (s + 1) & mask;
     }
 }
 
-typedef struct { uint32_t key; uint32_t val; } EchoMatchSparseEntry;
-
+/* Sparse match map: packed uint32_t entries, (slot << 16) | val, 0 =
+ * empty.  Sparse mode is only used for inputs <= ECHO_SPARSE_MAX (32768
+ * bytes), where positions (val = hist_len + 1) fit in 16 bits; a session
+ * that grows past 65535 bytes densifies the maps first (push_byte).  The
+ * slot is 16 bits (match tables are 2^16 slots), so slot 0 with val > 0
+ * is the nonzero value val itself and decodes as slot 0. */
 static uint32_t *match_dense_ptr(EchoPredictor *p, int t) {
     return t == 0 ? p->match_tab : t == 1 ? p->match_tab2 : t == 2 ? p->match_tab3 : p->match_tab_s;
 }
 static void match_tables_grow(EchoPredictor *p);
 
-static void match_tab_densify(EchoPredictor *p, int t) {
+static __attribute__((noinline)) void match_tab_densify(EchoPredictor *p, int t) {
     uint32_t *dense = tbl_alloc((size_t)p->match_mask + 1, sizeof(uint32_t));
     if (!dense) abort();
-    EchoMatchSparseEntry *mp = (EchoMatchSparseEntry *)p->match_map[t];
-    for (uint32_t i = 0; i < p->match_cap[t]; i++)
-        if (mp[i].val) dense[mp[i].key - 1] = mp[i].val;
+    uint32_t *mp = (uint32_t *)p->match_map[t];
+    for (uint32_t i = 0; i < p->match_cap[t]; i++) {
+        uint32_t v = mp[i];
+        if (!v || !(v & 0xFFFF)) continue;
+        dense[v >> 16] = v & 0xFFFF;
+    }
     free(mp);
     p->match_map[t] = NULL; p->match_cap[t] = 0; p->match_nused[t] = 0;
     switch (t) {
@@ -367,62 +415,89 @@ static void match_tab_densify(EchoPredictor *p, int t) {
     }
 }
 
+static __attribute__((noinline)) void match_tab_grow(EchoPredictor *p, int t) {
+    uint32_t ncap = p->match_cap[t] << 1;
+    uint32_t *nmap = calloc(ncap, sizeof(uint32_t));
+    if (!nmap) abort();
+    uint32_t *mp = (uint32_t *)p->match_map[t];
+    uint32_t mask = ncap - 1;
+    uint32_t nused = 0;
+    for (uint32_t i = 0; i < p->match_cap[t]; i++) {
+        uint32_t v = mp[i];
+        if (!v || !(v & 0xFFFF)) continue;
+        uint32_t slot = v >> 16;
+        uint32_t s = (slot * 2654435761u) & mask;
+        while (nmap[s]) s = (s + 1) & mask;
+        nmap[s] = v;
+        nused++;
+    }
+    free(mp);
+    p->match_map[t] = nmap;
+    p->match_cap[t] = ncap;
+    p->match_nused[t] = nused;
+}
+
 static inline uint32_t mtab_get(EchoPredictor *p, int t, uint32_t slot) {
     if (!p->match_map[t]) return match_dense_ptr(p, t)[slot];
-    EchoMatchSparseEntry *mp = (EchoMatchSparseEntry *)p->match_map[t];
+    uint32_t *mp = (uint32_t *)p->match_map[t];
     uint32_t capm = p->match_cap[t] - 1;
     uint32_t s = (slot * 2654435761u) & capm;
     for (;;) {
-        if (mp[s].key == 0) return 0;
-        if (mp[s].key == slot + 1) return mp[s].val;
+        uint32_t v = mp[s];
+        if (v == 0) return 0;
+        if ((v >> 16) == slot) return v & 0xFFFF;
         s = (s + 1) & capm;
     }
 }
 
 static inline void mtab_set(EchoPredictor *p, int t, uint32_t slot, uint32_t val) {
     if (!p->match_map[t]) { match_dense_ptr(p, t)[slot] = val; return; }
-    EchoMatchSparseEntry *mp = (EchoMatchSparseEntry *)p->match_map[t];
+    uint32_t *mp = (uint32_t *)p->match_map[t];
     uint32_t capm = p->match_cap[t] - 1;
     uint32_t s = (slot * 2654435761u) & capm;
     uint32_t first_tomb = UINT32_MAX;
     for (;;) {
-        EchoMatchSparseEntry *se = &mp[s];
-        if (se->key == 0) {
+        uint32_t v = mp[s];
+        if (v == 0) {
             if (!val) return;
             if ((p->match_nused[t] + 1) * 2 > p->match_cap[t]) {
+                if (p->match_cap[t] * 2 <= p->match_mask + 1) {
+                    match_tab_grow(p, t);
+                    mp = (uint32_t *)p->match_map[t];
+                    capm = p->match_cap[t] - 1;
+                    s = (slot * 2654435761u) & capm;
+                    first_tomb = UINT32_MAX;
+                    continue;
+                }
                 match_tab_densify(p, t);
                 match_dense_ptr(p, t)[slot] = val;
                 return;
             }
             uint32_t at = first_tomb != UINT32_MAX ? first_tomb : s;
-            mp[at].key = slot + 1; mp[at].val = val;
+            mp[at] = (slot << 16) | val;
             if (at == s) p->match_nused[t]++;
             return;
         }
-        if (se->key == slot + 1) { se->val = val; return; }
-        if (se->val == 0 && first_tomb == UINT32_MAX) first_tomb = s;
+        if ((v >> 16) == slot) { mp[s] = (slot << 16) | val; return; }
+        if ((v & 0xFFFF) == 0 && first_tomb == UINT32_MAX) first_tomb = s;
         s = (s + 1) & capm;
     }
 }
 
 static void etable_sparse_convert(EchoPredictor *p, size_t hint) {
+    (void)hint;
     for (int k = 0; k < ECHO_NENTRY; k++) {
         EchoEntryTable *t = &p->et[k];
         if (t->cap || !t->e) continue;   /* sparse already / lazily released */
         uint32_t slots = t->mask + 1;
         if (slots <= 1024) continue;
-        uint32_t cap = 1024;   /* grown on demand, see etable_sparse_ensure */
         tbl_free(t->e); t->e = NULL;
-        t->map = calloc(cap, sizeof(EchoSparseEntry));
-        if (!t->map) abort();
-        t->cap = cap; t->nused = 0;
+        etable_sparse_init(t, 256, 512);   /* grown on demand */
     }
     for (int j = 0; j < ECHO_NENTRY; j++) if (p->et[j].cap) { p->sparse_any = 1; break; }
     for (int t = 0; t < 4; t++) {
         if (p->match_map[t]) continue;
-        uint32_t cap = 1024;
-        while (cap < 2 * hint && cap < p->match_mask + 1) cap <<= 1;
-        if (cap >= p->match_mask + 1) continue;
+        uint32_t cap = 1024;   /* grown on demand, see mtab_set */
         tbl_free(match_dense_ptr(p, t));
         switch (t) {
             case 0: p->match_tab = NULL; break;
@@ -430,7 +505,7 @@ static void etable_sparse_convert(EchoPredictor *p, size_t hint) {
             case 2: p->match_tab3 = NULL; break;
             default: p->match_tab_s = NULL; break;
         }
-        p->match_map[t] = calloc(cap, sizeof(EchoMatchSparseEntry));
+        p->match_map[t] = calloc(cap, sizeof(uint32_t));
         if (!p->match_map[t]) abort();
         p->match_cap[t] = cap; p->match_nused[t] = 0;
     }
@@ -479,30 +554,53 @@ static inline void ftable_update(EchoFlatTable *t, size_t idx, int32_t target) {
 /* APM (secondary symbol estimation)                                   */
 /* ------------------------------------------------------------------ */
 
-static void apm_fill(EchoApm *a) {
-    /* Every APM row is identical at fresh state, so build one row and
-     * replicate it.  Byte-for-byte the same table as the old per-entry
-     * loop, but ~10x fewer instructions per reset. */
+static inline void apm_row_fill(uint16_t *row) {
     for (int i = 0; i < ECHO_APM_KNOTS; i++) {
         int v = i * 128;
         if (v > 4095) v = 4095;
-        a->t[i] = (uint16_t)v;
+        row[i] = (uint16_t)v;
     }
+}
+static inline void apm_ensure(EchoApm *a, int ctx) {
+    uint8_t bit = (uint8_t)(1u << (ctx & 7));
+    if (a->init[ctx >> 3] & bit) return;
+    apm_row_fill(a->t + (size_t)ctx * ECHO_APM_KNOTS);
+    a->init[ctx >> 3] |= bit;
+}
+static __attribute__((noinline)) void apm_ensure_byte(EchoApm *a, int base) {
+    for (int j = 0; j < 8; j++) apm_ensure(a, base + j);
+}
+static void apm_fill(EchoApm *a) {
+    /* Lazy fresh state: rows are initialised on first access, so small
+     * inputs never touch the whole table.  Byte-identical to filling
+     * every row with the ramp up front. */
+    memset(a->init, 0, (size_t)(a->nctx + 7) / 8);
+    a->lazy = 1;
+}
+static void apm_fill_all(EchoApm *a) {
+    /* Eager fresh state for large inputs: fill every row once and drop
+     * the per-access lazy check from the hot path. */
+    apm_row_fill(a->t);
     for (int c = 1; c < a->nctx; c++)
         memcpy(a->t + (size_t)c * ECHO_APM_KNOTS, a->t,
                ECHO_APM_KNOTS * sizeof(uint16_t));
+    memset(a->init, 0xFF, (size_t)(a->nctx + 7) / 8);
+    a->lazy = 0;
 }
 static void apm_init(EchoApm *a, int nctx) {
     a->nctx = nctx;
     a->t = tbl_alloc((size_t)nctx * ECHO_APM_KNOTS, sizeof(uint16_t));
     if (!a->t) abort();
+    a->init = calloc((size_t)(nctx + 7) / 8, 1);
+    if (!a->init) abort();
     apm_fill(a);
 }
 
-static void apm_free(EchoApm *a) { tbl_free(a->t); }
+static void apm_free(EchoApm *a) { tbl_free(a->t); free(a->init); a->init = NULL; }
 
-static inline int apm_pp(const EchoApm *a, int ctx, int p12,
+static inline __attribute__((always_inline)) int apm_pp(EchoApm *a, int ctx, int p12,
                          int *w_out, const uint16_t **row_out) {
+    if (a->lazy) apm_ensure(a, ctx);
     int i = p12 >> 7;
     int w = p12 & 127;
     const uint16_t *row = a->t + (size_t)ctx * ECHO_APM_KNOTS + i;
@@ -515,12 +613,27 @@ static inline int apm_pp(const EchoApm *a, int ctx, int p12,
 }
 
 /* Same interpolation, but the caller already holds the row base for
- * context bits above j (base + j*33 is added here). */
-static inline int apm_pp_b(const uint16_t *tbase, int j, int p12,
-                           int *w_out, const uint16_t **row_out) {
+ * context bits above j (base + j*33 is added here).  The eager variant
+ * has no lazy check: begin_byte() ensures all eight rows of the byte's
+ * base context when the table is lazy, so the hot path stays branchless
+ * for the MAX/NCI builds (record corpora). */
+static inline __attribute__((always_inline)) int apm_pp_b_eager(const uint16_t *tbase, int j, int p12,
+                                 int *w_out, const uint16_t **row_out) {
     int i = p12 >> 7;
     int w = p12 & 127;
     const uint16_t *row = tbase + (size_t)j * ECHO_APM_KNOTS + i;
+    *w_out = w;
+    *row_out = row;
+    return (int)((uint32_t)row[0] +
+                 (uint32_t)(((int)row[1] - (int)row[0]) * w >> 7));
+}
+static inline __attribute__((always_inline)) int apm_pp_b_lazy(EchoApm *a, int base_ctx, int j, int p12,
+                                int *w_out, const uint16_t **row_out) {
+    int ctx = base_ctx + j;
+    apm_ensure(a, ctx);
+    int i = p12 >> 7;
+    int w = p12 & 127;
+    const uint16_t *row = a->t + (size_t)ctx * ECHO_APM_KNOTS + i;
     *w_out = w;
     *row_out = row;
     return (int)((uint32_t)row[0] +
@@ -849,9 +962,7 @@ void echo_predictor_reset(EchoPredictor *p) {
         if (t->cap || t->bits != entry_bits[k] || !t->e) {
             tbl_free(t->e);
             t->e = NULL;
-            free(t->map);
-            t->map = NULL;
-            t->cap = 0;
+            etable_sparse_free(t);
             etable_init(t, entry_bits[k]);
         } else {
             uint32_t slots = t->mask + 1;
@@ -907,7 +1018,7 @@ void echo_predictor_reset(EchoPredictor *p) {
     } else
     for (int t = 0; t < 4; t++) {
         if (p->match_map[t]) {
-            memset(p->match_map[t], 0, p->match_cap[t] * sizeof(EchoMatchSparseEntry));
+            memset(p->match_map[t], 0, p->match_cap[t] * sizeof(uint32_t));
             p->match_nused[t] = 0;
         } else {
             memset(match_dense_ptr(p, t), 0, ((size_t)p->match_mask + 1) * sizeof(uint32_t));
@@ -948,7 +1059,7 @@ void echo_predictor_reset(EchoPredictor *p) {
 #endif
 
 void echo_predictor_free(EchoPredictor *p) {
-    for (int k = 0; k < ECHO_NENTRY; k++) { tbl_free(p->et[k].e); p->et[k].e = NULL; free(p->et[k].map); p->et[k].map = NULL; p->et[k].cap = 0; }
+    for (int k = 0; k < ECHO_NENTRY; k++) { tbl_free(p->et[k].e); p->et[k].e = NULL; etable_sparse_free(&p->et[k]); }
     for (int k = 0; k < ECHO_NFLAT; k++) { tbl_free(p->ft[k].s); p->ft[k].s = NULL; }
     free(p->hist);          p->hist = NULL;
     tbl_free(p->match_tab);     p->match_tab = NULL;
@@ -1086,9 +1197,20 @@ __attribute__((always_inline)) void echo_predictor_begin_byte(EchoPredictor *p) 
     bs->c2_b = 0;
 #endif
 #if ECHO_APM1_CTX == 2
+    if (p->apm1.lazy) {
+        apm_ensure_byte(&p->apm1, bs->c1_b);
+#if ECHO_APM2_CTX == 2
+        apm_ensure_byte(&p->apm2, bs->c2_b);
+#endif
+    }
     bs->a1_t = p->apm1.t + (size_t)bs->c1_b * ECHO_APM_KNOTS;
 #endif
-#if ECHO_APM2_CTX == 2 || ECHO_APM2_CTX == 28
+#if ECHO_APM2_CTX == 2
+#if ECHO_APM1_CTX != 2
+    if (p->apm2.lazy) apm_ensure_byte(&p->apm2, bs->c2_b);
+#endif
+    bs->a2_t = p->apm2.t + (size_t)bs->c2_b * ECHO_APM_KNOTS;
+#elif ECHO_APM2_CTX == 28
     bs->a2_t = p->apm2.t + (size_t)bs->c2_b * ECHO_APM_KNOTS;
 #endif
 }
@@ -1366,7 +1488,7 @@ __attribute__((always_inline)) uint16_t echo_predictor_predict(EchoPredictor *p,
              ((p->pos & 1) << 3) | j;
 #endif
 #if ECHO_APM1_CTX == 2
-    int q = apm_pp_b(bs->a1_t, j, pr, &bs->a1_w, &bs->a1_row);
+    int q = apm_pp_b_eager(bs->a1_t, j, pr, &bs->a1_w, &bs->a1_row);
 #else
     int q = apm_pp(&p->apm1, c1, pr, &bs->a1_w, &bs->a1_row);
 #endif
@@ -1457,8 +1579,10 @@ __attribute__((always_inline)) uint16_t echo_predictor_predict(EchoPredictor *p,
 #else
     int c2 = (mstate << 4) | ((p->pos & 1) << 3) | j;
 #endif
-#if ECHO_APM2_CTX == 2 || ECHO_APM2_CTX == 28
-    q = apm_pp_b(bs->a2_t, j, pr, &bs->a2_w, &bs->a2_row);
+#if ECHO_APM2_CTX == 2
+    q = apm_pp_b_eager(bs->a2_t, j, pr, &bs->a2_w, &bs->a2_row);
+#elif ECHO_APM2_CTX == 28
+    q = apm_pp_b_lazy(&p->apm2, bs->c2_b, j, pr, &bs->a2_w, &bs->a2_row);
 #else
     q = apm_pp(&p->apm2, c2, pr, &bs->a2_w, &bs->a2_row);
 #endif
@@ -1687,6 +1811,14 @@ void echo_predictor_end_byte(EchoPredictor *p, uint8_t b) {
     entry_update_byte(p, b);
 }
 
+static __attribute__((noinline)) void match_maps_densify(EchoPredictor *p) {
+    /* Packed sparse match values are 16-bit positions; a session that
+     * outgrows them densifies to the full 2^16-slot tables (same
+     * slots/values, so the model is unchanged). */
+    for (int t = 0; t < 4; t++)
+        if (p->match_map[t]) match_tab_densify(p, t);
+}
+
 __attribute__((noinline)) void echo_predictor_push_byte(EchoPredictor *p, uint8_t b) {
     p->stream_digest = (p->stream_digest ^ (uint64_t)b) * 1099511628211ULL;
     if (p->hist_len == p->hist_cap) {
@@ -1696,7 +1828,7 @@ __attribute__((noinline)) void echo_predictor_push_byte(EchoPredictor *p, uint8_
             memmove(p->hist, p->hist + p->hist_max / 2, p->hist_max / 2);
             p->hist_len = p->hist_max / 2;
             for (int t = 0; t < 4; t++) {
-                if (p->match_map[t]) { memset(p->match_map[t], 0, p->match_cap[t] * sizeof(EchoMatchSparseEntry)); p->match_nused[t] = 0; }
+                if (p->match_map[t]) { memset(p->match_map[t], 0, p->match_cap[t] * sizeof(uint32_t)); p->match_nused[t] = 0; }
                 else memset(match_dense_ptr(p, t), 0, ((size_t)p->match_mask + 1) * sizeof(uint32_t));
             }
             p->match_valid = 0;
@@ -1709,6 +1841,7 @@ __attribute__((noinline)) void echo_predictor_push_byte(EchoPredictor *p, uint8_
         }
     }
     p->hist[p->hist_len++] = b;
+    if (p->hist_len >= 65535) match_maps_densify(p);
     if (p->match_bits < (int)p->match_target_bits && p->hist_len >= p->match_gate)
         match_tables_grow(p);
 
@@ -1829,8 +1962,8 @@ __attribute__((noinline)) void echo_predictor_push_byte(EchoPredictor *p, uint8_
             size_t idx = etable_index(&p->et[k], p->ctx_h[k]);
             p->next_idx[k] = idx;
             if (p->et[k].cap) {
-                EchoSparseEntry *mp = (EchoSparseEntry *)p->et[k].map;
-                __builtin_prefetch(&mp[(idx * 2654435761u) & (p->et[k].cap - 1)], 0, 1);
+                EchoSparseMap *m = (EchoSparseMap *)p->et[k].map;
+                __builtin_prefetch(&m->idx[(idx * 2654435761u) & (m->icap - 1)], 0, 1);
             } else {
                 __builtin_prefetch(&p->et[k].e[idx], 0, 1);
             }
@@ -2163,9 +2296,19 @@ __attribute__((noinline)) static uint8_t decode_byte(EchoDecoder *d, EchoPredict
     return cur;
 }
 
+static void predictor_prepare_apm(EchoPredictor *p, size_t inlen) {
+    if (p->pos != 0 || inlen <= (size_t)ECHO_LAZY_APM_MAX) return;
+    apm_fill_all(&p->apm1);
+    apm_fill_all(&p->apm2);
+#if ECHO_APM3_BLEND > 0
+    apm_fill_all(&p->apm3);
+#endif
+}
+
 uint8_t *echo_encode(const uint8_t *in, size_t inlen, size_t *outlen,
                      EchoPredictor *p) {
     if (p->pos == 0) echo_predictor_scale_tables(p, inlen);
+    predictor_prepare_apm(p, inlen);
     if (inlen <= (size_t)ECHO_SPARSE_MAX && p->pos == 0) etable_sparse_convert(p, inlen);
     EchoEncoder e;
     echo_enc_init(&e);
@@ -2181,6 +2324,7 @@ uint8_t *echo_encode(const uint8_t *in, size_t inlen, size_t *outlen,
 uint8_t *echo_encode_limit(const uint8_t *in, size_t inlen, size_t *outlen,
                            EchoPredictor *p, size_t limit) {
     if (p->pos == 0) echo_predictor_scale_tables(p, inlen);
+    predictor_prepare_apm(p, inlen);
     if (inlen <= (size_t)ECHO_SPARSE_MAX && p->pos == 0) etable_sparse_convert(p, inlen);
     EchoEncoder e;
     echo_enc_init(&e);
@@ -2210,6 +2354,7 @@ uint8_t *echo_encode_limit(const uint8_t *in, size_t inlen, size_t *outlen,
 EchoEncCont *echo_encode_cont_begin(const uint8_t *in, size_t n, size_t total,
                                     EchoPredictor *p, size_t *prefix_len) {
     if (p->pos == 0) echo_predictor_scale_tables(p, total);
+    predictor_prepare_apm(p, total);
     if (total <= (size_t)ECHO_SPARSE_MAX && p->pos == 0) etable_sparse_convert(p, total);
     EchoEncCont *c = malloc(sizeof(*c));
     if (!c) abort();
@@ -2254,6 +2399,7 @@ void echo_encode_cont_abandon(EchoEncCont *c) {
 uint8_t *echo_decode(const uint8_t *in, size_t inlen, size_t *outlen,
                      EchoPredictor *p, size_t expected_len) {
     if (p->pos == 0) echo_predictor_scale_tables(p, expected_len);
+    predictor_prepare_apm(p, expected_len);
     if (expected_len <= (size_t)ECHO_SPARSE_MAX && p->pos == 0) etable_sparse_convert(p, expected_len);
     EchoDecoder d;
     echo_dec_init(&d, in, inlen);

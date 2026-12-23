@@ -1,4 +1,16 @@
-# Status (2026-12-22)
+# Status (2026-12-23)
+
+Latest (2026-12-23): tiny-input RSS closed (SPEC 50).  Lazy APM rows,
+compact sparse entry/match maps and the decode allocator pin bring
+text.txt auto peak VmHWM (encode+decode max, best of 3) to 2,156 KiB at
+512 B, 2,168 KiB at 4 KiB and 2,776 KiB at 16 KiB, below zstd -19
+(2,496/2,508/2,952 KiB measured with the same harness; the brief's
+targets were 2,488/2,564/2,944).  Streams are byte-identical to a clean
+aac778e9 build (476 tiny-prefix comparisons across 14 profiles plus all
+19 full-file auto streams); golden sizes are exact (text.txt 41,978,
+telemetry 13,083, tele2 48,673, logs 93,233, json 25,303, csv 161,662,
+numeric 71,738, source 53,796).  make test and Tear pass.  64 KiB auto
+is 9,140 KiB (still above zstd; not gated).
 
 Latest (2026-12-22): the record_like() gate is tightened from 12.5% to
 34% column agreement (SPEC 49), so wrapped prose skips the NCI trial.
