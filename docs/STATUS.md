@@ -1,5 +1,41 @@
 # Status (2026-12-23)
 
+Latest (2026-12-23, ZF6 ultra-fast tier, SPEC 70): ZF6 shipped as
+opt-in profile 39 (`zf6`) / block codec 7 (`zf6blk[:KB]`).  LZ77 + 4-stream
+token Huffman (64 KiB window, full ntok candidate search {32..2048},
+dual-width decoder, separate object src/zf6.c under ZF6_*).  42-file
+portfolio aggregate 76,367,733 B raw streams (CLI 76,367,951 B) vs
+zstd -1 78,523,202 B (-2.75%; 16/42 files smaller); in-process decode
+435.3/486.8/399.6/467.3 MB/s aggregate (median 451.3; shipped decoder,
+min of 5-7 reps per file, pinned core 2/3, load 7.8-10.6; 2-5/42 files
+>=600 MB/s, 41/42 >=200) vs same-method zstd -1 257.9-342.4 MB/s
+(median 271.5; B5 cache 264.4 MB/s, 0/42 >=600) = 1.27-1.80x zstd -1
+decode at 2.15 MB smaller and 2.1x zf5 decode.  The absolute >=600 MB/s
+gate is not met under the shared-box load (pre-hardening runs
+424.1/474.9/497.3 MB/s at load 11.2-14.6), and the B=600 replay gate is
+unreachable (bench_budget.py counts a win only when both sides serve
+the cell; zstd -1 serves 0/42 at B=600), so ZF6 is opt-in: no auto
+trial, existing profiles/streams byte-identical.  B5 replay with zf5+zf6:
+official CLI decode-CPU 91/294 = 31.0% (B=200 4/42 wins: book1, mr,
+reymont, webster; B=600 0/42; was 87/294), in-process 98/294 = 33.3%
+(B=200 11/42 wins incl. sao and x-ray; B=600 0/42 wins, Echo serves
+4/42 vs zstd 0/42; was 96/294).  enwik8_8m cachegrind decode-only
+38.64M Ir (4.61 Ir/byte), mozilla 167.51M (3.27 Ir/byte); peak RSS
+harness enwik8_8m 21,704 KiB, mozilla 127,740 KiB; enwik8 3,297,343 B
+at 452-467 MB/s in-process.  Verification: non-LTO and LTO `make test`
+RC=0 (tests/test.py all passed, 576 ok lines incl. zf6 1..24 B, zf6blk,
+multi-block, truncated and 10 crafted-stream rejections + 2 valid
+tokMode=1 streams; hdr_fuzz 1667/0; C tests + numeric 7/0 + pturbo +
+prism); Tear 18 pass / 0 fail
+(2,590 expect calls, 124.48 s, LTO); UBSAN test.py all passed (405 ok,
+no runtime errors); valgrind 0 errors on zf6/zf6blk encode+decode and
+crafted streams; 240/240 byte-identical pairs vs pristine master
+(16 files x 15 existing profiles); 42/42 CLI roundtrip (76,367,951 B);
+LTO VmHWM enwik8_8m 68,440/13,672 KiB, mozilla 210,664/77,924 KiB.
+One bug fixed during verification: encoder token-stream split OOB read
+and decoder n3 underflow for ns/seqCount in {1,2,5} (tokMode 1), with
+tokmode1 seq1/seq5 regression tests; encoder output unchanged.
+
 Latest (2026-12-23, integration verification, SPEC 68): merged master
 83a5856a (PR #22 ESP32 refresh on top of 8414672c PR #21 streaming) was
 verified end-to-end on the Pi 4B.  Default `make` (LTO, no PGO) builds

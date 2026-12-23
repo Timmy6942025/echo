@@ -472,7 +472,8 @@ static size_t zf6_emit(const ZSeq *seqs, size_t ns, const uint8_t *src, size_t n
             size_t seg = (ns + 3) / 4;
             size_t hbytes = 0, hvar = 0;
             for (int k = 0; k < 4; k++) {
-                size_t lo = (size_t)k * seg, hi = (k == 3) ? ns : (lo + seg);
+                size_t lo = (size_t)k * seg; if (lo > ns) lo = ns;
+                size_t hi = lo + seg; if (hi > ns) hi = ns;
                 uint64_t bits = 0;
                 for (size_t i = lo; i < hi; i++) bits += lens[tokid[i]];
                 size_t bl = (size_t)((bits + 7) / 8);
@@ -515,7 +516,8 @@ static size_t zf6_emit(const ZSeq *seqs, size_t ns, const uint8_t *src, size_t n
     if (bestMode == 1) {
         size_t seg = (ns + 3) / 4;
         for (int k = 0; k < 4; k++) {
-            size_t lo = (size_t)k * seg, hi = (k == 3) ? ns : (lo + seg);
+            size_t lo = (size_t)k * seg; if (lo > ns) lo = ns;
+            size_t hi = lo + seg; if (hi > ns) hi = ns;
             size_t cap2 = (hi - lo) * 11 / 8 + 16;
             hbuf[k] = (uint8_t *)malloc(cap2 ? cap2 : 1);
             if (!hbuf[k]) { for (int j = 0; j < k; j++) free(hbuf[j]); free(freq); free(lens); free(codes); free(bestLens); free(bestCodes); free(ents); free(ht); free(repk); free(keys); free(tokid); g_zf_error = "oom"; return 0; }
@@ -1218,8 +1220,11 @@ typedef struct {
 #define ZF6_DEFINE(SUF, TOKT) \
 static __attribute__((noinline)) void zf6_huff_decode4_##SUF(const uint8_t *s0, const uint8_t *s1, const uint8_t *s2, const uint8_t *s3, TOKT *out, size_t n, const uint16_t *tab) { \
     size_t seg = (n + 3) / 4; \
-    TOKT *o0 = out, *o1 = out + seg, *o2 = out + 2*seg, *o3 = out + 3*seg; \
-    size_t n0 = seg, n1 = seg, n2 = seg, n3 = n - 3*seg; \
+    size_t n0 = seg < n ? seg : n; \
+    size_t n1 = seg < n - n0 ? seg : n - n0; \
+    size_t n2 = seg < n - n0 - n1 ? seg : n - n0 - n1; \
+    size_t n3 = n - n0 - n1 - n2; \
+    TOKT *o0 = out, *o1 = out + n0, *o2 = out + n0 + n1, *o3 = out + n0 + n1 + n2; \
     const uint8_t *p0 = s0, *p1 = s1, *p2 = s2, *p3 = s3; \
     uint64_t b0 = ld64be(p0), b1 = ld64be(p1), b2 = ld64be(p2), b3 = ld64be(p3); \
     p0 += 8; p1 += 8; p2 += 8; p3 += 8; \

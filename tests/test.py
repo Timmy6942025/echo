@@ -408,6 +408,29 @@ def main():
             print(f"FAIL zf6 crafted {name}: expected clean rejection, got rc={r.returncode}")
         else:
             print(f"ok   zf6 crafted {name} rejected")
+    # ZF6 Huffman token mode with seqCount 1 and 5: the four token streams
+    # are split ceil(n/4) each, so the tail streams are empty; the decoder
+    # must not underflow their lengths (regression: n3 = n - 3*seg).
+    lens1 = bytes([0x11])  # token 0 len 1, token 1 len 1
+    tab1 = zf6_table([0x401, esc])  # ll=1, ml=4, rk=0 (rep offset 1)
+    for name, raw_len, seq_count, hlen, tokstream, rec, want in [
+        ("tokmode1 seq1", 5, 1, [1, 0, 0, 0], b"\x00", b"A", b"AAAAA"),
+        ("tokmode1 seq5", 25, 5, [1, 1, 1, 0], b"\x00\x00\x00", b"ABCDE",
+         b"AAAAABBBBBCCCCCDDDDDEEEEE"),
+    ]:
+        payload = zf6_stream(raw_len, seq_count, len(rec), 0, 0, 2, 1,
+                             bytes(hlen) + lens1, tab1, tokstream, rec,
+                             b"", b"")
+        zp = os.path.join(TMP, "zf6_huff.bad")
+        zo = os.path.join(TMP, "zf6_huff.out")
+        with open(zp, "wb") as f:
+            f.write(zf6_cli_frame(raw_len, payload))
+        r = subprocess.run([ECHO, "dec", zp, zo], capture_output=True)
+        if r.returncode != 0 or open(zo, "rb").read() != want:
+            FAILS += 1
+            print(f"FAIL zf6 {name}: rc={r.returncode}")
+        else:
+            print(f"ok   zf6 {name}")
     roundtrip("aurora fast multi-chunk", aurora_big, profile="aurora:fast")
     roundtrip("aurora fast block token", aurora_big, profile="aurora:4:fast")
     # Aurora malformed input: the four-slot distance flag (bit 2 of the block
