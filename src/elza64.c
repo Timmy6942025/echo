@@ -256,14 +256,12 @@ static __attribute__((always_inline)) inline uint32_t dec_tree2(ElzDec *d, uint1
                                                                 uint16_t *nxt0, uint16_t *nxt1) {
     uint64_t range = d->range, code = d->code;
     uint32_t pr1 = p[m];
-    uint32_t pair;
-    memcpy(&pair, &p[m << 1], 4);
     uint64_t b1 = (range >> 11) * pr1;
     uint32_t bit1 = (uint32_t)(code >= b1);
     uint64_t mask1 = 0ull - bit1;
     uint64_t r1 = b1 + ((range - b1 - b1) & mask1);
     uint64_t c1 = code - (b1 & mask1);
-    uint32_t prc = (pair >> (bit1 << 4)) & 0xFFFFu;
+    uint32_t prc = p[(m << 1) + bit1];
     uint64_t b2 = (r1 >> 11) * prc;
     uint32_t bit2 = (uint32_t)(c1 >= b2);
     uint64_t mask2 = 0ull - bit2;

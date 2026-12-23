@@ -7295,10 +7295,10 @@ sources preserved in /home/timmy/tmpbuild/innov/):
     profile 22 block container): 64-bit range coder (uint64_t
     range/code, __uint128_t low, 32-bit renormalisation, one 32-bit
     word per renorm, 3-word init/flush) and 2-bit speculative
-    tree/literal decode (dec_tree2 loads p[2m],p[2m+1] as a pair and
-    renormalises once per pair; enc_tree/enc_rtree/enc_bit_raw/
-    enc_renorm mirror; matched-literal path and single-bit flags stay
-    1-bit).  Size: text.txt 42,896 vs 42,889 (+7 B, +0.016%);
+    tree/literal decode (dec_tree2 decodes two bits from p[m] and its
+    child p[(m<<1)+bit1] with one renormalisation per pair; enc_tree/
+    enc_rtree/enc_bit_raw/enc_renorm mirror; matched-literal path and
+    single-bit flags stay 1-bit).  Size: text.txt 42,896 vs 42,889 (+7 B, +0.016%);
     enwik256k 79,836 vs 79,829 (+7 B, +0.009%); small.txt 3,012 vs
     3,007 (+5 B) - the +7 B is the 3-word (12 B) range-coder
     init/flush vs 5 B.  Cachegrind: enwik256k 16.65M Ir (-15.7% vs
@@ -7314,6 +7314,27 @@ sources preserved in /home/timmy/tmpbuild/innov/):
     Roundtrip: CLI elzai:1024 and elza64:1024 on text.txt/enwik256k,
     tests/test.py (elza64 1..24 B, profile datasets, 80-frame mutation
     fuzz), Tear PROFILES includes elza64:4.  make test and Tear pass.
+    True VmHWM (bench/bench_hwm.c LD_PRELOAD): elzai:1024 text.txt
+    enc 10,304 KiB / dec 2,152 KiB, enwik256k enc 9,056 / dec 2,024;
+    elza64:1024 text.txt enc 10,164 / dec 2,024, enwik256k enc 9,064 /
+    dec 1,896 - same or slightly lower (within allocator noise).
+    zstd comparison at the equivalent setting (zstd 1.5.7, `zstd -19`):
+    text.txt 44,173 B CLI (zstd -b19 44,167 B, 146.4 MB/s decode),
+    enwik256k 81,805 B CLI (zstd -b19 81,801 B, 36.9 MB/s decode);
+    elza64 CLI 42,915 / 79,855 B = -2.8% / -2.4% smaller than zstd -19
+    while zstd -19 decodes faster (146.4 / 36.9 MB/s vs elza64 85.55 /
+    29.86 MB/s CPU-time on the gate files).  Commands: build
+    `make CFLAGS="-O2 -mcpu=native -std=c11 -Isrc" echo`; CLI
+    `./echo enc text.txt out elza64:1024 && ./echo dec out back`;
+    cachegrind `valgrind --tool=cachegrind --branch-sim=yes
+    --cachegrind-out-file=/dev/null ./elzadec_opt_cg text.txt
+    text.txt.elz 1` (lab harness /home/timmy/tmpbuild/dec_reopen);
+    CPU-time `taskset -c 3 ./abx2 text.txt text.txt.elz
+    text.txt.elz64 151` (interleaved base/opt/e64, 151 reps,
+    CLOCK_THREAD_CPUTIME_ID, median/min); VmHWM `gcc -shared -fPIC -O2
+    -o /tmp/echo_hwm.so bench/bench_hwm.c && LD_PRELOAD=/tmp/echo_hwm.so
+    ./echo enc text.txt out elza64:1024`; zstd `zstd -19 -q -f -o
+    text.txt.zst text.txt` and `zstd -b19 -e19 -i2 text.txt`.
 
     A2 zfast decode negative result (no +15% wall at equal size):
     baseline cachegrind text.txt 2.55M Ir / 48.6K mispredicts, csv.txt
