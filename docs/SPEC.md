@@ -8353,3 +8353,131 @@ sources preserved in /home/timmy/tmpbuild/innov/):
        --workdir /home/timmy/tmpbuild/b5_aurora/work --no-zstd \
        --echo-profiles aurora --speed cpu --reps 3 --reps-large 1 \
        --timeout 7200 --cpu 0
+
+64. B=200 budget tier (ZF5 lab codec): gate NOT MET (2026-12-23, lab
+   only, no repo code change; profile 38 / codec 6 not allocated).
+   Goal: a codec that decodes the 42-file portfolio at >=200 MB/s CPU
+   with zstd -1-class ratio (B=200 tier: zstd -1 serves 38/42 at
+   69.34 MB; Echo served 17/42 at 18.76 MB, 0/42 wins, SPEC 63).
+   Built a lab LZ77 + static-Huffman codec ("ZF5", magic ZF5\0) on the
+   zfca match finder (ZFCA_compress_fmt(...,5)): backward bitstreams,
+   4-stream literal Huffman (11-bit table), OF Huffman (11-bit table),
+   and a per-file choice between separate LL/ML Huffman tables
+   (seqMode 0) and a joint (LL,ML) table (seqMode 1, 12-bit index,
+   4096 entries, pair index ll*52+ml) chosen by exact bit counts plus
+   lens-header bytes.  The joint table is a size win on large/skewed
+   files (enwik8 2,844,794 vs 2,859,977 separate, -15,183 B; dickens
+   -49,059; mr -122,104; kennedy -9,714; book1 -3,271) and loses on
+   small files (alice29 +306 B, asyoulik +282, lcet10 +1,401, plrabn12
+   +2,391), so the encoder picks per file.  The decoder uses a signed
+   remaining-bytes counter (avail) so short (<8 B) streams take the
+   left-aligned load path; the fast reload is 8 instructions (no
+   end-pointer check).
+
+   Exact sizes (42-file portfolio, 226,389,465 B): ZF5 aggregate
+   67,586,928 B vs zstd -1 78,523,202 B (-13.9%; 39/42 files smaller;
+   losses: kennedy 149,419 vs 115,391 (+34,028), ptt5 53,242 vs 51,666
+   (+1,576), pic 53,242 vs 51,666 (+1,576)).  vs the zstd B=200
+   selection (69,337,938 B over 38 served files) ZF5 is smaller on
+   12/42 files by size: webster 11,018,534 vs 13,661,986 (-2,643,452),
+   x-ray 5,620,809 vs 6,772,118 (-1,151,309), sao 5,241,450 vs
+   6,250,010 (-1,008,560), enwik8 2,844,794 vs 3,442,828 (-598,034),
+   ooffice 3,006,448 vs 3,593,224 (-586,776), reymont 1,705,057 vs
+   2,149,170 (-444,113), mr 3,374,342 vs 3,813,409 (-439,067), osdb
+   3,317,656 vs 3,729,819 (-412,163), book1 288,446 vs 349,758
+   (-61,312), book2 191,160 vs 228,144 (-36,984), plrabn12 181,768 vs
+   217,841 (-36,073), geo 68,178 vs 68,426 (-248).
+
+   Decode CPU (min of 3-5 reps, taskset -c 0, load average 8.4 / 9.9
+   for run 1 / run 2; exact sizes deterministic, speeds load-depressed
+   and noisy): 23/24 of 42 files reach >=200 MB/s; the large files do
+   not: mozilla 225.0/196.4 MB/s, webster 176.0/154.5, nci
+   342.1/213.8, samba 261.4/296.8, osdb 213.3/121.2, mr 178.1/149.1,
+   reymont 165.4/102.7, enwik8 146.8/154.8, ooffice 143.5/101.3, sao
+   126.7/104.2, dickens 105.5/86.0, x-ray 78.2/84.3.  Aggregate
+   throughput over all 42 files: 189.7 MB/s (run 1) / 159.2 MB/s
+   (run 2).  B=200 replay with ZF5 added to the SPEC 63 cache: Echo
+   serves 29/42 (32,434,656 B) in run 1 and 28/42 (10,745,762 B) in
+   run 2 vs zstd 38/42 (69,337,938 B); wins 1/42 in both runs (run 1:
+   osdb 3,317,656 vs 3,729,819 at 213.3 MB/s; run 2: book2 191,160 vs
+   228,144 at 206.1 MB/s).  Of the 12 size-win files only osdb (run 1)
+   and book2 (run 2) reach >=200 MB/s; the other 10 decode at
+   78-188 MB/s.  Gate: >=21/42 B=200 wins or the portfolio at
+   >=200 MB/s with aggregate <= 69.34 MB; measured 1/42 wins and
+   23-24/42 files >=200 MB/s (large files 78-178 MB/s).  NOT MET.
+
+   Ir (cachegrind, --cache-sim=yes --branch-sim=yes): enwik8_8m
+   89,743,283 Ir total = codec 86,967,621 (ZFCA_decompress 82,727,197
+   + zf5_huf_decode4 4,240,424) + harness bcmp 2,621,467 + libc
+   ~154K; 10.37 Ir/byte codec; D refs 18,078,036 (15,549,532 rd +
+   2,528,504 wr), D1 misses 1,642,811 (1,504,001 rd + 138,810 wr),
+   LLd misses 545,085 (406,442 rd + 138,643 wr), branches 7,719,681,
+   mispredicts 89,289.  zstd -1 on the same file: 89,969,682 Ir total,
+   D refs 31,114,948 (19,879,192 rd + 11,235,756 wr), D1 misses
+   1,207,290 (1,001,669 rd + 205,621 wr), LLd misses 506,474 (328,990
+   rd + 177,484 wr), branches 8,247,070, mispredicts 202,358.  ZF5 has
+   similar Ir and 42% fewer data refs but 1.36x more D1 misses and
+   slightly more LLd misses (545K vs 506K); the speed gap is IPC
+   (~0.87 vs ~1.34): the serial per-sequence dependency chain and
+   instruction scheduling, not raw instruction count.  x-ray:
+   143,339,313 Ir total = codec 140,533,270 (114,002,453 + 26,530,817)
+   + bcmp 2,648,227; 16.6 Ir/byte codec; D refs 28,913,066 (23,534,873
+   rd + 5,378,193 wr), D1 misses 2,412,875 (2,236,729 rd + 176,146
+   wr), LLd misses 752,370 (576,399 rd + 175,971 wr), branches
+   11,346,393, mispredicts 64,258.  VmHWM (LD_PRELOAD
+   bench/bench_hwm.c; the harness includes the raw input for roundtrip
+   verification): enwik8_8m 20,836 KiB, x-ray 26,088 KiB, webster
+   94,056 KiB, mozilla 128,616 KiB.  Encode CPU 376.32 s total for the
+   42 files (0.6 MB/s aggregate; zfca match finder).
+
+   Rejected experiments (all measured on the lab codec):
+   - ILP2: two interleaved decoders over the same sequence stream
+     (zf5_decode_huff_joint2) took 0.165-0.181 s for a double decode
+     vs 0.053-0.058 s for a single decode, i.e. ~1.5x slower per
+     decode (register spills); 4-stream ILP not pursued.
+   - Split symbols/extras streams (seqMode 2: joint+OF codes in one
+     backward stream, LL/ML/OF extra bits in a second, two bit
+     readers): 10-15% slower on enwik8 (130-168 MB/s vs 136-182 MB/s
+     for the joint stream in interleaved min-of-10 runs); the extra
+     reload and the lack of overlap outweigh the shorter symbol chain.
+   - tANS sequence coder (zf5_tans.c): 1.5-8% slower and 0.5-14%
+     smaller than the Huffman sequence coder; not chosen for the
+     speed gate.
+   - Triple (LL,ML,OF) Huffman table: smaller on kennedy (-8.7 KB),
+     alice29 (-385 B), sao (-8.3 KB), book1 (-717 B), book2 (-476 B),
+     news (-405 B), geo (-282 B), paper1/3/4/5 (-100-190 B), reymont
+     (-221 B); larger on enwik8 (+49.5 KB), ooffice (+34.6 KB),
+     dickens (+17.5 KB), x-ray (+14.2 KB), mr (+1.4 KB), mozilla
+     (8,243 distinct triples); maxBits=12 triple much worse on enwik8
+     (10.517 vs 8.744 bits/seq).  Not implemented.
+   - Countdown loop (`for (i = seqCount; i-- > 0;)`): the compiler
+     spilled the counter to the stack (1 extra store/seq), reverted.
+   - Short-stream reload fix: the original fast path `nb <= avail`
+     read 8 bytes past short (<8 B) streams; the signed-avail counter
+     forces the left-aligned slow path for n < 8 (no Ir change on
+     enwik8, required for tiny/short streams).
+
+   What is needed to reopen: a decode path that reaches >=200 MB/s on
+   the large files (webster, x-ray, sao, enwik8, mr, ooffice, reymont,
+   dickens).  ZF5's sequence loop is 91 instructions/seq with a serial
+   chain (joint table load -> OF table load -> extras -> reload) and
+   IPC ~0.87; zstd -1 reaches IPC ~1.34 with independent FSE states
+   and direct literal decoding into the output.  A reopen needs a
+   shorter per-sequence dependency chain / higher-IPC sequence loop,
+   on-the-fly or chunked literal decoding (the literal buffer is
+   2.74 MB on x-ray and 9.58 MB on mozilla, and x-ray has 752K LLd
+   misses), or a different entropy layout.  The B=200 selector alone
+   can only use ZF5 where it decodes >=200 MB/s (osdb in run 1, book2
+   in run 2), 1/42 wins.
+
+   Commands (lab /home/timmy/tmpbuild/echo18):
+     ./build_pf.sh   # gcc -O3 -mcpu=native -funroll-loops -std=c11
+                     # zf5.c (zf5.o) and -include zfca_rename.h
+                     # + ZFCA_CONF (zf5ca.o)
+     python3 run_portfolio.py   # 42-file encode -> portfolio_zf5.json
+     python3 run_dec.py         # steady-state decode -> portfolio_zf5_dec.json
+     valgrind --tool=cachegrind --cache-sim=yes --branch-sim=yes \
+       --cachegrind-out-file=/tmp/cg_enwik_final.out \
+       ./zf5dec streams/enwik8_enwik8_8m.zf5 enwik8_8m 1
+     LD_PRELOAD=/tmp/echo_hwm.so ./zf5dec streams/enwik8_enwik8_8m.zf5 \
+       enwik8_8m 1
