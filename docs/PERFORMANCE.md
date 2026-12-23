@@ -571,7 +571,7 @@ decompress 13,936,535 + exec 3,988,101 + lit_run 1,731,574; enwik8
 decompress 119,028,973 + exec 33,343,309 + lit_run 12,509,968.
 Verification: merged master 23d311b2 non-LTO `make test` RC=0 (all C
 tests incl. cmfasttest + tests/test.py incl. aurora3 tests + hdr_fuzz
-1836/0 + numeric/pturbo/prism); Tear 18 pass / 0 fail (2,576 expect
+2005/0 + numeric/pturbo/prism); Tear 18 pass / 0 fail (2,570 expect
 calls); UBSAN CLI clean on grammar/paper5/geo/book1/obj2 encode+decode,
 enwik8 decode, 120 mutated/truncated paper5 frames (ASAN unavailable on
 this Pi: AddressSanitizer CHECK failed kSpaceBeg at startup); valgrind

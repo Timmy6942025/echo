@@ -22,7 +22,7 @@ wall/CPU vs 12.83 s (2,358,898 vs 2,380,221 B), small files much slower
 0.862 s; kennedy 11.94 s vs 1.596 s); enwik8 encode 25.0 s is still
 under SPEC 65's 77 s wall gate.  Verification: merged master 23d311b2
 non-LTO build + `make test` RC=0 (all C tests incl. cmfasttest +
-tests/test.py incl. aurora3 tests + hdr_fuzz 1836/0 + numeric/pturbo/
+tests/test.py incl. aurora3 tests + hdr_fuzz 2005/0 + numeric/pturbo/
 prism); Tear 18 pass / 0 fail (2,570 expect calls); UBSAN CLI clean on
 grammar/paper5/geo/book1/obj2 encode+decode, enwik8 decode, 120
 mutated/truncated paper5 frames (ASAN unavailable on this Pi:

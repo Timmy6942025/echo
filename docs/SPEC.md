@@ -10262,7 +10262,7 @@ sources preserved in /home/timmy/tmpbuild/innov/):
     - `make test` (non-LTO, merged tree) RC=0: all C tests (incl
       cmfasttest) + tests/test.py all passed (incl aurora3 1..24 B,
       aurora3blk:4, text/repetitive/random/multi-block, truncated and
-      crafted rejection) + hdr_fuzz cases=1836 fails=0 + numeric_test /
+      crafted rejection) + hdr_fuzz cases=2005 fails=0 + numeric_test /
       pturbo_test / prism_test.
     - `make tear-test`: 18 pass / 0 fail / 2,570 expect() calls.
     - UBSAN (-O1 -g -fsanitize=undefined -fno-sanitize-recover=all):
