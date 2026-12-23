@@ -48,7 +48,7 @@ elza.o: $(SRC)/elza.c $(SRC)/elza.h
 # Fast-encode elza: shallower match search and one DP pass.  The stream is
 # plain elza (codec 3) - decode is identical - so no new codec id exists.
 elza_fast.o: $(SRC)/elza.c $(SRC)/elza.h
-	$(CC) $(CFLAGS) -DELZA_DEPTH=128 -DELZA_NICE=64 -DELZA_DP_ITERS=1 -Delza_dp_iters=elzaf_dp_iters -Delza_compress_bound=elzaf_compress_bound -Delza_encode=elzaf_encode -Delza_decode=elzaf_decode -c -o $@ $(SRC)/elza.c
+	$(CC) $(CFLAGS) -DELZA_DEPTH=128 -DELZA_NICE=64 -DELZA_DP_ITERS=1 -Delza_dp_iters=elzaf_dp_iters -Delza_compress_bound=elzaf_compress_bound -Delza_encode=elzaf_encode -Delza_decode=elzaf_decode -Delza_encode_dict=elzaf_encode_dict -Delza_decode_dict=elzaf_decode_dict -c -o $@ $(SRC)/elza.c
 
 # Decode-optimised elza (64-bit range coder, 2-bit speculative trees):
 # a new stream format (block codec 4, CLI `elza64`), so it has its own

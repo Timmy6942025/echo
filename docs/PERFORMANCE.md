@@ -62,6 +62,7 @@ bitstream.bin +0.42%).  MLP/feature expansion rejected with numbers
 | CM decode (auto/max) | 0.3-0.9 MB/s | 34-104 MB/s |
 | parallel decode (4 threads, pturbo) | **1,005 MB/s** | 344 MB/s (single-threaded decoder) |
 | parallel CM decode (blocki, 4 threads) | 2.21x at +1.2% size | - |
+| parallel fast decode (Helix v5 ZF4, 1 MB blocks, 4 threads, 8 MB enwik8) | **4.33x critical-path scaling** (1T CPU 0.0637 s, 4T max thread 0.0147 s; 3,207,629 B = +0.343% vs zfast) | zstd -1: 3,443,447 B (+7.3% vs helix), single-thread decode 0.043-0.080 s CPU |
 | elza decode (single stream, enwik8 8 MB) | **24.1 MB/s at 2,363,346 B** [1] | 84.7 MB/s at 2,365,824 B (zstd -19) |
 | elza decode (gate files, CPU-time, SPEC 57) | **byte-identical rewrite: +25.6% enwik256k / +17.8% text.txt vs pre-rewrite elza** (median; min +20.8% / +19.2%); `elza64` codec 4: +25.7% / +21.1% vs pre-rewrite (min +26.3% / +22.1%) at +7 B (+0.016% / +0.009%) | - |
 | elza decode (`elzai:1024`, 4 threads, 8 MB) | **67.7 MB/s at 2,566,125 B** (3.16x scaling; re-measured 2026-12-14 after copy vectorization, was 59.5) | - |

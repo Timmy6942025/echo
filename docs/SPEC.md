@@ -7189,6 +7189,121 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    (2,301,473, roundtrip exact).  Corpora and byte-identity checks:
    verify1.sh and verify2.sh in the same lab.
 
+52. Helix v5 block container (opt-in `helix:KB[:zf4|elza|cm[:DICT_KB[:z]]]`;
+   2026-12-22, INTEGRATED).  A new block-container version (version byte 5)
+   in profile 22 with independently decodable sub-blocks, a manifest for
+   parallel scheduling, a shared-context header, and per-sub-block codec /
+   entropy-layer ids.  Payload after the CLI header: u8 version=5, u8 flags
+   (bit0 has_dict, bit1 has_seed, bit2 dict_zf4), u8 entropy (0 =
+   codec-native range coder, 1 = static table), u8 reserved, u32 block_size,
+   u32 nblocks, u32 dict_len, u32 seed_len, then a manifest of nblocks
+   entries {u8 codec, u8 bflags, varint enc_len, varint raw_len}, then the
+   shared dictionary store (raw or ZF4-compressed, varint length when
+   compressed), then the sub-block payloads in manifest order.  Codecs:
+   0 raw, 1 ZF4 (static entropy layer), 2 CM/MAX (range coder, fresh
+   predictor per block, optional warm-up from the shared dictionary), 3 elza
+   (range coder, optional shared dictionary).  The dictionary is a prefix of
+   the original data stored once; sub-blocks cover the remaining bytes, so
+   it is not duplicated.  `seed_len` is reserved for a future model seed /
+   histogram (0 in this version; the shared dictionary is the model seed for
+   CM warm-up and elza history).  v1/v2 block containers and zfblk v1 are
+   untouched; old streams decode and old profiles stay byte-identical
+   (verified against the pre-change binary on text.txt: block:64, blocki:64,
+   elzai:64, elzaf:64, zfblk:64 all byte-identical; old v1/v2/zfblk streams
+   decode byte-exactly with the new binary).  Old decoders reject v5 cleanly
+   ("block decode failed", exit 1).  The decoder validates the manifest grid,
+   raw/enc sums, flags, codec ids and dictionary bounds; Tear's mutation
+   property found one real bug during development (an empty input with
+   `helix:4:elza:2:1` emitted the dict_zf4 flag with no dictionary; fixed by
+   emitting the flag only when dict_len > 0, and tests/test.py now covers
+   empty inputs for both zf4 and compressed-dict elza).
+
+   Gate (>= 4x decode scaling on 4 cores at <= 1% size loss vs the
+   single-stream profile; old streams decode; streaming latency not worse):
+   MET by the ZF4 fast tier.  8 MB enwik8 (8,388,608 B), exact sizes:
+   single-stream zfast 3,196,672 B, zf4 3,198,191 B; v5 ZF4 1 MB blocks
+   (`helix:1024`) 3,207,629 B = +0.343% vs zfast (+0.295% vs zf4); 2 MB
+   blocks (`helix:2048`) 3,202,510 B = +0.183% vs zfast (+0.135% vs zf4).
+   Existing zfblk:1024 is 3,207,594 B (+0.342%) and zfblk:2048 3,202,483 B
+   (+0.182%); v5's manifest/header costs 29-35 B over zfblk.  Decode
+   scaling (in-process harness, 8 MB enwik8, best of 5, box load average
+   11-14 from sibling threads): v5 ZF4 1 MB blocks 1T CPU 0.0637 s, 4T
+   total CPU 0.0640 s, max per-thread CPU 0.0147 s -> 4.33x critical-path
+   scaling; vs single-stream zfast CPU 0.0773-0.0951 s = 5.26-6.47x, vs
+   single-stream zf4 CPU 0.0620-0.0632 s = 4.22-4.30x.  2 MB blocks: 1T
+   0.0631 s, 4T max thread 0.0154 s -> 4.10x; vs zfast 5.02x, vs zf4
+   4.03x.  4T wall on the loaded box was 0.104 s (80.7 MB/s) vs 1T wall
+   0.350 s (24.0 MB/s) for 1 MB blocks (3.37x wall; 1T wall is inflated by
+   contention; the CPU critical path is the contention-independent
+   scaling).  Existing zfblk:1024 measured 4.17x critical-path (1T 0.0647 s,
+   4T max thread 0.0155 s), zfblk:2048 3.90x.  Streaming: header+manifest
+   is 84 B for 8 x 1 MB blocks (56 B for 4 x 2 MB); the manifest is at the
+   front so a scheduler can dispatch every sub-block immediately, and the
+   first sub-block (382,670 B compressed / 1,048,576 B raw) is independently
+   decodable in ~1/8 of the full 1T CPU time (~8 ms), so time-to-first-output
+   is bounded by one sub-block rather than the whole stream; the dictionary
+   store is also at the front (raw or ZF4).  VmHWM: helix:1024 on 8 MB
+   enwik8 22,020 KiB encode / 13,204 KiB decode (4T); text.txt 2,520 KiB
+   encode / 2,068 KiB decode (4T).  text.txt helix:1024 51,397 B (zfast
+   51,352 B, +0.09%).  zstd 1.5.7 comparison at the equivalent fast
+   setting (`zstd -1 -c enwik8_8m | wc -c`): 3,443,447 B vs helix:1024
+   3,207,629 B = -6.85% smaller than zstd -1; zstd -19 is 2,365,824 B
+   (matches the elza reference); text.txt zstd -1 55,353 B vs helix:1024
+   51,397 B = -7.15%.  zstd -1 single-thread decode on the 8 MB slice:
+   user CPU 0.043-0.080 s (wall 0.198-0.423 s under load 14.8), encode
+   user CPU 0.194-0.221 s; helix:1024 4T decode wall 0.104 s on the
+   loaded box (80.7 MB/s).
+
+   Negative results (recorded with numbers): the range-coded codecs cannot
+   meet <= 1% size loss at 4-way parallelism with the existing models, even
+   with a shared dictionary prefix.  elza (elzaf settings, 8 MB enwik8):
+   single-stream elzaf:8192 2,418,907 B (elzai single-stream reference
+   2,363,346 B); 4 x 2 MB blocks elzaf:2048 2,521,404 B (+4.24% vs elzaf
+   single, +6.69% vs elzai single); 8 x 1 MB elzaf:1024 2,591,135 B
+   (+7.12% / +9.64%).  v5 elza 2 MB blocks: no dict 2,521,425 B (+4.24% /
+   +6.69%); 16 KB raw dict 2,528,746 B (+4.54% / +6.99%); 64 KB raw dict
+   2,555,780 B (+5.66% vs elzaf single; the raw dict costs 65,536 B and
+   saves 31,181 B of payload); 64 KB ZF4-compressed dict 2,515,679 B
+   (+4.01% / +6.44%; net -5,746 B vs no dict); 256 KB raw dict 2,679,884 B
+   (+10.8%); 256 KB ZF4 dict 2,511,366 B (+3.82% / +6.26%; net -10,059 B
+   vs no dict).  v5 elza 1 MB blocks + 64 KB ZF4 dict 2,573,521 B (+6.39% /
+   +8.89%).  The block-split loss is dominated by lost cross-block matches
+   (window reset), not model cold-start: on text.txt, 4 x 100 KB blocks
+   67,452 B vs single 43,353 B (+55.6%), while the same blocks with the
+   full preceding history as dictionary (not independently decodable) are
+   43,966 B (+1.4%).  CM (MAX, 8 MB enwik8): single-stream max 2,428,477 B;
+   blocki:2048 (4 x 2 MB) 2,562,038 B (+5.50%); blocki:4096 (2 x 4 MB)
+   2,485,839 B (+2.36%); v5 CM 1 MB blocks + 64 KB shared-dict warm-up
+   (`helix:1024:cm:64`) 2,621,124 B (+7.93%).  CM decode on 8 MB
+   blocki:2048 (4 x 2 MB blocks): 1T CPU 35.9-37.6 s (wall 117-121 s under
+   load 18-20), 4T total CPU 34.6-34.8 s (wall 41-44 s = 2.86x wall under
+   load; per-thread CPU ~8.6 s -> ~4.3x critical path if 4 cores were free;
+   prior 100 MB 16 MB-block blocki measured 2.21x wall at +1.2% size due to
+   memory-bandwidth contention).  elza v5 2 MB blocks decode: 1T CPU
+   0.3788 s, 4T max thread 0.0970 s = 3.91x critical-path (4T wall 0.637 s
+   vs 1T 1.443 s under load 18.9); single-stream elzaf:8192 decode CPU
+   ~0.40-0.44 s.  So the shared-dictionary machinery works and is exercised,
+   but the existing range-coded models need a different entropy layer (the
+   future Helix target) to meet the gate.
+
+   Commands: `make CFLAGS="-O2 -mcpu=native -std=c11 -Isrc" echo` (non-LTO
+   iteration); `./echo enc enwik8_8m out.enc helix:1024` (8 MB enwik8
+   slice); `./echo dec out.enc out.bin 4`; lab harnesses in
+   /home/timmy/tmpbuild/helix (helix_v5.c, zf_bench.c, elza_bench.c,
+   firstblk.c).  Tests: default LTO `make` (echo/echo_text 721,264 B) and
+   `make test` pass (EXIT=0: codertest 400,000 cases, prototest,
+   sessiontest, bcjtest, ppmtest, tests/test.py including v5 roundtrips,
+   multi-thread decode, corruption fuzz and old containers, hdr_fuzz,
+   numeric_test, pturbo_test); the non-LTO build passes the same suite.
+   Goldens with the LTO binary: text.txt auto 41,978 B, old profiles
+   (block:64, blocki:64, elzai:64, elzaf:64, zfblk:64) byte-identical to
+   the pre-change binary.  Tear with the LTO binary: 12/12 properties pass
+   (2,488 assertions), including the new v5 round-trip/determinism and
+   mutation properties; an earlier run under box load 18-27 had the
+   unrelated sdec2 mutation property time out at 60 s (passes alone in
+   7.2 s) and the predictor-reset property hit its 30 s phase budget
+   (passes with `PBT_PROFILE=nightly PBT_MAX_RUNS=100`, 1 pass, 0 fail,
+   934 assertions).
 56. B3 Crystal: semi-static / two-pass PPM + rANS gate NOT MET
    (2026-12-22, lab only, no repo code change).  Gate: <= 2,150,000 B
    on the 8 MB enwik8 slice (md5 237766a94951aff8a1cc309f4800a458) at

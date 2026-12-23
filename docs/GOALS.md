@@ -18,11 +18,12 @@ stated gate; a lab prototype is evidence, not completion.
 
 Focus (2026-12-22): two tracks are active - **B1 Aurora** (the fast
 high-ratio engine) and **B5 Envelope selector** (the speed/ratio
-interface).  B0 is the supporting infrastructure.  B2, B3 and B4 are
-parked until B1 and B5 have shipped or been closed with evidence; they
-stay in the ledger below so the work is not lost, but they are not
-picked up by the heartbeat automation.  B6 was closed 2026-12-22 by a
-nonlinear SSE stage (profile 34 `neural`, SPEC 51).
+interface).  B0 is the supporting infrastructure.  B2 and B3 are parked
+until B1 and B5 have shipped or been closed with evidence; they stay in
+the ledger below so the work is not lost, but they are not picked up by
+the heartbeat automation.  B4 Helix was attacked in Wave 1 under the
+owner's all-areas directive and is achieved (SPEC 52); B6 was closed
+2026-12-22 by a nonlinear SSE stage (profile 34 `neural`, SPEC 51).
 
 ### Active
 
@@ -64,13 +65,20 @@ nonlinear SSE stage (profile 34 `neural`, SPEC 51).
       2.82 MB/s under load (~45 Ir/byte, est. 7.5-10 MB/s idle) but has
       no model source within the size budget.  Reopen only with a
       <50 KB model seed or a ~350 cycles/byte adaptive decoder.
-- [ ] B4. Helix: v5 block format with independently decodable sub-blocks
-      and a shared dictionary/model seed.  Gate: >= 4x decode scaling on
-      4 cores at <= 1% size loss vs the single-stream profile; old streams
-      still decode; streaming latency not worse.
-
 ## Achieved
 
+- [x] B4. Helix: v5 block container with independently decodable sub-blocks
+      and a shared dictionary/model seed (SPEC 52, 2026-12-22).  Shipped as
+      opt-in `helix:KB[:zf4|elza|cm[:DICT_KB[:z]]]` (profile 22, container
+      version 5; v1/v2 and zfblk v1 untouched).  Gate met by the ZF4 fast
+      tier: 8 MB enwik8 `helix:1024` 3,207,629 B = +0.343% vs single-stream
+      zfast (3,196,672 B), 4T critical-path decode scaling 4.33x (1T CPU
+      0.0637 s, 4T max thread 0.0147 s; 5.26x vs single-stream zfast CPU),
+      old streams decode, streaming header+manifest 84 B with the first
+      sub-block independently decodable.  elza and CM shared-dictionary
+      paths are implemented and measured but miss the <=1% size gate
+      (+4.0% elza 2 MB blocks with 64 KB ZF4 dict; +5.5% CM 2 MB blocks);
+      evidence in SPEC 52.
 - [x] B6. Neural mixer: a tiny quantized MLP or nonlinear SSE stage.
       Gate: >= 3% ratio at <= 10% decode cost on text + enwik8; otherwise
       record the negative result and close the direction.  ACHIEVED
