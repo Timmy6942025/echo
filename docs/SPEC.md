@@ -7823,6 +7823,113 @@ sources preserved in /home/timmy/tmpbuild/innov/):
     open only for a format-level change (the opt-in zf4 profile already
     ships faster at +17-204 B).
 
+61. Aurora: Brotli-class LZ77 + context-modeled static Huffman codec
+   (codec id 5, `aurora[:KB]`; 2026-12-23).  A new block codec
+   (`src/aurora2.c`, AUR2 container: 16-byte file header + 8-byte block
+   headers, 8 MB blocks, raw fallback) built for the fast high-ratio
+   point: LZ77 with a bt4 binary-tree match finder and a forward DP
+   optimal parse (3 iterations, token penalty 16, 4 repeat offsets,
+   max match 4096), 2-slot/pow2 distance coding, 4 distance contexts by
+   length bucket, 4 length contexts by previous length bucket, 16
+   literal contexts (char-class map, with a learned 256-byte cmap trial
+   on the final tokens that keeps the smaller), flat-table Huffman
+   (literal maxlen 11, sequence maxlen 9).  Decoder: two-phase chunked
+   (1024 tokens per chunk, 64-bit packed tokens, 3-token prefetch of
+   the next match source, conditional refill before distance, literal
+   refill threshold 16).
+
+   Gate (8 MB enwik8 slice, 8,388,608 B): Echo `aurora` output
+   2,368,945 B (28.24%) <= 2,400,000 B by 31,055 B; zstd -19 2,365,824
+   B (+0.13%); Brotli q11 2,288,519 B at 81 MB/s; Echo elza 2,363,346 B
+   at 23.5 MB/s.  Decode: 100.3M Ir per decode = 11.96 Ir/byte
+   (cachegrind, 2 decodes 200,616,867 Ir; D1 1.39M, LLd 617K,
+   mispredicts 753K per decode); in-process CPU-time decode 105.4 MB/s
+   median (range 91.7-108.4, 6 interleaved runs) on the shared Pi under
+   load ~15 from ~10 sibling threads, where the zf4 CLI decode baseline
+   on the same box measures 70.8 MB/s CPU (documented 123 MB/s on a
+   quiet box); earlier windows under load ~10 measured 94-95 MB/s median
+   (best 105.5 MB/s) and 72-85 MB/s for the pre-optimisation decoder;
+   wall decode 0.113-0.126 s (66-74 MB/s) including process startup and
+   file I/O.  Encode wall 231 s under
+   load 12-14, VmHWM 188,364 KiB; decode VmHWM 14,176 KiB.  Exact
+   roundtrip (cmp).
+
+   Gate (text.txt, 400,000 B): Echo `aurora` output 43,936 B (10.98%)
+   <= zstd -19 44,173 B by 237 B; decode 228-261 MB/s in-process
+   (2.65M Ir/decode = 6.6 Ir/byte), 150-199 MB/s Echo CLI wall; encode
+   4.8-17 s, VmHWM 25,176 KiB; decode VmHWM 11,156 KiB.  Exact
+   roundtrip.
+
+   Integration: new codec id 5 (`BLK_CODEC_AURORA`), CLI token
+   `aurora[:KB]` (default block 8 MB, independent blocks), decoder in
+   `blk_decode_fresh` and the v1 path; existing streams are unchanged
+   (no existing codec or profile touched).  `auto` runs a bounded
+   strict-< Aurora trial only in the high-entropy path (H > 31539) for
+   inputs 64 KiB..8 MiB whose current best is > inlen/4; the incumbent
+   limit (best_len minus the 9 + 5*nblk container header) is passed to
+   `aurora2_compress_limit`, which aborts after the greedy-parse encode
+   if it already exceeds the bound, so incompressible inputs do not pay
+   the full DP encode.  It wins on long-period data (auto 1,048,576 ->
+   527,273 B, profile 22) and loses to CM/PPM on compressible files
+   (segments.bin 163,476 vs 348,724; bitstream 156,356 vs 221,095;
+   binary 110,364 vs 129,875; english 65,406 vs 68,283), so the gate
+   keeps those byte-identical.  The decoder rejects the unused
+   four-slot distance flag (`dist4`, bit 2 of the block flags byte):
+   the encoder never emits it and its distance tables are not built, so
+   a crafted stream that sets it is rejected cleanly (regression test in
+   tests/test.py).  `make test` (C tests + Python suite incl. aurora
+   tiny 1..24 B, generated text/repetitive/random, multi-chunk 88,500 B,
+   dist4 rejection) and Tear pass; UBSAN clean on 63 KB and 100 KB
+   encode+decode; valgrind clean on 64 KB text decode; 300 mutations of
+   an Echo text stream and 300 of a raw AUR2 1 MB stream (58/49
+   accepted, 0 crash, 0 hang).
+
+   Decode optimisation (same streams, byte-identical output): the
+   literal/copy phase moved into a noinline `a2_exec_chunk` (frees
+   registers in the command-decode loop), repeat offsets became a
+   4-entry ring with a head index (frees r0-r3), and the match-source
+   prefetch moved from 1 to 3 tokens ahead (tok_arr sized A2_CHUNK+4
+   with 3 zero sentinels).  8 MB decode Ir 209.0M -> 200.6M for 2
+   decodes (-4.0%, 12.46 -> 11.96 Ir/byte); interleaved dbench median
+   CPU 83.5 -> 94.3 MB/s.  Rejected: separate run/len/src arrays
+   (register spills, +12.5M Ir), split run/len context tables (+0.1M
+   Ir), removing the outpos==usize check (net 0, register allocation
+   shifted), 2-token prefetch vs 3 (median 91.4 vs 94.3 MB/s),
+   token_pen > 16 (not tried: text.txt margin is only 237 B).
+
+   Rejected in the lab (recorded): 10-bit literal tables (+0.1% size,
+   no speed gain), 2-token prefetch on the pre-split build (slower
+   than 1-token there), 4-slot distance coding (worse on 1 MB and
+   text.txt), runctx=2 (no gain), nctx=5 / 32 literal contexts (1 MB
+   300,260 vs 299,732; text 44,447 vs 43,920), iters=2 (1 MB 299,494
+   vs 298,722; 8 MB 2,378,665 vs 2,368,945, -48% encode time but
+   +9.7 KB), dist4 and lencands (neutral/worse), branchless first
+   literal (+1.6M Ir/MB, slower).
+
+   Reproduce: build with `make CFLAGS="-O2 -mcpu=native -std=c11 -Isrc"
+   echo` (the shipped binary is the default LTO+PGO `make`).  The 8 MB
+   slice is the first 8,388,608 bytes of enwik8 (`head -c 8388608
+   corpora/enwik8 > /tmp/e8`; lab copy
+   /home/timmy/tmpbuild/aurora2/data/enwik8_8m).  Size + roundtrip:
+   `./echo enc /tmp/e8 /tmp/e8.echo aurora && ./echo dec /tmp/e8.echo
+   /tmp/e8.dec && cmp /tmp/e8 /tmp/e8.dec` (2,368,945 B); text.txt:
+   `./echo enc tests/data/text.txt /tmp/t.echo aurora` (43,936 B).
+   zstd -19: `zstd -19 -c /tmp/e8 | wc -c` (2,365,824 B) and
+   `zstd -19 -c tests/data/text.txt | wc -c` (44,173 B).  VmHWM:
+   `/usr/bin/time -v ./echo enc ...` (Maximum resident set size).
+   Decode CPU/wall: the in-process harness is the lab `bench.c`
+   (`dbench <aurora-payload> <orig-size> <reps>`: one warmup plus reps
+   timed decodes, median of CLOCK_PROCESS_CPUTIME_ID and
+   CLOCK_MONOTONIC, prints wall `dec=` and CPU-time `cpu=` MB/s); the
+   payload is the AUR2 stream inside the Echo container (`tail -c +21
+   /tmp/e8.echo > /tmp/e8.a2`, 20-byte header; for text.txt the header
+   is 19 bytes, `tail -c +20`), run as `taskset -c 0 ./aurora2 dbench
+   /tmp/e8.a2 8388608 5`.  Cachegrind: `valgrind --tool=cachegrind
+   --cache-sim=yes --branch-sim=yes --cachegrind-out-file=/tmp/cg.out
+   ./aurora2 dbench /tmp/e8.a2 8388608 1` (one warmup + one timed
+   decode; divide totals by 2).  Lab source and bench.c:
+   /home/timmy/tmpbuild/aurora2 (src/aurora2.c is the shipped file).
+
 62. Tiny-input RSS: lazy APM, compact sparse maps, allocator pin
    (2026-12-23, INTEGRATED).  The brief's baseline numbers
    (11,316/11,624/11,496 KiB at 512 B/4 KiB/16 KiB) came from the

@@ -10,7 +10,7 @@ const ECHO = process.env.ECHO_BIN ?? join(import.meta.dir, "../../echo");
 const PROFILES = [
   "auto", "max", "fast", "lite", "byte", "lz", "turbo", "zfast",
   "local", "raw", "small", "numeric", "delta", "varint", "fwdelta",
-  "helix:64", "elza64:4", "neural",
+  "helix:64", "elza64:4", "neural", "aurora",
 ];
 
 propTest(
