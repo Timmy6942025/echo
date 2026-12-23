@@ -36,11 +36,11 @@ rejected, is in [docs/SPEC.md](docs/SPEC.md).
 - **Parallel decode:** 1,005 MB/s on 4 threads (`pturbo`) vs 344 MB/s for
   zstd's single-threaded decoder; Helix v5 ZF4 sub-blocks scale 4.33x on 4
   threads at +0.34% vs `zfast`.
-- **Machine data:** 10x-5,183x smaller than zstd -22 on regular-interval
+- **Machine data:** 10x-6,558x smaller than zstd -22 on regular-interval
   timestamps and fixed-size telemetry records (class-specific; 22 workloads,
   [docs/HUNT.md](docs/HUNT.md)); the `fwdelta` profile (36) extends this to
-  64-bit/jittered lanes and 12/16-byte records (ts64_gaps 7,983 B = 57.0x;
-  PCM audio 517,769 B = 1.76x).
+  64-bit/jittered lanes and 12/16-byte records (ts64_gaps 7,983 B = 57.0x,
+  ts64_1hz 74 B = 6,082x; PCM audio 517,769 B = 1.76x).
 
 ## Quick start
 
