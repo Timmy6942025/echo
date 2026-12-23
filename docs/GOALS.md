@@ -128,6 +128,25 @@ achieved (SPEC 52); B6 was closed 2026-12-22 by a nonlinear SSE stage
       CLI/I/O path that keeps >=200 MB/s end to end; the codec itself
       now clears the gate.  B5 overall remains NOT MET (needs the
       selector tokens landed and the B=600 tier).
+      B=600 tier attempt 2026-12-23 (lab /home/timmy/tmpbuild/echo24,
+      SPEC 70): NOT MET, not shipped.  ZF6 (LZ77 + 4-stream token
+      Huffman, 64 KiB window, dual-width decoder) reaches 76,367,733 B
+      aggregate on the 42 files (-2.75% vs zstd -1 78,523,202 B; 16/42
+      files smaller) but decodes in-process at 424.1/474.9/497.3 MB/s
+      aggregate (median 474.9; 3-6/42 files >=600 MB/s; pinned core
+      2/3, load 11.2-14.6, all 4 cores busy) vs the >=600 MB/s gate.
+      Same-method zstd -1 on the same box: 290.2-310.9 MB/s (median
+      302.3), 0/42 >=600; ZF6 is 1.53-1.64x zstd -1 decode at 2.15 MB
+      smaller.  The alternative B=600 replay gate is unreachable:
+      bench_budget.py counts a win only when both sides serve the cell
+      and the B5 cache has zstd -1 serving 0/42 at B=600 (max 546.0
+      MB/s; 69.34 MB is zstd's B=200 selection).  ZF6 Ir/byte 4.50
+      (enwik8_8m) / 3.22 (mozilla); 42/42 roundtrip; 164/164 lab edge
+      cases.  No profile 39 / codec 7, no CLI/Makefile/test changes;
+      existing profiles/streams untouched.  Rejected: two-level token
+      table (zf9), 12-bit Huffman table, copy8, 32-byte match copy,
+      -O3, clang 18, smaller windows, literal-Huffman+fixed-token
+      estimate (77.81 MB, unbuilt).
 - [ ] B0. Research infrastructure: core-pinned reproducible benchmark
       matrix, thermal logging, Tear PTB1 block-independence and structured
       corruption properties, and an experiment ledger entry for every

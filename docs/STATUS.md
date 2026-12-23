@@ -1,5 +1,25 @@
 # Status (2026-12-23)
 
+Latest (2026-12-23, B=600 tier, SPEC 70): gate NOT MET, no profile
+shipped.  A new ZF6 codec (LZ77 + 4-stream token Huffman, 64 KiB
+window, dual-width decoder; lab /home/timmy/tmpbuild/echo24) passes the
+size gate at 76,367,733 B aggregate on the 42-file portfolio (-2.75%
+vs zstd -1 78,523,202 B; 16/42 files smaller) but decodes at 424.1 /
+474.9 / 497.3 MB/s aggregate in-process (median 474.9; 3-6/42 files
+>=600 MB/s; pinned core 2/3, load 11.2-14.6, all 4 cores busy) vs the
+>=600 MB/s gate.  Same-method zstd -1 on the same box: 290.2-310.9
+MB/s (median 302.3), 0/42 >=600; ZF6 is 1.53-1.64x zstd -1 decode at
+2.15 MB smaller.  The alternative B=600 replay gate is unreachable:
+bench_budget.py counts a win only when both sides serve the cell and
+the B5 cache has zstd -1 serving 0/42 at B=600 (max 546.0 MB/s; the
+brief's 69.34 MB is zstd's B=200 selection).  ZF6 Ir/byte 4.50
+(enwik8_8m) / 3.22 (mozilla); 42/42 roundtrip; 164/164 lab edge cases.
+No profile 39 / codec 7, no CLI/Makefile/test changes; existing
+profiles/streams untouched.  Rejected: two-level token table (zf9),
+12-bit Huffman table, copy8, 32-byte match copy, -O3, clang 18,
+smaller windows, literal-Huffman+fixed-token estimate (77.81 MB,
+unbuilt).
+
 Latest (2026-12-23, ESP32/embedded refresh, SPEC 71): the esp32/ porting
 guide is rebuilt and re-measured on master 8414672c (host Pi 4B, no ESP32
 hardware).  Build fix: esp32/build.sh now compiles and links the full CLI
@@ -125,16 +145,18 @@ on all 42 files; the libzstd 1.5.7 baseline was reused.  CPU-time
 decode budget points won: 87/294 = 29.6% (baseline 76/294 = 25.9%;
 up 11 points): B=1..10 20/42 each (silesia/osdb and silesia/sao new),
 B=50 7/42 (calgary/bib, calgary/news, silesia/osdb new), B=200 0/42,
-B=600 0/42.  Wall decode 89/294 = 30.3% (baseline control 77/294 =
-26.2% on the full-coverage cache).  Aurora aggregate 58,619,050 B vs
+B=600 0/42 (SPEC 70: ZF6 reaches 76.37 MB at 424-497 MB/s in-process,
+below the 600 MB/s gate; not shipped).  Wall decode 89/294 = 30.3%
+(baseline control 77/294 = 26.2% on the full-coverage cache).  Aurora aggregate 58,619,050 B vs
 zstd -19 56,694,745 B (+3.4%), beats zstd -19 on 7/42 files; decode
 CPU 7.7-201.3 MB/s (median 62.0; >=200 on 1/42), encode CPU
 0.029-0.38 MB/s.  Upper bound granting all 168 low-budget cells:
 168 + 7 + 0 + 0 = 175/294 = 59.5% < 90%; gate not met, no clear path
 from Aurora alone (B=200/600 still need a zstd -1-class codec at
->=200 MB/s decode and a >=600 MB/s compressed tier).  Selector tokens
-remain lab-only/uncommitted; `bench/bench_budget.py` now includes
-`aurora` in its default profile list.
+>=200 MB/s decode and a >=600 MB/s compressed tier; SPEC 70 ZF6
+reaches 76.37 MB at 424-497 MB/s, below the 600 MB/s gate).  Selector
+tokens remain lab-only/uncommitted; `bench/bench_budget.py` now
+includes `aurora` in its default profile list.
 
 Latest (2026-12-23, Calgary obj1/obj2, SPEC 60): both remaining
 Calgary losses are closed; Calgary is 18/18 vs zstd --ultra -22
@@ -506,8 +528,9 @@ Closed since the last update (verdicts in SPEC.md):
   to zstd at matched speed); memory-budget replay is a win at 128 MiB
 - budget-selector replay with Aurora (SPEC 63): 87/294 = 29.6% CPU
   decode budget points won (baseline 76/294 = 25.9%; +11: B=1..10
-  20/42 each, B=50 7/42, B=200 0/42, B=600 0/42); gate not met (needs
-  265/294); upper bound 175/294 = 59.5%
+  20/42 each, B=50 7/42, B=200 0/42, B=600 0/42; SPEC 70 ZF6
+  negative: 76.37 MB at 424-497 MB/s, below the 600 MB/s gate); gate
+  not met (needs 265/294); upper bound 175/294 = 59.5%
 - binary/ooffice CM (`bin` profile): INTEGRATED opt-in only - explicit
   `bin`: ooffice 2,356,012 B (below zstd -22), roundtrip exact,
   VmHWM 54,732 KiB <= baseline; the auto trial stays rejected on the

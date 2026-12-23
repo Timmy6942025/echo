@@ -125,6 +125,17 @@ served vs zstd 38/42.  CLI decode CPU is I/O+startup bound on the shared
 Pi (73.9 MB/s aggregate; echo raw dec enwik8 61 ms CPU vs zf5 88-97 ms,
 zstd -1 CLI dec 109-121 ms under the same load).
 
+B=600 tier attempt (SPEC 70, not shipped): a lab ZF6 codec (LZ77 +
+4-stream token Huffman, 64 KiB window, dual-width decoder) reaches
+76,367,733 B aggregate on the 42-file portfolio (-2.75% vs zstd -1
+78,523,202 B; 16/42 files smaller) at 424.1 / 474.9 / 497.3 MB/s
+aggregate in-process decode (median 474.9; 3-6/42 files >=600 MB/s;
+pinned core 2/3, load 11.2-14.6, all 4 cores busy) - below the
+>=600 MB/s gate.  Same-method zstd -1 on the same box: 290.2-310.9
+MB/s (median 302.3), 0/42 >=600; ZF6 is 1.53-1.64x zstd -1 decode at
+2.15 MB smaller.  No profile 39 / codec 7 was added; existing
+profiles/streams are untouched.
+
 ### Speed
 
 | dimension | Echo | zstd 1.5.7 |
@@ -506,8 +517,10 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
   Aurora aggregate 58,619,050 B vs zstd -19 56,694,745 B, +3.4%, decode
   median 62 MB/s). At B=50 zstd -19 is 56.69 MB vs Echo 61.08 MB (+4.7%),
   at B=200 zstd serves 38/42 (69.34 MB) vs Echo 17/42 (18.76 MB, 0 wins),
-  at B=600 neither tool serves any cell; selector tokens are lab-only,
-  `bench/bench_budget.py` is landed (SPEC 55, SPEC 63).
+  at B=600 neither tool serves any cell (a lab ZF6 codec reached
+  76.37 MB at 424-497 MB/s in-process decode, below the 600 MB/s gate;
+  SPEC 70); selector tokens are lab-only, `bench/bench_budget.py` is
+  landed (SPEC 55, SPEC 63).
 - **Known losses and costs.** Calgary is 18/18 vs zstd's best point:
   obj1 8,800 vs 9,832 B via the a.out VAX BCJ filter and obj2 66,281 vs
   70,217 B via the bounded `elzaf` auto trial, which costs +44% encode CPU
