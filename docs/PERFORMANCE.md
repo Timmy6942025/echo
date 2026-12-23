@@ -36,6 +36,19 @@ MDL/SDF data; also samba -4.5%, but enwik8 +12.2%, so it stays opt-in.
 Since SPEC 44 auto runs a bounded NCI trial on record-like text and
 reaches the same size on nci (1,614,070).
 
+`neural` profile (opt-in, id 34) on text.txt: 40,511 B = **-3.49% vs
+`text`** (41,978 B) and **-8.3% vs zstd -19** (44,173 B); enwik8 8 MB
+2,301,467 B payload (CLI 2,301,473 B, roundtrip exact) = -3.39% vs
+`text` (2,382,213 B); enwik8 1 MB 293,813 B = -3.19% vs `text` and
+-6.0% vs zstd -19 (312,705 B).  Decode Ir +0.01%
+vs `text` (2,208,533,065 vs 2,208,304,679 on text.txt), peak RSS within
++-0.3 MB (VmHWM 10,200 vs 10,020 KiB decode on text.txt; 11,868 vs
+11,536 KiB on enwik8 1 MB; the 4096-row APM2 table is +198 KiB).
+Canterbury 11/11 smaller (-2.50% aggregate), Calgary 18/18 (-2.77%),
+tests/data 13-file aggregate -1.50% (logs -4.97%, source -3.60%; only
+bitstream.bin +0.42%).  MLP/feature expansion rejected with numbers
+(SPEC 51).
+
 `prism` profile (opt-in, id 35) on structured records: a reversible
 columnar transform (CSV / key=value log / JSONL) coded by the NCI_SG
 backend.  vs Echo auto: tele2 33,718 vs 48,673 B (-30.7%), numeric.bin

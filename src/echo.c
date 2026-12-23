@@ -1454,6 +1454,11 @@ __attribute__((always_inline)) uint16_t echo_predictor_predict(EchoPredictor *p,
     int c2 = (mstate << 7) | ((agA & 7) << 4) | (cls << 3) | j;
 #elif ECHO_APM2_CTX == 38
     int c2 = (mstate << 7) | ((agA & 7) << 4) | ((ml & 1) << 3) | j;
+#elif ECHO_APM2_CTX == 64
+    /* Partial-byte tree node x previous-byte high nibble: the classic
+     * PAQ SSE context.  Used by the opt-in neural/nonlinear-SSE profile;
+     * existing profiles keep their own APM2 context. */
+    int c2 = (((1 << j) | byte_so_far) << 4) | (pv >> 4);
 #else
     int c2 = (mstate << 4) | ((p->pos & 1) << 3) | j;
 #endif

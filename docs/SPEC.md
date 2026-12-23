@@ -7058,6 +7058,137 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    won).  source.txt auto unchanged at 53,796 (PPMV2) and skips the
    trial.  make test passes.
 
+50. B0 research infrastructure: Tear PTB1 / corruption / session model and
+   the core-pinned benchmark matrix (2026-12-22).  No codec or wire-format
+   change; existing streams are untouched.
+   Tear (`tests/tear/infra.prop.test.ts`, 6 tests) adds: (a) PTB1 block
+   independence at real split sizes (512 KiB, 512 KiB+1, 768 KiB, 1 MiB;
+   1..4 threads; split geometry nb=min(ceil(len/256K), threads, 64),
+   bs=ceil(len/nb); every block decoded from a synthetic single-block
+   container equals its raw slice; deterministic per thread count;
+   cross-thread roundtrip; header corruption rejected cleanly; below
+   2*PT_MINBLK stays one block) plus a deterministic 1 MiB/4-thread test
+   covering all four blocks; (b) structured ESP/2 frame corruption across
+   v2/v3/v4 headers, digest and fec/fecm/fecq modes: 15 mutation kinds
+   (bad magic/version/profile, truncation at structural offsets,
+   clen/plain_len overflow, digest flip, payload flip, CRC/SYNC/FIN flag
+   toggles, seq jump/old, stream mutation, parity flip) checked against
+   exact prefix / loss-until-SYNC / full-data contracts or clean no-crash
+   exit; (c) a stateful ESP/2 session model mirroring echo_session_recv/
+   flush and the sdec2 loop (seq tracking, 64-frame reorder window, SYNC
+   resets, digest failures, FEC P/Q repair, lost-until-SYNC) compared
+   byte-for-byte with sdec2 across scripted drops, duplicates, reorders,
+   digest corruption, seq jumps, SYNC toggles and truncation; (d) FEC
+   single/double-loss repair (fec/fecm/fecq; Q-only cannot repair two
+   losses; the property asserts a parity frame and non-SYNC victim are
+   found and exercises fec/fecm/fecq: 20 runs 3/6/11, dropped=2 in 9);
+   (e) roundtrip + corrupted-stream no-crash for every shipped
+   codec (35 profiles including elzaf/elzai/elzaib, ppm/ppmv2, nci/ncisg,
+   bin, long, text, zf4, zfca, o5, lzs, lzsf, adlz, autofast, zfblk and
+   bcj/maxbcj/zfastbcj with ELF-header inputs).  Heavy process-spawning
+   properties cap their default run count with .withOptions({maxRuns})
+   (PTB1 16, corruption 24, model 24, FEC 20, codecs 24) so they stay
+   inside Tear's 30 s generation budget on the shared Pi; PBT_MAX_RUNS /
+   PBT_PROFILE=nightly still run the full count.  The existing predictor
+   reset property drops its redundant plain sdec2 spawn (the combined-
+   stream decode already asserts the roundtrip) and caps at 60 runs.
+   Measured: `make tear-test` 16 tests pass in 77.85 s under loadavg
+   15.6-16.6 (90.02 s under loadavg 20.15; new file 12.99 s, 6 tests;
+   existing predictor-reset test 19.97 s alone); stress runs
+   PBT_PROFILE=nightly PBT_MAX_RUNS=200 on structured corruption +
+   stateful model (35.05 s, 0 fail), PBT_MAX_RUNS=100 on FEC (12.77 s,
+   0 fail) and on PTB1 + all-codecs (39.58 s, 0 fail); `make test` passes
+   (codertest 400,000 cases, prototest, sessiontest, bcjtest, ppmtest,
+   tests/test.py, hdr_fuzz 1,329 cases, numeric_test 7/7, pturbo_test
+   0 failures).
+   `bench/bench_matrix.py` measures exact sizes, wall medians over --reps
+   runs, and true VmHWM (bench_hwm.c LD_PRELOAD) for Echo profiles and
+   zstd levels, pinned with taskset -c <core>, wrapped in bench_monitor.py
+   (temperature/frequency/throttle summary folded into JSON), with
+   /proc/loadavg contention reporting and CSV/JSON output including the
+   exact commands.  Defaults are modest (tests/data text/json/telemetry/
+   binary, zfast+auto, zstd -1/-19, 3 reps, 16 MB cap).  Sample run
+   (core 2, reps 3, loadavg 18.54->18.42, max 22.67, contention=yes;
+   monitor 40.9..44.3 C, 1800 MHz, no throttle flags; all 16 rows
+   roundtrip ok, size-stable): exact sizes text.txt auto 41,978 / zfast
+   51,352 / zstd -1 55,353 / zstd -19 44,173; json.txt auto 25,303 /
+   zfast 66,423 / zstd -1 63,192 / zstd -19 50,896; telemetry.txt auto
+   13,083 / zfast 32,277 / zstd -1 32,447 / zstd -19 24,134; binary.bin
+   auto 110,364 / zfast 147,854 / zstd -1 159,028 / zstd -19 128,174.
+   VmHWM encode/decode KiB: text auto 11,264/9,960 vs zstd -19
+   12,236/2,764; json auto 31,024/29,288 vs 12,236/2,764; telemetry auto
+   22,412/19,048 vs 7,628/2,636; binary auto 10,600/10,344 vs
+   12,096/2,764.  Wall medians under that contention (e.g. text auto
+   enc 11.478 s / dec 7.160 s vs zstd -19 2.103 s / 0.081 s) are
+   reported with the loadavg; sizes and VmHWM are exact.
+   Ledger convention: every prototype gets the next numbered SPEC entry
+   with exact sizes, Ir, VmHWM, an equivalent zstd comparison, the
+   command, and a Tear roundtrip + corruption case; new codecs are added
+   to ALL_PROFILES in tests/tear/infra.prop.test.ts.
+
+51. Neural mixer trial: nonlinear SSE stage integrated as opt-in profile
+   34 `neural`; MLP/feature expansion rejected (2026-12-22).  Gate:
+   >= 3% ratio at <= 10% decode cost on text.txt + enwik8 8 MB.  The
+   gate is met by a nonlinear SSE stage, not by an MLP.  The text CM's
+   APM2 stage is re-keyed from match state x match length (ctx 28,
+   1024 rows) to the classic PAQ SSE context - partial-byte tree node
+   x previous-byte high nibble,
+   `(((1<<j)|byte_so_far)<<4)|(pv>>4)`, 4096 rows - at rate 10 and
+   blend 2/4 (was 1/4), and APM1's blend is rebalanced 3/4 -> 2/4.
+   Measured (payload bytes; the CLI adds the 5-byte compact header):
+   text.txt 40,506 vs 41,973 = -3.50% (CLI 40,511 vs 41,978);
+   enwik8 1 MB 293,808 vs 303,496 = -3.19%; enwik8 8 MB 2,301,467 vs
+   2,382,213 = -3.39% (-80,746 B; CLI 2,301,473, roundtrip exact).
+   Decode Ir on text.txt (cachegrind,
+   -O2 -g harness): 2,208,533,065 vs 2,208,304,679 = +0.01% (the
+   ctx-64 build adds ~1.45M Ir; the 11/10 APM rate split keeps the
+   variable-shift NEON path, while the rate-11 variant measured
+   2,197,482,601 = -0.49% but is 544 B larger on text.txt).  Peak RSS:
+   the 4096-row APM2 table is +198 KiB (4096 vs 1024 rows x 33 x 2 B);
+   measured VmHWM text.txt enc 10,216 vs 10,660 KiB, dec 10,200 vs
+   10,020 KiB; enwik8 1 MB enc 11,880 vs 12,196 KiB, dec 11,868 vs
+   11,536 KiB (delta within +-0.3 MB).  Wall medians (3 runs, core 3,
+   box load ~16-22): text.txt enc 4.285 -> 4.681 s, dec 5.186 -> 5.211
+   s; enwik8 1 MB enc 16.708 -> 19.531 s, dec 23.837 -> 20.758 s -
+   ranges overlap under contention; Ir is the arbiter.  Corpora (CLI
+   sizes, vs `text`): Canterbury 11/11 smaller, aggregate 447,727 vs
+   459,203 (-2.50%); Calgary 18/18 smaller, aggregate 868,915 vs
+   893,662 (-2.77%); tests/data 13-file aggregate 1,485,709 vs
+   1,508,358 (-1.50%), with logs.txt -4.97%, source.txt -3.60%,
+   text.txt -3.49%, tele2.txt -2.96%, binary.bin -2.71%; only
+   bitstream.bin loses (+664 B, +0.42%).  zstd -19: text.txt 44,173 B
+   (neural -8.3%), enwik8 1 MB 312,705 B (neural -6.0%).  Rejected
+   with numbers (all on top of the APM2=64 base 41,050 B text.txt /
+   294,970 B enwik8 1 MB): feature-expansion mixer inputs (8 product
+   features 41,092 / 297,768; 4 sigmoid 41,398 / 299,159; 6 mixed
+   41,175 / 297,768; 6 sigmoid 41,589 / 300,387), residual MLP H=2
+   fixed 41,182, H=4 fixed 41,412, H=2 trained 42,539, H=4 trained
+   44,100; logit blend 40,863; dynamic APM2 rate 9->10 40,634-40,650;
+   third APM stage 40,509 (ctx 4) to 40,784 (ctx 6); APM2 rate 11
+   41,050, rate 9 40,715 (enwik8 1 MB 295,945 worse), blend 3 40,826,
+   blend 4 41,693, 5-bit prev 40,784, 6-bit 40,834; APM1 blend 4
+   41,303, rate 10 40,917, rate 12 40,892, ctx 64 40,790, ctx 65
+   40,548, ctx 66 40,697.  Integrated as opt-in profile 34 `neural`
+   (separate echonn.o object, nn_rename.h, compact container only);
+   existing profiles are byte-identical (verified against the
+   pre-change binary: text.txt text/max/auto, source.txt text/auto,
+   json.txt auto, binary.bin auto, english.txt text, enwik8 1 MB
+   text), old decoders reject profile 34 cleanly ("unknown profile
+   34").  make test and Tear pass; UBSAN and valgrind clean.
+   Reproduce (lab /home/timmy/tmpbuild/neural; bench_txt.c drives the
+   predictor directly): build the final harness with
+   `OPT="-O2 -g" ./build_var.sh final_g -DECHO_APM_BLEND1=2
+   -DECHO_APM2_CTX=64 -DECHO_APM2_ROWS=4096 -DECHO_APM2_RATE=10
+   -DECHO_APM_BLEND2=2`, encode with `./final_g data/text.txt enc
+   text_final.e` (40,506 B), and measure decode with `valgrind
+   --tool=cachegrind --cachegrind-out-file=cg_final_text.out ./final_g
+   data/text.txt dec text_final.e` (2,208,533,065 Ir); the baseline is
+   `OPT="-O2 -g" ./build_var.sh base_txt_g` (2,208,304,679 Ir).  CLI
+   sizes: `./echo enc tests/data/text.txt out neural` (40,511) vs
+   `text` (41,978); enwik8 8 MB `./echo enc enwik8_8m out neural`
+   (2,301,473, roundtrip exact).  Corpora and byte-identity checks:
+   verify1.sh and verify2.sh in the same lab.
+
 53. Prism structured-data transform (profile 35, `prism`; 2026-12-22).
    Reversible columnar transform for CSV / key=value log / JSONL records.
    prism_transform_encode() (src/prism.c) parses records into shapes
@@ -7118,4 +7249,95 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    (in make test) covers the six corpora roundtrip + gate sizes + auto
    selection + old-profile isolation + synthetic CSV/JSONL/log + edge
    cases + 80-frame corruption fuzz; make test and make tear-test pass.
+   Review round-1 fixes (all with regression tests in tests/prismtest.c and
+   tests/prism_test.py): ZPAD width bounds (1..32) and DEC width=0 before
+   render_num; predictor-specific head counts (RAW 0, DELTA 1, DELTA2 2);
+   DELTA2 reconstruction starts from the last head (heads 1,4 + second
+   difference 2 -> 1,4,9); JSON object whitespace after commas preserved;
+   top-level JSON array envelope attached to the first/last record; uint64
+   decimal-plane powers and DIGITS only for ndig <= 19; pack_bits/unpack_bits
+   store 8 LE bytes per value for widths > 56; per-column element budget
+   (2*orig_len+1024) enforced before allocation; encoder rejects > 4096
+   shapes.  tests/prismtest.c (in make test) covers these plus 300 mutated
+   PZ2 streams.
    Command: ./echo enc tests/data/tele2.txt out prism; ./echo dec out out.dec.
+
+56. B3 Crystal: semi-static / two-pass PPM + rANS gate NOT MET
+   (2026-12-22, lab only, no repo code change).  Gate: <= 2,150,000 B
+   on the 8 MB enwik8 slice (md5 237766a94951aff8a1cc309f4800a458) at
+   >= 5 MB/s single-thread decode, exact roundtrip.  Lab
+   /home/timmy/tmpbuild/crystal (analyzer replicating ppm_lite exactly
+   to 19 B on 8 MB, plus crystal3/crystal4 prototypes).  Result:
+   adaptive PPM meets the size gate but decodes at 1.1-1.4 MB/s; every
+   semi-static model source tested fails the size gate.
+
+   Size (8 MB enwik8): shipped ppmv2 2,082,697 B; crystal3 (32-bit
+   hash, 16-bit counts, small APM) 2,096,327 B exact roundtrip;
+   crystal4 (8-bit counts maxtot 255, 4 inline pairs, uint16 pool,
+   64-bucket no-interpolation APM, window hash) 2,111,284 B exact
+   roundtrip (pool_used 1,728,272 uint16 = 3.46 MB); crystal4 slices:
+   1 MB 278,062 B, 2 MB 550,521 B, 4 MB 1,081,728 B.  Analyzer
+   (ideal bits, exact ppm_lite model): adaptive 8 MB maxtot 4096
+   sse2=0 apm_mode=1 2,098,590 B; maxtot 255 sse2=0 apm_mode=2
+   2,111,098 B (matches crystal4 +186 B); 1 MB 277,544 / 277,995 /
+   278,670 B.  Dropping the second APM stage costs 451 B on 1 MB
+   (+0.16%) and 2,263 B on 8 MB (+0.11%); maxtot 255 costs ~12.5 KB on
+   8 MB (+0.6%); full APM with prev1 (apm_mode=0) is 274,910 B on 1 MB
+   (-0.95%) but its 1.9 MB table misses L1/L2.
+
+   Decode speed (single thread, taskset -c 3, box load 12-27 from
+   sibling crew threads; CPU time = CLOCK_PROCESS_CPUTIME_ID):
+   shipped ppmv2 8 MB decode 8.796 s user + 0.260 s sys = 9.06 s CPU
+   = 0.93 MB/s (encode 11.40 s CPU, 2,082,697 B, roundtrip OK);
+   crystal3 8 MB decode 7.562 s CPU = 1.11 MB/s (encode 7.521 s);
+   crystal4 8 MB decode 5.920 s CPU = 1.42 MB/s (encode 6.540 s),
+   4 MB 3.498 s = 1.20 MB/s, 2 MB 1.494 s = 1.40 MB/s, 1 MB 0.62-0.74 s
+   = 1.4-1.7 MB/s.  Reference 7z PPMd order 6 (mem=256m, -mmt=1) on
+   the same 8 MB slice: 2,001,397 B, decode 5.964 s user + 0.141 s sys
+   = 1.37 MB/s CPU (encode 5.577 s user).  PMU (perf_event_open,
+   armv8_cortex_a72) on crystal4 decode: 8 MB 1216.2 cycles/byte,
+   575.0 inst/byte, 7.30 branch mispredicts/byte, 1.51 L1D refills/byte,
+   10.17 L2 refills/byte, 2.00 L2 writebacks/byte; 4 MB 1421.9 cycles,
+   574.9 inst, 7.74 br_mis, 10.56 L2 refills; 1 MB 1015-1100 cycles,
+   586.6 inst, 8.3 br_mis, 8.2-8.9 L2 refills.  Cachegrind Ir:
+   crystal3 913 Ir/byte/pass (decode_byte 757); crystal4 729 Ir/byte/pass
+   (decode_byte 665).  The 5 MB/s gate is ~352 cycles/byte at 1.76 GHz,
+   ~3.5x below crystal4 and ~3.6x below 7z PPMd on this box.
+
+   Semi-static model sources (analyzer, 8 MB enwik8):
+   - transmitted pruned model: T>=16 residual 1,962,372 B (kept 115,130
+     ctx / 1,005,165 sym), T>=32 residual 2,212,751 B (57,533 ctx /
+     652,233 sym), T>=64 residual 2,568,898 B (25,771 ctx / 371,063
+     sym).  T>=16 leaves 187,628 B for the model stream, but the sorted
+     symbol sets alone cost ~790 KB (avg 8.7 symbols/ctx, ~55 bits/ctx)
+     plus counts -> dead.
+   - prefix model (build on first P bytes, code rest frozen): P=64K
+     total 3,401,306 B; P=512K total 2,761,446 B (prefix 143,089 +
+     rest 2,618,356); P=1M total 2,588,669 B (prefix 278,056 + rest
+     2,310,613) -> dead.
+   - cumulative prevblock (model from blocks 0..i-1, block i frozen):
+     16K blocks 2,280,464 B; 32K 2,312,968 B; 64K 2,298,294 B; 128K
+     2,312,598 B; 256K 2,322,647 B; 512K 2,325,850 B (16K/32K at
+     maxtot 255/apm_mode 2, the rest at maxtot 4096/apm_mode 1) -> dead
+     (+9.5% at best).
+   - oracle (model built on whole file, frozen, no model cost): 8 MB
+     excl=1 1,536,807 B, excl=0 1,557,167 B; 1 MB 117,066 B.  Static
+     rANS prototype (crystal.c, oracle model, no exclusion, small APM):
+     1 MB 115,968 B, decode 0.372 s CPU = 2.82 MB/s under load, ~45
+     Ir/byte and ~1.1 LL misses/byte (cachegrind), est. 7.5-10 MB/s
+     idle - fast enough on an idle box, but no model source fits the
+     size budget.
+
+   Commands: analyzer `taskset -c 3 ./analyze2 adaptive
+   /home/timmy/tmpbuild/ppm2/enwik8m 6 20 8 <maxtot> 1 0 1 1 1 <sse2>
+   <apm_mode>`; prefix `./analyze2 prefix ... 524288 1 0 1 0 2`;
+   prevblock `./analyze2 prevblock ... 16384 1 1 1 0 2`; crystal4
+   `taskset -c 3 ./crystal4 bench /home/timmy/tmpbuild/ppm2/enwik8m
+   6 20 8 255 1 1`; 7z `7z a -t7z -m0=PPMd:o=6:mem=256m -mmt=1`;
+   shipped baseline `./echo enc ... ppmv2` / `./echo dec ...`.
+
+   What is needed to reopen: a model source that costs < ~50 KB on
+   8 MB (e.g., a shared dictionary/seed that predicts most order-4..6
+   contexts) or an adaptive decoder at ~350 cycles/byte (needs ~2.5x
+   fewer instructions and ~2x better IPC than crystal4).  Not attempted:
+   a static model trained into the binary (not general, not admissible).
