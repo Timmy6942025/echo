@@ -13,6 +13,7 @@ __pycache__/
 /ppmtest
 /prismtest
 /zf5test
+/cmfasttest
 /socks_cli
 *.enc
 *.out

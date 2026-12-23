@@ -11,6 +11,7 @@
 #include "zfca.h"
 #include "zf5.h"
 #include "zf6.h"
+#include "cmfast.h"
 #include "pturbo.h"
 #include "plz.h"
 #include "pecho.h"
@@ -2570,6 +2571,7 @@ int main(int argc, char **argv) {
                     blk_bsize = kb * 1024u;
             }
             else if (strcmp(argv[4], "zf6") == 0) profile = ECHO_PROFILE_ZF6;
+            else if (strcmp(argv[4], "cmfast") == 0) profile = ECHO_PROFILE_CMFAST;
             else if (strncmp(argv[4], "zf6blk", 6) == 0) {
                 profile = ECHO_PROFILE_BLOCK;
                 blk_indep = 1;
@@ -2755,7 +2757,7 @@ int main(int argc, char **argv) {
             profile == ECHO_PROFILE_ADLZ || profile == 14u || profile == 15u ||
             profile == 16u || profile == ECHO_PROFILE_ZFAST || profile == ECHO_PROFILE_ZF4 ||
             profile == ECHO_PROFILE_ZFCA || profile == ECHO_PROFILE_ZF5 ||
-            profile == ECHO_PROFILE_ZF6 ||
+            profile == ECHO_PROFILE_ZF6 || profile == ECHO_PROFILE_CMFAST ||
             profile == ECHO_PROFILE_O5 || profile == ECHO_PROFILE_AUTO ||
             profile == ECHO_PROFILE_SMALL || profile == ECHO_PROFILE_LONG ||
             profile == ECHO_PROFILE_AUTOFAST || profile == ECHO_PROFILE_LOCAL ||
@@ -2784,7 +2786,7 @@ int main(int argc, char **argv) {
             profile != 16u &&
             profile != ECHO_PROFILE_ZFAST && profile != ECHO_PROFILE_ZF4 &&
             profile != ECHO_PROFILE_ZFCA && profile != ECHO_PROFILE_ZF5 &&
-            profile != ECHO_PROFILE_ZF6 &&
+            profile != ECHO_PROFILE_ZF6 && profile != ECHO_PROFILE_CMFAST &&
             profile != ECHO_PROFILE_BLOCK && profile != ECHO_PROFILE_ZFBLK &&
             profile != ECHO_PROFILE_PPM && profile != ECHO_PROFILE_PPMV2 &&
             profile != ECHO_PROFILE_PRISM &&
@@ -2865,6 +2867,13 @@ int main(int argc, char **argv) {
             /* ZF6: 64 KiB-window LZ77 + 4-stream token Huffman. */
             uint8_t *dst = malloc(ZF6_compressBound(inlen));
             size_t dl = ZF6_compress(in, inlen, dst, ZF6_compressBound(inlen));
+            LZ_OR_RAW(dl, dst);
+        } else if (profile == ECHO_PROFILE_CMFAST) {
+            /* CMFAST: fast PPM with streak match, record/column contexts
+             * and executable BCJ filter (opt-in profile 40). */
+            size_t bound = CMFAST_compressBound(inlen);
+            uint8_t *dst = bound ? malloc(bound) : NULL;
+            size_t dl = dst ? CMFAST_compress(in, inlen, dst, bound) : 0;
             LZ_OR_RAW(dl, dst);
         } else if (profile == ECHO_PROFILE_ADLZ) {
             FLZParams prm;
@@ -4332,7 +4341,7 @@ int main(int argc, char **argv) {
             profile == 14u || profile == 15u || profile == 16u ||
             profile == ECHO_PROFILE_ZFAST || profile == ECHO_PROFILE_ZF4 ||
             profile == ECHO_PROFILE_ZFCA || profile == ECHO_PROFILE_ZF5 ||
-            profile == ECHO_PROFILE_ZF6 ||
+            profile == ECHO_PROFILE_ZF6 || profile == ECHO_PROFILE_CMFAST ||
             profile == ECHO_PROFILE_BLOCK || profile == ECHO_PROFILE_ZFBLK ||
             profile == ECHO_PROFILE_PPM || profile == ECHO_PROFILE_PPMV2 ||
             profile == ECHO_PROFILE_PRISM || profile == ECHO_PROFILE_FWDELTA);
@@ -4358,7 +4367,7 @@ int main(int argc, char **argv) {
             profile != 16u &&
             profile != ECHO_PROFILE_ZFAST && profile != ECHO_PROFILE_ZF4 &&
             profile != ECHO_PROFILE_ZFCA && profile != ECHO_PROFILE_ZF5 &&
-            profile != ECHO_PROFILE_ZF6 &&
+            profile != ECHO_PROFILE_ZF6 && profile != ECHO_PROFILE_CMFAST &&
             profile != ECHO_PROFILE_BLOCK && profile != ECHO_PROFILE_ZFBLK &&
             profile != ECHO_PROFILE_PPM && profile != ECHO_PROFILE_PPMV2 &&
             profile != ECHO_PROFILE_PRISM &&
@@ -4369,7 +4378,7 @@ int main(int argc, char **argv) {
         int flat_out = (profile == ECHO_PROFILE_O5 || profile == ECHO_PROFILE_ADLZ ||
                         profile == 16u || profile == ECHO_PROFILE_ZFAST ||
                         profile == ECHO_PROFILE_ZF4 || profile == ECHO_PROFILE_ZFCA ||
-                        profile == ECHO_PROFILE_ZF5 || profile == ECHO_PROFILE_ZF6 ||
+                        profile == ECHO_PROFILE_ZF5 || profile == ECHO_PROFILE_ZF6 || profile == ECHO_PROFILE_CMFAST ||
                         profile == 14u || profile == 15u ||
                         profile == ECHO_PROFILE_LZ || profile == ECHO_PROFILE_LZS ||
                         profile == ECHO_PROFILE_LZSF || profile == ECHO_PROFILE_BYTE ||
@@ -4437,6 +4446,12 @@ int main(int argc, char **argv) {
             outlen = (size_t)orig;
             if (ZF6_decompress(in + hdr_len, inlen - hdr_len, out, outlen) != outlen) {
                 fprintf(stderr, "zf6 decode failed: %s\n", ZF6_error());
+                return 1;
+            }
+        } else if (profile == ECHO_PROFILE_CMFAST) {
+            outlen = (size_t)orig;
+            if (CMFAST_decompress(in + hdr_len, inlen - hdr_len, out, outlen) != outlen) {
+                fprintf(stderr, "cmfast decode failed: %s\n", CMFAST_error());
                 return 1;
             }
         } else if (profile == 14u || profile == 15u || profile == ECHO_PROFILE_LZ || profile == ECHO_PROFILE_LZS ||

@@ -199,6 +199,15 @@ the owner's all-areas directive and is achieved (SPEC 52); B6 was closed
       was 87/294), in-process replay 98/294 = 33.3% (B=200 11/42 wins
       incl. sao and x-ray; B=600 0/42 wins, Echo serves 4/42 vs zstd
       0/42; was 96/294).
+      Fast CM 2026-12-23 (lab /home/timmy/tmpbuild/echo26, SPEC 72):
+      SHIPPED opt-in profile 40 (`cmfast`), 1.22-4.04 MB/s CPU decode
+      (median 2.19) on the 20 counted losing files; beats zstd B=1..10
+      selection on 20/22 baseline losing files by size and 20/22 at
+      >=1 MB/s (all except mozilla/samba; x-ray 1.22 MB/s); official
+      CLI decode-CPU replay 124/294 = 42.2% (B=1 40/42, B=2 32/42,
+      B=5/10 20/42, B=50 7/42, B=200 5/42, B=600 0/42; baseline
+      92/294 = 31.3%; quieter run B=2 35/42, 126/294 = 42.9%).
+      B=5/10 still need >=5 MB/s; no auto trial.
       B5 overall remains NOT MET (needs the selector tokens landed and a
       >=600 MB/s tier).
 - [x] B0. Research infrastructure: core-pinned reproducible benchmark
