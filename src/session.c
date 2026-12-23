@@ -112,7 +112,8 @@ typedef struct {
 } SessionHeader;
 
 static int session_profile_valid(unsigned p) {
-    return p <= ECHO_PROFILE_LZ || p == ECHO_PROFILE_ZFAST ||
+    return (p <= ECHO_PROFILE_LZ && p != ECHO_PROFILE_AUTO) ||
+           p == ECHO_PROFILE_ZFAST ||
            p == ECHO_PROFILE_BIN || p == ECHO_PROFILE_LONG ||
            p == ECHO_PROFILE_NCI || p == ECHO_SPROFILE_PARITY ||
            p == ECHO_SPROFILE_PARITY3 || p == ECHO_SPROFILE_PARITY4;

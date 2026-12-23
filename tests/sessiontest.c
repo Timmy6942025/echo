@@ -448,6 +448,24 @@ int main(void) {
         echo_buf_free(&out); echo_session_enc_free(&e);
     }
 
+    /* 6f2. AUTO is a selector, never a wire profile: a frame claiming it
+     * must be rejected cleanly, not dispatched to an uninitialised CM. */
+    {
+        EchoSessionEncoder e;
+        echo_session_enc_init(&e, ECHO_PROFILE_ROBUST, ECHO_PROFILE_MAX, 0, 0);
+        EchoBuf out; echo_buf_init(&out);
+        uint8_t m[4] = {1,2,3,4};
+        echo_session_send(&e, 0, m, sizeof(m), &out);
+        echo_session_enc_free(&e);
+        out.data[ECHO_SPROFILE_OFF] = ECHO_PROFILE_AUTO;
+        EchoSessionDecoder d; echo_session_dec_init(&d, ECHO_PROFILE_ROBUST);
+        EchoBuf dec; echo_buf_init(&dec);
+        EchoStatus st = echo_session_recv(&d, out.data, out.len, &dec, NULL);
+        CHECK(st == ECHO_ERR_PROFILE, "AUTO profile rejected");
+        CHECK(dec.len == 0, "AUTO profile produces no output");
+        echo_buf_free(&dec); echo_session_dec_free(&d); echo_buf_free(&out);
+    }
+
     /* 6g. stale buffered duplicate must not fake a desync on timeout */
     {
         EchoSessionEncoder e;
