@@ -2413,9 +2413,8 @@ static uint8_t *prism_decode_payload(const uint8_t *p, size_t plen,
     return out;
 }
 
-static int encode_frame(const uint8_t *in_orig, size_t inlen, const char *token,
-                         uint8_t **out_p, size_t *out_len_p, double *secs_p,
-                         unsigned *profile_p, unsigned *lanes_p) {
+int main(int argc, char **argv) {
+    if (argc >= 4 && argc <= 5 && strcmp(argv[1], "enc") == 0) {
         unsigned profile = ECHO_PROFILE_AUTO, lanes = 1;
         unsigned blk_bsize = 1u << 20, blk_gain = 0;
         int blk_indep = 0;   /* blocki: independent CM blocks (parallel decodable) */
@@ -2430,98 +2429,90 @@ static int encode_frame(const uint8_t *in_orig, size_t inlen, const char *token,
          * base profile (`maxbcj` / `zfastbcj`).  The filter itself is
          * always gated by bcj_detect(), so non-executables are untouched. */
         int bcj_mode = 0;
-        if (token && token[0]) {
-            if (strcmp(token, "fast") == 0) profile = ECHO_PROFILE_FAST;
-            else if (strcmp(token, "lite") == 0) profile = ECHO_PROFILE_LITE;
-            else if (strcmp(token, "max") == 0) profile = ECHO_PROFILE_MAX;
-            else if (strcmp(token, "numeric") == 0) profile = ECHO_PROFILE_NUMERIC;
-            else if (strcmp(token, "raw") == 0) profile = ECHO_PROFILE_RAW;
-            else if (strcmp(token, "auto") == 0) profile = ECHO_PROFILE_AUTO;
-            else if (strcmp(token, "byte") == 0) profile = ECHO_PROFILE_BYTE;
-            else if (strcmp(token, "lz") == 0) profile = ECHO_PROFILE_LZ;
-            else if (strcmp(token, "autofast") == 0) profile = ECHO_PROFILE_AUTOFAST;
-            else if (strcmp(token, "lzs") == 0) profile = ECHO_PROFILE_LZS;
-            else if (strcmp(token, "o5") == 0) profile = ECHO_PROFILE_O5;
-            else if (strcmp(token, "lzsf") == 0) profile = ECHO_PROFILE_LZSF;
-            else if (strcmp(token, "text") == 0) profile = ECHO_PROFILE_TEXT;
-            else if (strcmp(token, "neural") == 0) profile = ECHO_PROFILE_NEURAL;
-            else if (strcmp(token, "long") == 0) profile = ECHO_PROFILE_LONG;
-            else if (strcmp(token, "nci") == 0) profile = ECHO_PROFILE_NCI;
-            else if (strcmp(token, "ncisg") == 0) profile = ECHO_PROFILE_NCI_SG;
-            else if (strcmp(token, "prism") == 0) profile = ECHO_PROFILE_PRISM;
-            else if (strcmp(token, "small") == 0) profile = ECHO_PROFILE_SMALL;
-            else if (strcmp(token, "adlz") == 0) profile = ECHO_PROFILE_ADLZ;
-            else if (strcmp(token, "fastx") == 0) profile = 14u;
-            else if (strcmp(token, "inl") == 0) profile = 15u;
-            else if (strcmp(token, "turbo") == 0) profile = 16u;
-            else if (strcmp(token, "zfast") == 0) profile = ECHO_PROFILE_ZFAST;
-            else if (strcmp(token, "zfca") == 0) profile = ECHO_PROFILE_ZFCA;
-            else if (strcmp(token, "ppm") == 0) profile = ECHO_PROFILE_PPM;
-            else if (strcmp(token, "ppmv2") == 0) profile = ECHO_PROFILE_PPMV2;
-            else if (strcmp(token, "bcj") == 0) { profile = ECHO_PROFILE_AUTO; bcj_mode = 1; }
-            else if (strcmp(token, "bin") == 0) { profile = ECHO_PROFILE_BIN; bcj_mode = 2; }
-            else if (strcmp(token, "maxbcj") == 0) { profile = ECHO_PROFILE_MAX; bcj_mode = 2; }
-            else if (strcmp(token, "zfastbcj") == 0) { profile = ECHO_PROFILE_ZFAST; bcj_mode = 2; }
-            else if (strcmp(token, "zf4") == 0) profile = ECHO_PROFILE_ZF4;
-            else if (strcmp(token, "delta") == 0) profile = ECHO_PROFILE_DELTA;
-            else if (strcmp(token, "varint") == 0) profile = ECHO_PROFILE_VARINT;
-            else if (strcmp(token, "fwdelta") == 0) profile = ECHO_PROFILE_FWDELTA;
-            else if (strcmp(token, "local") == 0) profile = ECHO_PROFILE_LOCAL;
-            else if (strncmp(token, "zfblk", 5) == 0) {
+        if (argc == 5) {
+            if (strcmp(argv[4], "fast") == 0) profile = ECHO_PROFILE_FAST;
+            else if (strcmp(argv[4], "lite") == 0) profile = ECHO_PROFILE_LITE;
+            else if (strcmp(argv[4], "max") == 0) profile = ECHO_PROFILE_MAX;
+            else if (strcmp(argv[4], "numeric") == 0) profile = ECHO_PROFILE_NUMERIC;
+            else if (strcmp(argv[4], "raw") == 0) profile = ECHO_PROFILE_RAW;
+            else if (strcmp(argv[4], "auto") == 0) profile = ECHO_PROFILE_AUTO;
+            else if (strcmp(argv[4], "byte") == 0) profile = ECHO_PROFILE_BYTE;
+            else if (strcmp(argv[4], "lz") == 0) profile = ECHO_PROFILE_LZ;
+            else if (strcmp(argv[4], "autofast") == 0) profile = ECHO_PROFILE_AUTOFAST;
+            else if (strcmp(argv[4], "lzs") == 0) profile = ECHO_PROFILE_LZS;
+            else if (strcmp(argv[4], "o5") == 0) profile = ECHO_PROFILE_O5;
+            else if (strcmp(argv[4], "lzsf") == 0) profile = ECHO_PROFILE_LZSF;
+            else if (strcmp(argv[4], "text") == 0) profile = ECHO_PROFILE_TEXT;
+            else if (strcmp(argv[4], "neural") == 0) profile = ECHO_PROFILE_NEURAL;
+            else if (strcmp(argv[4], "long") == 0) profile = ECHO_PROFILE_LONG;
+            else if (strcmp(argv[4], "nci") == 0) profile = ECHO_PROFILE_NCI;
+            else if (strcmp(argv[4], "ncisg") == 0) profile = ECHO_PROFILE_NCI_SG;
+            else if (strcmp(argv[4], "prism") == 0) profile = ECHO_PROFILE_PRISM;
+            else if (strcmp(argv[4], "small") == 0) profile = ECHO_PROFILE_SMALL;
+            else if (strcmp(argv[4], "adlz") == 0) profile = ECHO_PROFILE_ADLZ;
+            else if (strcmp(argv[4], "fastx") == 0) profile = 14u;
+            else if (strcmp(argv[4], "inl") == 0) profile = 15u;
+            else if (strcmp(argv[4], "turbo") == 0) profile = 16u;
+            else if (strcmp(argv[4], "zfast") == 0) profile = ECHO_PROFILE_ZFAST;
+            else if (strcmp(argv[4], "zfca") == 0) profile = ECHO_PROFILE_ZFCA;
+            else if (strcmp(argv[4], "ppm") == 0) profile = ECHO_PROFILE_PPM;
+            else if (strcmp(argv[4], "ppmv2") == 0) profile = ECHO_PROFILE_PPMV2;
+            else if (strcmp(argv[4], "bcj") == 0) { profile = ECHO_PROFILE_AUTO; bcj_mode = 1; }
+            else if (strcmp(argv[4], "bin") == 0) { profile = ECHO_PROFILE_BIN; bcj_mode = 2; }
+            else if (strcmp(argv[4], "maxbcj") == 0) { profile = ECHO_PROFILE_MAX; bcj_mode = 2; }
+            else if (strcmp(argv[4], "zfastbcj") == 0) { profile = ECHO_PROFILE_ZFAST; bcj_mode = 2; }
+            else if (strcmp(argv[4], "zf4") == 0) profile = ECHO_PROFILE_ZF4;
+            else if (strcmp(argv[4], "delta") == 0) profile = ECHO_PROFILE_DELTA;
+            else if (strcmp(argv[4], "varint") == 0) profile = ECHO_PROFILE_VARINT;
+            else if (strcmp(argv[4], "fwdelta") == 0) profile = ECHO_PROFILE_FWDELTA;
+            else if (strcmp(argv[4], "local") == 0) profile = ECHO_PROFILE_LOCAL;
+            else if (strncmp(argv[4], "zfblk", 5) == 0) {
                 profile = ECHO_PROFILE_ZFBLK;
-                const char *opt = token + 5;
+                const char *opt = argv[4] + 5;
                 unsigned kb = 0;
                 if (opt[0] == ':' && sscanf(opt + 1, "%u", &kb) == 1 && kb)
                     zfb_bsize = kb * 1024u;
             }
-            else if (strncmp(token, "elza64", 6) == 0) {
+            else if (strncmp(argv[4], "elza64", 6) == 0) {
                 profile = ECHO_PROFILE_BLOCK;
                 blk_indep = 1;
                 blk_force = 3;
-                const char *opt = token + 6;
+                const char *opt = argv[4] + 6;
                 unsigned kb = 0, dit = 0;
                 if (opt[0] == ':' && sscanf(opt + 1, "%u:%u", &kb, &dit) >= 1) {
                     if (kb) blk_bsize = kb * 1024u;
                     if (dit) elza64_dp_iters = dit;
                 }
             }
-            else if (strcmp(token, "elza") == 0) {
-                /* Single-stream elza (one block for inputs < 1 GiB):
-                 * best elza ratio at the same 24 MB/s decode. */
-                profile = ECHO_PROFILE_BLOCK;
-                blk_indep = 1;
-                blk_force = 1;
-                blk_bsize = 1u << 30;
-            }
-            else if (strncmp(token, "elzaf", 5) == 0) {
+            else if (strncmp(argv[4], "elzaf", 5) == 0) {
                 profile = ECHO_PROFILE_BLOCK;
                 blk_indep = 1;
                 blk_force = 2;
-                const char *opt = token + 5;
+                const char *opt = argv[4] + 5;
                 unsigned kb = 0, dit = 0;
                 if (opt[0] == ':' && sscanf(opt + 1, "%u:%u", &kb, &dit) >= 1) {
                     if (kb) blk_bsize = kb * 1024u;
                     if (dit) elzaf_dp_iters = dit;
                 }
             }
-            else if (strncmp(token, "elzaib", 6) == 0) {
+            else if (strncmp(argv[4], "elzaib", 6) == 0) {
                 /* elza blocks + the executable filter (same stream format
                  * as elzai under the BCJ wrapper container). */
                 profile = ECHO_PROFILE_BLOCK;
                 blk_indep = 1;
                 blk_force = 1;
                 bcj_mode = 2;
-                const char *opt = token + 6;
+                const char *opt = argv[4] + 6;
                 unsigned kb = 0, dit = 0;
                 if (opt[0] == ':' && sscanf(opt + 1, "%u:%u", &kb, &dit) >= 1) {
                     if (kb) blk_bsize = kb * 1024u;
                     if (dit) elza_dp_iters = dit;
                 }
             }
-            else if (strncmp(token, "helix", 5) == 0) {
+            else if (strncmp(argv[4], "helix", 5) == 0) {
                 profile = ECHO_PROFILE_BLOCK;
                 blk_v5 = 1;
-                const char *opt = token + 5;
+                const char *opt = argv[4] + 5;
                 unsigned kb = 1024, dkb = 0;
                 char cname[16] = "", ztok[8] = "";
                 if (opt[0] == ':') {
@@ -2538,51 +2529,64 @@ static int encode_frame(const uint8_t *in_orig, size_t inlen, const char *token,
                                        atoi(ztok) != 0) ? 1 : 0;
                 }
             }
-            else if (strncmp(token, "elzai", 5) == 0) {
+            else if (strncmp(argv[4], "elzai", 5) == 0) {
                 profile = ECHO_PROFILE_BLOCK;
                 blk_indep = 1;
                 blk_force = 1;
-                const char *opt = token + 5;
+                const char *opt = argv[4] + 5;
                 unsigned kb = 0, dit = 0;
                 if (opt[0] == ':' && sscanf(opt + 1, "%u:%u", &kb, &dit) >= 1) {
                     if (kb) blk_bsize = kb * 1024u;
                     if (dit) elza_dp_iters = dit;
                 }
             }
-            else if (strncmp(token, "aurora", 6) == 0) {
+            else if (strncmp(argv[4], "aurora", 6) == 0) {
                 profile = ECHO_PROFILE_BLOCK;
                 blk_indep = 1;
                 blk_force = 4;
                 blk_bsize = 8u << 20;
-                const char *opt = token + 6;
+                const char *opt = argv[4] + 6;
                 unsigned kb = 0;
                 if (opt[0] == ':' && sscanf(opt + 1, "%u", &kb) == 1 && kb)
                     blk_bsize = kb * 1024u;
             }
-            else if (strncmp(token, "block", 5) == 0) {
+            else if (strncmp(argv[4], "block", 5) == 0) {
                 profile = ECHO_PROFILE_BLOCK;
                 unsigned kb = 1024, g = 0;
-                const char *opt = token + 5;
+                const char *opt = argv[4] + 5;
                 if (opt[0] == 'i') { blk_indep = 1; opt++; }
                 if (opt[0] == ':' && sscanf(opt + 1, "%u:%u", &kb, &g) >= 1) {
                     if (kb) blk_bsize = kb * 1024u;
                     blk_gain = g;
                 }
             }
-            else profile = (unsigned)strtoul(token, NULL, 10);
+            else profile = (unsigned)strtoul(argv[4], NULL, 10);
         }
-        const uint8_t *in = in_orig;
-        uint8_t *bcj_copy = NULL;
+        size_t inlen;
+        uint8_t *in = read_file(argv[2], &inlen);
         if (blk_v5 && inlen > 0xFFFFFFFFu) {
             fprintf(stderr, "helix: input too large (max 4294967295 bytes)\n");
+            free(in);
             return 1;
         }
+#if defined(__GLIBC__)
+        /* Small inputs run several trial predictors whose table sets stack
+         * on the retained heap once glibc has raised the mmap threshold.
+         * Pin it at the initial value only for this size class so freed
+         * trial tables are returned to the OS (measured true-HWM RSS at
+         * 512 B auto: -664 KiB, 4 KiB: -1004 KiB); larger inputs keep
+         * glibc's dynamic behaviour (measured neutral-to-worse when
+         * pinned).  The same pin pays off up to 64 KiB once the trial
+         * predictors use sparse tables: it keeps freed trial arenas from
+         * being retained between trials.  Output is unaffected. */
+        if (inlen <= 65536) mallopt(M_MMAP_THRESHOLD, 16 * 1024);
+#endif
         /* Executable filter: detect on the original bytes, then hand the
          * codec a filtered copy.  bcj_detect() is the gate, so a
          * non-executable never takes this path and stays byte-identical.
          * The filter id and base profile travel in the frame payload. */
         int bcj_filter = 0;
-        const uint8_t *bcj_orig = NULL;
+        uint8_t *bcj_orig = NULL;
         /* `auto` (the default) filters executables too: measured on ELF
          * inputs BCJ+MAX never loses to the unfiltered auto trials
          * (binary.bin -9.7%, zstd -8.7%, bash -6.1%, python3 -5.0%,
@@ -2602,11 +2606,10 @@ static int encode_frame(const uint8_t *in_orig, size_t inlen, const char *token,
                 if (bcj_auto) profile = ECHO_PROFILE_BIN;
                 else if (bcj_mode == 1) profile = ECHO_PROFILE_MAX;
                 bcj_orig = in;
-                bcj_copy = malloc(inlen ? inlen : 1);
-                if (!bcj_copy) { fprintf(stderr, "oom\n"); return 1; }
-                in = bcj_copy;
-                if (inlen) memcpy(bcj_copy, bcj_orig, inlen);
-                bcj_encode(bcj_filter, bcj_copy, inlen);
+                in = malloc(inlen ? inlen : 1);
+                if (!in) { fprintf(stderr, "oom\n"); return 1; }
+                if (inlen) memcpy(in, bcj_orig, inlen);
+                bcj_encode(bcj_filter, in, inlen);
             }
         }
         echo_dbg:;
@@ -2791,7 +2794,7 @@ static int encode_frame(const uint8_t *in_orig, size_t inlen, const char *token,
                                 v5_dict_kb, v5_dict_zf4);
                 if (!enc) {
                     fprintf(stderr, "helix: encode failed\n");
-                    if (bcj_copy) free(bcj_copy);
+                    free(in);
                     return 1;
                 }
             } else
@@ -3615,713 +3618,16 @@ static int encode_frame(const uint8_t *in_orig, size_t inlen, const char *token,
                 memcpy(out + 8, enc, enc_len);
             }
         }
-        if (turbo_inplace) {
-            /* The turbo frame lives inside the encoder's allocation (the
-             * compact header may start before enc-8).  Copy it out so the
-             * caller always owns a standalone malloc'd frame. */
-            uint8_t *nb = malloc(out_len ? out_len : 1);
-            if (!nb) { free(enc - 8); return 1; }
-            memcpy(nb, out, out_len);
-            free(enc - 8);
-            out = nb;
-        }
-        *out_p = out;
-        *out_len_p = out_len;
-        *secs_p = secs;
-        *profile_p = profile;
-        *lanes_p = lanes;
-        if (!turbo_inplace) free(enc);
-        if (bcj_copy) free(bcj_copy);
-        if (predictor_ready) echo_predictor_free(&p);
-        return 0;
-    }
-
-
-static int decode_frame(const uint8_t *in_orig, size_t inlen, int dec_threads,
-                         uint8_t **out_p, size_t *out_len_p, double *secs_p) {
-        if (inlen < 1) { fprintf(stderr, "file too short\n"); return 1; }
-        /* Pad the input with zeroes: a corrupted/truncated payload must not
-         * make a decoder read past the allocation (the format has no
-         * checksum for every profile; a 1-byte CM payload segfaulted the
-         * range-coder init).  Reads beyond inlen now see zeroes. */
-        uint8_t *in = malloc(inlen + 64);
-        if (!in) { fprintf(stderr, "out of memory\n"); return 1; }
-        if (inlen) memcpy(in, in_orig, inlen);
-        memset(in + inlen, 0, 64);
-        if (dec_threads < 1) dec_threads = 1;
-        if (dec_threads > 64) dec_threads = 64;
-        /* Compact raw frames are recognised by embedded-length
-         * consistency: a genuine compact frame is exactly 1+len bytes,
-         * while an 8-byte-header frame with profile >= 20 (top byte
-         * >= 0xA0, e.g. SMALL=20) is always longer.  Inconsistent
-         * >=0xA0 files that are not profile-20 headers keep the old
-         * bad-frame error. */
-        int compact_raw = 0;
-        int compact_container = 0;
-        if (inlen >= 4 && in[0] >= 0xB0 && in[0] <= 0xB3 &&
-            (uint64_t)(in[0] - 0x9F) != (uint64_t)(inlen - 1))
-            compact_container = 1;
-        else if (in[0] == 0xFF) compact_raw = 1;
-        else if (in[0] >= 0xA0 &&
-                 (uint64_t)(in[0] - 0x9F) == (uint64_t)(inlen - 1))
-            compact_raw = 1;
-        /* Any remaining byte >= 0xA0 is an 8-byte header: the compact
-         * container is skipped when its total length would collide with
-         * the raw marker length (18 = 0xB0 - 0x9E), and profiles 20..31
-         * all start the big-endian header with (profile << 3) | top
-         * length bits.  Validating the parsed header below (length
-         * bound, per-profile payload checks) rejects corrupt files. */
-        if (compact_raw) {
-            /* Compact raw frame (see encoder). */
-            uint64_t orig;
-            size_t vn;
-            if (in[0] == 0xFF) {
-                if (get_varint(in + 1, inlen - 1, &orig, &vn) != 0 ||
-                    orig != (uint64_t)(inlen - 1 - vn)) {
-                    fprintf(stderr, "bad raw frame\n");
-                    return 1;
-                }
-                vn += 1;   /* marker byte */
-            } else {
-                orig = (uint64_t)(in[0] - 0x9F);
-                vn = 1;
-                if (orig != (uint64_t)(inlen - vn)) {
-                    fprintf(stderr, "bad raw frame\n");
-                    return 1;
-                }
-            }
-            double t0 = now_s();
-            size_t outlen = (size_t)orig;
-            uint8_t *out = malloc(outlen ? outlen : 1);
-            if (outlen) memcpy(out, in + vn, outlen);
-            double secs = now_s() - t0;
-            *out_p = out;
-            *out_len_p = outlen;
-            *secs_p = secs;
-            free(in);
-            return 0;
-        }
-        if (!compact_container && inlen < 8) { fprintf(stderr, "file too short\n"); return 1; }
-        uint64_t orig;
-        unsigned profile, lanes;
-        size_t hdr_len;
-        if (compact_container) {
-            size_t vn = 0;
-            if (get_varint(in + 1, inlen - 1, &orig, &vn)) { fprintf(stderr, "bad compact header\n"); return 1; }
-            if (1 + vn >= inlen) { fprintf(stderr, "bad compact header\n"); return 1; }
-            profile = in[1 + vn];
-            lanes = (unsigned)(in[0] & 3) + 1;
-            hdr_len = 1 + vn + 1;
-        } else {
-            uint64_t hdr = get_u64be(in);
-            orig = hdr & ((1ULL << 57) - 1);
-            profile = (unsigned)((hdr >> 59) & 31);
-            lanes = (unsigned)((hdr >> 57) & 3) + 1;
-            hdr_len = 8;
-        }
-        /* Executable-filter container: [filter id][base profile] prefix. */
-        int bcj_filter = 0;
-        if (profile == ECHO_PROFILE_BCJ) {
-            if (inlen < hdr_len + 2) { fprintf(stderr, "bad bcj frame\n"); return 1; }
-            bcj_filter = in[hdr_len];
-            profile = in[hdr_len + 1];
-            hdr_len += 2;
-            if (bcj_filter < BCJ_FILTER_X86 || bcj_filter > BCJ_FILTER_MAX ||
-                !(profile == ECHO_PROFILE_MAX || profile == ECHO_PROFILE_FAST ||
-                  profile == ECHO_PROFILE_LITE || profile == ECHO_PROFILE_ZFAST ||
-                  profile == ECHO_PROFILE_BIN || profile == ECHO_PROFILE_BLOCK)) {
-                fprintf(stderr, "bad bcj frame\n");
-                return 1;
-            }
-        }
-        /* A corrupted header must not drive a huge allocation: no real
-         * frame expands by more than ~2^20x (the most repetitive corpus is
-         * ~2.2e4x), so reject anything beyond that instead of paying a
-         * failed multi-TB malloc (which aborted before this check). */
-        if (orig > ((uint64_t)inlen << 20) + (1u << 20)) {
-            fprintf(stderr, "bad frame length\n");
-            return 1;
-        }
-        int need_predictor = !(profile == ECHO_PROFILE_NUMERIC || profile == ECHO_PROFILE_RAW ||
-            profile == ECHO_PROFILE_BYTE || profile == ECHO_PROFILE_LZ ||
-            profile == ECHO_PROFILE_LZS || profile == ECHO_PROFILE_LZSF ||
-            profile == ECHO_PROFILE_ADLZ || profile == ECHO_PROFILE_TEXT ||
-            profile == ECHO_PROFILE_NEURAL ||
-            profile == ECHO_PROFILE_SMALL || profile == ECHO_PROFILE_LONG ||
-            profile == ECHO_PROFILE_O5 ||
-            profile == ECHO_PROFILE_LOCAL ||
-            profile == 14u || profile == 15u || profile == 16u ||
-            profile == ECHO_PROFILE_ZFAST || profile == ECHO_PROFILE_ZF4 ||
-            profile == ECHO_PROFILE_ZFCA ||
-            profile == ECHO_PROFILE_BLOCK || profile == ECHO_PROFILE_ZFBLK ||
-            profile == ECHO_PROFILE_PPM || profile == ECHO_PROFILE_PPMV2 ||
-            profile == ECHO_PROFILE_PRISM || profile == ECHO_PROFILE_FWDELTA);
-        EchoPredictor p;
-        if (need_predictor) echo_predictor_init(&p);
-        if (profile != ECHO_PROFILE_STRIDE &&
-            profile != ECHO_PROFILE_NUMERIC && profile != ECHO_PROFILE_RAW &&
-            profile != ECHO_PROFILE_AUTO && profile != ECHO_PROFILE_BYTE &&
-            profile != ECHO_PROFILE_LZ && profile != ECHO_PROFILE_LZS && profile != ECHO_PROFILE_AUTOFAST &&
-            profile != ECHO_PROFILE_LZS && profile != ECHO_PROFILE_O5 &&
-            profile != ECHO_PROFILE_LZSF &&
-            profile != ECHO_PROFILE_TEXT &&
-            profile != ECHO_PROFILE_NEURAL &&
-            profile != ECHO_PROFILE_LONG &&
-            profile != ECHO_PROFILE_SMALL &&
-            profile != ECHO_PROFILE_ADLZ &&
-            profile != ECHO_PROFILE_DELTA &&
-            profile != ECHO_PROFILE_VARINT &&
-            profile != ECHO_PROFILE_FWDELTA &&
-            profile != ECHO_PROFILE_LOCAL &&
-            profile != 14u &&
-            profile != 15u &&
-            profile != 16u &&
-            profile != ECHO_PROFILE_ZFAST && profile != ECHO_PROFILE_ZF4 &&
-            profile != ECHO_PROFILE_ZFCA &&
-            profile != ECHO_PROFILE_BLOCK && profile != ECHO_PROFILE_ZFBLK &&
-            profile != ECHO_PROFILE_PPM && profile != ECHO_PROFILE_PPMV2 &&
-            profile != ECHO_PROFILE_PRISM &&
-            echo_predictor_set_profile(&p, profile) != 0) {
-            fprintf(stderr, "unknown profile %u\n", profile);
-            return 1;
-        }
-        double t0 = now_s();
-        size_t outlen;
-        uint8_t *out;
-        if (profile == ECHO_PROFILE_O5) {
-            outlen = (size_t)orig;
-            out = malloc(outlen ? outlen : 1);
-            if (fb_decode_o5(in + hdr_len, inlen - hdr_len, out, outlen)) {
-                fprintf(stderr, "o5 decode failed\n"); return 1;
-            }
-        } else if (profile == ECHO_PROFILE_ADLZ) {
-            outlen = (size_t)orig;
-            out = malloc(outlen ? outlen : 1);
-            if (AD_decompress(in + hdr_len, inlen - hdr_len, out, outlen) != outlen) {
-                fprintf(stderr, "adlz decode failed\n"); return 1;
-            }
-        } else if (profile == 16u) {
-            outlen = (size_t)orig;
-            out = malloc(outlen ? outlen : 1);
-            if (TURBO_decompress(in + hdr_len, inlen - hdr_len, out, outlen) != outlen) {
-                fprintf(stderr, "turbo decode failed: %s\n", TURBO_error());
-                return 1;
-            }
-        } else if (profile == ECHO_PROFILE_ZFAST || profile == ECHO_PROFILE_ZF4) {
-            outlen = (size_t)orig;
-            out = malloc(outlen ? outlen : 1);
-            if (ZF_decompress(in + hdr_len, inlen - hdr_len, out, outlen) != outlen) {
-                fprintf(stderr, "zfast decode failed: %s\n", ZF_error());
-                return 1;
-            }
-        } else if (profile == ECHO_PROFILE_ZFCA) {
-            outlen = (size_t)orig;
-            out = malloc(outlen ? outlen : 1);
-            if (ZFCA_decompress(in + hdr_len, inlen - hdr_len, out, outlen) != outlen) {
-                fprintf(stderr, "zfca decode failed: %s\n", ZFCA_error());
-                return 1;
-            }
-        } else if (profile == 14u || profile == 15u || profile == ECHO_PROFILE_LZ || profile == ECHO_PROFILE_LZS ||
-                   profile == ECHO_PROFILE_LZSF) {
-            outlen = (size_t)orig;
-            out = malloc(outlen ? outlen : 1);
-            if (FLZ_decompress(in + hdr_len, inlen - hdr_len, out, outlen) != outlen) {
-                fprintf(stderr, "lz decode failed: %s\n", FLZ_error());
-                return 1;
-            }
-        } else if (profile == ECHO_PROFILE_BYTE) {
-            outlen = (size_t)orig;
-            out = malloc(outlen ? outlen : 1);
-            if (fb_decode(in + hdr_len, inlen - hdr_len, out, outlen) != 0) {
-                fprintf(stderr, "byte decode failed\n");
-                return 1;
-            }
-        } else if (profile == ECHO_PROFILE_LOCAL) {
-            outlen = (size_t)orig;
-            out = malloc(outlen ? outlen : 1);
-            if (inlen < hdr_len + 2) { fprintf(stderr, "bad local frame\n"); return 1; }
-            unsigned sub = in[hdr_len];
-            int rc = sub == 0
-                ? fb_decode_local(in + hdr_len + 1, inlen - hdr_len - 1, out, outlen)
-                : sub == 1
-                  ? ranku_decode(in + hdr_len + 1, inlen - hdr_len - 1, out, outlen)
-                  : -1;
-            if (rc != 0) {
-                fprintf(stderr, "local decode failed\n");
-                return 1;
-            }
-        } else if (profile == ECHO_PROFILE_LONG) {
-            outlen = (size_t)orig;
-            if (lanes == 2) {
-                Ppm *pp = ppm_new(PPM_LITE_ORDER, ECHO_LONG_PPM_HASHBITS,
-                                  (size_t)ECHO_LONG_PPM_POOL_MB << 20, 0);
-                if (!pp) { fprintf(stderr, "ppm init failed\n"); return 1; }
-                out = ppm_decode(pp, in + hdr_len, inlen - hdr_len,
-                                 (size_t)orig, &outlen);
-                ppm_free(pp);
-            } else {
-                out = txt_decode_buf_long(in + hdr_len, inlen - hdr_len,
-                                          &outlen, outlen);
-            }
-            if (!out) { fprintf(stderr, "long decode failed\n"); return 1; }
-        } else if (profile == ECHO_PROFILE_TEXT) {
-            outlen = (size_t)orig;
-            out = txt_decode_buf(in + hdr_len, inlen - hdr_len, &outlen, outlen);
-            if (!out) { fprintf(stderr, "text decode failed\n"); return 1; }
-        } else if (profile == ECHO_PROFILE_NEURAL) {
-            outlen = (size_t)orig;
-            out = nn_decode_buf(in + hdr_len, inlen - hdr_len, &outlen, outlen);
-            if (!out) { fprintf(stderr, "neural decode failed\n"); return 1; }
-        } else if (profile == ECHO_PROFILE_SMALL) {
-            outlen = (size_t)orig;
-            out = sm_decode_buf(in + hdr_len, inlen - hdr_len, &outlen, outlen);
-            if (!out) { fprintf(stderr, "small decode failed\n"); return 1; }
-        } else if (profile == ECHO_PROFILE_PPM || profile == ECHO_PROFILE_PPMV2) {
-            Ppm *pp = ppm_profile_new(profile, (size_t)orig);
-            if (!pp) { fprintf(stderr, "ppm init failed\n"); return 1; }
-            out = ppm_decode(pp, in + hdr_len, inlen - hdr_len, (size_t)orig,
-                             &outlen);
-            ppm_free(pp);
-        } else if (profile == ECHO_PROFILE_STRIDE) {
-            uint64_t sv = 0;
-            size_t sn = 0;
-            if (get_varint(in + hdr_len, inlen - hdr_len, &sv, &sn) != 0) {
-                fprintf(stderr, "bad stride frame\n");
-                return 1;
-            }
-            unsigned wc = (unsigned)(sv >> 13);
-            if (wc > 3) {
-                fprintf(stderr, "bad stride frame\n");
-                return 1;
-            }
-            unsigned sw = 1u << wc;
-            uint64_t ss = sv & 0x1FFFu;
-            if (ss < 2 || ss > STRIDE_MAX2 || ss > orig || ss % sw) {
-                fprintf(stderr, "bad stride frame\n");
-                return 1;
-            }
-            size_t tl = (size_t)orig;
-            uint8_t *t = echo_decode(in + hdr_len + sn, inlen - hdr_len - sn,
-                                     &tl, &p, (size_t)orig);
-            if (!t || tl != (size_t)orig) {
-                free(t);
-                fprintf(stderr, "stride decode failed\n");
-                return 1;
-            }
-            outlen = (size_t)orig;
-            out = malloc(outlen ? outlen : 1);
-            stride_tile_untranspose(t, outlen, (unsigned)ss, sw, out);
-            free(t);
-        } else if (profile == ECHO_PROFILE_RAW) {
-            outlen = (size_t)orig;
-            if (outlen + hdr_len != inlen) {
-                fprintf(stderr, "bad raw frame\n");
-                return 1;
-            }
-            out = malloc(outlen ? outlen : 1);
-            if (outlen) memcpy(out, in + hdr_len, outlen);
-        } else if (profile == ECHO_PROFILE_NUMERIC) {
-            out = echo_decode_numeric(in + hdr_len, inlen - hdr_len, &outlen, (size_t)orig, lanes);
-        } else if (profile == ECHO_PROFILE_DELTA) {
-            outlen = (size_t)orig;
-            out = echo_decode(in + hdr_len, inlen - hdr_len, &outlen, &p, (size_t)orig);
-            delta_untransform(out, outlen);
-        } else if (profile == ECHO_PROFILE_VARINT) {
-            uint64_t vl = 0;
-            size_t pn = 0;
-            if (get_varint(in + hdr_len, inlen - hdr_len, &vl, &pn) != 0 ||
-                vl > 3 * ((orig + 1) / 2)) {
-                fprintf(stderr, "bad varint frame\n");
-                return 1;
-            }
-            size_t tlen = 0;
-            uint8_t *t = echo_decode(in + hdr_len + pn, inlen - hdr_len - pn, &tlen, &p,
-                                     (size_t)vl);
-            if (!t || tlen != (size_t)vl) {
-                fprintf(stderr, "varint decode failed\n");
-                free(t);
-                return 1;
-            }
-            outlen = (size_t)orig;
-            out = malloc(outlen ? outlen : 1);
-            if (varint_untransform(t, (size_t)vl, (size_t)orig, out) != 0) {
-                fprintf(stderr, "bad varint payload\n");
-                free(t); free(out);
-                return 1;
-            }
-            free(t);
-        } else if (profile == ECHO_PROFILE_FWDELTA) {
-            out = fwdelta_decode_payload(in + hdr_len, inlen - hdr_len,
-                                         (size_t)orig, &outlen);
-            if (!out) { fprintf(stderr, "fwdelta decode failed\n"); return 1; }
-        } else if (profile == ECHO_PROFILE_BLOCK) {
-            outlen = (size_t)orig;
-            out = block_decode(in + hdr_len, inlen - hdr_len, &outlen, (size_t)orig,
-                               dec_threads);
-            if (!out) { fprintf(stderr, "block decode failed\n"); return 1; }
-        } else if (profile == ECHO_PROFILE_ZFBLK) {
-            outlen = (size_t)orig;
-            out = zfblk_decode(in + hdr_len, inlen - hdr_len, &outlen, (size_t)orig,
-                               dec_threads);
-            if (!out) { fprintf(stderr, "zfblk decode failed\n"); return 1; }
-        } else if (profile == ECHO_PROFILE_PRISM) {
-            out = prism_decode_payload(in + hdr_len, inlen - hdr_len,
-                                       (size_t)orig, &outlen);
-            if (!out || outlen != (size_t)orig) {
-                free(out);
-                fprintf(stderr, "prism decode failed\n");
-                return 1;
-            }
-        } else {
-            out = echo_decode(in + hdr_len, inlen - hdr_len, &outlen, &p, (size_t)orig);
-            /* Corrupted payloads can fail before producing any output; the
-             * old code wrote the NULL through write_file and crashed. */
-            if (!out) { fprintf(stderr, "predictor decode failed\n"); return 1; }
-        }
-        /* Every branch above either produced output or reported an error;
-         * guard the remaining ones (numeric etc.) against a NULL result
-         * reaching write_file on corrupted input. */
-        if (!out) { fprintf(stderr, "decode failed\n"); return 1; }
-        if (bcj_filter != 0) {
-            if (outlen != (size_t)orig || bcj_decode(bcj_filter, out, outlen) != 0) {
-                fprintf(stderr, "bcj decode failed\n");
-                free(out); free(in);
-                return 1;
-            }
-        }
-        double secs = now_s() - t0;
-        *out_p = out;
-        *out_len_p = outlen;
-        *secs_p = secs;
-        free(in);
-        if (need_predictor) echo_predictor_free(&p);
-        return 0;
-    }
-
-
-/* Budget/level selector: trial-based, no nominal cost table.
- * Tokens:
- *   level=N          N=1..9 decode-speed ladder (600,200,100,50,20,10,5,2,1
- *                    MB/s); N=10 = best ratio (auto)
- *   budget=DEC:B     smallest profile whose in-process decode speed >= B MB/s
- *   budget=ENC:B     smallest profile whose in-process encode speed >= B MB/s
- *   budget=B         same as budget=DEC:B
- *   decbudget=B / encbudget=B
- * The selector encodes a sample with every candidate, measures the actual
- * in-process speed (no nominal cost table), then full-trials candidates in
- * sample-size order and keeps the smallest that meets the budget.  If none
- * meets it, the fastest candidate is returned and fallback=1 is reported. */
-typedef struct {
-    const char *token;
-    uint8_t *frame;
-    size_t frame_len;
-    double enc_secs;
-    double dec_secs;
-    double enc_cpu;
-    unsigned profile, lanes;
-} BudgetTrial;
-
-static int budget_parse(const char *token, int *is_enc, double *budget,
-                        int *best_only) {
-    *is_enc = 0; *budget = 0.0; *best_only = 0;
-    if (strncmp(token, "level=", 6) == 0) {
-        int n = atoi(token + 6);
-        static const double ladder[9] = {600, 200, 100, 50, 20, 10, 5, 2, 1};
-        if (n == 10) { *best_only = 1; return 0; }
-        if (n < 1 || n > 9) return -1;
-        *budget = ladder[n - 1];
-        return 0;
-    }
-    const char *p = token;
-    if (strncmp(p, "decbudget=", 10) == 0) p += 10;
-    else if (strncmp(p, "encbudget=", 10) == 0) { *is_enc = 1; p += 10; }
-    else if (strncmp(p, "budget=", 7) == 0) {
-        p += 7;
-        if (strncmp(p, "DEC:", 4) == 0 || strncmp(p, "dec:", 4) == 0) p += 4;
-        else if (strncmp(p, "ENC:", 4) == 0 || strncmp(p, "enc:", 4) == 0) {
-            *is_enc = 1; p += 4;
-        }
-    } else return -1;
-    char *end = NULL;
-    double b = strtod(p, &end);
-    if (end == p || *end != '\0' || !(b > 0.0) || !(b < 1e12)) return -1;
-    *budget = b;
-    return 0;
-}
-
-static double budget_speed(size_t len, double secs) {
-    return (secs > 0.0) ? (double)len / secs / 1e6 : 1e9;
-}
-
-static double budget_cpu_now(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts);
-    return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
-}
-
-/* Best-of-3 wall decode time (best-of-2 when a single decode is slow),
- * matching the benchmark's best-of-reps convention. */
-static double budget_decode_wall(const uint8_t *f, size_t fl, size_t expect,
-                                 int *ok) {
-    double best = 0.0;
-    int reps = 3;
-    for (int r = 0; r < reps; r++) {
-        uint8_t *d = NULL; size_t dl = 0; double wds = 0;
-        if (decode_frame(f, fl, 1, &d, &dl, &wds) != 0 || dl != expect) {
-            free(d); *ok = 0; return 0.0;
-        }
-        free(d);
-        if (r == 0 && wds > 0.2) reps = 2;
-        if (r == 0 || wds < best) best = wds;
-    }
-    *ok = 1;
-    return best;
-}
-
-static int budget_encode(const uint8_t *in, size_t inlen, const char *token,
-                         uint8_t **out_p, size_t *out_len_p, double *secs_p,
-                         unsigned *profile_p, unsigned *lanes_p) {
-    int is_enc = 0, best_only = 0;
-    double budget = 0.0;
-    if (budget_parse(token, &is_enc, &budget, &best_only) != 0) {
-        fprintf(stderr, "bad budget token: %s\n", token);
-        return 1;
-    }
-    double t_start = now_s();
-    if (best_only) {
-        int rc = encode_frame(in, inlen, "auto", out_p, out_len_p, secs_p,
-                              profile_p, lanes_p);
-        if (rc == 0)
-            fprintf(stderr, "budget: level=10 chosen=auto profile=%u\n",
-                    *profile_p);
-        return rc;
-    }
-    int bcj = bcj_detect(in, inlen) != BCJ_FILTER_NONE;
-    const char *cands[16];
-    int nc = 0;
-    cands[nc++] = "auto";
-    if (bcj) cands[nc++] = "bcj";
-    cands[nc++] = "ppmv2";
-    cands[nc++] = "elzaf:2048";
-    if (inlen <= (2u << 20)) cands[nc++] = "elza";
-    cands[nc++] = "aurora";
-    cands[nc++] = "zfca";
-    cands[nc++] = "lzs";
-    cands[nc++] = "zfast";
-    if (bcj) cands[nc++] = "zfastbcj";
-    cands[nc++] = "zf4";
-    cands[nc++] = "lzsf";
-    cands[nc++] = "lz";
-    cands[nc++] = "turbo";
-    cands[nc++] = "raw";
-    int use_sample = inlen > (1u << 16);
-    size_t slen = use_sample ? (1u << 16) : inlen;
-    int dbg = getenv("ECHO_BUDGET_DEBUG") != NULL;
-    BudgetTrial tr[16];
-    memset(tr, 0, sizeof(tr));
-    int ntr = 0;
-    for (int i = 0; i < nc; i++) {
-        uint8_t *f = NULL; size_t fl = 0; double wes = 0;
-        unsigned prof = 0, lanes = 1;
-        double c0 = budget_cpu_now();
-        int erc = encode_frame(in, slen, cands[i], &f, &fl, &wes, &prof, &lanes);
-        double es_cpu = budget_cpu_now() - c0;
-        double es = wes;
-        if (erc != 0) continue;
-        double ds = 0;
-        if (!is_enc) {
-            int ok = 0;
-            ds = budget_decode_wall(f, fl, slen, &ok);
-            if (!ok) { free(f); continue; }
-        }
-        tr[ntr].token = cands[i];
-        tr[ntr].frame = f;
-        tr[ntr].frame_len = fl;
-        tr[ntr].enc_secs = es;
-        tr[ntr].dec_secs = ds;
-        tr[ntr].enc_cpu = es_cpu;
-        tr[ntr].profile = prof;
-        tr[ntr].lanes = lanes;
-        if (dbg)
-            fprintf(stderr, "budget-dbg sample %s len=%zu enc=%.6fs dec=%.6fs "
-                            "ecpu=%.6fs espeed=%.2f dspeed=%.2f\n",
-                    cands[i], fl, es, ds, es_cpu,
-                    budget_speed(slen, es), budget_speed(slen, ds));
-        ntr++;
-    }
-    if (ntr == 0) {
-        fprintf(stderr, "budget: no candidate encoded\n");
-        return 1;
-    }
-    if (!use_sample) {
-        int best = -1, fastest = 0;
-        double best_speed = 0.0;
-        for (int i = 0; i < ntr; i++) {
-            double sp = is_enc ? budget_speed(inlen, tr[i].enc_secs)
-                               : budget_speed(inlen, tr[i].dec_secs);
-            if (sp > best_speed) { best_speed = sp; fastest = i; }
-            if (sp >= budget &&
-                (best < 0 || tr[i].frame_len < tr[best].frame_len))
-                best = i;
-        }
-        int pick = best >= 0 ? best : fastest;
-        double sp = is_enc ? budget_speed(inlen, tr[pick].enc_secs)
-                           : budget_speed(inlen, tr[pick].dec_secs);
-        *out_p = tr[pick].frame;
-        *out_len_p = tr[pick].frame_len;
-        *secs_p = now_s() - t_start;
-        *profile_p = tr[pick].profile;
-        *lanes_p = tr[pick].lanes;
-        fprintf(stderr, "budget: mode=%s target=%.1f chosen=%s profile=%u "
-                        "speed=%.2f fallback=%d\n",
-                is_enc ? "enc" : "dec", budget, tr[pick].token,
-                tr[pick].profile, sp, best < 0);
-        for (int i = 0; i < ntr; i++) if (i != pick) free(tr[i].frame);
-        return 0;
-    }
-    int order[16];
-    for (int i = 0; i < ntr; i++) order[i] = i;
-    for (int i = 1; i < ntr; i++) {
-        int v = order[i], j = i - 1;
-        while (j >= 0 && tr[order[j]].frame_len > tr[v].frame_len) {
-            order[j + 1] = order[j]; j--;
-        }
-        order[j + 1] = v;
-    }
-    int pick = -1, fallback = 0;
-    double pick_speed = 0.0;
-    int full_trials = 0;
-    for (int oi = 0; oi < ntr; oi++) {
-        int i = order[oi];
-        double ssp = is_enc ? budget_speed(slen, tr[i].enc_secs)
-                            : budget_speed(slen, tr[i].dec_secs);
-        if (ssp < budget * 0.75) continue;
-        if (budget >= 20.0 && tr[i].enc_cpu > 0.05 &&
-            strcmp(tr[i].token, "aurora") != 0) continue;
-        if (full_trials >= 3) break;
-        uint8_t *f = NULL; size_t fl = 0; double wes = 0;
-        unsigned prof = 0, lanes = 1;
-        int erc = encode_frame(in, inlen, tr[i].token, &f, &fl, &wes, &prof, &lanes);
-        double es = wes;
-        if (erc != 0) continue;
-        full_trials++;
-        double sp = budget_speed(inlen, es);
-        if (!is_enc) {
-            int ok = 0;
-            double ds = budget_decode_wall(f, fl, inlen, &ok);
-            if (!ok) { free(f); continue; }
-            sp = budget_speed(inlen, ds);
-        }
-        if (dbg)
-            fprintf(stderr, "budget-dbg full %s len=%zu enc=%.6fs speed=%.2f "
-                            "target=%.1f\n", tr[i].token, fl, es, sp, budget);
-        if (sp >= budget) {
-            pick = i;
-            pick_speed = sp;
-            free(tr[i].frame);
-            tr[i].frame = f;
-            tr[i].frame_len = fl;
-            tr[i].enc_secs = es;
-            tr[i].profile = prof;
-            tr[i].lanes = lanes;
-            break;
-        }
-        free(f);
-    }
-    if (pick < 0) {
-        fallback = 1;
-        int fastest = 0;
-        double best_sp = -1.0;
-        for (int i = 0; i < ntr; i++) {
-            double ssp = is_enc ? budget_speed(slen, tr[i].enc_secs)
-                                : budget_speed(slen, tr[i].dec_secs);
-            if (ssp > best_sp) { best_sp = ssp; fastest = i; }
-        }
-        uint8_t *f = NULL; size_t fl = 0; double wes = 0;
-        unsigned prof = 0, lanes = 1;
-        int erc = encode_frame(in, inlen, tr[fastest].token, &f, &fl, &wes,
-                               &prof, &lanes);
-        double es = wes;
-        if (erc != 0) {
-            for (int i = 0; i < ntr; i++) free(tr[i].frame);
-            return 1;
-        }
-        pick = fastest;
-        free(tr[fastest].frame);
-        tr[fastest].frame = f;
-        tr[fastest].frame_len = fl;
-        tr[fastest].enc_secs = es;
-        tr[fastest].profile = prof;
-        tr[fastest].lanes = lanes;
-        pick_speed = budget_speed(inlen, es);
-        if (!is_enc) {
-            int ok = 0;
-            double ds = budget_decode_wall(f, fl, inlen, &ok);
-            if (ok) pick_speed = budget_speed(inlen, ds);
-        }
-    }
-    *out_p = tr[pick].frame;
-    *out_len_p = tr[pick].frame_len;
-    *secs_p = now_s() - t_start;
-    *profile_p = tr[pick].profile;
-    *lanes_p = tr[pick].lanes;
-    fprintf(stderr, "budget: mode=%s target=%.1f chosen=%s profile=%u "
-                    "speed=%.2f fallback=%d\n",
-            is_enc ? "enc" : "dec", budget, tr[pick].token,
-            tr[pick].profile, pick_speed, fallback);
-    for (int i = 0; i < ntr; i++) if (i != pick) free(tr[i].frame);
-    return 0;
-}
-
-int main(int argc, char **argv) {
-    if (argc >= 4 && argc <= 5 && strcmp(argv[1], "enc") == 0) {
-        size_t inlen;
-        uint8_t *in = read_file(argv[2], &inlen);
-#if defined(__GLIBC__)
-        /* Small inputs run several trial predictors whose table sets stack
-         * on the retained heap once glibc has raised the mmap threshold.
-         * Pin it at the initial value only for this size class so freed
-         * trial tables are returned to the OS (measured true-HWM RSS at
-         * 512 B auto: -664 KiB, 4 KiB: -1004 KiB); larger inputs keep
-         * glibc's dynamic behaviour (measured neutral-to-worse when
-         * pinned).  The same pin pays off up to 64 KiB once the trial
-         * predictors use sparse tables: it keeps freed trial arenas from
-         * being retained between trials.  Output is unaffected. */
-        if (inlen <= 65536) mallopt(M_MMAP_THRESHOLD, 16 * 1024);
-#endif
-        const char *token = argc == 5 ? argv[4] : NULL;
-        uint8_t *out = NULL;
-        size_t out_len = 0;
-        double secs = 0;
-        unsigned profile = 0, lanes = 1;
-        int rc;
-        struct timespec c0, c1, w0, w1;
-        clock_gettime(CLOCK_MONOTONIC, &w0);
-        clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &c0);
-        if (token && (strncmp(token, "budget=", 7) == 0 ||
-                      strncmp(token, "level=", 6) == 0 ||
-                      strncmp(token, "decbudget=", 10) == 0 ||
-                      strncmp(token, "encbudget=", 10) == 0)) {
-            rc = budget_encode(in, inlen, token, &out, &out_len, &secs,
-                               &profile, &lanes);
-        } else {
-            rc = encode_frame(in, inlen, token, &out, &out_len, &secs,
-                              &profile, &lanes);
-        }
-        clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &c1);
-        clock_gettime(CLOCK_MONOTONIC, &w1);
-        double cpu_s = (c1.tv_sec - c0.tv_sec) + (c1.tv_nsec - c0.tv_nsec) * 1e-9;
-        double wall_s = (w1.tv_sec - w0.tv_sec) + (w1.tv_nsec - w0.tv_nsec) * 1e-9;
-        if (rc != 0) { free(in); return 1; }
         write_file(argv[3], out, out_len);
         fprintf(stderr, "in=%zu enc=%zu ratio=%.3f time=%.3fs (%.2f MB/s)\n",
                 inlen, out_len,
                 inlen ? (double)out_len / inlen : 0.0,
                 secs, inlen && secs ? inlen / secs / 1e6 : 0.0);
-        if (getenv("ECHO_CPU_TIME"))
-            fprintf(stderr, "wall=%.6fs cpu=%.6fs\n", wall_s, cpu_s);
-        free(out);
+        if (turbo_inplace) free(enc - 8);
+        else { free(out); free(enc); }
         free(in);
+        free(bcj_orig);
+        if (predictor_ready) echo_predictor_free(&p);
         return 0;
     }
 
@@ -4634,27 +3940,371 @@ int main(int argc, char **argv) {
     if (argc >= 4 && argc <= 5 && strcmp(argv[1], "dec") == 0) {
         size_t inlen;
         uint8_t *in = read_file(argv[2], &inlen);
+        if (inlen < 1) { fprintf(stderr, "file too short\n"); return 1; }
+        /* Pad the input with zeroes: a corrupted/truncated payload must not
+         * make a decoder read past the allocation (the format has no
+         * checksum for every profile; a 1-byte CM payload segfaulted the
+         * range-coder init).  Reads beyond inlen now see zeroes. */
+        {
+            uint8_t *pin = realloc(in, inlen + 64);
+            if (!pin) { free(in); fprintf(stderr, "out of memory\n"); return 1; }
+            memset(pin + inlen, 0, 64);
+            in = pin;
+        }
+        /* Optional 5th argument: decode threads for the independent-block
+         * container (v2).  Ignored by every other profile; default 1 keeps
+         * the sequential path. */
         int dec_threads = 1;
-        if (argc == 5) dec_threads = (int)strtoul(argv[4], NULL, 10);
-        uint8_t *out = NULL;
-        size_t outlen = 0;
-        double secs = 0;
-        struct timespec c0, c1, w0, w1;
-        clock_gettime(CLOCK_MONOTONIC, &w0);
-        clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &c0);
-        int rc = decode_frame(in, inlen, dec_threads, &out, &outlen, &secs);
-        clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &c1);
-        clock_gettime(CLOCK_MONOTONIC, &w1);
-        double cpu_s = (c1.tv_sec - c0.tv_sec) + (c1.tv_nsec - c0.tv_nsec) * 1e-9;
-        double wall_s = (w1.tv_sec - w0.tv_sec) + (w1.tv_nsec - w0.tv_nsec) * 1e-9;
-        free(in);
-        if (rc != 0) return 1;
+        if (argc == 5) {
+            dec_threads = (int)strtoul(argv[4], NULL, 10);
+            if (dec_threads < 1) dec_threads = 1;
+            if (dec_threads > 64) dec_threads = 64;
+        }
+        /* Compact raw frames are recognised by embedded-length
+         * consistency: a genuine compact frame is exactly 1+len bytes,
+         * while an 8-byte-header frame with profile >= 20 (top byte
+         * >= 0xA0, e.g. SMALL=20) is always longer.  Inconsistent
+         * >=0xA0 files that are not profile-20 headers keep the old
+         * bad-frame error. */
+        int compact_raw = 0;
+        int compact_container = 0;
+        if (inlen >= 4 && in[0] >= 0xB0 && in[0] <= 0xB3 &&
+            (uint64_t)(in[0] - 0x9F) != (uint64_t)(inlen - 1))
+            compact_container = 1;
+        else if (in[0] == 0xFF) compact_raw = 1;
+        else if (in[0] >= 0xA0 &&
+                 (uint64_t)(in[0] - 0x9F) == (uint64_t)(inlen - 1))
+            compact_raw = 1;
+        /* Any remaining byte >= 0xA0 is an 8-byte header: the compact
+         * container is skipped when its total length would collide with
+         * the raw marker length (18 = 0xB0 - 0x9E), and profiles 20..31
+         * all start the big-endian header with (profile << 3) | top
+         * length bits.  Validating the parsed header below (length
+         * bound, per-profile payload checks) rejects corrupt files. */
+        if (compact_raw) {
+            /* Compact raw frame (see encoder). */
+            uint64_t orig;
+            size_t vn;
+            if (in[0] == 0xFF) {
+                if (get_varint(in + 1, inlen - 1, &orig, &vn) != 0 ||
+                    orig != (uint64_t)(inlen - 1 - vn)) {
+                    fprintf(stderr, "bad raw frame\n");
+                    return 1;
+                }
+                vn += 1;   /* marker byte */
+            } else {
+                orig = (uint64_t)(in[0] - 0x9F);
+                vn = 1;
+                if (orig != (uint64_t)(inlen - vn)) {
+                    fprintf(stderr, "bad raw frame\n");
+                    return 1;
+                }
+            }
+            double t0 = now_s();
+            size_t outlen = (size_t)orig;
+            uint8_t *out = malloc(outlen ? outlen : 1);
+            if (outlen) memcpy(out, in + vn, outlen);
+            double secs = now_s() - t0;
+            write_file(argv[3], out, outlen);
+            fprintf(stderr, "out=%zu time=%.3fs (%.2f MB/s)\n",
+                    outlen, secs, outlen && secs ? outlen / secs / 1e6 : 0.0);
+            free(out); free(in);
+            return 0;
+        }
+        if (!compact_container && inlen < 8) { fprintf(stderr, "file too short\n"); return 1; }
+        uint64_t orig;
+        unsigned profile, lanes;
+        size_t hdr_len;
+        if (compact_container) {
+            size_t vn = 0;
+            if (get_varint(in + 1, inlen - 1, &orig, &vn)) { fprintf(stderr, "bad compact header\n"); return 1; }
+            if (1 + vn >= inlen) { fprintf(stderr, "bad compact header\n"); return 1; }
+            profile = in[1 + vn];
+            lanes = (unsigned)(in[0] & 3) + 1;
+            hdr_len = 1 + vn + 1;
+        } else {
+            uint64_t hdr = get_u64be(in);
+            orig = hdr & ((1ULL << 57) - 1);
+            profile = (unsigned)((hdr >> 59) & 31);
+            lanes = (unsigned)((hdr >> 57) & 3) + 1;
+            hdr_len = 8;
+        }
+        /* Executable-filter container: [filter id][base profile] prefix. */
+        int bcj_filter = 0;
+        if (profile == ECHO_PROFILE_BCJ) {
+            if (inlen < hdr_len + 2) { fprintf(stderr, "bad bcj frame\n"); return 1; }
+            bcj_filter = in[hdr_len];
+            profile = in[hdr_len + 1];
+            hdr_len += 2;
+            if (bcj_filter < BCJ_FILTER_X86 || bcj_filter > BCJ_FILTER_MAX ||
+                !(profile == ECHO_PROFILE_MAX || profile == ECHO_PROFILE_FAST ||
+                  profile == ECHO_PROFILE_LITE || profile == ECHO_PROFILE_ZFAST ||
+                  profile == ECHO_PROFILE_BIN || profile == ECHO_PROFILE_BLOCK)) {
+                fprintf(stderr, "bad bcj frame\n");
+                return 1;
+            }
+        }
+        /* A corrupted header must not drive a huge allocation: no real
+         * frame expands by more than ~2^20x (the most repetitive corpus is
+         * ~2.2e4x), so reject anything beyond that instead of paying a
+         * failed multi-TB malloc (which aborted before this check). */
+        if (orig > ((uint64_t)inlen << 20) + (1u << 20)) {
+            fprintf(stderr, "bad frame length\n");
+            return 1;
+        }
+        int need_predictor = !(profile == ECHO_PROFILE_NUMERIC || profile == ECHO_PROFILE_RAW ||
+            profile == ECHO_PROFILE_BYTE || profile == ECHO_PROFILE_LZ ||
+            profile == ECHO_PROFILE_LZS || profile == ECHO_PROFILE_LZSF ||
+            profile == ECHO_PROFILE_ADLZ || profile == ECHO_PROFILE_TEXT ||
+            profile == ECHO_PROFILE_NEURAL ||
+            profile == ECHO_PROFILE_SMALL || profile == ECHO_PROFILE_LONG ||
+            profile == ECHO_PROFILE_O5 ||
+            profile == ECHO_PROFILE_LOCAL ||
+            profile == 14u || profile == 15u || profile == 16u ||
+            profile == ECHO_PROFILE_ZFAST || profile == ECHO_PROFILE_ZF4 ||
+            profile == ECHO_PROFILE_ZFCA ||
+            profile == ECHO_PROFILE_BLOCK || profile == ECHO_PROFILE_ZFBLK ||
+            profile == ECHO_PROFILE_PPM || profile == ECHO_PROFILE_PPMV2 ||
+            profile == ECHO_PROFILE_PRISM || profile == ECHO_PROFILE_FWDELTA);
+        EchoPredictor p;
+        if (need_predictor) echo_predictor_init(&p);
+        if (profile != ECHO_PROFILE_STRIDE &&
+            profile != ECHO_PROFILE_NUMERIC && profile != ECHO_PROFILE_RAW &&
+            profile != ECHO_PROFILE_AUTO && profile != ECHO_PROFILE_BYTE &&
+            profile != ECHO_PROFILE_LZ && profile != ECHO_PROFILE_LZS && profile != ECHO_PROFILE_AUTOFAST &&
+            profile != ECHO_PROFILE_LZS && profile != ECHO_PROFILE_O5 &&
+            profile != ECHO_PROFILE_LZSF &&
+            profile != ECHO_PROFILE_TEXT &&
+            profile != ECHO_PROFILE_NEURAL &&
+            profile != ECHO_PROFILE_LONG &&
+            profile != ECHO_PROFILE_SMALL &&
+            profile != ECHO_PROFILE_ADLZ &&
+            profile != ECHO_PROFILE_DELTA &&
+            profile != ECHO_PROFILE_VARINT &&
+            profile != ECHO_PROFILE_FWDELTA &&
+            profile != ECHO_PROFILE_LOCAL &&
+            profile != 14u &&
+            profile != 15u &&
+            profile != 16u &&
+            profile != ECHO_PROFILE_ZFAST && profile != ECHO_PROFILE_ZF4 &&
+            profile != ECHO_PROFILE_ZFCA &&
+            profile != ECHO_PROFILE_BLOCK && profile != ECHO_PROFILE_ZFBLK &&
+            profile != ECHO_PROFILE_PPM && profile != ECHO_PROFILE_PPMV2 &&
+            profile != ECHO_PROFILE_PRISM &&
+            echo_predictor_set_profile(&p, profile) != 0) {
+            fprintf(stderr, "unknown profile %u\n", profile);
+            return 1;
+        }
+        double t0 = now_s();
+        size_t outlen;
+        uint8_t *out;
+        if (profile == ECHO_PROFILE_O5) {
+            outlen = (size_t)orig;
+            out = malloc(outlen ? outlen : 1);
+            if (fb_decode_o5(in + hdr_len, inlen - hdr_len, out, outlen)) {
+                fprintf(stderr, "o5 decode failed\n"); return 1;
+            }
+        } else if (profile == ECHO_PROFILE_ADLZ) {
+            outlen = (size_t)orig;
+            out = malloc(outlen ? outlen : 1);
+            if (AD_decompress(in + hdr_len, inlen - hdr_len, out, outlen) != outlen) {
+                fprintf(stderr, "adlz decode failed\n"); return 1;
+            }
+        } else if (profile == 16u) {
+            outlen = (size_t)orig;
+            out = malloc(outlen ? outlen : 1);
+            if (TURBO_decompress(in + hdr_len, inlen - hdr_len, out, outlen) != outlen) {
+                fprintf(stderr, "turbo decode failed: %s\n", TURBO_error());
+                return 1;
+            }
+        } else if (profile == ECHO_PROFILE_ZFAST || profile == ECHO_PROFILE_ZF4) {
+            outlen = (size_t)orig;
+            out = malloc(outlen ? outlen : 1);
+            if (ZF_decompress(in + hdr_len, inlen - hdr_len, out, outlen) != outlen) {
+                fprintf(stderr, "zfast decode failed: %s\n", ZF_error());
+                return 1;
+            }
+        } else if (profile == ECHO_PROFILE_ZFCA) {
+            outlen = (size_t)orig;
+            out = malloc(outlen ? outlen : 1);
+            if (ZFCA_decompress(in + hdr_len, inlen - hdr_len, out, outlen) != outlen) {
+                fprintf(stderr, "zfca decode failed: %s\n", ZFCA_error());
+                return 1;
+            }
+        } else if (profile == 14u || profile == 15u || profile == ECHO_PROFILE_LZ || profile == ECHO_PROFILE_LZS ||
+                   profile == ECHO_PROFILE_LZSF) {
+            outlen = (size_t)orig;
+            out = malloc(outlen ? outlen : 1);
+            if (FLZ_decompress(in + hdr_len, inlen - hdr_len, out, outlen) != outlen) {
+                fprintf(stderr, "lz decode failed: %s\n", FLZ_error());
+                return 1;
+            }
+        } else if (profile == ECHO_PROFILE_BYTE) {
+            outlen = (size_t)orig;
+            out = malloc(outlen ? outlen : 1);
+            if (fb_decode(in + hdr_len, inlen - hdr_len, out, outlen) != 0) {
+                fprintf(stderr, "byte decode failed\n");
+                return 1;
+            }
+        } else if (profile == ECHO_PROFILE_LOCAL) {
+            outlen = (size_t)orig;
+            out = malloc(outlen ? outlen : 1);
+            if (inlen < hdr_len + 2) { fprintf(stderr, "bad local frame\n"); return 1; }
+            unsigned sub = in[hdr_len];
+            int rc = sub == 0
+                ? fb_decode_local(in + hdr_len + 1, inlen - hdr_len - 1, out, outlen)
+                : sub == 1
+                  ? ranku_decode(in + hdr_len + 1, inlen - hdr_len - 1, out, outlen)
+                  : -1;
+            if (rc != 0) {
+                fprintf(stderr, "local decode failed\n");
+                return 1;
+            }
+        } else if (profile == ECHO_PROFILE_LONG) {
+            outlen = (size_t)orig;
+            if (lanes == 2) {
+                Ppm *pp = ppm_new(PPM_LITE_ORDER, ECHO_LONG_PPM_HASHBITS,
+                                  (size_t)ECHO_LONG_PPM_POOL_MB << 20, 0);
+                if (!pp) { fprintf(stderr, "ppm init failed\n"); return 1; }
+                out = ppm_decode(pp, in + hdr_len, inlen - hdr_len,
+                                 (size_t)orig, &outlen);
+                ppm_free(pp);
+            } else {
+                out = txt_decode_buf_long(in + hdr_len, inlen - hdr_len,
+                                          &outlen, outlen);
+            }
+            if (!out) { fprintf(stderr, "long decode failed\n"); return 1; }
+        } else if (profile == ECHO_PROFILE_TEXT) {
+            outlen = (size_t)orig;
+            out = txt_decode_buf(in + hdr_len, inlen - hdr_len, &outlen, outlen);
+            if (!out) { fprintf(stderr, "text decode failed\n"); return 1; }
+        } else if (profile == ECHO_PROFILE_NEURAL) {
+            outlen = (size_t)orig;
+            out = nn_decode_buf(in + hdr_len, inlen - hdr_len, &outlen, outlen);
+            if (!out) { fprintf(stderr, "neural decode failed\n"); return 1; }
+        } else if (profile == ECHO_PROFILE_SMALL) {
+            outlen = (size_t)orig;
+            out = sm_decode_buf(in + hdr_len, inlen - hdr_len, &outlen, outlen);
+            if (!out) { fprintf(stderr, "small decode failed\n"); return 1; }
+        } else if (profile == ECHO_PROFILE_PPM || profile == ECHO_PROFILE_PPMV2) {
+            Ppm *pp = ppm_profile_new(profile, (size_t)orig);
+            if (!pp) { fprintf(stderr, "ppm init failed\n"); return 1; }
+            out = ppm_decode(pp, in + hdr_len, inlen - hdr_len, (size_t)orig,
+                             &outlen);
+            ppm_free(pp);
+        } else if (profile == ECHO_PROFILE_STRIDE) {
+            uint64_t sv = 0;
+            size_t sn = 0;
+            if (get_varint(in + hdr_len, inlen - hdr_len, &sv, &sn) != 0) {
+                fprintf(stderr, "bad stride frame\n");
+                return 1;
+            }
+            unsigned wc = (unsigned)(sv >> 13);
+            if (wc > 3) {
+                fprintf(stderr, "bad stride frame\n");
+                return 1;
+            }
+            unsigned sw = 1u << wc;
+            uint64_t ss = sv & 0x1FFFu;
+            if (ss < 2 || ss > STRIDE_MAX2 || ss > orig || ss % sw) {
+                fprintf(stderr, "bad stride frame\n");
+                return 1;
+            }
+            size_t tl = (size_t)orig;
+            uint8_t *t = echo_decode(in + hdr_len + sn, inlen - hdr_len - sn,
+                                     &tl, &p, (size_t)orig);
+            if (!t || tl != (size_t)orig) {
+                free(t);
+                fprintf(stderr, "stride decode failed\n");
+                return 1;
+            }
+            outlen = (size_t)orig;
+            out = malloc(outlen ? outlen : 1);
+            stride_tile_untranspose(t, outlen, (unsigned)ss, sw, out);
+            free(t);
+        } else if (profile == ECHO_PROFILE_RAW) {
+            outlen = (size_t)orig;
+            if (outlen + hdr_len != inlen) {
+                fprintf(stderr, "bad raw frame\n");
+                return 1;
+            }
+            out = malloc(outlen ? outlen : 1);
+            if (outlen) memcpy(out, in + hdr_len, outlen);
+        } else if (profile == ECHO_PROFILE_NUMERIC) {
+            out = echo_decode_numeric(in + hdr_len, inlen - hdr_len, &outlen, (size_t)orig, lanes);
+        } else if (profile == ECHO_PROFILE_DELTA) {
+            outlen = (size_t)orig;
+            out = echo_decode(in + hdr_len, inlen - hdr_len, &outlen, &p, (size_t)orig);
+            delta_untransform(out, outlen);
+        } else if (profile == ECHO_PROFILE_VARINT) {
+            uint64_t vl = 0;
+            size_t pn = 0;
+            if (get_varint(in + hdr_len, inlen - hdr_len, &vl, &pn) != 0 ||
+                vl > 3 * ((orig + 1) / 2)) {
+                fprintf(stderr, "bad varint frame\n");
+                return 1;
+            }
+            size_t tlen = 0;
+            uint8_t *t = echo_decode(in + hdr_len + pn, inlen - hdr_len - pn, &tlen, &p,
+                                     (size_t)vl);
+            if (!t || tlen != (size_t)vl) {
+                fprintf(stderr, "varint decode failed\n");
+                free(t);
+                return 1;
+            }
+            outlen = (size_t)orig;
+            out = malloc(outlen ? outlen : 1);
+            if (varint_untransform(t, (size_t)vl, (size_t)orig, out) != 0) {
+                fprintf(stderr, "bad varint payload\n");
+                free(t); free(out);
+                return 1;
+            }
+            free(t);
+        } else if (profile == ECHO_PROFILE_FWDELTA) {
+            out = fwdelta_decode_payload(in + hdr_len, inlen - hdr_len,
+                                         (size_t)orig, &outlen);
+            if (!out) { fprintf(stderr, "fwdelta decode failed\n"); return 1; }
+        } else if (profile == ECHO_PROFILE_BLOCK) {
+            outlen = (size_t)orig;
+            out = block_decode(in + hdr_len, inlen - hdr_len, &outlen, (size_t)orig,
+                               dec_threads);
+            if (!out) { fprintf(stderr, "block decode failed\n"); return 1; }
+        } else if (profile == ECHO_PROFILE_ZFBLK) {
+            outlen = (size_t)orig;
+            out = zfblk_decode(in + hdr_len, inlen - hdr_len, &outlen, (size_t)orig,
+                               dec_threads);
+            if (!out) { fprintf(stderr, "zfblk decode failed\n"); return 1; }
+        } else if (profile == ECHO_PROFILE_PRISM) {
+            out = prism_decode_payload(in + hdr_len, inlen - hdr_len,
+                                       (size_t)orig, &outlen);
+            if (!out || outlen != (size_t)orig) {
+                free(out);
+                fprintf(stderr, "prism decode failed\n");
+                return 1;
+            }
+        } else {
+            out = echo_decode(in + hdr_len, inlen - hdr_len, &outlen, &p, (size_t)orig);
+            /* Corrupted payloads can fail before producing any output; the
+             * old code wrote the NULL through write_file and crashed. */
+            if (!out) { fprintf(stderr, "predictor decode failed\n"); return 1; }
+        }
+        /* Every branch above either produced output or reported an error;
+         * guard the remaining ones (numeric etc.) against a NULL result
+         * reaching write_file on corrupted input. */
+        if (!out) { fprintf(stderr, "decode failed\n"); return 1; }
+        if (bcj_filter != 0) {
+            if (outlen != (size_t)orig || bcj_decode(bcj_filter, out, outlen) != 0) {
+                fprintf(stderr, "bcj decode failed\n");
+                free(out); free(in);
+                return 1;
+            }
+        }
+        double secs = now_s() - t0;
         write_file(argv[3], out, outlen);
         fprintf(stderr, "out=%zu time=%.3fs (%.2f MB/s)\n",
                 outlen, secs, outlen && secs ? outlen / secs / 1e6 : 0.0);
-        if (getenv("ECHO_CPU_TIME"))
-            fprintf(stderr, "wall=%.6fs cpu=%.6fs\n", wall_s, cpu_s);
-        free(out);
+        free(out); free(in);
+        if (need_predictor) echo_predictor_free(&p);
         return 0;
     }
 
