@@ -8016,3 +8016,134 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    ./aurora2 dbench /tmp/e8.a2 8388608 1` (one warmup + one timed
    decode; divide totals by 2).  Lab source and bench.c:
    /home/timmy/tmpbuild/aurora2 (src/aurora2.c is the shipped file).
+
+59. B3 Crystal reopen: <50 KB model seed / WRT + seed gate NOT MET
+   (2026-12-23, lab only, no repo code change).  Gate: <= 2,150,000 B
+   on the 8 MB enwik8 slice (md5 237766a94951aff8a1cc309f4800a458) at
+   >= 5 MB/s single-thread decode, exact roundtrip.  Lab
+   /home/timmy/tmpbuild/crystal/bwtlab.  Result: NOT MET.  Best
+   measured size 2,165,452 B (WRT v3 casefold + lexicographically
+   sorted dictionary + 20K general-English word seed, dictionary
+   compressed with elza 33,212 B + stream with xz -9e lc=4,pb=0
+   2,132,240 B) = 15,452 B over the gate; single-stream xz payload
+   2,167,208 B = 17,208 B over.  The xz decoder meets the speed gate
+   (5.30 MB payload decode 0.357-0.392 s user + 0.040-0.066 s sys =
+   ~0.40 s CPU = 13.2 MB/s payload / 21 MB/s original, exact roundtrip
+   `xz -d -c` + `cmp`), but Echo has no xz/LZMA decoder; the closest
+   Echo codec, elza (elzaf:8192), is 2,249,405 B on the best 20K seed
+   payload (99,405 B over the gate; 82,197 B behind xz) and 2,290,307 B
+   on the WRT v3 N=4096 payload (5,945,281 B, xz 2,207,016 B; +83,291 B
+   vs xz), so no shippable candidate exists.
+
+   Word replacing transform (WRT; reversible tokenizer replacing
+   [A-Za-z]{2,} words with 1-byte/2-byte/3-byte codes, 0x7F
+   capitalization marker, 0xFF escape for literals >= 0x80, dictionary
+   transmitted in the payload; all sizes are `xz -9e --lzma2=lc=4,pb=0`
+   on the 8 MB slice):
+   - plain xz -9e lc=4,pb=0 raw 8 MB: 2,303,476 B (baseline).
+   - WRT v1 N=4096 no casefold: 2,248,904 B.
+   - WRT v2 N=4096: 2,220,736 B; WRT v3 N=4096: 2,207,016 B
+     (dict_raw 35,321, stream_raw 5,909,957, payload_raw 5,945,281).
+   - WRT v3 N=16384 no casefold: 2,204,200 B (dict_raw 145,869,
+     stream_raw 5,153,913, payload_raw 5,299,785).
+   - WRT v3 N=16384 casefold (best plain WRT): 2,186,916 B
+     (dict_raw 146,639, stream_raw 5,228,685, payload_raw 5,375,327).
+   - WRT v3 N=16384 casefold alnum: 2,195,876 B (dict_raw 144,682,
+     stream_raw 5,192,526, payload_raw 5,337,211).
+   - WRT v4 split lowercase/capitalized code spaces: trail=1
+     2,211,632 B (dict_raw 154,053, stream_raw 4,461,125, payload_raw
+     4,615,181); trail=0 2,192,816 B (dict_raw 146,652, stream_raw
+     5,102,567, payload_raw 5,249,222) - both worse than v3's 0x7F
+     marker scheme.
+   - WRT v5 bigram dictionary (split case spaces, N=16384): 2,237,876 B
+     (dict_raw 172,944, stream_raw 5,003,477, payload_raw 5,176,424) -
+     bigrams hurt (dictionary grows, 1-byte codes stolen from single
+     words).
+   - WRT adaptive first-appearance dictionary: 2,238,068 B.
+   - WRT v3 N=4096 + elza (elzaf:8192): 2,290,307 B (lit=400,990
+     match=1,855,165 rep=30,830 total=2,286,985; payload 5,945,281 B,
+     xz 2,207,016 B, +83,291 B vs xz; distance coding ~83 KB behind
+     LZMA).  elza on the best 20K seed payload: 2,249,405 B (lit=
+     504,064 match=1,707,187 rep=35,340 total=2,246,591; 194 s encode
+     under load; +82,197 B vs xz 2,167,208 B).  elzai optimal parse on
+     the 5.37 MB v3 casefold payload did not finish in 900 s under load
+     (no result); aurora encode on the same payload did not finish in
+     60 s (no result).
+
+   Dictionary and stream decomposition (v3 casefold, 16,384 words):
+   - dictionary alone: frequency order 146,639 B raw / 65,696 B xz;
+     sorted lexicographic front-coded 83,646 B raw / 39,360 B xz;
+     sorted plain 146,639 B raw / 54,500 B xz.  Sorting + front-coding
+     saves 26,336 B on the dictionary because 2-byte codes are
+     order-insensitive (only the 63 1-byte code positions are sent,
+     126 B), but the lexicographic 2-byte code assignment costs
+     6,760 B on the stream (5,228,685 B raw: 2,125,480 B xz with
+     frequency codes vs 2,132,240 B xz with lexicographic codes).
+   - stream alone: 5,228,685 B raw / 2,125,480 B xz (frequency codes).
+   - sorted dictionary + empty seed (S=1): 2,175,908 B (dict_xz
+     39,508 B).
+   - sorted dictionary + 10K seed: 2,168,392 B (dict_xz 36,772 B,
+     seed_fc_raw 44,514 B, seed_xz 21,548 B).
+   - sorted dictionary + 20K seed: 2,167,208 B (dict_xz 35,628 B,
+     seed_fc_raw 92,577 B, seed_xz 44,116 B; seed elza 40,236 B,
+     ppmv2 40,891 B, aurora 46,110 B; dict elza 33,212 B, ppmv2
+     33,868 B, aurora 37,618 B, zf4 40,127 B).
+   - length-first 2-byte code ordering (short words first): 2,168,252 B
+     (worse than lexicographic 2,167,208 B).
+   - Brotli q11 lgwin=24 on the 20K seed payload: 2,180,876 B (10K:
+     2,181,925 B) - worse than xz by 13.7 KB.
+   - xz lc/pb sweep on the 20K seed payload: lc=4,pb=0 2,167,208 B
+     (best); lc=4,pb=1 2,168,428; lc=3,pb=0 2,177,228; lc=3,pb=1
+     2,178,716; lc=2,pb=0 2,181,740; lc=0,pb=0 2,210,812.
+
+   General-English word seed (not enwik8): built from /usr/share/doc
+   (plain files) + /usr/share/man (gzipped), 19,395 files, 391,757
+   unique lowercase words (general_freq.txt), top S by frequency,
+   sorted lexicographically and front-coded.  Coverage of the 16,384
+   dictionary entries (859,244 occurrences): top 5,000 (21,591 B fc)
+   2,305 entries / 503,294 occ; top 10,000 (44,514 B fc) 3,579 entries
+   / 576,113 occ (67.0%); top 15,000 (67,601 B fc) 4,303 / 607,565;
+   top 20,000 (92,577 B fc) 4,836 / 626,304 (72.9%); top 25,000
+   (116,163 B fc) 5,307; top 30,000 (141,344 B fc) 5,681.  Hunspell
+   /usr/share/hunspell/en_US.dic (76,742 words, 387,285 B front-coded)
+   covers 10,417/16,384 entries (712,776 occ, 83.0%) but is far over
+   the 50 KB seed budget.  The seed is stored in the binary compressed
+   with elza (40,236 B for 20K words, <50 KB) and decoded at init.
+   The remaining 11,548 dictionary literals (sorted front-coded) cost
+   ~35.6 KB compressed; closing the 17 KB gap needs a seed covering
+   ~6,000 more dictionary entries, which no general <50 KB word list
+   provides.
+
+   Word-level adaptive model estimate (not implemented; Python
+   entropy simulation on the 8 MB slice, 1,142,704 words, 2,508,622
+   non-word bytes, 283,460 unknown-word occurrences / 50,395 distinct):
+   word order-0 1,343,818 B (9.41 bits/word), order-1 856,891 B
+   (6.00 bits/word, 24,705 ctx), order-2 402,693 B (2.82 bits/word,
+   368,083 ctx - sparse/overfit); non-word byte order-0 1,169,670 B
+   (3.73 bits/byte), order-1 773,549 B (2.47), order-2 601,281 B
+   (1.92, 7,821 ctx), order-3 511,248 B (1.63, 34,982 ctx); unknown
+   chars order-1 525,612 B (3.32 bits/char), order-2 405,823 B
+   (2.56), order-3 274,882 B (1.74), 1,267,087 chars.  A realistic
+   adaptive word PPM (order-2/1/0 escapes + char model + byte model)
+   lands ~2.1-2.2 MB - borderline, not clearly under the gate, and
+   not attempted.
+
+   Commands: WRT v3 `python3 wrt_test3.py /home/timmy/tmpbuild/ppm2/
+   enwik8m 16384 63 64 1 lc=4,pb=0 0`; v4/v5 `python3 wrt_test4.py`
+   / `wrt_test5.py`; seed `python3 seed_test.py /home/timmy/tmpbuild/
+   ppm2/enwik8m general_freq.txt 20000 16384 lc=4,pb=0 seed20k`;
+   general freq `python3 genfreq.py`; word model `python3
+   wordmodel_sim.py /home/timmy/tmpbuild/ppm2/enwik8m`; xz decode
+   `taskset -c 2 xz -d -c /tmp/seed20k_payload.xz > /tmp/out && cmp
+   /tmp/seed20k_payload.bin /tmp/out`; Echo codecs on dict/seed
+   `./echo enc /tmp/seed20k_dict.bin out elza` (master 5e8215ca
+   build in /home/timmy/tmpbuild/crystal/echo_master); elza on WRT
+   `./echo enc /tmp/seed20k_payload.bin out elzaf:8192` (lab
+   /home/timmy/tmpbuild/crystal/elzalab).
+
+   What is needed to reopen: an LZMA-class decoder in Echo (the xz
+   path is 15-17 KB over the gate even with the seed, and elza is
+   ~100+ KB behind xz on the WRT payload), or a seed that covers
+   ~10K+ of the 16,384 dictionary entries within 50 KB (e.g., a
+   morphological/affix model), or a word-level adaptive coder proven
+   under 2.15 MB at >= 5 MB/s.
