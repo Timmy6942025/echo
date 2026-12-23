@@ -33,6 +33,32 @@ Scorecard re-run: 16 wins / 0 losses / 1 tie of 17; size all corpora
 numeric 285,435 vs 588,193; peak RSS size profile 11,068 vs 11,968 KiB;
 bulk encode/decode 5/5 corpora; parallel 4-thread 80/30 MB/s encode,
 247/54 MB/s decode (shared Pi load ~12).
+Latest (2026-12-22, A1/A2 decode reopen, SPEC 57): the elza decoder is
+rewritten byte-identically (src/elza.c: branchless dec_direct, unrolled
+trees/literals, flat g_nxt, mask-form range update, state tables) -
+-10% Ir, -50% mispredicts, +18-26% decode CPU-time on the gate files,
+streams byte-identical - and a new decode-optimised variant ships as
+block codec 4 (`elza64[:KB[:N]]`): 64-bit range coder + 2-bit
+speculative tree/literal decode, text.txt 42,896 vs 42,889 (+7 B,
++0.016%), enwik256k 79,836 vs 79,829 (+7 B, +0.009%), -15.5% Ir, -65%
+mispredicts, interleaved CPU-time +25.7% enwik256k and +21.1% text.txt
+(min +26.3% / +22.1%) vs baseline - the A1 >= 20% decode gate at <= 1%
+size loss, shipped.  Existing codec 3 streams are untouched; old
+decoders reject codec 4 cleanly.  A2 (zfast decode) closed negative:
+16-bit rANS, 2-literal loop, branchless bit readers and a 4-literal
+zstd-style reader all failed the +15% gate at equal size (SPEC 57).
+make test and Tear pass.
+Latest (2026-12-22, later): opt-in profile 34 `neural` (SPEC 51) adds a
+nonlinear SSE stage to the text CM: APM2 keyed on the partial-byte tree
+node x previous-byte high nibble (4096 rows, rate 10, blend 2/4) and
+APM1 blend 2/4.  text.txt 40,511 B vs 41,978 `text` (-3.49%), enwik8
+8 MB 2,301,467 payload vs 2,382,213 (-3.39%; CLI 2,301,473, roundtrip
+exact), enwik8 1 MB 293,813 vs 303,501 (-3.19%); decode Ir +0.01%
+(2,208,533,065 vs 2,208,304,679); Canterbury
+11/11 smaller (-2.50% aggregate), Calgary 18/18 (-2.77%), tests/data
+13-file aggregate -1.50% (logs -4.97%, source -3.60%; only
+bitstream.bin +0.42%).  Existing profiles byte-identical; make test and
+Tear pass.  MLP/feature expansion rejected with numbers (SPEC 51).
 
 Latest (2026-12-22): the record_like() gate is tightened from 12.5% to
 34% column agreement (SPEC 49), so wrapped prose skips the NCI trial.

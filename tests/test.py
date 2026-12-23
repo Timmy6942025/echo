@@ -72,6 +72,10 @@ def main():
     for n in range(1, 25):
         roundtrip(f"elzai {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="elzai:4")
+        roundtrip(f"elza64 {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
+                  profile="elza64:4")
+        roundtrip(f"neural {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
+                  profile="neural")
 
     # 1b. Fast byte-level coder profile
     for name in ("generated text", "repetitive", "random-ish"):
@@ -87,6 +91,8 @@ def main():
         roundtrip("o5 profile: " + name, data, profile="o5")
         roundtrip("lzsf profile: " + name, data, profile="lzsf")
         roundtrip("elzai profile: " + name, data, profile="elzai:4")
+        roundtrip("elza64 profile: " + name, data, profile="elza64:4")
+        roundtrip("neural profile: " + name, data, profile="neural")
 
     # 1d. Delta-transform profile (16-bit deltas + MAX predictor)
     import math
@@ -269,6 +275,37 @@ def main():
         print(f"FAIL fwdelta fuzz: {crashes} crashes")
     else:
         print("ok   fwdelta fuzz         80 mutated frames")
+
+    # 3e. elza64 block frames: mutations must never crash.
+    src = os.path.join(TMP, "e64fuzz.bin")
+    with open(src, "wb") as f:
+        f.write((b"the quick brown fox jumps over the lazy dog\n" * 400) +
+                bytes((i * 37 + 11) & 0xFF for i in range(2000)))
+    enc = os.path.join(TMP, "e64fuzz.echo")
+    run([ECHO, "enc", src, enc, "elza64:4"])
+    with open(enc, "rb") as f:
+        base = f.read()
+    crashes = 0
+    for t in range(80):
+        buf = bytearray(base)
+        if t % 2 == 0:
+            buf = buf[:rng.randrange(0, len(buf))]
+        else:
+            for _ in range(1 + rng.randrange(4)):
+                i = rng.randrange(len(buf))
+                buf[i] ^= 1 << rng.randrange(8)
+        p = os.path.join(TMP, "e64fuzz.in")
+        with open(p, "wb") as f:
+            f.write(buf)
+        r = subprocess.run([ECHO, "dec", p, os.path.join(TMP, "e64fuzz.out")],
+                           capture_output=True)
+        if r.returncode not in (0, 1):
+            crashes += 1
+    if crashes:
+        FAILS += 1
+        print(f"FAIL elza64 fuzz: {crashes} crashes")
+    else:
+        print("ok   elza64 fuzz          80 mutated frames")
 
     # 4. Corpus files present in the directory
     for name in ["tests/data/telemetry.txt", "tests/data/source.txt",

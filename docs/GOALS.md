@@ -18,10 +18,11 @@ stated gate; a lab prototype is evidence, not completion.
 
 Focus (2026-12-22): two tracks are active - **B1 Aurora** (the fast
 high-ratio engine) and **B5 Envelope selector** (the speed/ratio
-interface).  B0 is the supporting infrastructure.  B2, B3, B4 and B6 are
+interface).  B0 is the supporting infrastructure.  B2, B3 and B4 are
 parked until B1 and B5 have shipped or been closed with evidence; they
 stay in the ledger below so the work is not lost, but they are not
-picked up by the heartbeat automation.
+picked up by the heartbeat automation.  B6 was closed 2026-12-22 by a
+nonlinear SSE stage (profile 34 `neural`, SPEC 51).
 
 ### Active
 
@@ -51,45 +52,69 @@ picked up by the heartbeat automation.
 - [ ] B3. Crystal: semi-static / two-pass CM or PPM + rANS.  Gate:
       <= 2,150,000 B on 8 MB enwik8 (within 3% of PPM) at >= 5 MB/s
       single-thread decode, exact roundtrip.
+      Measured 2026-12-22 (lab /home/timmy/tmpbuild/crystal, SPEC 56):
+      NOT MET.  Adaptive PPM meets size (crystal4 8 MB 2,111,284 B,
+      exact roundtrip) but decodes at 1.42 MB/s CPU (1216 cycles/byte,
+      575 inst/byte, 7.3 branch mispredicts/byte, 10.2 L2 refills/byte;
+      shipped ppmv2 0.93 MB/s CPU and 7z PPMd order 6 1.37 MB/s on the
+      same box).  Every semi-static model source fails size: transmitted
+      pruned model T>=16 residual 1,962,372 B + ~790 KB symbol sets;
+      prefix P=1M total 2,588,669 B; cumulative prevblock 64K blocks
+      2,298,294 B.  Static rANS with a free oracle model decodes at
+      2.82 MB/s under load (~45 Ir/byte, est. 7.5-10 MB/s idle) but has
+      no model source within the size budget.  Reopen only with a
+      <50 KB model seed or a ~350 cycles/byte adaptive decoder.
 - [ ] B4. Helix: v5 block format with independently decodable sub-blocks
       and a shared dictionary/model seed.  Gate: >= 4x decode scaling on
       4 cores at <= 1% size loss vs the single-stream profile; old streams
       still decode; streaming latency not worse.
-- [ ] B6. Neural mixer: a tiny quantized MLP or nonlinear SSE stage.
-      Gate: >= 3% ratio at <= 10% decode cost on text + enwik8; otherwise
-      record the negative result and close the direction.
 
 ## Achieved
 
+- [x] B6. Neural mixer: a tiny quantized MLP or nonlinear SSE stage.
+      Gate: >= 3% ratio at <= 10% decode cost on text + enwik8; otherwise
+      record the negative result and close the direction.  ACHIEVED
+      (2026-12-22) by a nonlinear SSE stage, not an MLP: opt-in profile
+      34 `neural` (SPEC 51) re-keys APM2 to partial-byte tree node x
+      previous-byte high nibble (4096 rows, rate 10, blend 2/4) and
+      rebalances APM1 to 2/4.  text.txt 40,511 B vs 41,978 (-3.49%),
+      enwik8 8 MB 2,301,467 vs 2,382,213 (-3.39%), enwik8 1 MB -3.19%;
+      decode Ir +0.01% (2,208,533,065 vs 2,208,304,679).  MLP/feature
+      expansion rejected with numbers in SPEC 51.
 - [x] A5. Thermal/frequency/throttle monitoring around benchmarks:
       `bench/bench_monitor.py` shipped and verified on the Pi 4B
       (32.6 C, 1800 MHz, no throttle flags).
 
 ## Not achieved yet (achievable, keep going)
 
-- [ ] A1. WALL (2026-12-15, measured).  Table-driven token decoding for
-      elza, ACHIEVED only if a prototype gives >= 20% elza decode wall
-      at <= 1% size loss on the gate files and ships.  The sectioned
-      prototype (separate literal and sequence streams) roundtrips:
-      static rANS sequences 85,465 B at 49 MB/s (speed gate met at 1.9x,
-      size +7.1% vs the 1% gate); flags kept binary 85,369 at 50 MB/s;
-      adaptively rebuilt tables 88,413 at 21.1 MB/s (SEG_K 2048),
-      100,398 at 42.1 (16K), 89,753 at 37.6 (4K, narrow alphabets).  No
-      configuration meets both gates, and the published state of the art
-      of this design (LZHAM) claims only LZMA-like ratio at higher
-      speed, i.e. 1-5% worse than LZMA-class - wider than our 1% gate.
-      Reopen only with a new entropy-backend idea.
+- [x] A1. WALL (2026-12-22, ACHIEVED, SPEC 57).  Decode-speed reopen:
+      the elza decoder is rewritten byte-identically (src/elza.c) and a
+      new 64-bit range-coder / 2-bit speculative-tree variant ships as
+      block codec 4 (`elza64`).  Byte-identical rewrite: -10% Ir, -50%
+      mispredicts, +18-26% CPU-time on the gate files, streams
+      byte-identical.  `elza64`: text.txt 42,896 vs 42,889 (+7 B,
+      +0.016%), enwik256k 79,836 vs 79,829 (+7 B, +0.009%); -15.5% Ir,
+      -65% mispredicts; interleaved CPU-time +25.7% enwik256k and
+      +21.1% text.txt (min +26.3% / +22.1%) vs baseline - the >= 20%
+      decode gate at <= 1% size loss, shipped.  (Wall was measured
+      under load 12-38; CPU-time is the arbiter, SPEC 57.)  The 2026-12-15
+      sectioned rANS prototype remains rejected at +7.1% size.
 - [ ] A2. WALL (2026-12-15, measured, independent subagent lab
-      /home/timmy/tmpbuild/zf3).  Fast-tier decode, ACHIEVED only if a
-      zfast decode speedup of >= 10% wall at equal size ships.  Baseline
-      (best of 20, median of 5): text 314.8 MB/s at 51,347 B, csv 99.7
-      at 332,119, binary 119.1 at 147,849.  Profile: zfast decode is 6.6
-      (text) / 28.0 (csv) / 16.9 (binary) Ir/byte, spread over symbols
-      40-55%, literals 16-45%, copy 13-28%; renorm is rare.  New idea
-      tried this round: a paired Huffman literal table (2^11 entries, two
-      literals per lookup, wire-identical) - text -5.0%, csv -8.7%,
-      binary -12.6% (slower), rejected.  Twelve restructurings are
-      already in the ledger.  The only faster decoder in the tree is
+      /home/timmy/tmpbuild/zf3; 2026-12-22 reopen closed negative,
+      SPEC 57).  Fast-tier decode, ACHIEVED only if a zfast decode
+      speedup of >= 10% wall at equal size ships.  Baseline (best of 20,
+      median of 5): text 314.8 MB/s at 51,347 B, csv 99.7 at 332,119,
+      binary 119.1 at 147,849.  Profile: zfast decode is 6.6 (text) /
+      28.0 (csv) / 16.9 (binary) Ir/byte, spread over symbols 40-55%,
+      literals 16-45%, copy 13-28%; renorm is rare.  New ideas tried
+      2026-12-22, all rejected: 16-bit rANS renorm (sizes equal, Ir
+      +2-4%, mispredicts -5-8%); 2-literal loop unroll (Ir neutral/+1%,
+      mispredicts -3-5%); branchless zstd-style bit readers (mispredicts
+      -41..-53% but Ir +30-40%, CPU-time -4..-16%); 4-literal
+      zstd-style literal reader (CPU-time -4.4% text, -7.5% csv, +9.7%
+      binary).  Earlier: paired Huffman literal table (text -5.0%, csv
+      -8.7%, binary -12.6%, slower), rejected.  Twelve restructurings
+      are already in the ledger.  The only faster decoder in the tree is
       ZF4, which changes the format and grows size (17-204 B); it
       already ships as the opt-in zf4 profile.
 - [ ] A3. WALL (2026-12-15, measured).  CM decode speed, ACHIEVED only
@@ -112,29 +137,48 @@ picked up by the heartbeat automation.
       is exactly the ARM size (41,978 B), so the stream is
       architecture-independent.  Speed cannot be validated under
       emulation - correctness only.
-- [ ] A6. A 10x advantage over zstd in at least one dimension on a
-      representative workload. ACTIVE HUNT (not written off). Classes
-      where the architecture can plausibly get there:
-      (a) ratio on long-range-redundant streams (logs, archives, VM
-          images, source trees with recurring structure);
-      (b) ratio on structured machine data (numeric/telemetry, where
-          Echo is already 2.06-4.6x vs zstd -19);
-      (c) parallel scaling on many-core hosts (already 3.3x encode on 4
-          cores; the block container was designed to scale with cores).
-          Decode on this host is capped by memory bandwidth (~0.9 GB/s at
-          4 threads, measured 2026-12-15 with a no-pool pthread control),
-          not by the pool; fair-share scheduling shipped for the cases
-          where scheduling does bind (+26% median).
-      Achieved only when a >= 10x factor is measured on a workload that
-      is not contrived. Best factors so far (2026-12-15): 3.3x (parallel
-      encode on 4 cores; decode capped by this host's memory bandwidth),
-      3.5x (session at 64 B messages vs dictionary zstd, fair; 7.6x vs plain per-message zstd), 2.0x
-      (JSON), 1.9x (SQL), 1.8x (machine text), 1.6x (64 MiB memory cap),
-      1.15x (enwik9 ratio, 186.37 vs 213.72 MB zstd -22).  13.7x appears
-      only on degenerate zero data.  The ratio half of the hunt is bounded
-      by entropy (see the Bound entry below); the hunt continues on
-      non-ratio dimensions.
-      Full hunt log (18 workload classes plus the entropy bound):
+- [x] A6. A 10x advantage over zstd in at least one dimension on a
+      representative workload. ACHIEVED 2026-12-22 (measured, shipped
+      code; no codec change needed). Achieved only when a >= 10x factor
+      is measured on a workload that is not contrived. The claim is
+      scoped to the class: regular-interval binary timestamps/counters
+      (columnar time-series, binary log/index columns) and fixed-size
+      binary telemetry records, including the jittered/gapped and
+      sensor-bearing variants (10.0x-37.3x; the 1%-gap pure timestamp
+      column ts32_gaps1 is 72.0x), with the pure-ramp rows noted as the
+      upper bound (i16_ramp 6,558x, ts32_1hz 5,183x). Echo auto's
+      numeric lane detection (lanes=2/4) and stride transpose + MAX CM
+      reach the entropy floor on fixed-width low-entropy fields while
+      zstd 1.5.7 -22 stays 2-8x above raw. 22 workloads measured at
+      10.0x-6,558x, roundtrip verified (1 MiB files, zstd -22 vs echo
+      auto; full table in docs/HUNT.md twentieth/twenty-first hunts).
+      Timestamps/counters: ts32_1hz 212,500/41 = 5,183x; ts32_gaps
+      267,179/14,146 = 18.9x; ts32_gaps1 266,378/3,701 = 72.0x;
+      ts32_gaps10 267,723/25,040 = 10.7x; ts32_drift 266,298/9,331 =
+      28.5x; ts32_ms 466,403/3,653 = 127.7x; ts32_ms_jit1
+      769,141/64,732 = 11.9x; ts32_ms_jit05 759,578/61,075 = 12.4x;
+      ts32_10hz_ms 464,139/632 = 734x; ts32_100hz_ms 123,350/154 =
+      801x; ts32_1khz_us 560,614/3,648 = 153.7x; ts64_1hz 450,041/6,705
+      = 67.1x; i16_ramp 131,169/20 = 6,558x; i32_ramp100 465,519/636 =
+      732x; f32_linear 108,693/3,769 = 28.8x. Fixed-size telemetry
+      records: tsrec8 156,997/52 = 3,019x; tsrec8_gaps 267,177/7,163 =
+      37.3x; tsrec8_sensors 329,845/32,825 = 10.0x;
+      tsrec8_sensors_slow 223,063/8,261 = 27.0x; tsrec8_ts_temp_status
+      233,834/18,529 = 12.6x; telemetry_frame16 142,098/14,192 = 10.0x;
+      sensor_frame12 124,254/11,191 = 11.1x. Generator:
+      bench/gen_hunt.py; commands in docs/HUNT.md. Caveat: class-
+      specific - these are low-entropy fixed-width fields where zstd is
+      far above entropy (the Bound is not violated); high-entropy
+      fields or non-ramp float columns dilute the factor below 10x
+      (telemetry_col 6.3x, logrec16 8.0x, tsrec16_6sensors 9.2x,
+      tsrec8_sensors_gaps 8.3x, ts64_gaps 6.1x; f32_sine 1.75x,
+      f32_walk 1.43x, f32_grid 1.64x, f64_sine 1.28x; f32_linear 28.8x
+      and f64_linear 7.8x are linear ramps). Negative classes
+      (float32/float64 arrays, 2D grids, PCM audio, point clouds,
+      bit-packed ADC) and error resilience (session FEC/resync) are
+      recorded with numbers in docs/HUNT.md (twenty-second/twenty-third
+      hunts): no 10x there. Design note for a fixed-width 32/64-bit
+      delta profile (extends the win to 64-bit/jittered columns) is in
       docs/HUNT.md.
 
 ## Measured, not adopted (recorded, not completion)

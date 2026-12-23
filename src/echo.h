@@ -242,6 +242,7 @@
  *  30 long    31 nci (opt-in fixed-column record profile)
  *  32 ppmv2 (PPM with update exclusion; compact header only)
  *  33 nci_sg (NCI with size-gated tables; compact header only)
+ *  34 neural (text CM + node x prev-nibble APM2 SSE; compact header only)
  *  36 fwdelta (fixed-width lane delta + MAX/TEXT; compact header only)
  * The 5-bit 8-byte header is full; profiles 32+ always use the compact
  * container.  Keep this table current. */

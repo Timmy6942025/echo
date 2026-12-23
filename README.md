@@ -54,6 +54,9 @@ every experiment is in [docs/SPEC.md](docs/SPEC.md).
 | fast tier vs zstd -1 | **3.2-7.1% smaller** | | Canterbury+Calgary / Silesia / enwik8 |
 | parallel decode, 4 threads | **1,005 MB/s** | 344 MB/s | zstd's decoder is single-threaded |
 | numeric sensor streams | **285,435 B** | 588,193 B (-19) | 2.06x smaller |
+| fixed-width timestamps (1 MiB, `ts64_gaps`) | **7,983 B** | 455,207 B (-22) | 57.0x smaller |
+| 12-byte telemetry records (1 MiB, `sensor_frame12`) | **6,472 B** | 124,254 B (-22) | 19.2x smaller |
+| PCM audio (1 MiB, `pcm16_audio`) | **517,769 B** | 912,531 B (-22) | 1.76x smaller |
 | project scorecard | **16 wins, 0 losses, 1 tie** | | 17 dimensions, `bench/bench_scorecard.py` |
 
 ## Which profile for what
@@ -66,10 +69,11 @@ every experiment is in [docs/SPEC.md](docs/SPEC.md).
 | large data, faster encode | | `elzaf:2048` (5.8x faster encode, +1.4% size) |
 | executables, best ratio | | `elzaib:KB` (fast decode) or `bin` (slower, CM) |
 | maximum ratio, time no object | | `ppmv2` (big text), `long`, `bin` (executables), `nci` (records) |
+| fixed-width timestamps/counters, 12/16-byte records | smallest | `auto` (bounded `fwdelta` trial) |
 | throughput | | `zfast` / `zf4`; `pturbo` decodes over 1 GB/s in parallel |
 
 Other profiles: `fast`, `lite`, `text`, `small`, `numeric`, `turbo`, `local`,
-`byte`, `o5`, `ppm`, `delta`, `varint`, `bcj`, `zfblk:KB`, `blocki:KB` (parallel
+`byte`, `o5`, `ppm`, `delta`, `varint`, `fwdelta`, `bcj`, `zfblk:KB`, `blocki:KB` (parallel
 CM blocks) - see [docs/PERFORMANCE.md](docs/PERFORMANCE.md) and `src/cli.c`.
 
 ## Sessions
@@ -144,7 +148,10 @@ roughly matched at 400 KiB (11.6 MB vs 12.0 MB) and lower on large ones
 (enwik8: 388 MB vs 850 MB at zstd -22). On Silesia,
 `auto` now beats zstd -22 on all 12 files (e.g. nci 1,614,070 vs
 1,664,988; ooffice 2,356,012 vs 2,595,311). `elza`'s block independence costs size at 100 MB+
-(+11.3% vs zstd on enwik8). Echo targets links and storage where ratio matters
+(+11.3% vs zstd on enwik8). The fixed-width lane delta profile (`fwdelta`,
+profile 36) targets 32/64-bit timestamp/counter lanes and 12/16-byte records;
+`auto` runs it as a bounded strict-< trial, and it is not a general text codec.
+Echo targets links and storage where ratio matters
 more than decode CPU - or use the fast tier when it doesn't.
 
 ## Layout

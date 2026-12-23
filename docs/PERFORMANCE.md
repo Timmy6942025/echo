@@ -36,6 +36,19 @@ MDL/SDF data; also samba -4.5%, but enwik8 +12.2%, so it stays opt-in.
 Since SPEC 44 auto runs a bounded NCI trial on record-like text and
 reaches the same size on nci (1,614,070).
 
+`neural` profile (opt-in, id 34) on text.txt: 40,511 B = **-3.49% vs
+`text`** (41,978 B) and **-8.3% vs zstd -19** (44,173 B); enwik8 8 MB
+2,301,467 B payload (CLI 2,301,473 B, roundtrip exact) = -3.39% vs
+`text` (2,382,213 B); enwik8 1 MB 293,813 B = -3.19% vs `text` and
+-6.0% vs zstd -19 (312,705 B).  Decode Ir +0.01%
+vs `text` (2,208,533,065 vs 2,208,304,679 on text.txt), peak RSS within
++-0.3 MB (VmHWM 10,200 vs 10,020 KiB decode on text.txt; 11,868 vs
+11,536 KiB on enwik8 1 MB; the 4096-row APM2 table is +198 KiB).
+Canterbury 11/11 smaller (-2.50% aggregate), Calgary 18/18 (-2.77%),
+tests/data 13-file aggregate -1.50% (logs -4.97%, source -3.60%; only
+bitstream.bin +0.42%).  MLP/feature expansion rejected with numbers
+(SPEC 51).
+
 ## Fixed-width lane delta (profile 36, `fwdelta`, SPEC 54)
 
 Auto's new bounded trial targets fixed-width binary columns (timestamps,
@@ -89,6 +102,7 @@ sizes are byte-exact and Canterbury's 11-file aggregate is unchanged at
 | parallel decode (4 threads, pturbo) | **1,005 MB/s** | 344 MB/s (single-threaded decoder) |
 | parallel CM decode (blocki, 4 threads) | 2.21x at +1.2% size | - |
 | elza decode (single stream, enwik8 8 MB) | **24.1 MB/s at 2,363,346 B** [1] | 84.7 MB/s at 2,365,824 B (zstd -19) |
+| elza decode (gate files, CPU-time, SPEC 57) | **byte-identical rewrite: +25.6% enwik256k / +17.8% text.txt vs pre-rewrite elza** (median; min +20.8% / +19.2%); `elza64` codec 4: +25.7% / +21.1% vs pre-rewrite (min +26.3% / +22.1%) at +7 B (+0.016% / +0.009%) | - |
 | elza decode (`elzai:1024`, 4 threads, 8 MB) | **67.7 MB/s at 2,566,125 B** (3.16x scaling; re-measured 2026-12-14 after copy vectorization, was 59.5) | - |
 | elza encode (`elzai`, 4 threads, 2 MB blocks, 8 MB) | 0.037 MB/s | 1.3 MB/s (zstd -19) |
 | elza encode (`elzaf`, fast variant) | **0.215 MB/s at +1.4% size** | 1.3 MB/s (zstd -19) |
@@ -101,6 +115,7 @@ The ratio/speed surface on enwik8 8 MB (one file, all measured):
 | max (CM) | 2,428,477 B | 0.2-0.4 MB/s | 0.4 MB/s |
 | elza, single stream | **2,363,346 B** | 0.01 MB/s | 24.1 MB/s [1] |
 | `elzai:2048`, 4 threads | 2,488,066 B | 0.037 MB/s | **54.6 MB/s** |
+| `elza64` vs rewritten `elzai` (gate files, CPU-time, SPEC 57) | +7 B (+0.016% text.txt, +0.009% enwik256k) | ~same (+-3%) | +0.0% enwik256k / +2.8% text.txt (median; vs pre-rewrite elza: +25.7% / +21.1%) |
 | `elzaf:2048`, 4 threads | 2,523,564 B | 0.215 MB/s | 51.2 MB/s |
 | zstd -19 | 2,365,824 B | 1.3 MB/s | 84.7 MB/s |
 
