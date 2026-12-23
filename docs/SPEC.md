@@ -7253,8 +7253,10 @@ sources preserved in /home/timmy/tmpbuild/innov/):
      elzaf/elzai block encoder can use up to 4 workers on multi-block
      inputs, so the B5 wall encode table is not strictly single-thread
      for those profiles (CPU encode is total CPU time and is the fairer
-     encode comparison; the wall encode upper bound 168/294 = 57.1% is
-     below 90% regardless).  bench/bench_budget.py now pins the process
+     encode comparison; wall encode B=50/200/600 wins are 0/42 each, so
+     the upper bound is 168 + 0 = 168/294 = 57.1% < 90%; even using the
+     total measured wall-encode wins 25/294 gives at most 193/294 =
+     65.6% < 90%).  bench/bench_budget.py now pins the process
      and Echo children to one CPU by default (--cpu N / --cpu -1).  The
      ledger's "encode-speed" label does not match the 2026-12-12 replay
      numbers; both conventions are recorded here.
@@ -7264,7 +7266,9 @@ sources preserved in /home/timmy/tmpbuild/innov/):
      bound: even if Echo won all 168 cells at B=1/2/5/10, the measured
      B=50/200/600 wins cap the total at 172/294 = 58.5% (CPU decode),
      169/294 = 57.5% (wall decode), 171/294 = 58.2% (CPU encode) and
-     168/294 = 57.1% (wall encode), all below 90%; the gate is not met.
+     168/294 = 57.1% (wall encode; B=50/200/600 wins are 0/42 each;
+     using total measured 25/294 gives at most 193/294 = 65.6%), all
+     below 90%; the gate is not met.
    - Gap: at B=50 zstd -19 is 56.69 MB vs Echo zfca 67.74 MB (+19.5%
      aggregate); elza/elzaf:2048 closes the ratio gap to ~6% on xml
      (elzaf:2048 482,829 vs zstd -19 452,941, +6.6%) and enwik8 (elza

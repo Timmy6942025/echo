@@ -357,20 +357,42 @@ def main():
         files = [f for f in files if args.only in f"{f[0]}/{f[1]}"]
     if args.limit:
         files = files[:args.limit]
+    if not args.offline and args.cache and os.path.exists(args.cache):
+        try:
+            with open(args.cache) as f:
+                ver = json.load(f).get("version")
+        except Exception:
+            ver = None
+        if ver == 2:
+            sys.exit(f"cache {args.cache} is schema v2 without identity metadata; "
+                     f"use --offline to replay it or choose a new --cache path")
     cpu = pin_cpu(args.cpu)
     cache = load_cache(args.cache, offline=args.offline)
     meta = ensure_meta(cache)
+    old_cpu = meta.get("cpu")
+    if not args.offline and "cpu" in meta and old_cpu != cpu:
+        if cache["echo"] or cache["zstd"]:
+            sys.stderr.write(f"CPU pin state changed ({old_cpu} -> {cpu}); "
+                             "clearing cached measurements\n")
+        cache["echo"] = {}
+        cache["zstd"] = {}
     meta["cpu"] = cpu
-    zstd = None if args.no_zstd else Zstd()
+    zstd = None
     if not args.offline:
-        if not args.no_echo:
-            echo_id = file_identity(args.echo)
-            if meta.get("echo") != echo_id:
-                if cache["echo"]:
-                    sys.stderr.write("Echo binary changed; clearing cached Echo measurements\n")
+        if not args.no_echo or cache["echo"]:
+            if os.path.exists(args.echo):
+                echo_id = file_identity(args.echo)
+                if meta.get("echo") != echo_id:
+                    if cache["echo"]:
+                        sys.stderr.write("Echo binary changed; clearing cached Echo measurements\n")
+                    cache["echo"] = {}
+                    meta["echo"] = echo_id
+            elif cache["echo"]:
+                sys.stderr.write("Echo binary missing; clearing cached Echo measurements\n")
                 cache["echo"] = {}
-                meta["echo"] = echo_id
-        if zstd is not None:
+                meta.pop("echo", None)
+        if not args.no_zstd or cache["zstd"]:
+            zstd = Zstd()
             zv = zstd.version()
             if meta.get("zstd") != zv:
                 if cache["zstd"]:
@@ -379,6 +401,8 @@ def main():
                 cache["zstd"] = {}
                 meta["zstd"] = zv
         save_cache(args.cache, cache)
+    if zstd is None and not args.no_zstd:
+        zstd = Zstd()
     total = len(files)
     for fi, (corpus, name, path) in enumerate(files):
         raw = open(path, "rb").read()
