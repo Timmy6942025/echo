@@ -16,12 +16,12 @@ measured reference envelope, the candidate designs and the 90-day roadmap.
 A goal is ACHIEVED only when a shipped, regression-free change meets the
 stated gate; a lab prototype is evidence, not completion.
 
-Focus (2026-12-22): two tracks are active - **B1 Aurora** (the fast
-high-ratio engine) and **B5 Envelope selector** (the speed/ratio
-interface).  B0 is the supporting infrastructure.  B2, B3, B4 and B6 are
-parked until B1 and B5 have shipped or been closed with evidence; they
-stay in the ledger below so the work is not lost, but they are not
-picked up by the heartbeat automation.
+Focus (2026-12-22): **B1 Aurora** (the fast high-ratio engine) is active;
+**B5 Envelope selector** is closed with evidence (gate not met, see
+below).  B0 is the supporting infrastructure.  B2, B3, B4 and B6 are
+parked until B1 has shipped or been closed with evidence; they stay in
+the ledger below so the work is not lost, but they are not picked up by
+the heartbeat automation.
 
 ### Active
 
@@ -35,6 +35,25 @@ picked up by the heartbeat automation.
       every speed/ratio budget point on the standard corpora, including
       small inputs and streaming.  Gate: >= 90% of budget points won on
       the 42-file portfolio, no correctness regressions.
+      Measured 2026-12-22 (lab /home/timmy/tmpbuild/b5, SPEC 55):
+      NOT MET.  42-file portfolio (Canterbury 11 + Calgary 18 + Silesia
+      12 + enwik8 8 MiB slice, 226,389,465 B), libzstd 1.5.7 levels
+      1..22, budgets 1/2/5/10/50/200/600 MB/s.  CPU-time decode (primary;
+      reproduces baseline pattern): B=1..10 18/42 each, B=50 4/42,
+      B=200 0/42, B=600 0/42; overall 76/294 = 25.9% vs the 90% gate.
+      Wall decode 55/294 = 18.7% (partial Echo wall coverage on Silesia);
+      CPU encode 47/294 = 16.0%; wall encode 25/294 = 8.5%.  Even
+      granting all 168 low-budget cells, measured B=50/200/600 wins
+      (4+0+0) cap the total at 172/294 = 58.5% < 90%.  Gap: B=50 zstd
+      -19 56.69 MB vs zfca 67.74 MB (+19.5%); elza/elzaf:2048 ~6% behind
+      zstd -19 on xml/enwik8 at 20-60 MB/s CPU / 6-27 MB/s wall; B=200
+      zstd -1 serves 38/42 (69.34 MB) vs Echo 30/42 (118.86 MB) with
+      turbo/raw/zfca/lz (zfast 4.1% smaller in aggregate but decodes
+      56-181 MB/s CPU < 200); B=600 neither tool serves any cell.
+      Selector tokens (level=1..10, budget=DEC/ENC:B, elza) are
+      lab-only/uncommitted in the B5 worktree; bench/bench_budget.py is
+      landed.  Closed with evidence; do not re-run without a codec
+      change (Aurora/Crystal or the decode-speed reopen).
 - [ ] B0. Research infrastructure: core-pinned reproducible benchmark
       matrix, thermal logging, Tear PTB1 block-independence and structured
       corruption properties, and an experiment ledger entry for every

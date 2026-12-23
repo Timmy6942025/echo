@@ -7126,6 +7126,167 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    command, and a Tear roundtrip + corruption case; new codecs are added
    to ALL_PROFILES in tests/tear/infra.prop.test.ts.
 
+55. B5 Envelope selector: gate NOT MET (2026-12-22, bench tool landed;
+   selector tokens lab-only).  Gate: >= 90% of budget points won on the
+   42-file standard portfolio, no correctness regressions.  Portfolio:
+   Canterbury 11 + Calgary 18 + Silesia 12 + the first 8 MiB of enwik8
+   (md5 237766a94951aff8a1cc309f4800a458), 42 files, 226,389,465 B;
+   libzstd 1.5.7 levels 1..22; budgets 1, 2, 5, 10, 50, 200, 600 MB/s;
+   strict no-fallback (a cell is lost if no profile meets the budget);
+   exact sizes and roundtrip checks.  bench/bench_budget.py (landed in
+   this PR) measures exact sizes and in-process encode/decode speeds
+   (wall and CPU time) and replays the budgets; JSON cache.
+
+   Result (non-LTO -O2 -mcpu=native build, Raspberry Pi 4B, load
+   average ~12-22 from sibling threads; exact sizes deterministic,
+   speeds load-depressed):
+   - Aggregate sizes (42 files): zfca 67,743,846 B (matches the
+     2026-12-12 B=50 echo total 67.8 MB exactly); zstd -1 78,523,202 B
+     (matches the baseline 78.4 MB); zstd -19 56,694,745 B (baseline
+     zstd -19-ish 57.9 MB; all 42 files measured with libzstd 1.5.7).
+     Other Echo aggregates: zfast 75,288,727 B, lzs 74,057,420 B,
+     lzsf 78,195,241 B, lz 92,488,338 B, turbo 125,309,632 B, raw
+     226,389,641 B.
+   - Decode-speed budgets, CPU time (in-process codec CPU; the
+     convention that reproduces the baseline pattern zstd -19 at B=50,
+     zstd -1 at B=200, neither at B=600):
+       B    echo MB  zstd MB  wins   %      echo chosen (top)
+       1    67.52    56.69    18/42  42.9%  elza:27, zfca:13, elzaf:2048:2
+       2    67.52    56.69    18/42  42.9%  same
+       5    67.52    56.69    18/42  42.9%  same
+       10   67.52    56.69    18/42  42.9%  same
+       50   68.53    58.34    4/42    9.5%  zfca:32, turbo:4, elza:2,
+                                            elzaf:2048:1, zf4:1, zfast:1
+       200  118.86   69.34    0/42    0.0%  turbo:17, raw:11, zfca:1, lz:1
+       600  0.00     0.00     0/42    0.0%  -
+     overall 76/294 = 25.9%.  B=1..10 wins are all Canterbury/Calgary
+     (alice29, asyoulik, kennedy, lcet10, ptt5, sum, bib, book1, book2,
+     geo, news, obj2, paper1, paper2, paper6, pic, progc, trans);
+     Silesia slow-profile cells (auto/elza/elzaf:2048) were not fully
+     measured because elzaf:2048/elza encode on 5-51 MB files takes
+     minutes to hours (xml 374.5 s wall; dickens >30 min), so the
+     B=1..10 Echo aggregate is conservative (it uses zfca on Silesia).
+     B=50 wins: kennedy (elzaf:2048 57,799 vs zstd -22 64,814), ptt5
+     (elza 42,941 vs zstd -22 43,537), pic (elza 42,941 vs zstd -22
+     43,537) and x-ray (zfast 6,637,951 vs zstd -1 6,772,118; zstd -19
+     x-ray decodes at 30.4 MB/s CPU, below 50).  Echo serves 41/42 at
+     B=50 (xargs.1 unserved).  B=200: zstd -1 serves 38/42 files
+     (69.34 MB); Echo serves 30/42 (118.86 MB) with turbo/raw/zfca/lz;
+     0 wins.  B=600: neither tool serves any cell.
+   - Decode-speed budgets, wall time (in-process codec wall, best-of-3
+     on small files; load-depressed; partial: Echo wall speeds measured
+     on only 29.30-31.09 MB of the portfolio because Silesia fast-profile
+     wall speeds were mostly not measured, so Echo is treated as
+     unserved there): B=1 18/42, B=2 17/42, B=5 12/42, B=10 7/42, B=50
+     1/42, B=200 0/42, B=600 0/42; overall 55/294 = 18.7%.  Wall-time
+     speeds are lower than CPU time under load (e.g. zstd -19 on dickens
+     19.8 MB/s wall vs 51.5 MB/s CPU; zfca 45.0 vs 61.4 MB/s), so the
+     wall table is reported as a secondary convention.
+   - Encode-speed budgets, CPU time (partial: slow profiles and Silesia
+     zstd -19 encode speeds not fully measured): B=1 10/42, B=2 10/42,
+     B=5 10/42, B=10 14/42, B=50 3/42, B=200 0/42, B=600 0/42; overall
+     47/294 = 16.0%.  Wall encode: 25/294 = 8.5%.  The ledger's
+     "encode-speed" label does not match the 2026-12-12 replay numbers;
+     both conventions are recorded here.
+   - Gate: >=90% of 294 (file,budget) points = 265 wins required.
+     Measured 76/294 (25.9%) CPU decode, 55/294 (18.7%) wall decode,
+     47/294 (16.0%) CPU encode, 25/294 (8.5%) wall encode.  Upper
+     bound: even if Echo won all 168 cells at B=1/2/5/10, the measured
+     B=50/200/600 wins cap the total at 172/294 = 58.5% (CPU decode),
+     169/294 = 57.5% (wall decode), 171/294 = 58.2% (CPU encode) and
+     168/294 = 57.1% (wall encode), all below 90%; the gate is not met.
+   - Gap: at B=50 zstd -19 is 56.69 MB vs Echo zfca 67.74 MB (+19.5%
+     aggregate); elza/elzaf:2048 closes the ratio gap to ~6% on xml
+     (elzaf:2048 482,829 vs zstd -19 452,941, +6.6%) and enwik8 (elza
+     2,363,346 vs zstd -19 2,365,441, -0.09%; elzaf:2048 2,523,564,
+     +6.7%) but decodes at 20-60 MB/s CPU / 6-27 MB/s wall single-thread
+     (below 50 wall).  At B=200 zstd -1 is 78.52 MB vs Echo zfast
+     75.29 MB (4.1% smaller aggregate) but zfast/zf4/zfca decode at
+     56-181 MB/s CPU under load (below 200), so Echo must use turbo
+     (125.31 MB) or raw and loses.  At B=600 neither fast tier reaches
+     600 MB/s with compressed size.  Closing the gate needs Aurora/
+     Crystal or the decode-speed reopen (elza >=50 MB/s wall at <=zstd
+     -19 size; zfast >=200 MB/s at <=zstd -1 size), not a selector
+     change.
+
+   Selector tokens (lab-only, uncommitted in the B5 worktree
+   /home/timmy/.capy/worktrees/jam_01MAFW5S2SEEKAJ046YP4MEQB1/echo,
+   not in this PR): `level=1..9` decode-speed ladder 600, 200, 100, 50,
+   20, 10, 5, 2, 1 MB/s; `level=10` = auto; `budget=DEC:B`/`budget=B`/
+   `decbudget=B`; `budget=ENC:B`/`encbudget=B`; `elza` single-stream
+   (one 1 GiB block, identical to shipped `elzai:1048576`).  Trial-based:
+   64 KiB sample with every candidate (auto, bcj/zfastbcj when
+   executable, ppmv2, elzaf:2048, elza for <=2 MiB, zfca, lzs, zfast,
+   zf4, lzsf, lz, turbo, raw), wall encode/decode speed (decode
+   best-of-3, best-of-2 when >0.2 s), sample speed < 0.75*budget
+   prefilter, max 3 full trials, fallback=1 if none meets budget;
+   stderr `budget: mode=... target=... chosen=... profile=... speed=...
+   fallback=...`; optional ECHO_CPU_TIME=1 adds `wall=...s cpu=...s`
+   (default output unchanged).  Existing profiles byte-identical after
+   the encode_frame/decode_frame refactor (5 files x 26 profiles:
+   auto,max,text,fast,lite,small,ppm,ppmv2,zfast,zf4,zfca,lz,lzs,lzsf,
+   turbo,elzai:64,elzaf:64,numeric,delta,varint,local,bcj,bin,long,
+   nci,raw; FAIL=0, every roundtrip exact).  Selector roundtrips on
+   empty, 1 B, 100 KB random, ELF (/bin/ls), 4.5 KB text and 400 KB
+   text for level=1/4/9/10, budget=DEC:50, budget=ENC:50, budget=1,
+   decbudget=200, encbudget=10; invalid tokens (level=0/11, budget=0/
+   abc/DEC:/50xyz, decbudget=-1, encbudget=nan, budget=inf) rejected
+   with rc=1.  Valgrind on level=4, level=9, budget=ENC:50 and elza
+   (4.5 KB text): rc=0, no errors.  tests/test.py adds selector
+   roundtrips and elza profile roundtrips; make test passes (EXIT=0,
+   including codertest 400000 cases, prototest, sessiontest, bcjtest,
+   ppmtest, tests/test.py, hdr_fuzz 1329 cases, numeric_test,
+   pturbo_test).  Tear: standard `make tear-test` is 9/10 pass; the
+   `predictor reset` property exceeds Tear's 30 s generation budget
+   (`TooSlow` health check, 30.3 s) under load average ~17.  With
+   `PBT_PROFILE=nightly PBT_MAX_RUNS=100` (same 100 runs, no 30 s
+   generation cap) all 10 properties pass, 2089 expects, 0 fail
+   (predictor reset 28.2 s); the failure is a load-induced harness
+   health check, not a correctness failure.  Selector peak RSS (VmHWM)
+   on alice29 152 KB: zfca 10,952 KiB, auto 11,268 KiB, level=4 26,984
+   KiB, level=9 27,040 KiB, level=10 11,268 KiB, budget=DEC:50 26,920
+   KiB, budget=ENC:50 16,452 KiB; on text.txt 400 KB: zfca/auto 11,268
+   KiB, level=4 24,728 KiB, level=9 24,752 KiB, budget=DEC:50 24,704
+   KiB, budget=ENC:50 15,076 KiB.  Selector trial overhead on 400 KB
+   text.txt under load average ~17 (CLI `time=` includes trials):
+   level=1 5.9 s, level=4 6.5 s, level=9 24.3 s (elza/elzaf:2048 trials
+   dominate), level=10 10.2 s, budget=DEC:50 7.9 s, budget=ENC:50 3.8 s;
+   the `budget:` stderr line reports the chosen profile's measured
+   speed, not the trial-inclusive CLI time.  Under heavy load,
+   encode-speed budgets can fall back to raw (alice29 budget=ENC:50
+   chose raw 152,093 B under load; text.txt chose turbo 129,223 B).
+   Rejected/not shipped: zfmax (61,860,566 B on 41 files, decode wall
+   regresses, still +6.8% vs zstd -19); elzaf:2048 as a general
+   large-input candidate (xml 374.5 s wall / 482,829 B, dickens >30 min
+   encode); selector tokens left lab-only because the gate is not met;
+   the 2026-12-12 replay's exact speed convention is not recoverable
+   (ledger says encode-speed, numbers fit decode-speed; original
+   proposal was --decode-budget/--mem-budget).
+
+   Commands (lab caches on persistent disk; `elzai:1048576` is the
+   master-compatible name for the lab `elza` token):
+     python3 bench/bench_budget.py --corpora-root /home/timmy/echo/corpora \
+       --cache /home/timmy/tmpbuild/b5/cache_combined.json \
+       --workdir /home/timmy/tmpbuild/b5/work_echo --no-echo --no-zstd \
+       --speed cpu --budgets 1 2 5 10 50 200 600
+     python3 bench/bench_budget.py --corpora-root /home/timmy/echo/corpora \
+       --cache /home/timmy/tmpbuild/b5/cache_combined.json \
+       --workdir /home/timmy/tmpbuild/b5/work_echo --no-echo --no-zstd \
+       --speed wall --budgets 1 2 5 10 50 200 600
+   Full measurement (fresh cache, master-compatible profile list; CPU
+   columns require the lab ECHO_CPU_TIME=1 build, otherwise they fall
+   back to wall time):
+     python3 bench/bench_budget.py --corpora-root /home/timmy/echo/corpora \
+       --cache /tmp/b5_cache.json --workdir /tmp/b5_work \
+       --echo-profiles raw turbo lz lzsf lzs zfast zf4 zfca elzaf:2048 \
+         elzai:1048576 auto ppmv2 \
+       --zstd-levels 1 3 5 9 12 15 19 22 --speed cpu \
+       --budgets 1 2 5 10 50 200 600
+   The B5 lab run used `elza` in place of `elzai:1048576` (byte-identical
+   streams) and separate caches for fast Echo profiles, zstd small
+   corpora, zstd Silesia -1/-19, and slow Echo profiles on Canterbury/
+   Calgary (--skip-slow-over 2.0).
+
 56. B3 Crystal: semi-static / two-pass PPM + rANS gate NOT MET
    (2026-12-22, lab only, no repo code change).  Gate: <= 2,150,000 B
    on the 8 MB enwik8 slice (md5 237766a94951aff8a1cc309f4800a458) at
