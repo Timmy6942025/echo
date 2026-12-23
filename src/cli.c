@@ -2598,9 +2598,18 @@ int main(int argc, char **argv) {
                 blk_force = 4;
                 blk_bsize = 8u << 20;
                 const char *opt = argv[4] + 6;
-                unsigned kb = 0;
-                if (opt[0] == ':' && sscanf(opt + 1, "%u", &kb) == 1 && kb)
-                    blk_bsize = kb * 1024u;
+                while (opt[0] == ':') {
+                    opt++;
+                    if (strncmp(opt, "fast", 4) == 0) {
+                        aurora2_set_fast(1);
+                        opt += 4;
+                    } else {
+                        unsigned kb = 0;
+                        if (sscanf(opt, "%u", &kb) == 1 && kb)
+                            blk_bsize = kb * 1024u;
+                        while (*opt && *opt != ':') opt++;
+                    }
+                }
             }
             else if (strncmp(argv[4], "block", 5) == 0) {
                 profile = ECHO_PROFILE_BLOCK;
@@ -2708,6 +2717,8 @@ int main(int argc, char **argv) {
             fprintf(stderr, "unknown profile %u\n", profile);
             return 1;
         }
+        struct timespec ec0, ec1;
+        clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ec0);
         double t0 = now_s();
         size_t enc_len = 0;
         uint8_t *enc = NULL;
@@ -3651,6 +3662,8 @@ int main(int argc, char **argv) {
             }
         }
         double secs = now_s() - t0;
+        clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ec1);
+        double ecpu = (ec1.tv_sec - ec0.tv_sec) + (ec1.tv_nsec - ec0.tv_nsec) * 1e-9;
         uint8_t *out;
         size_t out_len;
         if (profile == ECHO_PROFILE_RAW) {
@@ -3729,6 +3742,8 @@ int main(int argc, char **argv) {
                 inlen, out_len,
                 inlen ? (double)out_len / inlen : 0.0,
                 secs, inlen && secs ? inlen / secs / 1e6 : 0.0);
+        if (getenv("ECHO_CPU_TIME"))
+            fprintf(stderr, "wall=%.6fs cpu=%.6fs\n", secs, ecpu);
         if (turbo_inplace) free(enc - 8);
         else { free(out); free(enc); }
         free(in);
@@ -4208,6 +4223,8 @@ int main(int argc, char **argv) {
             fprintf(stderr, "unknown profile %u\n", profile);
             return 1;
         }
+        struct timespec dc0, dc1;
+        clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &dc0);
         double t0 = now_s();
         size_t outlen;
         uint8_t *out;
@@ -4420,9 +4437,13 @@ int main(int argc, char **argv) {
             }
         }
         double secs = now_s() - t0;
+        clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &dc1);
+        double dcpu = (dc1.tv_sec - dc0.tv_sec) + (dc1.tv_nsec - dc0.tv_nsec) * 1e-9;
         write_file(argv[3], out, outlen);
         fprintf(stderr, "out=%zu time=%.3fs (%.2f MB/s)\n",
                 outlen, secs, outlen && secs ? outlen / secs / 1e6 : 0.0);
+        if (getenv("ECHO_CPU_TIME"))
+            fprintf(stderr, "wall=%.6fs cpu=%.6fs\n", secs, dcpu);
         free(out); free(in);
         if (need_predictor) echo_predictor_free(&p);
         return 0;

@@ -1339,6 +1339,7 @@ static int zf5_get_joint_lens(const uint8_t **pp, size_t *havail, uint8_t *lens,
         if (avail < 2) return -1;
         int cnt = p[0] | (p[1] << 8);
         p += 2; avail -= 2;
+        if (cnt <= 0 || cnt > nsym) return -1;
         int nbytes = (cnt + 1) / 2;
         if (avail < (size_t)nbytes) return -1;
         uint8_t vals[ZNPAIR];
@@ -2825,7 +2826,8 @@ static size_t zf5_decode_huff_joint(const uint8_t *litP, size_t litLen,
         zf5_br_reload(&b);
         size_t pos = (size_t)(op - dst);
         size_t posll = pos + ll;
-        if (__builtin_expect(posll + ml > oend_off || off > posll, 0)) {
+        if (__builtin_expect(posll + ml > oend_off || off > posll ||
+                             ll > litrem, 0)) {
             ZSlowArgs a = { pos, (size_t)(lit - litbuf), ll, ml, off };
             size_t np, nl;
             if (zf5_slow_seq(dst, litbuf, rawLen, totlit, &a, &np, &nl)) {

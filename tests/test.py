@@ -90,6 +90,8 @@ def main():
     for n in range(1, 25):
         roundtrip(f"aurora {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="aurora:4")
+        roundtrip(f"aurora fast {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
+                  profile="aurora:fast:4")
         roundtrip(f"helix {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="helix:4")
         roundtrip(f"elza64 {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
@@ -193,6 +195,7 @@ def main():
         roundtrip("elza64 profile: " + name, data, profile="elza64:4")
         roundtrip("neural profile: " + name, data, profile="neural")
         roundtrip("aurora profile: " + name, data, profile="aurora")
+        roundtrip("aurora fast profile: " + name, data, profile="aurora:fast")
     # Aurora multi-chunk decode: enough tokens to cross the 1024-token chunk
     # boundary, plus a long match and a literal-only tail.
     aurora_big = (b"The quick brown fox jumps over the lazy dog. " * 1500
@@ -226,6 +229,91 @@ def main():
         print(f"FAIL zf5 truncated: expected clean rejection, got rc={r.returncode}")
     else:
         print("ok   zf5 truncated rejected")
+    # ZF5 crafted streams: both must be rejected cleanly (no OOB read/write).
+    def zf5_varint(v):
+        out = bytearray()
+        while True:
+            b = v & 0x7F
+            v >>= 7
+            if v:
+                out.append(b | 0x80)
+            else:
+                out.append(b)
+                return bytes(out)
+
+    def zf5_cli_frame(raw_len, payload):
+        return bytes([0xB0]) + zf5_varint(raw_len) + bytes([38]) + payload
+
+    # (a) joint lens mode 2 with cnt > ZNPAIR (3172): stack overflow attempt.
+    bad_joint = (b"ZF5\0" + zf5_varint(100) + zf5_varint(1) + zf5_varint(0) +
+                 zf5_varint(0) + zf5_varint(8) + bytes([1]) +
+                 bytes([3, 0]) +                      # lit lens: single symbol 0
+                 bytes([2, 0xA0, 0x0F]) + b"\x00" * 2000 +  # joint lens: mode 2, cnt=4000
+                 bytes([3, 0]) +                      # of lens: single symbol 0
+                 b"\x00" * 8 + b"\x00" * 8)           # empty lit + 8 B seq + 8 zero tail
+    zp = os.path.join(TMP, "zf5_joint_overflow.bad")
+    with open(zp, "wb") as f:
+        f.write(zf5_cli_frame(100, bad_joint))
+    r = subprocess.run([ECHO, "dec", zp, os.path.join(TMP, "zf5_joint_overflow.out")],
+                       capture_output=True)
+    if r.returncode != 1:
+        FAILS += 1
+        print(f"FAIL zf5 joint lens overflow: expected clean rejection, got rc={r.returncode}")
+    else:
+        print("ok   zf5 joint lens overflow rejected")
+
+    # (b) header litLen=0/totlit=0 with a sequence stream that emits literals:
+    # the fast path must not read past the literal buffer.
+    zsrc2 = os.path.join(TMP, "zf5_lit_oob.in")
+    zenc2 = os.path.join(TMP, "zf5_lit_oob.echo")
+    with open(zsrc2, "wb") as f:
+        f.write(b"the quick brown fox jumps over the lazy dog.\n" * 200)
+    run([ECHO, "enc", zsrc2, zenc2, "zf5"])
+    with open(zenc2, "rb") as f:
+        zf = f.read()
+    i = 1
+    while zf[i] & 0x80:
+        i += 1
+    i += 2
+    pay = zf[i:]
+    if pay[:4] != b"ZF5\0":
+        FAILS += 1
+        print("FAIL zf5 lit OOB: ZF5 payload not found")
+    else:
+        j = 4
+        vals = []
+        for _ in range(5):
+            v = 0
+            sh = 0
+            while True:
+                b = pay[j]
+                j += 1
+                v |= (b & 0x7F) << sh
+                if not (b & 0x80):
+                    break
+                sh += 7
+            vals.append(v)
+        raw_len, seq_cnt, lit_len, totlit, seq_len = vals
+        seq_mode = pay[j]
+        j += 1
+        lens_len = len(pay) - j - lit_len - seq_len - 8
+        lens = pay[j:j + lens_len]
+        seq = pay[j + lens_len + lit_len:j + lens_len + lit_len + seq_len]
+        new_pay = (b"ZF5\0" + zf5_varint(raw_len) + zf5_varint(seq_cnt) +
+                   zf5_varint(0) + zf5_varint(0) + zf5_varint(seq_len) +
+                   bytes([seq_mode]) + lens + seq + b"\x00" * 8)
+        zp2 = os.path.join(TMP, "zf5_lit_oob.bad")
+        with open(zp2, "wb") as f:
+            f.write(zf5_cli_frame(raw_len, new_pay))
+        r = subprocess.run([ECHO, "dec", zp2, os.path.join(TMP, "zf5_lit_oob.out")],
+                           capture_output=True)
+        if r.returncode != 1:
+            FAILS += 1
+            print(f"FAIL zf5 lit OOB: expected clean rejection, got rc={r.returncode}")
+        else:
+            print("ok   zf5 lit OOB rejected")
+    roundtrip("aurora fast multi-chunk", aurora_big, profile="aurora:fast")
+    roundtrip("aurora fast block token", aurora_big, profile="aurora:4:fast")
     # Aurora malformed input: the four-slot distance flag (bit 2 of the block
     # flags byte) is not emitted and its tables are not built; a crafted
     # stream that sets it must be rejected cleanly, never read past them.

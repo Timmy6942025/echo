@@ -19,6 +19,39 @@ profiles/streams untouched; auto's new ZF5 trial is strict-< and gated
 (auto sizes unchanged on the B5 cache files).  make test, UBSAN,
 valgrind, 300 mutations and 42/42 CLI roundtrip pass.
 
+Latest (2026-12-23, Aurora encode speed, SPEC 65): `aurora:fast` ships as
+an explicit encode-speed preset on codec 5 (same AUR2 format and decoder;
+default `aurora` streams are byte-identical).  Gate: >=3x faster encode
+(<=77 s on 8 MB enwik8) at <=2% size loss vs 2,368,945 B, decode
+>=100 MB/s unchanged, exact roundtrip.  Result: 8 MB enwik8 2,380,221 B
+(+0.48% vs `aurora`, +0.61% vs zstd -19 2,365,824 B) at 44.3 s wall
+median (51.1/37.5 s runs, load ~8-10; <=77 s gate) / 33.28 s CPU median
+(2.35x vs `aurora` 78.28 s CPU on the same box; 5.2x vs SPEC 61's 231 s
+wall under load 12-14); decode 110.97 MB/s median CPU (load ~8;
+unchanged; final fast stream 13.04 Ir/byte vs 11.96).  text.txt 44,006 B
+(+0.16%) at 0.916 s CPU median (2.31x, load ~8-10); 1 MB enwik8 299,172 B
+(+0.15%) at 2.411 s CPU median (2.26x, load ~8-10).  Fast preset:
+greedy depth 8/nice 32/hashbits 18, DP depth 48/nice 128/hashbits 18,
+29-entry length candidates, tail 1,
+1 DP pass on text-like blocks (>=90% printable ASCII/whitespace) and
+2 DP passes on binary blocks (fixes the 1-DP regressions: kennedy.xls
++34.0% -> -2.87%, ptt5/pic +5.62% -> +0.53%, geo +3.96% -> -0.02%,
+osdb +2.08% -> +0.48%, sao +1.04% -> +0.36%).  29 Canterbury+Calgary
+files all within +1.21% (worst canterbury/sum); Silesia nci +1.11%,
+xml +0.27%, osdb +0.42%, sao +0.36%, ooffice +0.17%, reymont +0.93%,
+x-ray +0.04%, mr +0.17%, dickens +0.54%, samba +0.40%, webster +0.55%,
+mozilla +0.90%; all 42 portfolio files within +1.21% (worst
+canterbury/sum).
+Pure optimizations shared with default: 8-byte bt4 match extension and
+path-free DP backtracking (removes the 32 MB path array).  CLI VmHWM
+(LTO `./echo`): 8 MB encode 170,580 KiB / decode 14,368 KiB; text.txt
+11,204 / 10,960 KiB; 1 MB 23,156 / 10,944 KiB.  Tests:
+tests/test.py adds aurora:fast tiny/profile/multi-chunk/block-token
+roundtrips; `make test` passes; Tear 18/18 passes (2,567 expect() calls)
+with the LTO binary; UBSAN and valgrind clean; default `aurora`
+byte-identical on tests/data + text.txt + 1 MB + 8 MB enwik8.  Full
+rejections and commands in SPEC 65.
+
 Latest (2026-12-23): tiny-input RSS closed (SPEC 62).  Lazy APM rows,
 compact sparse entry/match maps, the sparse indirect table and the
 decode allocator pin bring text.txt auto peak VmHWM (encode+decode max,

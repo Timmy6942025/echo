@@ -128,6 +128,7 @@ RSS is ~31 MB on tele2/numeric/logs/csv (vs old auto 31.6/58.7/32.6/
 | aurora decode (single stream, enwik8 8 MB) | **105.4 MB/s median CPU (range 91.7-108.4) at 2,368,945 B**; 11.96 Ir/byte, 0.113-0.126 s wall incl. I/O under load ~15 (zf4 CLI baseline 70.8 MB/s CPU on the same box) | 84.7 MB/s at 2,365,824 B (zstd -19) |
 | aurora decode (text.txt 400 KB) | **228-261 MB/s in-process, 150-199 MB/s CLI wall at 43,936 B** | 44,173 B (zstd -19) |
 | zf5 decode (profile 38, 42-file portfolio) | **227.2 MB/s aggregate in-process (min of 3 reps, pinned core 1, load 7.2; second run 225.4), 30/42 files >=200 MB/s at 70,438,495 B aggregate** (zstd -1 78,523,202 B, -10.3%); enwik8 169.6, x-ray 150.9, sao 161.7, webster 183.7, mozilla 246.5, nci 295.4, samba 305.2, xml 437.2 MB/s; 10.39 Ir/byte enwik8 | zstd -1 78,523,202 B |
+| aurora encode (8 MB enwik8, SPEC 65) | `aurora` 231 s wall (SPEC 61, load 12-14); `aurora:fast` **44.3 s wall median (51.1/37.5 s runs, load ~8-10; <=77 s gate), 33.28 s CPU median (2.35x vs `aurora` 78.28 s CPU on the same box) at 2,380,221 B (+0.48%)** | 1.3 MB/s (zstd -19) |
 | elza decode (`elzai:1024`, 4 threads, 8 MB) | **67.7 MB/s at 2,566,125 B** (3.16x scaling; re-measured 2026-12-14 after copy vectorization, was 59.5) | - |
 | elza encode (`elzai`, 4 threads, 2 MB blocks, 8 MB) | 0.037 MB/s | 1.3 MB/s (zstd -19) |
 | elza encode (`elzaf`, fast variant) | **0.215 MB/s at +1.4% size** | 1.3 MB/s (zstd -19) |
@@ -159,6 +160,74 @@ more passes never lose: 1 MB enwik8 306,817 B at 2 -> 305,596 at 8
 (-0.40%), text.txt 42,928 -> 42,797, book1 264,840 -> 263,877, dickens
 512 KB 163,528 -> 162,726.  Encode time scales with N (a ratio/encode
 trade, why the default is unchanged).
+
+## Aurora encode speed (codec 5, `aurora:fast`, SPEC 65)
+
+`aurora:fast` is an explicit encode-speed preset on the same AUR2 format
+and decoder; default `aurora` streams are byte-identical.  It uses a
+shallower greedy finder (depth 8, nice 32, hashbits 18), DP depth 48 /
+nice 128 / hashbits 18, a 29-entry length candidate list, tail 1, and an
+adaptive DP pass count: 1 pass for text-like blocks (>=90% printable
+ASCII/whitespace), 2 passes for binary blocks (where the greedy price
+model is a poor fit).  Pure optimizations shared with the default preset:
+8-byte match extension in the bt4 insert and path-free DP backtracking
+(no 32 MB path array; tokens reversed in place).
+
+8 MB enwik8 (8,388,608 B, worktree `-O3 -mcpu=native` harness, `taskset
+-c 0`, interleaved runs, load ~8-10):
+
+| mode | raw AUR2 | CLI container | encode CPU | encode wall | decode CPU median |
+|---|---:|---:|---:|---:|---:|
+| `aurora` | 2,368,925 B | 2,368,945 B | 78.28 s median (81.728/74.836) | 116.6/94.1 s | 111.00 MB/s (load ~8; 112.93/111.00/97.37) |
+| `aurora:fast` | 2,380,201 B | 2,380,221 B | 33.28 s median (37.044/29.517) | 51.1/37.5 s (median 44.3) | 110.97 MB/s (load ~8; 114.34/110.97/90.23) |
+
+Size: +11,276 B (+0.48%) vs `aurora` (gate <=2% = 2,416,324 B; met by
+36,103 B), +0.61% vs zstd -19 2,365,824 B.  Encode: 2.35x CPU vs
+`aurora` on the same box; wall median 44.3 s meets the <=77 s gate (5.2x
+vs SPEC 61's 231 s wall under load 12-14; 6.9x if comparing to 231 s as
+CPU).  The earlier dp32/64 fast preset measured 27.00 s CPU / 44.9 s wall
+median under load ~8.5 (2.46x CPU); dp48/128 trades ~6 s CPU for the nci
+fix.  Decode: CPU-time median 110.97 MB/s (load ~8; unchanged; gate
+>=100 MB/s); final fast stream cachegrind is 109,399,037 Ir/decode =
+13.04 Ir/byte vs 11.96 for `aurora` (+9.0%, more tokens/literals from
+the 1-DP parse).  Under the heavier load ~8-10 of the final timing
+window, dbench CPU medians were 82.84 (default) vs 76.77 (fast) MB/s
+(load-depressed; Ir is unchanged).  VmHWM (harness maxrss): 8 MB `aurora` 183,836 KiB -> fast 170,484 KiB;
+text.txt 25,404 -> 10,036 KiB; 1 MB 38,188 -> 23,056 KiB.  CLI VmHWM
+(LTO `./echo`): 8 MB encode 170,580 KiB / decode 14,368 KiB; text.txt
+encode 11,204 / decode 10,960 KiB; 1 MB encode 23,156 / decode 10,944
+KiB (default SPEC 61: 8 MB encode 188,364 / decode 14,176; text.txt
+encode 25,176 / decode 11,156).  LTO CLI encode wall under load ~9:
+8 MB 45.81 s, text.txt 1.38 s, 1 MB 3.42 s.
+
+text.txt (400,000 B): fast raw 43,987 B / CLI 44,006 B = +70 B (+0.16%)
+vs `aurora` 43,936 B; 167 B smaller than zstd -19 44,173 B (-0.38%).
+Encode CPU median 2.114 -> 0.916 s (2.31x, interleaved under load ~8-10;
+earlier lower-load default 1.883 s, dp32/64 fast 0.765 s).  1 MB enwik8
+slice (1,000,000 B): fast raw 299,153 B / CLI 299,172 B = +450 B
+(+0.15%) vs `aurora` raw 298,722 B; encode CPU median 5.440 -> 2.411 s
+(2.26x, interleaved under load ~8-10; earlier lower-load default 4.060 s,
+dp32/64 fast 1.775 s).
+
+Portfolio (CLI `aurora:fast` vs cached default `aurora` sizes from SPEC
+63's `cache_aurora.json`, all roundtrip OK): 29 Canterbury+Calgary files
+all within +1.21% (worst canterbury/sum +1.21%, ptt5/pic +0.53%,
+calgary/trans +0.46%, obj2 +0.42%, fields.c +0.42%, cp.html +0.37%;
+kennedy.xls -2.87%, alice29 -0.03%, geo -0.02%, lcet10 0.00%).  Silesia:
+nci +1.11% (1,768,117 vs 1,748,792), xml +0.27% (474,462 vs 473,170),
+osdb +0.42% (3,050,823 vs 3,037,978), sao +0.36% (4,900,792 vs
+4,882,972), ooffice +0.17% (2,663,553 vs 2,658,915), reymont +0.93%
+(1,382,272 vs 1,369,592), x-ray +0.04% (5,252,783 vs 5,250,827), mr
++0.17% (3,153,712 vs 3,148,328), dickens +0.54% (2,971,151 vs
+2,955,332), samba +0.40% (4,169,570 vs 4,152,892), webster +0.55%
+(9,160,566 vs 9,110,557), mozilla +0.90% (16,132,222 vs 15,987,619).
+All 42 portfolio files are within +1.21% (worst canterbury/sum); no file
+exceeds the 2% gate.  The adaptive 2-DP rule for binary
+blocks fixes the 1-DP regressions: with 1 DP pass kennedy.xls was
+124,570 B (+34.0%), ptt5/pic +5.62%, geo +3.96%, osdb +2.08%, sao
++1.04%.  The DP depth 48 / nice 128 (vs 32 / 64) fixes nci: full nci
+moved from +4.79% (dp32/64) to +1.11% (dp48/128).  Rejected variants and
+diagnostics are in SPEC 65.
 
 PPM-lite decode improved 2026-12-12 (round-2 hot-path rewrite): -9.09% Ir,
 -5.0% user CPU, -4.5% wall on 1 MB enwik8 (cachegrind arbiter); the full 1 GB

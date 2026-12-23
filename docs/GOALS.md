@@ -98,12 +98,29 @@ achieved (SPEC 52); B6 was closed 2026-12-22 by a nonlinear SSE stage
       sequence table, noinline 4-stream literal decode, packed base+bits
       table) reaches 70,438,495 B aggregate on the 42 files (raw streams
       70,438,277 B) vs zstd -1 78,523,202 B (-10.3%; 39/42 files
-      smaller) and decodes in-process at 227.2 MB/s aggregate (min of 3
-      reps, pinned core 1, load 7.2; second run 225.4 MB/s), 30/42 files
-      >=200 MB/s.  B=200 replay with the in-process speeds: Echo serves
-      30/42 vs zstd 38/42 and wins 8/42 (book1, book2, plrabn12,
-      dickens, mr, ooffice, osdb, reymont) vs 1/42 for the SPEC 64
-      baseline.  enwik8_8m cachegrind Ir 87.12M (10.39 Ir/byte) vs
+      smaller) and decodes in-process at 233.9 MB/s aggregate (shipped
+      decoder, min of 3-5 reps per file, pinned core 1, load ~7; three
+      runs 217.2/246.1/233.9 MB/s, 24/32/30 files >=200 MB/s).  B=200
+      replay with the in-process speeds (SPEC 63 cache
+      cache_aurora.json): Echo serves 33/42 (55.06 MB) vs zstd 38/42
+      (69.33 MB) and wins 9/42 (book1, book2, plrabn12, enwik8_8m, mr,
+      ooffice, osdb, reymont, webster) vs 1/42 for the SPEC 64
+      baseline; total 96/294 = 32.7% (+9 points vs 87/294; the earlier
+      post-fix run with 24/42 >=200 gave 7/42 wins and 94/294 = 32.0%;
+      8/42 with the cache_combined.json zstd numbers).  Official B5
+      replay with zf5
+      measured by the same CLI decode-CPU method as the cache
+      (bench/bench_budget.py DEFAULT_ECHO now includes zf5;
+      ECHO_CPU_TIME decode operation, load ~8-9): dec_cpu_mbs 22.3-283.1
+      (median 118.0, >=200 on 2/42), B=200 wins 0/42, total 87/294
+      (unchanged; zf5 chosen on 4 files at B=50, echo aggregate 61.08 ->
+      60.42 MB).  Review fixes (Captain review 07:12): joint-lens
+      mode-2 cnt bounds check (stack overflow) and fast-path ll > litrem
+      check (literal OOB read), both with crafted-stream regression
+      tests; UBSAN clean, valgrind 0 errors, 300 mutations 0 crash/0
+      hang, 42/42 CLI roundtrip, make test all passed; the litrem check
+      costs nothing (enwik8 min 0.038348 s vs 0.038351 s pre-fix lab
+      decoder).  enwik8_8m cachegrind Ir 87.12M (10.39 Ir/byte) vs
       89.74M baseline; hardware IPC 1.28 vs ~0.87.  CLI decode CPU is
       I/O+startup bound on this box (73.9 MB/s aggregate, 0/42 >=200;
       echo raw dec enwik8 61 ms CPU vs zf5 88-97 ms, zstd -1 CLI dec
@@ -183,7 +200,10 @@ achieved (SPEC 52); B6 was closed 2026-12-22 by a nonlinear SSE stage
       43,936 B (<= 44,173 by 237 B) at 228-261 MB/s decode; exact roundtrip,
       make test and Tear pass.  auto runs a bounded strict-< trial in the
       high-entropy path only (wins on long-period data, loses to CM/PPM on
-      compressible files).
+      compressible files).  Encode-speed follow-up (SPEC 65): `aurora:fast`
+      8 MB enwik8 2,380,221 B (+0.48%) at 44.3 s wall median (<=77 s gate)
+      / 33.28 s CPU median (2.35x vs default 78.28 s CPU on the same box),
+      decode 110.97 MB/s median CPU unchanged; default `aurora` byte-identical.
 - [x] B4. Helix: v5 block container with independently decodable sub-blocks
       and a shared dictionary/model seed (SPEC 52, 2026-12-22).  Shipped as
       opt-in `helix:KB[:zf4|elza|cm[:DICT_KB[:z]]]` (profile 22, container
