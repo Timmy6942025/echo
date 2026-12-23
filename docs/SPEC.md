@@ -7125,6 +7125,7 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    with exact sizes, Ir, VmHWM, an equivalent zstd comparison, the
    command, and a Tear roundtrip + corruption case; new codecs are added
    to ALL_PROFILES in tests/tear/infra.prop.test.ts.
+
 56. B3 Crystal: semi-static / two-pass PPM + rANS gate NOT MET
    (2026-12-22, lab only, no repo code change).  Gate: <= 2,150,000 B
    on the 8 MB enwik8 slice (md5 237766a94951aff8a1cc309f4800a458) at
