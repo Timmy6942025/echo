@@ -7125,6 +7125,7 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    with exact sizes, Ir, VmHWM, an equivalent zstd comparison, the
    command, and a Tear roundtrip + corruption case; new codecs are added
    to ALL_PROFILES in tests/tear/infra.prop.test.ts.
+
 51. Neural mixer trial: nonlinear SSE stage integrated as opt-in profile
    34 `neural`; MLP/feature expansion rejected (2026-12-22).  Gate:
    >= 3% ratio at <= 10% decode cost on text.txt + enwik8 8 MB.  The
