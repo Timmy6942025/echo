@@ -7383,3 +7383,93 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    contexts) or an adaptive decoder at ~350 cycles/byte (needs ~2.5x
    fewer instructions and ~2x better IPC than crystal4).  Not attempted:
    a static model trained into the binary (not general, not admissible).
+
+57. Decode-speed reopen A1/A2 (2026-12-22).  A1 integrated: the elza
+    decoder is rewritten byte-identically (src/elza.c) and a new
+    decode-optimised elza variant ships as block codec 4 (`elza64`).
+    A2 closed with a recorded negative result.
+
+    A1 byte-identical decoder rewrite (src/elza.c, codec 3 streams
+    unchanged): branchless dec_direct (per-bit renorm, branchless bit),
+    unrolled trees (dec_tree3/6/8, dec_rtree4), unrolled literal loops,
+    flat g_nxt[4096] with csel next-probability select, mask-form range
+    update `range = bound + ((range - bound - bound) & mask)`, `tst`
+    renorm check `(range & 0xFF000000u) == 0`, state transition tables,
+    always_inline decode_len/decode_dist.  Streams are byte-identical:
+    old and new encoders produce the same bytes (text.txt 42,889 B,
+    enwik256k 79,829 B; cmp on the payloads) and the CLI elzai:1024
+    payloads match the old elza.c streams.  Cachegrind (-O2 -g,
+    elzadec harness): enwik256k 19.76M -> 17.71M Ir (-10.4%),
+    mispredicts 344K -> 160.5K (-53%); text.txt 11.49M -> 10.35M Ir
+    (-9.9%), 186K -> 95.7K (-49%).  Interleaved single-process CPU-time
+    (CLOCK_THREAD_CPUTIME_ID, taskset -c 3, 151 reps, median/min):
+    enwik256k 23.76 -> 29.85 MB/s (+25.6%) / 27.88 -> 33.68 (+20.8%);
+    text.txt 70.65 -> 83.21 (+17.8%) / 75.24 -> 89.69 (+19.2%).
+
+    A1 new codec 4 `elza64` (src/elza64.c, CLI `elza64[:KB[:N]]`,
+    profile 22 block container): 64-bit range coder (uint64_t
+    range/code, __uint128_t low, 32-bit renormalisation, one 32-bit
+    word per renorm, 3-word init/flush) and 2-bit speculative
+    tree/literal decode (dec_tree2 decodes two bits from p[m] and its
+    child p[(m<<1)+bit1] with one renormalisation per pair; enc_tree/
+    enc_rtree/enc_bit_raw/enc_renorm mirror; matched-literal path and
+    single-bit flags stay 1-bit).  Size: text.txt 42,896 vs 42,889 (+7 B, +0.016%);
+    enwik256k 79,836 vs 79,829 (+7 B, +0.009%); small.txt 3,012 vs
+    3,007 (+5 B) - the +7 B is the 3-word (12 B) range-coder
+    init/flush vs 5 B.  Cachegrind: enwik256k 16.65M Ir (-15.7% vs
+    baseline), 112.9K mispredicts (-67%); text.txt 9.74M Ir (-15.2%),
+    69.4K mispredicts (-63%).  CPU-time (same harness): enwik256k
+    23.76 -> 29.86 MB/s (+25.7%, min 27.88 -> 35.21 = +26.3%);
+    text.txt 70.65 -> 85.55 (+21.1%, min 75.24 -> 91.85 = +22.1%).
+    Encode time within +-3% of elza (text.txt 3.05 vs 3.07 s,
+    enwik256k 2.48 vs 2.43 s CPU-time).  Existing codec 3 streams are
+    untouched; old decoders reject codec 4 cleanly (codec > 3 ->
+    block decode failed).  Both decoders gain a rep0-long bounds check
+    (`rep[0] + 1 > pos` -> error) that was missing on corrupt input.
+    Roundtrip: CLI elzai:1024 and elza64:1024 on text.txt/enwik256k,
+    tests/test.py (elza64 1..24 B, profile datasets, 80-frame mutation
+    fuzz), Tear PROFILES includes elza64:4.  make test and Tear pass.
+    True VmHWM (bench/bench_hwm.c LD_PRELOAD): elzai:1024 text.txt
+    enc 10,304 KiB / dec 2,152 KiB, enwik256k enc 9,056 / dec 2,024;
+    elza64:1024 text.txt enc 10,164 / dec 2,024, enwik256k enc 9,064 /
+    dec 1,896 - same or slightly lower (within allocator noise).
+    zstd comparison at the equivalent setting (zstd 1.5.7, `zstd -19`):
+    text.txt 44,173 B CLI (zstd -b19 44,167 B, 146.4 MB/s decode),
+    enwik256k 81,805 B CLI (zstd -b19 81,801 B, 36.9 MB/s decode);
+    elza64 CLI 42,915 / 79,855 B = -2.8% / -2.4% smaller than zstd -19
+    while zstd -19 decodes faster (146.4 / 36.9 MB/s vs elza64 85.55 /
+    29.86 MB/s CPU-time on the gate files).  Commands: build
+    `make CFLAGS="-O2 -mcpu=native -std=c11 -Isrc" echo`; CLI
+    `./echo enc text.txt out elza64:1024 && ./echo dec out back`;
+    cachegrind `valgrind --tool=cachegrind --branch-sim=yes
+    --cachegrind-out-file=/dev/null ./elzadec_opt_cg text.txt
+    text.txt.elz 1` (lab harness /home/timmy/tmpbuild/dec_reopen);
+    CPU-time `taskset -c 3 ./abx2 text.txt text.txt.elz
+    text.txt.elz64 151` (interleaved base/opt/e64, 151 reps,
+    CLOCK_THREAD_CPUTIME_ID, median/min); VmHWM `gcc -shared -fPIC -O2
+    -o /tmp/echo_hwm.so bench/bench_hwm.c && LD_PRELOAD=/tmp/echo_hwm.so
+    ./echo enc text.txt out elza64:1024`; zstd `zstd -19 -q -f -o
+    text.txt.zst text.txt` and `zstd -b19 -e19 -i2 text.txt`.
+
+    A2 zfast decode negative result (no +15% wall at equal size):
+    baseline cachegrind text.txt 2.55M Ir / 48.6K mispredicts, csv.txt
+    21.6M / 171.6K, binary.bin 5.1M / 98K.  Tried and rejected:
+    - 16-bit rANS renorm (RANS_L=2^16, 16-bit units, big-endian read
+      after byte reversal): sizes equal (text 51,347, csv 332,119,
+      binary 147,848 = -1 B), Ir +2-4% (2.90M/22.83M/5.22M),
+      mispredicts -5-8% - not a win.
+    - 2-literal loop unroll (zfast_lit2): Ir neutral/+1% (2.83M/
+      22.27M/4.99M), mispredicts -3-5% (47.2K/163.5K/95.5K) - not a win.
+    - Branchless zstd-style bit readers for literals and extra bits
+      (unconditional 8-byte reload per literal/GETBITS): mispredicts
+      -41..-53% (28.7K/80.9K/46.9K) but Ir +30-40% (3.56M/29.33M/
+      6.63M); CPU-time -5.8% text, -12.2% csv, -4.3% binary - slower.
+    - 4-literal unrolled zstd-style literal reader (one reload per 4
+      literals): Ir +20% text / +15% csv / +1.5% binary, mispredicts
+      -9.5% / -3.8% / -15.8%; CPU-time -4.4% text, -7.5% csv, +9.7%
+      binary - mixed, not a gate win.
+    The remaining zfast decode cost is the variable-length literal loop
+    and GETBITS refill branches; every branchless form tried pays more
+    in instructions than it saves in mispredicts on the A72.  A2 stays
+    open only for a format-level change (the opt-in zf4 profile already
+    ships faster at +17-204 B).
