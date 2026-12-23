@@ -30,6 +30,7 @@
 #define ECHO_PROFILE_ZFCA    28u   /* cache-aware MAXDEC zfast, ca256 (separate object; opt-in) */
 #define ECHO_PROFILE_ZF5     38u   /* LZ77 + static Huffman fast codec, 32 KiB window (separate object; opt-in) */
 #define ECHO_PROFILE_ZF6     39u   /* LZ77 + token Huffman ultra-fast codec, 64 KiB window (separate object; opt-in) */
+#define ECHO_PROFILE_CMFAST  40u   /* fast PPM + streak match/record contexts + BCJ (separate object; opt-in) */
 #define ECHO_PROFILE_ADLZ    13u   /* LZ + adaptive L1 literal coder */   /* text-tuned predictor (separate object) */
 #define ECHO_PROFILE_NEURAL  34u   /* text CM + node x prev-nibble APM2 SSE (separate object) */
 
