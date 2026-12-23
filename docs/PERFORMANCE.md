@@ -50,6 +50,7 @@ reaches the same size on nci (1,614,070).
 | parallel decode (4 threads, pturbo) | **1,005 MB/s** | 344 MB/s (single-threaded decoder) |
 | parallel CM decode (blocki, 4 threads) | 2.21x at +1.2% size | - |
 | elza decode (single stream, enwik8 8 MB) | **24.1 MB/s at 2,363,346 B** [1] | 84.7 MB/s at 2,365,824 B (zstd -19) |
+| elza decode (`elza64`, gate files, CPU-time) | **+25.7% enwik256k / +21.1% text.txt vs elza** at +7 B (+0.016% / +0.009%) (SPEC 52) | - |
 | elza decode (`elzai:1024`, 4 threads, 8 MB) | **67.7 MB/s at 2,566,125 B** (3.16x scaling; re-measured 2026-12-14 after copy vectorization, was 59.5) | - |
 | elza encode (`elzai`, 4 threads, 2 MB blocks, 8 MB) | 0.037 MB/s | 1.3 MB/s (zstd -19) |
 | elza encode (`elzaf`, fast variant) | **0.215 MB/s at +1.4% size** | 1.3 MB/s (zstd -19) |
@@ -62,6 +63,7 @@ The ratio/speed surface on enwik8 8 MB (one file, all measured):
 | max (CM) | 2,428,477 B | 0.2-0.4 MB/s | 0.4 MB/s |
 | elza, single stream | **2,363,346 B** | 0.01 MB/s | 24.1 MB/s [1] |
 | `elzai:2048`, 4 threads | 2,488,066 B | 0.037 MB/s | **54.6 MB/s** |
+| `elza64:2048`, 4 threads (decode-optimised, SPEC 52) | +0.01% vs elzai | ~same | ~+21-26% vs elzai |
 | `elzaf:2048`, 4 threads | 2,523,564 B | 0.215 MB/s | 51.2 MB/s |
 | zstd -19 | 2,365,824 B | 1.3 MB/s | 84.7 MB/s |
 

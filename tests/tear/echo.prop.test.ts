@@ -9,7 +9,7 @@ import { join } from "node:path";
 const ECHO = process.env.ECHO_BIN ?? join(import.meta.dir, "../../echo");
 const PROFILES = [
   "auto", "max", "fast", "lite", "byte", "lz", "turbo", "zfast",
-  "local", "raw", "small", "numeric", "delta", "varint",
+  "local", "raw", "small", "numeric", "delta", "varint", "elza64:4",
 ];
 
 propTest(

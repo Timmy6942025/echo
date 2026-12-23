@@ -1,5 +1,21 @@
 # Status (2026-12-22)
 
+Latest (2026-12-22, A1/A2 decode reopen, SPEC 52): the elza decoder is
+rewritten byte-identically (src/elza.c: branchless dec_direct, unrolled
+trees/literals, flat g_nxt, mask-form range update, state tables) -
+-10% Ir, -50% mispredicts, +18-26% decode CPU-time on the gate files,
+streams byte-identical - and a new decode-optimised variant ships as
+block codec 4 (`elza64[:KB[:N]]`): 64-bit range coder + 2-bit
+speculative tree/literal decode, text.txt 42,896 vs 42,889 (+7 B,
++0.016%), enwik256k 79,836 vs 79,829 (+7 B, +0.009%), -15.5% Ir, -65%
+mispredicts, interleaved CPU-time +25.7% enwik256k and +21.1% text.txt
+(min +26.3% / +22.1%) vs baseline - the A1 >= 20% decode gate at <= 1%
+size loss, shipped.  Existing codec 3 streams are untouched; old
+decoders reject codec 4 cleanly.  A2 (zfast decode) closed negative:
+16-bit rANS, 2-literal loop, branchless bit readers and a 4-literal
+zstd-style reader all failed the +15% gate at equal size (SPEC 52).
+make test and Tear pass.
+
 Latest (2026-12-22): the record_like() gate is tightened from 12.5% to
 34% column agreement (SPEC 49), so wrapped prose skips the NCI trial.
 text.txt auto moves 41,931 -> 41,978 B (+47 B, profile 12 TEXT) while
