@@ -17,6 +17,68 @@ adds 7-103 ms.  Prose and other non-record files keep their exact bytes
 (text.txt auto 41,978 B profile 12); inputs > 4 MiB or with NUL bytes
 skip the transform.  make test and Tear pass.
 
+
+Latest (2026-12-22, B4 Helix): the v5 block container ships as opt-in
+`helix:KB[:zf4|elza|cm[:DICT_KB[:z]]]` (profile 22, version 5; v1/v2
+block and zfblk v1 streams untouched and byte-identical on old profiles).
+The ZF4 fast tier meets the B4 gate on 8 MB enwik8: `helix:1024`
+3,207,629 B = +0.343% vs single-stream zfast (3,196,672 B), 4T
+critical-path decode scaling 4.33x (1T CPU 0.0637 s, 4T max thread
+0.0147 s; 5.26x vs single-stream zfast CPU), header+manifest 84 B with
+the first sub-block independently decodable.  The shared-dictionary
+paths for elza and CM are implemented and measured but miss the <=1%
+size gate (+4.0% elza 2 MB blocks with a 64 KB ZF4 dictionary; +5.5%
+CM 2 MB blocks); full numbers in SPEC 52.  make test and Tear pass.
+
+Latest (2026-12-22): new profile 36 (`fwdelta`, SPEC 54) - fixed-width
+lane delta for 32/64-bit timestamp/counter lanes and 12/16-byte records,
+wired into auto as a bounded strict-< trial.  On the A6 hunt workloads
+(1 MiB, zstd -22, roundtrip verified): ts64_gaps 74,726 -> 7,983 B
+(57.0x vs zstd), ts64_1hz 6,705 -> 74 B (6,082x), ts32_ms_jit1 64,732 ->
+58,481 B (13.15x), ts32_ms_jit05 61,075 -> 56,217 B (13.51x), ts32_ms
+3,653 -> 114 B (4,091x), ts32_10hz_ms 632 -> 114 B (4,071x),
+ts32_1khz_us 3,648 -> 112 B (5,006x), ts32_gaps 14,146 -> 13,976 B
+(19.12x), ts32_gaps10 25,040 -> 23,072 B (11.60x), sensor_frame12
+11,191 -> 6,472 B (19.20x), telemetry_frame16 14,192 -> 8,581 B
+(16.56x), telemetry_col ~14,494 -> 8,557 B (10.67x),
+tsrec8_ts_temp_status 18,529 -> 18,443 B (12.68x), f32_linear 3,769 ->
+742 B (146.5x), f64_linear 5,833 -> 670 B (68.0x), and PCM audio
+1,048,580 (raw) -> 517,769 B (1.76x vs zstd; explicit delta 585,304).
+Unchanged rows (strict-< keeps the old winner): ts32_1hz 41, ts32_gaps1
+3,701, ts32_drift 9,331, ts32_100hz_ms 154, i16_ramp 20, i32_ramp100
+636, tsrec8 52, tsrec8_gaps 7,163, tsrec8_sensors 32,825,
+tsrec8_sensors_slow 8,261, tsrec8_sensors_gaps 39,936, tsrec16_6sensors
+36,893, logrec16 18,948.  tests/data auto golden sizes are byte-exact
+(telemetry 13,083, tele2 48,673, logs 93,233, json 25,303, csv 161,662,
+numeric 71,738, text 41,978, source 53,796, english 65,406, binary
+110,364, random 200,004); Canterbury 11-file aggregate unchanged at
+404,790 B; Calgary 16/18 wins, 796,389 vs zstd -19 921,073 B (-13.5%).
+VmHWM fwdelta encode 6,384-7,524 KiB / decode 4,968-5,224 KiB; text.txt
+auto 11,272 KiB encode / 9,944 KiB decode (<= zstd -19 12,036 KiB).
+make test passes (0 failures, including new fwdelta roundtrip + 80-frame
+mutation fuzz); Tear 9/10 pass with the session predictor-reset property
+hitting its 30 s exploration budget under load (no correctness failure).
+Scorecard re-run: 16 wins / 0 losses / 1 tie of 17; size all corpora
+813,502 vs zstd -19 1,045,843 B, target domain 341,954 vs 551,031,
+numeric 285,435 vs 588,193; peak RSS size profile 11,068 vs 11,968 KiB;
+bulk encode/decode 5/5 corpora; parallel 4-thread 80/30 MB/s encode,
+247/54 MB/s decode (shared Pi load ~12).
+
+Latest (2026-12-22, A1/A2 decode reopen, SPEC 57): the elza decoder is
+rewritten byte-identically (src/elza.c: branchless dec_direct, unrolled
+trees/literals, flat g_nxt, mask-form range update, state tables) -
+-10% Ir, -50% mispredicts, +18-26% decode CPU-time on the gate files,
+streams byte-identical - and a new decode-optimised variant ships as
+block codec 4 (`elza64[:KB[:N]]`): 64-bit range coder + 2-bit
+speculative tree/literal decode, text.txt 42,896 vs 42,889 (+7 B,
++0.016%), enwik256k 79,836 vs 79,829 (+7 B, +0.009%), -15.5% Ir, -65%
+mispredicts, interleaved CPU-time +25.7% enwik256k and +21.1% text.txt
+(min +26.3% / +22.1%) vs baseline - the A1 >= 20% decode gate at <= 1%
+size loss, shipped.  Existing codec 3 streams are untouched; old
+decoders reject codec 4 cleanly.  A2 (zfast decode) closed negative:
+16-bit rANS, 2-literal loop, branchless bit readers and a 4-literal
+zstd-style reader all failed the +15% gate at equal size (SPEC 57).
+make test and Tear pass.
 Latest (2026-12-22, later): opt-in profile 34 `neural` (SPEC 51) adds a
 nonlinear SSE stage to the text CM: APM2 keyed on the partial-byte tree
 node x previous-byte high nibble (4096 rows, rate 10, blend 2/4) and

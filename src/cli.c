@@ -275,6 +275,480 @@ static uint8_t *varint_max_encode(const uint8_t *in, size_t inlen, size_t *outle
     return out;
 }
 
+/* ------------------------------------------------------------------ */
+/* Fixed-width lane delta transform (profile 36, `fwdelta`).           */
+/*                                                                     */
+/* Fixed-width binary columns (timestamps, counters, telemetry         */
+/* records) have a sample width w in {2,4,8} and L interleaved lanes.  */
+/* Per-lane first- or second-order deltas are zigzag-varint coded in   */
+/* lane-major order, optionally byte-plane transposed when every      */
+/* varint has the same length k, then coded by the MAX or text-tuned  */
+/* CM predictor.  Payload:                                            */
+/*   u8 cfg0: bits 0-1 wcode (0=2,1=4,2=8), bits 2-5 L-1,             */
+/*            bit 6 order-1 (0=first,1=second), bit 7 backend (0=MAX,1=TEXT) */
+/*   u8 cfg1: transpose stride k (0 = none, 2..10 = byte-plane)        */
+/*   varint transformed length                                         */
+/*   coded transformed bytes                                           */
+/* The transform is lossless for any input (trailing bytes < stride   */
+/* are stored verbatim); auto admits it only when strictly smaller.    */
+#define FWDELTA_MAX_LANES 16u
+#define FWDELTA_MAX_STRIDE 64u
+#define FWDELTA_MIN_IN 4096u
+#define FWDELTA_SAMPLE 16384u
+#define FWDELTA_PREFIX 65536u
+
+static uint64_t fw_mask(unsigned w) {
+    return w == 8 ? ~(uint64_t)0 : (((uint64_t)1 << (8 * w)) - 1);
+}
+
+static int64_t fw_sign(uint64_t x, unsigned w) {
+    uint64_t m = fw_mask(w);
+    x &= m;
+    if (w == 8) return (int64_t)x;
+    uint64_t sb = (uint64_t)1 << (8 * w - 1);
+    return (x & sb) ? (int64_t)(x | ~m) : (int64_t)x;
+}
+
+static uint64_t fw_load(const uint8_t *p, unsigned w) {
+    uint64_t v = 0;
+    for (unsigned i = 0; i < w; i++) v |= (uint64_t)p[i] << (8 * i);
+    return v;
+}
+
+static void fw_store(uint8_t *p, uint64_t v, unsigned w) {
+    for (unsigned i = 0; i < w; i++) p[i] = (uint8_t)(v >> (8 * i));
+}
+
+static uint64_t fw_zigzag(int64_t d) {
+    return ((uint64_t)d << 1) ^ (uint64_t)(d >> 63);
+}
+
+static int64_t fw_unzigzag(uint64_t z) {
+    return (int64_t)(z >> 1) ^ -(int64_t)(z & 1);
+}
+
+static size_t fw_varint_len(uint64_t z) {
+    size_t n = 1;
+    while (z >= 0x80) { z >>= 7; n++; }
+    return n;
+}
+
+static size_t fw_put_varint(uint8_t *p, uint64_t z) {
+    size_t n = 0;
+    while (z >= 0x80) { p[n++] = (uint8_t)((z & 0x7F) | 0x80); z >>= 7; }
+    p[n++] = (uint8_t)z;
+    return n;
+}
+
+/* Two-pass transform: pass 1 computes the varint length (and whether all
+ * varints have the requested uniform length k), pass 2 writes lane-major
+ * varints, byte-plane transposed when k >= 2 and uniform.  Returns NULL
+ * when the transformed length would exceed cap. */
+static uint8_t *fwdelta_transform(const uint8_t *in, size_t n, unsigned w,
+                                  unsigned L, unsigned order, unsigned k,
+                                  size_t cap, size_t *outlen, unsigned *k_out) {
+    unsigned s = w * L;
+    size_t nrec = n / s;
+    size_t nfull = nrec * s;
+    size_t rem = n - nfull;
+    if (nrec == 0) {
+        if (n > cap) return NULL;
+        uint8_t *out = malloc(n ? n : 1);
+        if (!out) return NULL;
+        if (n) memcpy(out, in, n);
+        *outlen = n;
+        if (k_out) *k_out = 0;
+        return out;
+    }
+    size_t nvalues = (nrec - 1) * L;
+    uint64_t mask = fw_mask(w);
+    uint64_t prev[FWDELTA_MAX_LANES], prevd[FWDELTA_MAX_LANES];
+    size_t vlen = 0;
+    unsigned uniform = (k >= 2 && nvalues) ? k : 0;
+    for (unsigned lane = 0; lane < L; lane++) {
+        prev[lane] = fw_load(in + lane * w, w);
+        prevd[lane] = 0;
+    }
+    for (unsigned lane = 0; lane < L; lane++) {
+        for (size_t r = 1; r < nrec; r++) {
+            const uint8_t *p = in + r * s + lane * w;
+            uint64_t v = fw_load(p, w);
+            uint64_t d = (v - prev[lane]) & mask;
+            prev[lane] = v;
+            int64_t sd;
+            if (order == 2) {
+                uint64_t dd = (d - prevd[lane]) & mask;
+                prevd[lane] = d;
+                sd = fw_sign(dd, w);
+            } else {
+                sd = fw_sign(d, w);
+            }
+            size_t vl = fw_varint_len(fw_zigzag(sd));
+            if (uniform && vl != uniform) uniform = 0;
+            if (vl > cap || vlen > cap - vl) return NULL;
+            vlen += vl;
+        }
+    }
+    if (s > cap || vlen > cap - s || rem > cap - s - vlen) return NULL;
+    size_t total = s + vlen + rem;
+    uint8_t *out = malloc(total ? total : 1);
+    if (!out) return NULL;
+    memcpy(out, in, s);
+    for (unsigned lane = 0; lane < L; lane++) {
+        prev[lane] = fw_load(in + lane * w, w);
+        prevd[lane] = 0;
+    }
+    size_t pos = 0, idx = 0;
+    for (unsigned lane = 0; lane < L; lane++) {
+        for (size_t r = 1; r < nrec; r++, idx++) {
+            const uint8_t *p = in + r * s + lane * w;
+            uint64_t v = fw_load(p, w);
+            uint64_t d = (v - prev[lane]) & mask;
+            prev[lane] = v;
+            int64_t sd;
+            if (order == 2) {
+                uint64_t dd = (d - prevd[lane]) & mask;
+                prevd[lane] = d;
+                sd = fw_sign(dd, w);
+            } else {
+                sd = fw_sign(d, w);
+            }
+            uint8_t vb[10];
+            size_t vl = fw_put_varint(vb, fw_zigzag(sd));
+            if (uniform) {
+                for (size_t j = 0; j < vl; j++)
+                    out[s + j * nvalues + idx] = vb[j];
+            } else {
+                memcpy(out + s + pos, vb, vl);
+                pos += vl;
+            }
+        }
+    }
+    if (rem) memcpy(out + s + vlen, in + nfull, rem);
+    *outlen = total;
+    if (k_out) *k_out = uniform;
+    return out;
+}
+
+static int fwdelta_untransform(const uint8_t *buf, size_t blen, size_t orig,
+                               unsigned w, unsigned L, unsigned order,
+                               unsigned k, uint8_t *out) {
+    unsigned s = w * L;
+    size_t nrec = orig / s;
+    size_t nfull = nrec * s;
+    size_t rem = orig - nfull;
+    if (nrec == 0) {
+        if (blen != orig) return -1;
+        if (orig) memcpy(out, buf, orig);
+        return 0;
+    }
+    if (blen < s + rem) return -1;
+    size_t nvalues = (nrec - 1) * L;
+    size_t vlen = blen - s - rem;
+    if (k >= 2) {
+        if (k > 10) return -1;
+        if ((uint64_t)nvalues * k != (uint64_t)vlen) return -1;
+    }
+    uint64_t mask = fw_mask(w);
+    uint64_t prev[FWDELTA_MAX_LANES], prevd[FWDELTA_MAX_LANES];
+    memcpy(out, buf, s);
+    for (unsigned lane = 0; lane < L; lane++) {
+        prev[lane] = fw_load(buf + lane * w, w);
+        prevd[lane] = 0;
+    }
+    const uint8_t *vbuf = buf + s;
+    size_t pos = 0, idx = 0;
+    for (unsigned lane = 0; lane < L; lane++) {
+        for (size_t r = 1; r < nrec; r++, idx++) {
+            uint64_t z = 0;
+            if (k >= 2) {
+                unsigned shift = 0;
+                for (unsigned j = 0; j < k; j++) {
+                    uint8_t b = vbuf[(size_t)j * nvalues + idx];
+                    if (j + 1 < k) {
+                        if (!(b & 0x80)) return -1;
+                        z |= (uint64_t)(b & 0x7F) << shift;
+                        shift += 7;
+                    } else {
+                        if (b & 0x80) return -1;
+                        if (shift == 63 && (b & 0x7E)) return -1;
+                        z |= (uint64_t)b << shift;
+                    }
+                }
+            } else {
+                unsigned shift = 0;
+                int done = 0;
+                for (unsigned j = 0; j < 10; j++) {
+                    if (pos >= vlen) return -1;
+                    uint8_t b = vbuf[pos++];
+                    if (shift >= 64 || (shift == 63 && (b & 0x7E))) return -1;
+                    z |= (uint64_t)(b & 0x7F) << shift;
+                    if (!(b & 0x80)) { done = 1; break; }
+                    shift += 7;
+                }
+                if (!done) return -1;
+            }
+            if (w < 8 && z > mask) return -1;
+            int64_t sd = fw_unzigzag(z);
+            uint64_t d_bits;
+            if (order == 2) {
+                d_bits = (prevd[lane] + (uint64_t)sd) & mask;
+                prevd[lane] = d_bits;
+            } else {
+                d_bits = (uint64_t)sd & mask;
+            }
+            uint64_t v = (prev[lane] + d_bits) & mask;
+            prev[lane] = v;
+            fw_store(out + r * s + lane * w, v, w);
+        }
+    }
+    if (k < 2 && pos != vlen) return -1;
+    if (rem) memcpy(out + nfull, buf + s + vlen, rem);
+    return 0;
+}
+
+typedef struct {
+    unsigned w, L;
+    double score, avg1, avg2;
+    unsigned k1, k2;
+} FwCand;
+
+/* Sample the input for fixed-width lanes whose per-lane deltas are mostly
+ * no wider than the sample width (zigzag varint <= w bytes).  The smallest
+ * passing record stride is the primitive record size; every width that
+ * divides it (w in {2,4,8}, L = stride/w <= 16) is returned so the prefix
+ * trial can pick the best lane decomposition. */
+static int fwdelta_detect(const uint8_t *in, size_t inlen, FwCand *out, int maxout) {
+    size_t samp = inlen < FWDELTA_SAMPLE ? inlen : FWDELTA_SAMPLE;
+    for (unsigned s = 2; s <= FWDELTA_MAX_STRIDE; s += 2) {
+        int n = 0;
+        for (unsigned w = 2; w <= 8; w <<= 1) {
+            if (s % w) continue;
+            unsigned L = s / w;
+            if (L < 1 || L > FWDELTA_MAX_LANES) continue;
+            size_t nrec = samp / s;
+            if (nrec < 8) continue;
+            size_t nvalues = (nrec - 1) * L;
+            uint64_t mask = fw_mask(w);
+            uint64_t prev[FWDELTA_MAX_LANES], prevd[FWDELTA_MAX_LANES];
+            for (unsigned lane = 0; lane < L; lane++) {
+                prev[lane] = fw_load(in + lane * w, w);
+                prevd[lane] = 0;
+            }
+            size_t small = 0, sum1 = 0, sum2 = 0;
+            unsigned k1 = 0, k2 = 0;
+            int u1 = 1, u2 = 1;
+            uint32_t h1[128] = {0}, h2[128] = {0};
+            for (unsigned lane = 0; lane < L; lane++) {
+                for (size_t r = 1; r < nrec; r++) {
+                    const uint8_t *p = in + r * s + lane * w;
+                    uint64_t v = fw_load(p, w);
+                    uint64_t d = (v - prev[lane]) & mask;
+                    prev[lane] = v;
+                    uint64_t z1 = fw_zigzag(fw_sign(d, w));
+                    size_t vl1 = fw_varint_len(z1);
+                    if (vl1 <= w) small++;
+                    sum1 += vl1;
+                    h1[z1 & 0x7F]++;
+                    if (u1) { if (!k1) k1 = (unsigned)vl1; else if (k1 != vl1) u1 = 0; }
+                    uint64_t dd = (d - prevd[lane]) & mask;
+                    prevd[lane] = d;
+                    uint64_t z2 = fw_zigzag(fw_sign(dd, w));
+                    size_t vl2 = fw_varint_len(z2);
+                    sum2 += vl2;
+                    h2[z2 & 0x7F]++;
+                    if (u2) { if (!k2) k2 = (unsigned)vl2; else if (k2 != vl2) u2 = 0; }
+                }
+            }
+            double score = (double)small / (double)nvalues;
+            if (score < 0.90) continue;
+            if (n >= maxout) continue;
+            FwCand c;
+            c.w = w; c.L = L; c.score = score;
+            c.avg1 = (double)sum1 / (double)nvalues;
+            c.avg2 = (double)sum2 / (double)nvalues;
+            c.k1 = 0; c.k2 = 0;
+            unsigned ls = ilog2_q12((uint32_t)nvalues);
+            if (u1 && k1 >= 2) {
+                uint64_t hs = 0;
+                for (int i = 0; i < 128; i++) if (h1[i])
+                    hs += (uint64_t)h1[i] * (ls - ilog2_q12(h1[i]));
+                if ((unsigned)(hs / nvalues) >= 4096) c.k1 = k1;
+            }
+            if (u2 && k2 >= 2) {
+                uint64_t hs = 0;
+                for (int i = 0; i < 128; i++) if (h2[i])
+                    hs += (uint64_t)h2[i] * (ls - ilog2_q12(h2[i]));
+                if ((unsigned)(hs / nvalues) >= 4096) c.k2 = k2;
+            }
+            out[n++] = c;
+        }
+        if (n) return n;
+    }
+    return 0;
+}
+
+static uint8_t *fwdelta_backend_encode(const uint8_t *t, size_t tlen,
+                                       unsigned backend, size_t limit,
+                                       size_t *clen) {
+    if (backend == 0) {
+        EchoPredictor p;
+        echo_predictor_init(&p);
+        echo_predictor_set_profile(&p, ECHO_PROFILE_MAX);
+        uint8_t *c = echo_encode_limit(t, tlen, clen, &p, limit);
+        echo_predictor_free(&p);
+        return c;
+    }
+    return txt_encode_buf_limit(t, tlen, clen, limit);
+}
+
+static uint8_t *fwdelta_make_payload(unsigned w, unsigned L, unsigned order,
+                                     unsigned k, const uint8_t *t, size_t tlen,
+                                     size_t cur_len, size_t *outlen) {
+    size_t vn = fw_varint_len((uint64_t)tlen);
+    size_t hdr = 2 + vn;
+    if (hdr + 1 >= cur_len) return NULL;
+    size_t best_len = cur_len;
+    uint8_t *best = NULL;
+    for (unsigned be = 0; be < 2; be++) {
+        size_t limit = best_len - 1 - hdr;
+        size_t cl = 0;
+        uint8_t *c = fwdelta_backend_encode(t, tlen, be, limit, &cl);
+        if (!c) continue;
+        if (hdr + cl >= best_len) { free(c); continue; }
+        uint8_t *pay = malloc(hdr + cl);
+        if (!pay) { free(c); return NULL; }
+        unsigned wc = 0;
+        while ((2u << wc) != w) wc++;
+        pay[0] = (uint8_t)(wc | ((L - 1) << 2) | ((order - 1) << 6) | (be << 7));
+        pay[1] = (uint8_t)k;
+        uint8_t vh[10];
+        size_t vn2 = fw_put_varint(vh, (uint64_t)tlen);
+        memcpy(pay + 2, vh, vn2);
+        memcpy(pay + 2 + vn2, c, cl);
+        free(c);
+        free(best);
+        best = pay;
+        best_len = hdr + cl;
+    }
+    if (!best) return NULL;
+    *outlen = best_len;
+    return best;
+}
+
+/* Try the fixed-width lane delta transform.  Returns a payload strictly
+ * smaller than cur_len, or NULL.  Used by both the explicit profile and
+ * the auto trial (strict-< admission). */
+static uint8_t *fwdelta_encode_best(const uint8_t *in, size_t inlen,
+                                    size_t cur_len, size_t *outlen) {
+    if (inlen < 64 || cur_len < 8) return NULL;
+    FwCand cand[4];
+    int nc = fwdelta_detect(in, inlen, cand, 4);
+    if (!nc) return NULL;
+    size_t P = inlen < FWDELTA_PREFIX ? inlen : FWDELTA_PREFIX;
+    size_t best_pref = (size_t)-1;
+    unsigned bw = 0, bL = 0, border = 0, bk = 0;
+    for (int ci = 0; ci < nc; ci++) {
+        unsigned w = cand[ci].w, L = cand[ci].L;
+        unsigned s = w * L;
+        size_t Pc = (P / s) * s;
+        if (Pc < (size_t)s * 4) continue;
+        int try2 = (cand[ci].avg1 > 1.05 &&
+                    cand[ci].avg2 * 5.0 < cand[ci].avg1 * 4.0);
+        for (unsigned order = 1; order <= 2; order++) {
+            if (order == 2 && !try2) continue;
+            unsigned k = order == 1 ? cand[ci].k1 : cand[ci].k2;
+            size_t tl = 0;
+            unsigned kused = 0;
+            size_t cap = 2 * Pc + 1024;
+            uint8_t *t = fwdelta_transform(in, Pc, w, L, order, k, cap,
+                                           &tl, &kused);
+            if (!t) continue;
+            size_t cl = 0;
+            uint8_t *c = fwdelta_backend_encode(t, tl, 0, Pc, &cl);
+            free(t);
+            if (!c) continue;
+            size_t total = 2 + fw_varint_len((uint64_t)tl) + cl;
+            free(c);
+            if (total < best_pref) {
+                best_pref = total;
+                bw = w; bL = L; border = order; bk = kused;
+            }
+        }
+    }
+    if (!bw) return NULL;
+    size_t cap = inlen + inlen / 2 + 1024;
+    size_t tl = 0;
+    unsigned kused = 0;
+    uint8_t *t = fwdelta_transform(in, inlen, bw, bL, border, bk, cap,
+                                   &tl, &kused);
+    if (!t) return NULL;
+    uint8_t *pay = fwdelta_make_payload(bw, bL, border, kused, t, tl,
+                                        cur_len, outlen);
+    free(t);
+    return pay;
+}
+
+static uint8_t *fwdelta_decode_payload(const uint8_t *pay, size_t plen,
+                                       size_t orig, size_t *outlen) {
+    if (plen < 3) return NULL;
+    uint8_t cfg0 = pay[0], cfg1 = pay[1];
+    unsigned wcode = cfg0 & 3;
+    if (wcode > 2) return NULL;
+    unsigned w = 2u << wcode;
+    unsigned L = ((cfg0 >> 2) & 15) + 1;
+    unsigned order = ((cfg0 >> 6) & 1) ? 2 : 1;
+    unsigned backend = (cfg0 >> 7) & 1;
+    unsigned k = cfg1;
+    if (k == 1 || k > 10) return NULL;
+    unsigned s = w * L;
+    if (s > FWDELTA_MAX_STRIDE) return NULL;
+    uint64_t tlen64 = 0;
+    size_t vn = 0;
+    if (get_varint(pay + 2, plen - 2, &tlen64, &vn) != 0) return NULL;
+    size_t nrec = orig / s;
+    size_t rem = orig - nrec * s;
+    uint64_t max_tlen = 10ULL * (orig / w) + 2 * (uint64_t)s + 16;
+    if (tlen64 > max_tlen) return NULL;
+    size_t tlen = (size_t)tlen64;
+    if (nrec == 0) {
+        if (tlen != orig || k != 0) return NULL;
+    } else {
+        if (tlen < s + rem) return NULL;
+        if (k >= 2) {
+            size_t nvalues = (nrec - 1) * L;
+            if ((uint64_t)nvalues * k != (uint64_t)(tlen - s - rem)) return NULL;
+        }
+    }
+    const uint8_t *coded = pay + 2 + vn;
+    size_t clen = plen - 2 - vn;
+    uint8_t *t = NULL;
+    if (tlen == 0) {
+        t = malloc(1);
+        if (!t) return NULL;
+    } else if (backend == 0) {
+        EchoPredictor p;
+        echo_predictor_init(&p);
+        echo_predictor_set_profile(&p, ECHO_PROFILE_MAX);
+        size_t tl = 0;
+        t = echo_decode(coded, clen, &tl, &p, tlen);
+        echo_predictor_free(&p);
+        if (!t || tl != tlen) { free(t); return NULL; }
+    } else {
+        size_t tl = 0;
+        t = txt_decode_buf(coded, clen, &tl, tlen);
+        if (!t || tl != tlen) { free(t); return NULL; }
+    }
+    uint8_t *out = malloc(orig ? orig : 1);
+    if (!out) { free(t); return NULL; }
+    if (fwdelta_untransform(t, tlen, orig, w, L, order, k, out) != 0) {
+        free(t); free(out); return NULL;
+    }
+    free(t);
+    *outlen = orig;
+    return out;
+}
+
 /* 8-byte big-endian header: bits 59-63 = profile, bits 57-58 = lanes,
  * bits 0-56 = original length.  The profile field grew from 4 to 5 bits
  * when the turbo profile (16) was added; streams are not compatible with
@@ -580,6 +1054,7 @@ static uint8_t *stride_auto_try(const uint8_t *in, size_t inlen,
 #define BLK_CODEC_ZFAST 1
 #define BLK_CODEC_CM    2
 #define BLK_CODEC_ELZA  3
+#define BLK_CODEC_ELZA64 4
 #define BLK_VERSION     1
 
 static void blk_put32(uint8_t *p, uint32_t v) {
@@ -615,6 +1090,7 @@ typedef struct {
     uint8_t **pay;
     size_t next;
     int fast;
+    int e64;
 } ElzJob;
 
 /* Fast-encode elza build (same stream format; see Makefile elza_fast.o). */
@@ -631,11 +1107,13 @@ static void *elz_enc_worker(void *arg) {
         if (off > j->inlen) break;
         size_t n = j->inlen - off;
         if (n > j->bsize) n = j->bsize;
-        size_t cap = j->fast ? elzaf_compress_bound(n) : elza_compress_bound(n);
+        size_t cap = j->fast ? elzaf_compress_bound(n)
+                   : (j->e64 ? elza64_compress_bound(n) : elza_compress_bound(n));
         uint8_t *c = malloc(cap ? cap : 1);
         if (!c) abort();
         size_t cl = j->fast ? elzaf_encode(j->in + off, n, c, cap)
-                            : elza_encode(j->in + off, n, c, cap);
+                  : (j->e64 ? elza64_encode(j->in + off, n, c, cap)
+                            : elza_encode(j->in + off, n, c, cap));
         if (!cl || cl > n) {
             free(c);
             c = malloc(n ? n : 1);
@@ -644,7 +1122,7 @@ static void *elz_enc_worker(void *arg) {
             cl = n;
             j->ent[b].codec = BLK_CODEC_RAW;
         } else {
-            j->ent[b].codec = BLK_CODEC_ELZA;
+            j->ent[b].codec = j->e64 ? BLK_CODEC_ELZA64 : BLK_CODEC_ELZA;
         }
         j->ent[b].enc_len = (uint32_t)cl;
         j->pay[b] = c;
@@ -677,7 +1155,8 @@ static uint8_t *block_encode(const uint8_t *in, size_t inlen, size_t *outlen,
         if (cap_blocks < 1) cap_blocks = 1;
         if ((size_t)t > cap_blocks) t = (int)cap_blocks;
         if ((size_t)t > nblk) t = (int)(nblk ? nblk : 1);
-        ElzJob job = { in, inlen, bsize, (uint32_t)nblk, ent, pay, 0, force_elza == 2 };
+        ElzJob job = { in, inlen, bsize, (uint32_t)nblk, ent, pay, 0,
+                       force_elza == 2, force_elza == 3 };
         if (t > 1) {
             pthread_t th[4];
             int nt = 0;
@@ -858,6 +1337,8 @@ static int blk_decode_fresh(const uint8_t *src, size_t cl, uint8_t codec,
         return ZF_decompress(src, cl, dst, n) == n;
     if (codec == BLK_CODEC_ELZA)
         return elza_decode(src, cl, dst, n) == n;
+    if (codec == BLK_CODEC_ELZA64)
+        return elza64_decode(src, cl, dst, n) == n;
     if (cl != n) return 0;
     if (n) memcpy(dst, src, n);
     return 1;
@@ -893,8 +1374,466 @@ static void *blk_worker(void *arg) {
     return NULL;
 }
 
+/* ------------------------------------------------------------------ */
+/* Helix v5 block container (version 5, opt-in `helix:KB[:codec[:D]]`) */
+/*                                                                     */
+/* Payload after the CLI header:                                       */
+/*   u8  version (5)                                                   */
+/*   u8  flags        bit0 has_dict, bit1 has_seed, bit2 dict_zf4      */
+/*   u8  entropy      0 = codec-native range coder, 1 = static table   */
+/*   u8  reserved (0)                                                  */
+/*   u32 block_size                                                    */
+/*   u32 nblocks                                                       */
+/*   u32 dict_len     (raw dictionary bytes)                           */
+/*   u32 seed_len     (model seed bytes; 0 = none)                     */
+/*   manifest: nblocks x { u8 codec, u8 bflags, varint enc_len,        */
+/*                         varint raw_len }                            */
+/*   dictionary store (if has_dict): varint enc_len (if dict_zf4) +    */
+/*                     raw or ZF4-compressed dictionary bytes          */
+/*   model seed (seed_len bytes)                                       */
+/*   sub-block payloads in manifest order                              */
+/*                                                                     */
+/* Sub-blocks are independently decodable.  Codec 1 (ZF4) is the       */
+/* static-entropy fast tier; codec 3 (elza) and codec 2 (CM) are       */
+/* range-coded and may reference the shared dictionary (bflags bit0).  */
+/* The dictionary is a prefix of the original data stored once; the    */
+/* sub-blocks cover the remaining bytes, so the dictionary is not      */
+/* duplicated.  v1/v2 block containers and zfblk v1 are untouched.     */
+#define BLK_VERSION_V5 5
+#define V5_CODEC_RAW  0
+#define V5_CODEC_ZF4  1
+#define V5_CODEC_CM   2
+#define V5_CODEC_ELZA 3
+#define V5_F_HAS_DICT 1
+#define V5_F_HAS_SEED 2
+#define V5_F_DICT_ZF4 4
+#define V5_ENTROPY_RANGE  0
+#define V5_ENTROPY_STATIC 1
+
+size_t elzaf_encode_dict(const uint8_t *src, size_t n, const uint8_t *dict,
+                         size_t dictlen, uint8_t *dst, size_t cap);
+
+typedef struct {
+    uint8_t codec;
+    uint8_t bflags;
+    uint32_t enc_len;
+    uint32_t raw_len;
+    uint32_t raw_off;
+    uint8_t *pay;
+} V5Ent;
+
+/* Push warm-up bytes through a predictor exactly as encode_byte would,
+ * minus the range coder: the model sees every bit and commits every byte,
+ * so the state after n bytes equals the state a serial encode/decode of
+ * those bytes would leave.  No output is produced. */
+static void blk_warm_up(EchoPredictor *p, const uint8_t *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        uint8_t b = in[i], cur = 0;
+        const uint32_t dm = p->drop_mask | ECHO_DROP;
+        echo_predictor_begin_byte(p);
+        for (int j = 0; j < 8; j++) {
+            int x = (b >> (7 - j)) & 1;
+            int32_t pmix;
+            (void)echo_predictor_predict(p, j, cur, &pmix, dm);
+            echo_predictor_update(p, j, x, pmix, dm);
+            cur = (uint8_t)((cur << 1) | x);
+        }
+        echo_predictor_end_byte(p, b);
+        echo_predictor_push_byte(p, b);
+    }
+}
+
+static uint8_t *v5_cm_encode(const uint8_t *in, size_t n, const uint8_t *dict,
+                             size_t dictlen, size_t *outlen) {
+    EchoPredictor p;
+    echo_predictor_init(&p);
+    echo_predictor_set_profile(&p, ECHO_PROFILE_MAX);
+    if (dictlen) {
+        echo_predictor_scale_tables(&p, n);
+        blk_warm_up(&p, dict, dictlen);
+    }
+    uint8_t *r = echo_encode(in, n, outlen, &p);
+    echo_predictor_free(&p);
+    return r;
+}
+
+static int v5_cm_decode(const uint8_t *src, size_t cl, const uint8_t *dict,
+                        size_t dictlen, uint8_t *dst, size_t n) {
+    EchoPredictor p;
+    echo_predictor_init(&p);
+    echo_predictor_set_profile(&p, ECHO_PROFILE_MAX);
+    if (dictlen) {
+        echo_predictor_scale_tables(&p, n);
+        blk_warm_up(&p, dict, dictlen);
+    }
+    size_t ol = 0;
+    uint8_t *d = echo_decode(src, cl, &ol, &p, n);
+    int ok = d && ol == n;
+    if (ok && n) memcpy(dst, d, n);
+    free(d);
+    echo_predictor_free(&p);
+    return ok;
+}
+
+typedef struct {
+    const uint8_t *in;
+    V5Ent *ent;
+    size_t nblk;
+    size_t next;
+    const uint8_t *dict;
+    size_t dictlen;
+    int codec;
+} V5EncJob;
+
+static void *v5_enc_worker(void *arg) {
+    V5EncJob *j = (V5EncJob *)arg;
+    for (;;) {
+        size_t b = __atomic_fetch_add(&j->next, 1, __ATOMIC_RELAXED);
+        if (b >= j->nblk) break;
+        V5Ent *e = &j->ent[b];
+        const uint8_t *src = j->in + e->raw_off;
+        size_t n = e->raw_len;
+        if (j->codec == V5_CODEC_ELZA) {
+            size_t cap = elzaf_compress_bound(n);
+            uint8_t *c = malloc(cap ? cap : 1);
+            if (!c) abort();
+            size_t cl = elzaf_encode_dict(src, n, j->dict, j->dictlen, c, cap);
+            if (!cl || cl > n) {
+                free(c);
+                c = malloc(n ? n : 1);
+                if (!c) abort();
+                if (n) memcpy(c, src, n);
+                cl = n;
+                e->codec = V5_CODEC_RAW;
+                e->bflags = 0;
+            } else {
+                e->codec = V5_CODEC_ELZA;
+                e->bflags = j->dictlen ? V5_F_HAS_DICT : 0;
+            }
+            e->pay = c;
+            e->enc_len = (uint32_t)cl;
+        } else if (j->codec == V5_CODEC_CM) {
+            size_t cl = 0;
+            uint8_t *c = v5_cm_encode(src, n, j->dict, j->dictlen, &cl);
+            if (!c || cl > n) {
+                free(c);
+                c = malloc(n ? n : 1);
+                if (!c) abort();
+                if (n) memcpy(c, src, n);
+                cl = n;
+                e->codec = V5_CODEC_RAW;
+                e->bflags = 0;
+            } else {
+                e->codec = V5_CODEC_CM;
+                e->bflags = j->dictlen ? V5_F_HAS_DICT : 0;
+            }
+            e->pay = c;
+            e->enc_len = (uint32_t)cl;
+        } else {
+            size_t cap = ZF_compressBound(n);
+            uint8_t *c = malloc(cap ? cap : 1);
+            if (!c) abort();
+            size_t cl = ZF_compress_fmt(src, n, c, cap, 4);
+            if (!cl || cl > n) {
+                free(c);
+                c = malloc(n ? n : 1);
+                if (!c) abort();
+                if (n) memcpy(c, src, n);
+                cl = n;
+                e->codec = V5_CODEC_RAW;
+                e->bflags = 0;
+            } else {
+                e->codec = V5_CODEC_ZF4;
+                e->bflags = 0;
+            }
+            e->pay = c;
+            e->enc_len = (uint32_t)cl;
+        }
+    }
+    return NULL;
+}
+
+static uint8_t *v5_encode(const uint8_t *in, size_t inlen, size_t *outlen,
+                          unsigned bsize, int codec, unsigned dict_kb,
+                          int dict_zf4) {
+    if (inlen > 0xFFFFFFFFu) return NULL;
+    if (bsize < 4096) bsize = 4096;
+    size_t dictlen = 0;
+    if ((codec == V5_CODEC_ELZA || codec == V5_CODEC_CM) && dict_kb && inlen > bsize) {
+        dictlen = (size_t)dict_kb * 1024;
+        if (dictlen >= inlen) dictlen = inlen - 1;
+    }
+    size_t start = dictlen;
+    size_t nblk = start < inlen ? (inlen - start + bsize - 1) / bsize : 0;
+    V5Ent *ent = calloc(nblk ? nblk : 1, sizeof(*ent));
+    if (!ent) abort();
+    for (size_t b = 0; b < nblk; b++) {
+        size_t o = start + b * bsize;
+        size_t n = inlen - o;
+        if (n > bsize) n = bsize;
+        ent[b].raw_off = (uint32_t)o;
+        ent[b].raw_len = (uint32_t)n;
+    }
+    if (codec == V5_CODEC_CM) echo_init_tables();
+    if (codec == V5_CODEC_ZF4) ZF_init();
+    V5EncJob job = { in, ent, nblk, 0, in, dictlen, codec };
+    int nt = 4;
+    if (nblk < (size_t)nt) nt = (int)nblk;
+    if (nt > 1) {
+        pthread_t th[4];
+        int made = 0;
+        for (int t = 0; t < nt; t++)
+            if (pthread_create(&th[made], NULL, v5_enc_worker, &job) == 0) made++;
+        for (int t = 0; t < made; t++) pthread_join(th[t], NULL);
+        if (made == 0) v5_enc_worker(&job);
+    } else {
+        v5_enc_worker(&job);
+    }
+    uint8_t *dstore = NULL;
+    size_t dstore_len = 0;
+    if (dictlen) {
+        if (dict_zf4) {
+            size_t cap = ZF_compressBound(dictlen);
+            uint8_t *c = malloc(cap ? cap : 1);
+            if (!c) abort();
+            size_t cl = ZF_compress_fmt(in, dictlen, c, cap, 4);
+            if (cl && cl < dictlen) {
+                dstore = c;
+                dstore_len = cl;
+            } else {
+                free(c);
+                dstore = malloc(dictlen);
+                if (!dstore) abort();
+                memcpy(dstore, in, dictlen);
+                dstore_len = dictlen;
+                dict_zf4 = 0;
+            }
+        } else {
+            dstore = malloc(dictlen);
+            if (!dstore) abort();
+            memcpy(dstore, in, dictlen);
+            dstore_len = dictlen;
+        }
+    }
+    size_t mcap = nblk * 16 + 16;
+    uint8_t *man = malloc(mcap);
+    if (!man) abort();
+    size_t mlen = 0;
+    for (size_t b = 0; b < nblk; b++) {
+        man[mlen++] = ent[b].codec;
+        man[mlen++] = ent[b].bflags;
+        mlen += put_varint(man + mlen, ent[b].enc_len);
+        mlen += put_varint(man + mlen, ent[b].raw_len);
+    }
+    size_t hdr = 20;
+    size_t total = hdr + mlen + (dstore ? dstore_len + 8 : 0);
+    for (size_t b = 0; b < nblk; b++) total += ent[b].enc_len;
+    uint8_t *out = malloc(total ? total : 1);
+    if (!out) abort();
+    out[0] = BLK_VERSION_V5;
+    out[1] = (uint8_t)(dictlen ? (V5_F_HAS_DICT | (dict_zf4 ? V5_F_DICT_ZF4 : 0)) : 0);
+    out[2] = (codec == V5_CODEC_ZF4) ? V5_ENTROPY_STATIC : V5_ENTROPY_RANGE;
+    out[3] = 0;
+    blk_put32(out + 4, bsize);
+    blk_put32(out + 8, (uint32_t)nblk);
+    blk_put32(out + 12, (uint32_t)dictlen);
+    blk_put32(out + 16, 0);
+    size_t o = hdr;
+    memcpy(out + o, man, mlen);
+    o += mlen;
+    if (dstore) {
+        if (dict_zf4) o += put_varint(out + o, dstore_len);
+        memcpy(out + o, dstore, dstore_len);
+        o += dstore_len;
+    }
+    for (size_t b = 0; b < nblk; b++) {
+        memcpy(out + o, ent[b].pay, ent[b].enc_len);
+        o += ent[b].enc_len;
+        free(ent[b].pay);
+    }
+    free(dstore);
+    free(man);
+    free(ent);
+    *outlen = o;
+    return out;
+}
+
+typedef struct {
+    const uint8_t *in;
+    uint8_t *out;
+    V5Ent *ent;
+    const size_t *ioff;
+    const uint8_t *dict;
+    size_t dictlen;
+    size_t nblk;
+    size_t next;
+    int rc;
+} V5DecJob;
+
+static void *v5_dec_worker(void *arg) {
+    V5DecJob *j = (V5DecJob *)arg;
+    for (;;) {
+        size_t b = __atomic_fetch_add(&j->next, 1, __ATOMIC_RELAXED);
+        if (b >= j->nblk) break;
+        V5Ent *e = &j->ent[b];
+        const uint8_t *src = j->in + j->ioff[b];
+        uint8_t *dst = j->out + e->raw_off;
+        int ok = 0;
+        if (e->codec == V5_CODEC_ZF4) {
+            ok = ZF_decompress(src, e->enc_len, dst, e->raw_len) == e->raw_len;
+        } else if (e->codec == V5_CODEC_ELZA) {
+            const uint8_t *d = (e->bflags & V5_F_HAS_DICT) ? j->dict : NULL;
+            size_t dl = (e->bflags & V5_F_HAS_DICT) ? j->dictlen : 0;
+            ok = elza_decode_dict(src, e->enc_len, d, dl, dst, e->raw_len) == e->raw_len;
+        } else if (e->codec == V5_CODEC_CM) {
+            const uint8_t *d = (e->bflags & V5_F_HAS_DICT) ? j->dict : NULL;
+            size_t dl = (e->bflags & V5_F_HAS_DICT) ? j->dictlen : 0;
+            ok = v5_cm_decode(src, e->enc_len, d, dl, dst, e->raw_len);
+        } else if (e->codec == V5_CODEC_RAW) {
+            if (e->enc_len == e->raw_len) {
+                if (e->raw_len) memcpy(dst, src, e->raw_len);
+                ok = 1;
+            }
+        }
+        if (!ok) {
+            __atomic_store_n(&j->rc, 1, __ATOMIC_RELAXED);
+            break;
+        }
+    }
+    return NULL;
+}
+
+static uint8_t *v5_decode(const uint8_t *in, size_t inlen, size_t *outlen,
+                          size_t orig, int threads) {
+    if (inlen < 20 || in[0] != BLK_VERSION_V5) return NULL;
+    uint8_t flags = in[1];
+    uint8_t entropy = in[2];
+    uint32_t bsize = blk_get32(in + 4);
+    uint32_t nblk = blk_get32(in + 8);
+    uint32_t dictlen = blk_get32(in + 12);
+    uint32_t seedlen = blk_get32(in + 16);
+    if (bsize < 4096 || seedlen != 0) return NULL;
+    if (orig > 0xFFFFFFFFu) return NULL;
+    if (flags & ~(V5_F_HAS_DICT | V5_F_HAS_SEED | V5_F_DICT_ZF4)) return NULL;
+    if (flags & V5_F_HAS_SEED) return NULL;
+    if ((flags & V5_F_DICT_ZF4) && !(flags & V5_F_HAS_DICT)) return NULL;
+    if (entropy > V5_ENTROPY_STATIC) return NULL;
+    if ((uint64_t)nblk * 4 > inlen - 20) return NULL;
+    if ((uint64_t)nblk > ((uint64_t)orig + bsize - 1) / bsize) return NULL;
+    if ((flags & V5_F_HAS_DICT) && (dictlen == 0 || dictlen > orig)) return NULL;
+    if (!(flags & V5_F_HAS_DICT) && dictlen != 0) return NULL;
+    size_t p = 20;
+    V5Ent *ent = calloc(nblk ? nblk : 1, sizeof(*ent));
+    if (!ent) abort();
+    uint64_t rawsum = 0, encsum = 0;
+    for (size_t b = 0; b < nblk; b++) {
+        if (p + 2 > inlen) { free(ent); return NULL; }
+        ent[b].codec = in[p++];
+        ent[b].bflags = in[p++];
+        if (ent[b].codec > V5_CODEC_ELZA) { free(ent); return NULL; }
+        if (ent[b].bflags & ~(V5_F_HAS_DICT | V5_F_HAS_SEED)) { free(ent); return NULL; }
+        if (ent[b].bflags & V5_F_HAS_SEED) { free(ent); return NULL; }
+        if ((ent[b].bflags & V5_F_HAS_DICT) &&
+            !(ent[b].codec == V5_CODEC_ELZA || ent[b].codec == V5_CODEC_CM)) {
+            free(ent); return NULL;
+        }
+        uint64_t v = 0;
+        size_t used = 0;
+        if (get_varint(in + p, inlen - p, &v, &used) != 0 || v > 0xFFFFFFFFu) { free(ent); return NULL; }
+        p += used;
+        ent[b].enc_len = (uint32_t)v;
+        if (get_varint(in + p, inlen - p, &v, &used) != 0 || v > 0xFFFFFFFFu) { free(ent); return NULL; }
+        p += used;
+        ent[b].raw_len = (uint32_t)v;
+        if (ent[b].raw_len == 0 || ent[b].raw_len > bsize) { free(ent); return NULL; }
+        if (b + 1 < nblk && ent[b].raw_len != bsize) { free(ent); return NULL; }
+        rawsum += ent[b].raw_len;
+        encsum += ent[b].enc_len;
+    }
+    if (rawsum + (flags & V5_F_HAS_DICT ? dictlen : 0) != orig) { free(ent); return NULL; }
+    if (nblk == 0 && orig != (flags & V5_F_HAS_DICT ? dictlen : 0)) { free(ent); return NULL; }
+    uint8_t *dict = NULL;
+    if (flags & V5_F_HAS_DICT) {
+        dict = malloc(dictlen);
+        if (!dict) abort();
+        if (flags & V5_F_DICT_ZF4) {
+            uint64_t v = 0;
+            size_t used = 0;
+            if (get_varint(in + p, inlen - p, &v, &used) != 0 ||
+                v > (uint64_t)(inlen - p - used)) {
+                free(dict); free(ent); return NULL;
+            }
+            p += used;
+            ZF_init();
+            if (ZF_decompress(in + p, (size_t)v, dict, dictlen) != dictlen) {
+                free(dict); free(ent); return NULL;
+            }
+            p += (size_t)v;
+        } else {
+            if (dictlen > inlen - p) { free(dict); free(ent); return NULL; }
+            memcpy(dict, in + p, dictlen);
+            p += dictlen;
+        }
+    }
+    size_t *ioff = malloc((nblk + 1) * sizeof(*ioff));
+    if (!ioff) abort();
+    size_t io = p;
+    for (size_t b = 0; b < nblk; b++) {
+        ioff[b] = io;
+        if (ent[b].enc_len > inlen - io) { free(ioff); free(dict); free(ent); return NULL; }
+        io += ent[b].enc_len;
+    }
+    ioff[nblk] = io;
+    if (io != inlen && !(io + 1 == inlen && in[io] == 0)) {
+        free(ioff); free(dict); free(ent); return NULL;
+    }
+    uint8_t *out = malloc(orig ? orig : 1);
+    if (!out) abort();
+    size_t ro = 0;
+    if (flags & V5_F_HAS_DICT) {
+        memcpy(out, dict, dictlen);
+        ro = dictlen;
+    }
+    for (size_t b = 0; b < nblk; b++) {
+        ent[b].raw_off = (uint32_t)ro;
+        ro += ent[b].raw_len;
+    }
+    if (ro != orig) { free(out); free(ioff); free(dict); free(ent); return NULL; }
+    int need_cm = 0, need_zf = 0;
+    for (size_t b = 0; b < nblk; b++) {
+        if (ent[b].codec == V5_CODEC_CM) need_cm = 1;
+        if (ent[b].codec == V5_CODEC_ZF4) need_zf = 1;
+    }
+    if (need_cm) echo_init_tables();
+    if (need_zf) ZF_init();
+    V5DecJob job;
+    memset(&job, 0, sizeof job);
+    job.in = in; job.out = out; job.ent = ent; job.ioff = ioff;
+    job.dict = dict; job.dictlen = dictlen; job.nblk = nblk;
+    int t = threads;
+    if (t > (int)nblk) t = (int)nblk;
+    if (t < 1) t = 1;
+    if (t > 1) {
+        pthread_t th[64];
+        int made = 0;
+        for (int i = 0; i < t && i < 64; i++)
+            if (pthread_create(&th[made], NULL, v5_dec_worker, &job) == 0) made++;
+        for (int i = 0; i < made; i++) pthread_join(th[i], NULL);
+        if (made == 0) v5_dec_worker(&job);
+    } else {
+        v5_dec_worker(&job);
+    }
+    int rc = job.rc;
+    free(ioff); free(dict); free(ent);
+    if (rc) { free(out); return NULL; }
+    *outlen = orig;
+    return out;
+}
+
 static uint8_t *block_decode(const uint8_t *in, size_t inlen, size_t *outlen,
                              size_t orig, int threads) {
+    if (inlen >= 1 && in[0] == BLK_VERSION_V5)
+        return v5_decode(in, inlen, outlen, orig, threads);
     if (inlen < 9 || (in[0] != BLK_VERSION && in[0] != 2)) return NULL;
     int indep = in[0] >= 2;
     uint32_t bsize = blk_get32(in + 1);
@@ -905,7 +1844,7 @@ static uint8_t *block_decode(const uint8_t *in, size_t inlen, size_t *outlen,
     size_t total = 0;
     for (size_t b = 0; b < nblk; b++) {
         uint8_t codec = in[9 + 5 * b];
-        if (codec > BLK_CODEC_ELZA) return NULL;
+        if (codec > BLK_CODEC_ELZA64) return NULL;
         total += blk_get32(in + 10 + 5 * b);
     }
     if (total != inlen - hdr) return NULL;
@@ -935,6 +1874,11 @@ static uint8_t *block_decode(const uint8_t *in, size_t inlen, size_t *outlen,
                 echo_predictor_reset(&p);
             } else if (codec == BLK_CODEC_ELZA) {
                 if (elza_decode(in + io, cl, out + ro, n) != n) {
+                    free(out); echo_predictor_free(&p); return NULL;
+                }
+                echo_predictor_reset(&p);
+            } else if (codec == BLK_CODEC_ELZA64) {
+                if (elza64_decode(in + io, cl, out + ro, n) != n) {
                     free(out); echo_predictor_free(&p); return NULL;
                 }
                 echo_predictor_reset(&p);
@@ -1421,7 +2365,11 @@ int main(int argc, char **argv) {
         unsigned profile = ECHO_PROFILE_AUTO, lanes = 1;
         unsigned blk_bsize = 1u << 20, blk_gain = 0;
         int blk_indep = 0;   /* blocki: independent CM blocks (parallel decodable) */
-        int blk_force = 0;   /* elzai: every block coded with elza */
+        int blk_force = 0;   /* 1 elzai, 2 elzaf, 3 elza64: every block coded with it */
+        int blk_v5 = 0;      /* helix: v5 container with shared context */
+        int v5_codec = V5_CODEC_ZF4;
+        unsigned v5_dict_kb = 0;
+        int v5_dict_zf4 = 0;
         unsigned zfb_bsize = 1u << 20;   /* zfblk: ZF4 block size */
         /* Executable (BCJ) filter opt-in.  0 = off, 1 = auto token
          * (`bcj`: non-executables keep the auto profile), 2 = explicit
@@ -1463,6 +2411,7 @@ int main(int argc, char **argv) {
             else if (strcmp(argv[4], "zf4") == 0) profile = ECHO_PROFILE_ZF4;
             else if (strcmp(argv[4], "delta") == 0) profile = ECHO_PROFILE_DELTA;
             else if (strcmp(argv[4], "varint") == 0) profile = ECHO_PROFILE_VARINT;
+            else if (strcmp(argv[4], "fwdelta") == 0) profile = ECHO_PROFILE_FWDELTA;
             else if (strcmp(argv[4], "local") == 0) profile = ECHO_PROFILE_LOCAL;
             else if (strncmp(argv[4], "zfblk", 5) == 0) {
                 profile = ECHO_PROFILE_ZFBLK;
@@ -1470,6 +2419,17 @@ int main(int argc, char **argv) {
                 unsigned kb = 0;
                 if (opt[0] == ':' && sscanf(opt + 1, "%u", &kb) == 1 && kb)
                     zfb_bsize = kb * 1024u;
+            }
+            else if (strncmp(argv[4], "elza64", 6) == 0) {
+                profile = ECHO_PROFILE_BLOCK;
+                blk_indep = 1;
+                blk_force = 3;
+                const char *opt = argv[4] + 6;
+                unsigned kb = 0, dit = 0;
+                if (opt[0] == ':' && sscanf(opt + 1, "%u:%u", &kb, &dit) >= 1) {
+                    if (kb) blk_bsize = kb * 1024u;
+                    if (dit) elza64_dp_iters = dit;
+                }
             }
             else if (strncmp(argv[4], "elzaf", 5) == 0) {
                 profile = ECHO_PROFILE_BLOCK;
@@ -1494,6 +2454,26 @@ int main(int argc, char **argv) {
                 if (opt[0] == ':' && sscanf(opt + 1, "%u:%u", &kb, &dit) >= 1) {
                     if (kb) blk_bsize = kb * 1024u;
                     if (dit) elza_dp_iters = dit;
+                }
+            }
+            else if (strncmp(argv[4], "helix", 5) == 0) {
+                profile = ECHO_PROFILE_BLOCK;
+                blk_v5 = 1;
+                const char *opt = argv[4] + 5;
+                unsigned kb = 1024, dkb = 0;
+                char cname[16] = "", ztok[8] = "";
+                if (opt[0] == ':') {
+                    int n = sscanf(opt + 1, "%u:%15[^:]:%u:%7[^:]", &kb, cname, &dkb, ztok);
+                    if (n >= 1 && kb) blk_bsize = kb * 1024u;
+                    if (n >= 2) {
+                        if (strcmp(cname, "elza") == 0) v5_codec = V5_CODEC_ELZA;
+                        else if (strcmp(cname, "cm") == 0) v5_codec = V5_CODEC_CM;
+                        else v5_codec = V5_CODEC_ZF4;
+                    }
+                    if (n >= 3) v5_dict_kb = dkb;
+                    if (n >= 4)
+                        v5_dict_zf4 = (ztok[0] == 'z' || ztok[0] == 'Z' ||
+                                       atoi(ztok) != 0) ? 1 : 0;
                 }
             }
             else if (strncmp(argv[4], "elzai", 5) == 0) {
@@ -1521,6 +2501,11 @@ int main(int argc, char **argv) {
         }
         size_t inlen;
         uint8_t *in = read_file(argv[2], &inlen);
+        if (blk_v5 && inlen > 0xFFFFFFFFu) {
+            fprintf(stderr, "helix: input too large (max 4294967295 bytes)\n");
+            free(in);
+            return 1;
+        }
 #if defined(__GLIBC__)
         /* Small inputs run several trial predictors whose table sets stack
          * on the retained heap once glibc has raised the mmap threshold.
@@ -1578,7 +2563,8 @@ int main(int argc, char **argv) {
             profile == ECHO_PROFILE_AUTOFAST || profile == ECHO_PROFILE_LOCAL ||
             profile == ECHO_PROFILE_BLOCK || profile == ECHO_PROFILE_ZFBLK ||
             profile == ECHO_PROFILE_PPM || profile == ECHO_PROFILE_PPMV2 ||
-            profile == ECHO_PROFILE_PRISM || profile == ECHO_PROFILE_NEURAL);
+            profile == ECHO_PROFILE_PRISM || profile == ECHO_PROFILE_NEURAL ||
+            profile == ECHO_PROFILE_FWDELTA);
         int predictor_ready = 0;
         if (need_predictor) { echo_predictor_init(&p); predictor_ready = 1; }
         if (profile != ECHO_PROFILE_NUMERIC && profile != ECHO_PROFILE_RAW &&
@@ -1593,6 +2579,7 @@ int main(int argc, char **argv) {
             profile != ECHO_PROFILE_ADLZ &&
             profile != ECHO_PROFILE_DELTA &&
             profile != ECHO_PROFILE_VARINT &&
+            profile != ECHO_PROFILE_FWDELTA &&
             profile != ECHO_PROFILE_LOCAL &&
             profile != 14u &&
             profile != 15u &&
@@ -1739,7 +2726,16 @@ int main(int argc, char **argv) {
                 enc = dst; enc_len = dl;
             }
         } else if (profile == ECHO_PROFILE_BLOCK) {
-            enc = block_encode(in, inlen, &enc_len, blk_bsize, blk_gain, blk_indep, blk_force);
+            if (blk_v5) {
+                enc = v5_encode(in, inlen, &enc_len, blk_bsize, v5_codec,
+                                v5_dict_kb, v5_dict_zf4);
+                if (!enc) {
+                    fprintf(stderr, "helix: encode failed\n");
+                    free(in);
+                    return 1;
+                }
+            } else
+                enc = block_encode(in, inlen, &enc_len, blk_bsize, blk_gain, blk_indep, blk_force);
         } else if (profile == ECHO_PROFILE_ZFBLK) {
             enc = zfblk_encode(in, inlen, &enc_len, zfb_bsize);
         } else if (profile == ECHO_PROFILE_RAW) {
@@ -1752,8 +2748,18 @@ int main(int argc, char **argv) {
             free(dbuf);
         } else if (profile == ECHO_PROFILE_VARINT) {
             enc = varint_max_encode(in, inlen, &enc_len);
+        } else if (profile == ECHO_PROFILE_FWDELTA) {
+            enc = fwdelta_encode_best(in, inlen, inlen, &enc_len);
+            if (!enc || enc_len >= inlen) {
+                free(enc);
+                enc = malloc(inlen ? inlen : 1);
+                if (inlen) memcpy(enc, in, inlen);
+                enc_len = inlen;
+                profile = ECHO_PROFILE_RAW;
+            }
         } else if (profile == ECHO_PROFILE_AUTO || profile == ECHO_PROFILE_AUTOFAST) {
             int autofast = (profile == ECHO_PROFILE_AUTOFAST);
+            int fw_text = 0;
             /* early prunes; refined once H/use_text exist */
             unsigned aprm = APR_FLZ_LATE | APR_NUM_TRANS;
             /* Cheap sample entropy decides whether to skip the costly modes.
@@ -1879,6 +2885,7 @@ int main(int argc, char **argv) {
                     }
                     use_text = printable * 100 > samp * 65;
                 }
+                fw_text = use_text;
                 if (!autofast && !use_text) {
                     echo_predictor_init(&p);
                     predictor_ready = 1;
@@ -2329,6 +3336,17 @@ int main(int argc, char **argv) {
                 free(fastc);
             }
         have_encoding: ;
+            /* Fixed-width lane delta trial: gated by the sample detector
+             * and bounded by the current best, so it can only replace the
+             * encoding when strictly smaller; other files stay byte-identical. */
+            if (!autofast && !fw_text && enc && inlen >= FWDELTA_MIN_IN) {
+                size_t fl = 0;
+                uint8_t *fp = fwdelta_encode_best(in, inlen, enc_len, &fl);
+                if (fp && fl < enc_len) {
+                    free(enc); enc = fp; enc_len = fl;
+                    profile = ECHO_PROFILE_FWDELTA; lanes = 1;
+                } else free(fp);
+            }
             /* Stride-transpose trial: only replaces the current best when
              * strictly smaller, so other files stay byte-identical. */
             if (!autofast && enc && inlen >= STRIDE_MIN_IN &&
@@ -2965,7 +3983,7 @@ int main(int argc, char **argv) {
             profile == ECHO_PROFILE_ZFCA ||
             profile == ECHO_PROFILE_BLOCK || profile == ECHO_PROFILE_ZFBLK ||
             profile == ECHO_PROFILE_PPM || profile == ECHO_PROFILE_PPMV2 ||
-            profile == ECHO_PROFILE_PRISM);
+            profile == ECHO_PROFILE_PRISM || profile == ECHO_PROFILE_FWDELTA);
         EchoPredictor p;
         if (need_predictor) echo_predictor_init(&p);
         if (profile != ECHO_PROFILE_STRIDE &&
@@ -2981,6 +3999,7 @@ int main(int argc, char **argv) {
             profile != ECHO_PROFILE_ADLZ &&
             profile != ECHO_PROFILE_DELTA &&
             profile != ECHO_PROFILE_VARINT &&
+            profile != ECHO_PROFILE_FWDELTA &&
             profile != ECHO_PROFILE_LOCAL &&
             profile != 14u &&
             profile != 15u &&
@@ -3159,6 +4178,10 @@ int main(int argc, char **argv) {
                 return 1;
             }
             free(t);
+        } else if (profile == ECHO_PROFILE_FWDELTA) {
+            out = fwdelta_decode_payload(in + hdr_len, inlen - hdr_len,
+                                         (size_t)orig, &outlen);
+            if (!out) { fprintf(stderr, "fwdelta decode failed\n"); return 1; }
         } else if (profile == ECHO_PROFILE_BLOCK) {
             outlen = (size_t)orig;
             out = block_decode(in + hdr_len, inlen - hdr_len, &outlen, (size_t)orig,

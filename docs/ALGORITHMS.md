@@ -65,6 +65,21 @@ LZ + canonical Huffman / rANS / tANS fast tier, the fast speed point
 (230-350 MB/s decode against zstd -1's ~600). The opt-in `zfblk`
 container is block-parallel.
 
+## Helix v5 block container (src/cli.c, profile 22 version 5)
+
+Opt-in `helix:KB[:zf4|elza|cm[:DICT_KB[:z]]]`. A 20-byte header carries
+the version (5), flags, entropy-layer id, block size, sub-block count,
+shared dictionary length and a reserved model-seed length; a manifest of
+`{codec, bflags, varint enc_len, varint raw_len}` entries follows, then
+the shared dictionary store (raw or ZF4-compressed) and the sub-block
+payloads. Sub-blocks are independently decodable: codec 1 is ZF4 (static
+entropy layer), codec 3 is elza and codec 2 is CM/MAX (range-coded, fresh
+model per block, optionally warmed from the shared dictionary). The
+dictionary is a prefix of the original data stored once; sub-blocks cover
+the rest. v1/v2 block containers and zfblk v1 are untouched. On 8 MB
+enwik8 `helix:1024` is 3,207,629 B (+0.343% vs zfast) and decodes with
+4.33x critical-path scaling on 4 threads (SPEC 52).
+
 ## Session and transport (src/session.c, src/proto.c)
 
 ESP/2 framing: sequence numbers, a reorder window, CRC32C plus periodic

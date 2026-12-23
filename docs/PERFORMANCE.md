@@ -49,6 +49,45 @@ tests/data 13-file aggregate -1.50% (logs -4.97%, source -3.60%; only
 bitstream.bin +0.42%).  MLP/feature expansion rejected with numbers
 (SPEC 51).
 
+## Fixed-width lane delta (profile 36, `fwdelta`, SPEC 54)
+
+Auto's new bounded trial targets fixed-width binary columns (timestamps,
+counters, telemetry records) where the 16-bit-only delta/varint/numeric
+transforms left 64-bit and jittered lanes at 6-12x vs zstd -22.  On the
+A6 hunt workloads (1 MiB, `bench/gen_hunt.py`, zstd 1.5.7 -22, roundtrip
+verified):
+
+| workload | zstd -22 | old auto | new auto | factor |
+|---|---:|---:|---:|---:|
+| ts64_gaps (u64 ns 1 Hz, 5% gaps) | 455,207 | 74,726 | **7,983** | **57.0x** |
+| ts64_1hz (u64 ns 1 Hz) | 450,041 | 6,705 | **74** | **6,082x** |
+| ts32_ms_jit1 (ms 1 Hz +/-1 ms) | 769,141 | 64,732 | **58,481** | **13.15x** |
+| ts32_ms_jit05 (ms 1 Hz +/-0.5 ms) | 759,578 | 61,075 | **56,217** | **13.51x** |
+| ts32_ms (ms 1 Hz, +1000) | 466,403 | 3,653 | **114** | **4,091x** |
+| ts32_10hz_ms (ms 10 Hz, +100) | 464,139 | 632 | **114** | **4,071x** |
+| ts32_1khz_us (us 1 kHz, +1000) | 560,614 | 3,648 | **112** | **5,006x** |
+| ts32_gaps (1 Hz, 5% gaps) | 267,179 | 14,146 | **13,976** | **19.12x** |
+| ts32_gaps10 (1 Hz, 10% gaps) | 267,723 | 25,040 | **23,072** | **11.60x** |
+| sensor_frame12 (12 B ts+3 sensors+status) | 124,254 | 11,191 | **6,472** | **19.20x** |
+| telemetry_frame16 (16 B ts+4 sensors+status) | 142,098 | 14,192 | **8,581** | **16.56x** |
+| telemetry_col (columnar telemetry) | 91,315 | ~14,494 | **8,557** | **10.67x** |
+| tsrec8_ts_temp_status (8 B ts+temp+status) | 233,834 | 18,529 | **18,443** | **12.68x** |
+| f32_linear (float32 linear ramp) | 108,693 | 3,769 | **742** | **146.5x** |
+| f64_linear (float64 linear ramp) | 45,545 | 5,833 | **670** | **68.0x** |
+| pcm16_audio (512K int16 440 Hz + dither) | 912,531 | 1,048,580 | **517,769** | **1.76x** |
+
+PCM audio was the auto gap noted in the hunt: auto previously fell back
+to raw (0.87x vs zstd); the new trial is reached from the high-entropy
+branch and picks order-2 w=2 L=1, giving 1.76x vs zstd (explicit `delta`
+is 585,304 B = 1.56x), so no numeric_like broadening was needed.  The
+unchanged rows (strict-< keeps the old winner) and the rejected variants
+(fixed-width delta bytes, unconditional transpose, order-2 on
+timestamps/records) are recorded in SPEC 54.  VmHWM on the hunt files:
+encode 6,384-7,524 KiB, decode 4,968-5,224 KiB; text.txt auto 11,272 KiB
+encode / 9,944 KiB decode (<= zstd -19 12,036 KiB).  tests/data golden
+sizes are byte-exact and Canterbury's 11-file aggregate is unchanged at
+404,790 B; Calgary is 16/18 wins, 796,389 vs zstd -19 921,073 B (-13.5%).
+
 `prism` profile (opt-in, id 35) on structured records: a reversible
 columnar transform (CSV / key=value log / JSONL) coded by the NCI_SG
 backend.  vs Echo auto: tele2 33,718 vs 48,673 B (-30.7%), numeric.bin
@@ -76,7 +115,9 @@ RSS is ~31 MB on tele2/numeric/logs/csv (vs old auto 31.6/58.7/32.6/
 | CM decode (auto/max) | 0.3-0.9 MB/s | 34-104 MB/s |
 | parallel decode (4 threads, pturbo) | **1,005 MB/s** | 344 MB/s (single-threaded decoder) |
 | parallel CM decode (blocki, 4 threads) | 2.21x at +1.2% size | - |
+| parallel fast decode (Helix v5 ZF4, 1 MB blocks, 4 threads, 8 MB enwik8) | **4.33x critical-path scaling** (1T CPU 0.0637 s, 4T max thread 0.0147 s; 3,207,629 B = +0.343% vs zfast) | zstd -1: 3,443,447 B (+7.3% vs helix), single-thread decode 0.043-0.080 s CPU |
 | elza decode (single stream, enwik8 8 MB) | **24.1 MB/s at 2,363,346 B** [1] | 84.7 MB/s at 2,365,824 B (zstd -19) |
+| elza decode (gate files, CPU-time, SPEC 57) | **byte-identical rewrite: +25.6% enwik256k / +17.8% text.txt vs pre-rewrite elza** (median; min +20.8% / +19.2%); `elza64` codec 4: +25.7% / +21.1% vs pre-rewrite (min +26.3% / +22.1%) at +7 B (+0.016% / +0.009%) | - |
 | elza decode (`elzai:1024`, 4 threads, 8 MB) | **67.7 MB/s at 2,566,125 B** (3.16x scaling; re-measured 2026-12-14 after copy vectorization, was 59.5) | - |
 | elza encode (`elzai`, 4 threads, 2 MB blocks, 8 MB) | 0.037 MB/s | 1.3 MB/s (zstd -19) |
 | elza encode (`elzaf`, fast variant) | **0.215 MB/s at +1.4% size** | 1.3 MB/s (zstd -19) |
@@ -89,6 +130,7 @@ The ratio/speed surface on enwik8 8 MB (one file, all measured):
 | max (CM) | 2,428,477 B | 0.2-0.4 MB/s | 0.4 MB/s |
 | elza, single stream | **2,363,346 B** | 0.01 MB/s | 24.1 MB/s [1] |
 | `elzai:2048`, 4 threads | 2,488,066 B | 0.037 MB/s | **54.6 MB/s** |
+| `elza64` vs rewritten `elzai` (gate files, CPU-time, SPEC 57) | +7 B (+0.016% text.txt, +0.009% enwik256k) | ~same (+-3%) | +0.0% enwik256k / +2.8% text.txt (median; vs pre-rewrite elza: +25.7% / +21.1%) |
 | `elzaf:2048`, 4 threads | 2,523,564 B | 0.215 MB/s | 51.2 MB/s |
 | zstd -19 | 2,365,824 B | 1.3 MB/s | 84.7 MB/s |
 

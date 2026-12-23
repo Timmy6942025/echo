@@ -34,6 +34,7 @@ profiles when you know what you want:
 ./echo enc in out elzaib:1024  # elza + executable (BCJ) filter
 ./echo enc in out zfast        # fast sequence + rANS tier
 ./echo enc in out prism        # structured records: CSV / key=value log / JSONL transform
+./echo enc in out helix:1024   # v5 block container: ZF4 sub-blocks, parallel decode
 ```
 
 ## Results vs zstd 1.5.7
@@ -56,6 +57,9 @@ every experiment is in [docs/SPEC.md](docs/SPEC.md).
 | parallel decode, 4 threads | **1,005 MB/s** | 344 MB/s | zstd's decoder is single-threaded |
 | numeric sensor streams | **285,435 B** | 588,193 B (-19) | 2.06x smaller |
 | structured records, `prism` | **33,718 / 46,912 B** | 75,792 / 162,713 B (-19) | tele2 / numeric.bin: 2.25x / 3.47x smaller, -30.7% / -34.6% vs auto |
+| fixed-width timestamps (1 MiB, `ts64_gaps`) | **7,983 B** | 455,207 B (-22) | 57.0x smaller |
+| 12-byte telemetry records (1 MiB, `sensor_frame12`) | **6,472 B** | 124,254 B (-22) | 19.2x smaller |
+| PCM audio (1 MiB, `pcm16_audio`) | **517,769 B** | 912,531 B (-22) | 1.76x smaller |
 | project scorecard | **16 wins, 0 losses, 1 tie** | | 17 dimensions, `bench/bench_scorecard.py` |
 
 ## Which profile for what
@@ -69,11 +73,14 @@ every experiment is in [docs/SPEC.md](docs/SPEC.md).
 | executables, best ratio | | `elzaib:KB` (fast decode) or `bin` (slower, CM) |
 | maximum ratio, time no object | | `ppmv2` (big text), `long`, `bin` (executables), `nci` (records) |
 | CSV / key=value logs / JSONL records | smallest | `auto` (prism trial) or explicit `prism` |
+| fixed-width timestamps/counters, 12/16-byte records | smallest | `auto` (bounded `fwdelta` trial) |
 | throughput | | `zfast` / `zf4`; `pturbo` decodes over 1 GB/s in parallel |
+| parallel fast decode | | `helix:KB` (v5 ZF4 sub-blocks; 4.33x critical-path scaling at +0.34% vs zfast) |
 
 Other profiles: `fast`, `lite`, `text`, `small`, `numeric`, `turbo`, `local`,
-`byte`, `o5`, `ppm`, `delta`, `varint`, `bcj`, `zfblk:KB`, `blocki:KB` (parallel
-CM blocks), `prism` (structured records) - see
+`byte`, `o5`, `ppm`, `delta`, `varint`, `fwdelta`, `bcj`, `zfblk:KB`, `blocki:KB` (parallel
+CM blocks), `helix:KB[:zf4|elza|cm[:DICT_KB[:z]]]` (v5 block container), `prism`
+(structured records) - see
 [docs/PERFORMANCE.md](docs/PERFORMANCE.md) and `src/cli.c`.
 
 ## Sessions
@@ -148,13 +155,17 @@ roughly matched at 400 KiB (11.6 MB vs 12.0 MB) and lower on large ones
 (enwik8: 388 MB vs 850 MB at zstd -22). On Silesia,
 `auto` now beats zstd -22 on all 12 files (e.g. nci 1,614,070 vs
 1,664,988; ooffice 2,356,012 vs 2,595,311). `elza`'s block independence costs size at 100 MB+
-(+11.3% vs zstd on enwik8). `prism` (structured records) is a reversible
+(+11.3% vs zstd on enwik8). The fixed-width lane delta profile (`fwdelta`,
+profile 36) targets 32/64-bit timestamp/counter lanes and 12/16-byte records;
+`auto` runs it as a bounded strict-< trial, and it is not a general text codec.
+`prism` (structured records) is a reversible
 columnar transform coded by the NCI_SG backend: it reaches 33,718 B on
 tele2.txt and 46,912 B on numeric.bin (2.25x / 3.47x smaller than zstd -19,
 -30.7% / -34.6% vs auto) with exact roundtrip; it applies to inputs up to
 4 MiB without NUL bytes, and its decode is the NCI_SG backend decode of the
 smaller transformed stream (1.8-12.2x faster than the old auto decode on the
-six structured corpora). Echo targets links and storage where ratio matters
+six structured corpora).
+Echo targets links and storage where ratio matters
 more than decode CPU - or use the fast tier when it doesn't.
 
 ## Layout

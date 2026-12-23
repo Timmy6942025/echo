@@ -72,8 +72,91 @@ def main():
     for n in range(1, 25):
         roundtrip(f"elzai {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="elzai:4")
+        roundtrip(f"helix {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
+                  profile="helix:4")
+        roundtrip(f"elza64 {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
+                  profile="elza64:4")
         roundtrip(f"neural {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="neural")
+    roundtrip("helix empty", b"", profile="helix:4")
+    roundtrip("helix empty elza z", b"", profile="helix:4:elza:2:1")
+
+    # 1a2. Helix v5 container: independent sub-blocks, shared dictionary,
+    # multi-thread decode, and the old block containers still round-trip.
+    for name, data in [
+        ("helix text", b"the quick brown fox jumps over the lazy dog.\n" * 200),
+        ("helix repetitive", bytes(range(64)) * 100),
+        ("helix random-ish", bytes((i * 73 + 19) & 0xFF for i in range(5000))),
+    ]:
+        roundtrip("helix zf4: " + name, data, profile="helix:4")
+        roundtrip("helix elza: " + name, data, profile="helix:4:elza:4")
+        roundtrip("helix elza z: " + name, data, profile="helix:4:elza:4:1")
+        roundtrip("helix elza z token: " + name, data, profile="helix:4:elza:4:z")
+        roundtrip("helix cm: " + name, data, profile="helix:4:cm:4")
+    # The :z token must select the compressed dictionary: same bytes as :1.
+    zsrc = os.path.join(TMP, "v5z.in")
+    with open(zsrc, "wb") as f:
+        f.write(b"the quick brown fox jumps over the lazy dog.\n" * 200)
+    zout = {}
+    for tok in ("1", "z"):
+        p = os.path.join(TMP, "v5z_" + tok + ".echo")
+        run([ECHO, "enc", zsrc, p, "helix:4:elza:4:" + tok])
+        with open(p, "rb") as f:
+            zout[tok] = f.read()
+    if zout["1"] != zout["z"]:
+        FAILS += 1
+        print("FAIL helix :z differs from :1")
+    else:
+        print("ok   helix :z == :1")
+    for prof in ("helix:4", "helix:4:elza:2", "helix:4:cm:2"):
+        data = (b"Helix v5 parallel decode test line.\n" * 700)
+        src = os.path.join(TMP, "v5.in")
+        with open(src, "wb") as f:
+            f.write(data)
+        enc = os.path.join(TMP, "v5.echo")
+        run([ECHO, "enc", src, enc, prof])
+        for th in ("1", "4"):
+            dec = os.path.join(TMP, "v5.out")
+            run([ECHO, "dec", enc, dec, th])
+            got = open(dec, "rb").read()
+            if got != data:
+                FAILS += 1
+                print(f"FAIL {prof} threads={th}: round-trip mismatch")
+            else:
+                print(f"ok   {prof} threads={th} {len(data)} -> {os.path.getsize(enc)}")
+    for prof in ("block:4", "blocki:4", "zfblk:4"):
+        roundtrip("old " + prof, b"old container stream test\n" * 300, profile=prof)
+
+    # 1a3. Helix v5 corruption: truncation and bit flips must never crash.
+    vrng = random.Random(20261222)
+    src = os.path.join(TMP, "v5fuzz.bin")
+    with open(src, "wb") as f:
+        f.write(bytes((i * 29 + 5) & 0xFF for i in range(9000)))
+    enc = os.path.join(TMP, "v5fuzz.echo")
+    run([ECHO, "enc", src, enc, "helix:4:elza:2"])
+    with open(enc, "rb") as f:
+        base = f.read()
+    crashes = 0
+    for t in range(120):
+        buf = bytearray(base)
+        if t % 2 == 0:
+            buf = buf[:vrng.randrange(0, len(buf))]
+        else:
+            for _ in range(1 + vrng.randrange(4)):
+                i = vrng.randrange(len(buf))
+                buf[i] ^= 1 << vrng.randrange(8)
+        p = os.path.join(TMP, "v5fuzz.in")
+        with open(p, "wb") as f:
+            f.write(buf)
+        r = subprocess.run([ECHO, "dec", p, os.path.join(TMP, "v5fuzz.out")],
+                           capture_output=True)
+        if r.returncode not in (0, 1):
+            crashes += 1
+    if crashes:
+        FAILS += 1
+        print(f"FAIL helix v5 fuzz: {crashes} crashes")
+    else:
+        print("ok   helix v5 fuzz        120 mutated frames")
 
     # 1b. Fast byte-level coder profile
     for name in ("generated text", "repetitive", "random-ish"):
@@ -89,6 +172,7 @@ def main():
         roundtrip("o5 profile: " + name, data, profile="o5")
         roundtrip("lzsf profile: " + name, data, profile="lzsf")
         roundtrip("elzai profile: " + name, data, profile="elzai:4")
+        roundtrip("elza64 profile: " + name, data, profile="elza64:4")
         roundtrip("neural profile: " + name, data, profile="neural")
 
     # 1d. Delta-transform profile (16-bit deltas + MAX predictor)
@@ -109,6 +193,29 @@ def main():
                        ("varint odd", bytes((i * 91 + 7) & 0xFF for i in range(1001))),
                        ("varint empty", b"")]:
         roundtrip(name, data, profile="varint")
+
+    # 1f. Fixed-width lane delta profile (profile 36)
+    fw_ts32 = b"".join(
+        ((1700000000 + i * 1000 + ((i * 7) % 3) - 1) & 0xFFFFFFFF).to_bytes(4, "little")
+        for i in range(4000))
+    fw_ts64 = b"".join(
+        (1700000000000000000 + i * 1000000000).to_bytes(8, "little")
+        for i in range(1000))
+    fw_rec12 = b"".join(
+        ((1700000000 + i) & 0xFFFFFFFF).to_bytes(4, "little") +
+        (((i // 4) % 7 - 3) & 0xFFFF).to_bytes(2, "little") +
+        (((i // 4) % 5 - 2) & 0xFFFF).to_bytes(2, "little") +
+        (((i // 8) % 3 - 1) & 0xFFFF).to_bytes(2, "little") +
+        ((i % 4) & 0xFFFF).to_bytes(2, "little")
+        for i in range(1000))
+    for name, data in [("fwdelta ts32 jitter", fw_ts32),
+                       ("fwdelta ts64", fw_ts64),
+                       ("fwdelta rec12", fw_rec12),
+                       ("fwdelta text", b"the quick brown fox\n" * 300),
+                       ("fwdelta odd", bytes((i * 91 + 7) & 0xFF for i in range(1001))),
+                       ("fwdelta empty", b"")]:
+        roundtrip(name, data, profile="fwdelta")
+    roundtrip("auto fwdelta ts32", fw_ts32)
 
     # 1c. Parallel stateless LZ
     for name, data in [("plz text", b"the quick brown fox\n"*500),
@@ -219,6 +326,67 @@ def main():
         print(f"FAIL varint fuzz: {crashes} crashes")
     else:
         print("ok   varint fuzz          80 mutated frames")
+
+    # 3d. Fixed-width lane delta frames: mutations must never crash.
+    src = os.path.join(TMP, "fwfuzz.bin")
+    with open(src, "wb") as f:
+        f.write(fw_ts32)
+    enc = os.path.join(TMP, "fwfuzz.echo")
+    run([ECHO, "enc", src, enc, "fwdelta"])
+    with open(enc, "rb") as f:
+        base = f.read()
+    crashes = 0
+    for t in range(80):
+        buf = bytearray(base)
+        if t % 2 == 0:
+            buf = buf[:rng.randrange(0, len(buf))]
+        else:
+            for _ in range(1 + rng.randrange(4)):
+                i = rng.randrange(len(buf))
+                buf[i] ^= 1 << rng.randrange(8)
+        p = os.path.join(TMP, "fwfuzz.in")
+        with open(p, "wb") as f:
+            f.write(buf)
+        r = subprocess.run([ECHO, "dec", p, os.path.join(TMP, "fwfuzz.out")],
+                           capture_output=True)
+        if r.returncode not in (0, 1):
+            crashes += 1
+    if crashes:
+        FAILS += 1
+        print(f"FAIL fwdelta fuzz: {crashes} crashes")
+    else:
+        print("ok   fwdelta fuzz         80 mutated frames")
+
+    # 3e. elza64 block frames: mutations must never crash.
+    src = os.path.join(TMP, "e64fuzz.bin")
+    with open(src, "wb") as f:
+        f.write((b"the quick brown fox jumps over the lazy dog\n" * 400) +
+                bytes((i * 37 + 11) & 0xFF for i in range(2000)))
+    enc = os.path.join(TMP, "e64fuzz.echo")
+    run([ECHO, "enc", src, enc, "elza64:4"])
+    with open(enc, "rb") as f:
+        base = f.read()
+    crashes = 0
+    for t in range(80):
+        buf = bytearray(base)
+        if t % 2 == 0:
+            buf = buf[:rng.randrange(0, len(buf))]
+        else:
+            for _ in range(1 + rng.randrange(4)):
+                i = rng.randrange(len(buf))
+                buf[i] ^= 1 << rng.randrange(8)
+        p = os.path.join(TMP, "e64fuzz.in")
+        with open(p, "wb") as f:
+            f.write(buf)
+        r = subprocess.run([ECHO, "dec", p, os.path.join(TMP, "e64fuzz.out")],
+                           capture_output=True)
+        if r.returncode not in (0, 1):
+            crashes += 1
+    if crashes:
+        FAILS += 1
+        print(f"FAIL elza64 fuzz: {crashes} crashes")
+    else:
+        print("ok   elza64 fuzz          80 mutated frames")
 
     # 4. Corpus files present in the directory
     for name in ["tests/data/telemetry.txt", "tests/data/source.txt",

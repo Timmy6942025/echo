@@ -8,12 +8,12 @@ LDFLAGS ?= -s
 
 all: echo echo_text
 
-echo: echo.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echonn.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o elza_fast.o prism.o
+echo: echo.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echonn.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o elza_fast.o elza64.o prism.o
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS) -lpthread -lm
 	-strip --strip-section-headers $@ 2>/dev/null
 
 # Text-tuned build: smaller mixer, slower counter decay, shorter match scan.
-echo_text: echo_text.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echonn.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o elza_fast.o prism.o
+echo_text: echo_text.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echonn.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o elza_fast.o elza64.o prism.o
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS) -lpthread -lm
 	-strip --strip-section-headers $@ 2>/dev/null
 
@@ -48,7 +48,13 @@ elza.o: $(SRC)/elza.c $(SRC)/elza.h
 # Fast-encode elza: shallower match search and one DP pass.  The stream is
 # plain elza (codec 3) - decode is identical - so no new codec id exists.
 elza_fast.o: $(SRC)/elza.c $(SRC)/elza.h
-	$(CC) $(CFLAGS) -DELZA_DEPTH=128 -DELZA_NICE=64 -DELZA_DP_ITERS=1 -Delza_dp_iters=elzaf_dp_iters -Delza_compress_bound=elzaf_compress_bound -Delza_encode=elzaf_encode -Delza_decode=elzaf_decode -c -o $@ $(SRC)/elza.c
+	$(CC) $(CFLAGS) -DELZA_DEPTH=128 -DELZA_NICE=64 -DELZA_DP_ITERS=1 -Delza_dp_iters=elzaf_dp_iters -Delza_compress_bound=elzaf_compress_bound -Delza_encode=elzaf_encode -Delza_decode=elzaf_decode -Delza_encode_dict=elzaf_encode_dict -Delza_decode_dict=elzaf_decode_dict -c -o $@ $(SRC)/elza.c
+
+# Decode-optimised elza (64-bit range coder, 2-bit speculative trees):
+# a new stream format (block codec 4, CLI `elza64`), so it has its own
+# codec id and never changes codec 3 streams.
+elza64.o: $(SRC)/elza64.c $(SRC)/elza.h
+	$(CC) $(CFLAGS) -Delza_dp_iters=elza64_dp_iters -Delza_compress_bound=elza64_compress_bound -Delza_encode=elza64_encode -Delza_decode=elza64_decode -c -o $@ $(SRC)/elza64.c
 
 fblocal.o: $(SRC)/fb.c $(SRC)/fb.h
 	$(CC) $(CFLAGS) -DORDER=0 -DBLOCK=96 -DMAXTOT=640 -DINITCOUNT=1 -DCFG_ID=91 -Dfb_encode=fb_encode_local -Dfb_decode=fb_decode_local -Dfb_config_name=fb_config_name_local -c -o $@ $(SRC)/fb.c
