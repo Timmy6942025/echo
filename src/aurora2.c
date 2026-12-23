@@ -42,8 +42,19 @@ typedef struct {
     uint32_t lencands;
     uint32_t token_pen;
     uint32_t ctxtrial;
+    uint32_t gdepth, gnice, ghashbits;
+    uint32_t dpdepth, dpnice, dphashbits;
+    uint32_t fast_cands;
+    uint32_t tail;
+    uint32_t adaptive;
 } A2Opt;
-static A2Opt a2_opt = { 4, 4, 48, 128, 3, 8u << 20, A2_MAXLEN, 2, 22, 1, 0, 2, 0, 0, 16, 1 };
+static const A2Opt a2_default_opt = { 4, 4, 48, 128, 3, 8u << 20, A2_MAXLEN, 2, 22, 1, 0, 2, 0, 0, 16, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+static const A2Opt a2_fast_opt = { 4, 4, 48, 128, 2, 8u << 20, A2_MAXLEN, 2, 22, 1, 0, 2, 0, 0, 16, 1, 8, 32, 18, 48, 128, 18, 1, 1, 1 };
+static A2Opt a2_opt = { 4, 4, 48, 128, 3, 8u << 20, A2_MAXLEN, 2, 22, 1, 0, 2, 0, 0, 16, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+
+void aurora2_set_fast(int on) {
+    a2_opt = on ? a2_fast_opt : a2_default_opt;
+}
 
 /* ------------------------------------------------------------------ */
 /* bit io                                                              */
@@ -373,8 +384,7 @@ static inline uint32_t fh4(const uint8_t *p, int hb) {
     memcpy(&v, p, 4);
     return (v * 2654435761u) >> (32 - hb);
 }
-static inline uint32_t match_len(const uint8_t *a, const uint8_t *b, uint32_t lim) {
-    uint32_t l = 0;
+static inline uint32_t match_len_from(const uint8_t *a, const uint8_t *b, uint32_t l, uint32_t lim) {
     while (l + 8 <= lim) {
         uint64_t x, y;
         memcpy(&x, a + l, 8);
@@ -385,6 +395,9 @@ static inline uint32_t match_len(const uint8_t *a, const uint8_t *b, uint32_t li
     }
     while (l < lim && a[l] == b[l]) l++;
     return l;
+}
+static inline uint32_t match_len(const uint8_t *a, const uint8_t *b, uint32_t lim) {
+    return match_len_from(a, b, 0, lim);
 }
 static int finder_init(Finder *f, const uint8_t *src, uint32_t n, int hb, uint32_t depth, uint32_t nice, uint32_t maxlen) {
     f->src = src; f->n = n;
@@ -523,8 +536,7 @@ static int bt_find_insert(BtFinder *f, uint32_t pos, uint32_t *lens, uint32_t *d
     uint32_t depth = f->depth;
     const uint8_t *s = f->src;
     while (cur != A2_NIL && depth--) {
-        uint32_t len = lenL < lenR ? lenL : lenR;
-        while (len < maxlen && s[cur + len] == s[pos + len]) len++;
+        uint32_t len = match_len_from(s + cur, s + pos, lenL < lenR ? lenL : lenR, maxlen);
         if (len > best) {
             best = len;
             if (record) {
@@ -804,7 +816,10 @@ static void make_prices(const Tables *t, const Token *toks, uint32_t nt, uint32_
 /* ------------------------------------------------------------------ */
 static uint32_t parse_greedy(const uint8_t *src, uint32_t n, Token *toks, uint32_t cap) {
     Finder f;
-    if (finder_init(&f, src, n, (int)a2_opt.hashbits, a2_opt.depth, a2_opt.nice, a2_opt.maxlen)) return 0;
+    uint32_t gd = a2_opt.gdepth ? a2_opt.gdepth : a2_opt.depth;
+    uint32_t gn = a2_opt.gnice ? a2_opt.gnice : a2_opt.nice;
+    int gh = (int)(a2_opt.ghashbits ? a2_opt.ghashbits : a2_opt.hashbits);
+    if (finder_init(&f, src, n, gh, gd, gn, a2_opt.maxlen)) return 0;
     uint32_t nt = 0, pos = 0, litrun = 0;
     uint32_t reps[4] = { 0, 0, 0, 0 };
     while (pos < n) {
@@ -900,23 +915,29 @@ static const uint16_t len_cands_dense[] = {
     96, 112, 128, 144, 160, 192, 224, 256, 288, 320, 384, 448, 512,
     640, 768, 896, 1024, 1280, 1536, 1792, 2048, 2560, 3072, 3584, 4096
 };
+static const uint16_t len_cands_fast[] = {
+    2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 20, 24, 32, 48, 64, 96,
+    128, 192, 256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096
+};
 
 static uint32_t parse_dp(const uint8_t *src, uint32_t n, const Prices *pr, Token *toks, uint32_t cap,
                          const Tables *t, uint32_t ndctx) {
     Finder f;
     BtFinder bf;
     int use_bt = a2_opt.finder == 1;
+    uint32_t dd = a2_opt.dpdepth ? a2_opt.dpdepth : a2_opt.depth;
+    uint32_t dn = a2_opt.dpnice ? a2_opt.dpnice : a2_opt.nice;
+    int dh = (int)(a2_opt.dphashbits ? a2_opt.dphashbits : a2_opt.hashbits);
     if (use_bt) {
-        if (bt_init(&bf, src, n, (int)a2_opt.hashbits, a2_opt.depth, a2_opt.nice, a2_opt.maxlen)) return 0;
+        if (bt_init(&bf, src, n, dh, dd, dn, a2_opt.maxlen)) return 0;
     } else {
-        if (finder_init(&f, src, n, (int)a2_opt.hashbits, a2_opt.depth, a2_opt.nice, a2_opt.maxlen)) return 0;
+        if (finder_init(&f, src, n, dh, dd, dn, a2_opt.maxlen)) return 0;
     }
     DpNode *dp = (DpNode *)malloc(A2_RING * sizeof(DpNode));
     uint32_t *rmeta = (uint32_t *)malloc(((size_t)n + 1) * sizeof(uint32_t));
     uint32_t *rdist = (uint32_t *)malloc(((size_t)n + 1) * sizeof(uint32_t));
-    uint32_t *path = (uint32_t *)malloc(((size_t)n + 1) * sizeof(uint32_t));
-    if (!dp || !rmeta || !rdist || !path) {
-        free(dp); free(rmeta); free(rdist); free(path);
+    if (!dp || !rmeta || !rdist) {
+        free(dp); free(rmeta); free(rdist);
         if (use_bt) bt_free(&bf); else finder_free(&f);
         return 0;
     }
@@ -925,10 +946,13 @@ static uint32_t parse_dp(const uint8_t *src, uint32_t n, const Prices *pr, Token
     dp[0].rep[0] = dp[0].rep[1] = dp[0].rep[2] = dp[0].rep[3] = 0;
     dp[0].len = 0; dp[0].type = 0;
     const uint32_t maxlen = a2_opt.maxlen;
-    const uint16_t *cands = a2_opt.lencands ? len_cands_dense : len_cands_base;
+    const uint16_t *cands = a2_opt.lencands ? len_cands_dense
+                          : (a2_opt.fast_cands ? len_cands_fast : len_cands_base);
     const int ncands = a2_opt.lencands
         ? (int)(sizeof(len_cands_dense) / sizeof(len_cands_dense[0]))
-        : (int)(sizeof(len_cands_base) / sizeof(len_cands_base[0]));
+        : (a2_opt.fast_cands
+            ? (int)(sizeof(len_cands_fast) / sizeof(len_cands_fast[0]))
+            : (int)(sizeof(len_cands_base) / sizeof(len_cands_base[0])));
     uint32_t cand_lp[A2_MAX_LENCTX][64];
     uint8_t cand_dc[64];
     for (int ci = 0; ci < ncands; ci++) cand_dc[ci] = (uint8_t)dctx_of(cands[ci], ndctx);
@@ -975,7 +999,8 @@ static uint32_t parse_dp(const uint8_t *src, uint32_t n, const Prices *pr, Token
             }
             if (l > 16) {
                 uint32_t cand[3] = { l, l - 1, l - 2 };
-                for (int j = 0; j < 3; j++) {
+                int ntail = a2_opt.tail ? (int)a2_opt.tail : 3;
+                for (int j = 0; j < ntail; j++) {
                     uint32_t L = cand[j];
                     if (L < 2 || L > maxlen) continue;
                     uint32_t nc = cost + run0 + pr->dist[dctx_of(L, ndctx)][r] + pr->len[len_ctx][L] + a2_opt.token_pen;
@@ -1005,7 +1030,8 @@ static uint32_t parse_dp(const uint8_t *src, uint32_t n, const Prices *pr, Token
                 }
                 if (L0 > 16) {
                     uint32_t cand[3] = { L0, L0 - 1, L0 - 2 };
-                    for (int j = 0; j < 3; j++) {
+                    int ntail = a2_opt.tail ? (int)a2_opt.tail : 3;
+                    for (int j = 0; j < ntail; j++) {
                         uint32_t L = cand[j];
                         if (L < A2_MINMATCH || L > maxlen) continue;
                         uint32_t nc = cost + run0 + pr->dist[dctx_of(L, ndctx)][code] + eb_cost + pr->len[len_ctx][L] + a2_opt.token_pen;
@@ -1021,35 +1047,50 @@ static uint32_t parse_dp(const uint8_t *src, uint32_t n, const Prices *pr, Token
         rmeta[n] = (uint32_t)t2->len | ((uint32_t)t2->type << 16) | ((uint32_t)t2->ridx << 18);
         rdist[n] = t2->dist;
     }
-    uint32_t k = 0, q = n;
-    path[k++] = n;
+    uint32_t nt = 0, lit_after = 0, q = n;
+    int bad = 0;
     while (q > 0) {
-        uint32_t len = rmeta[q] & 0xFFFFu;
-        if (!len || len > q) { k = 0; break; }
-        q -= len;
-        path[k++] = q;
+        uint32_t meta = rmeta[q];
+        uint32_t len = meta & 0xFFFFu;
+        uint8_t type = (uint8_t)((meta >> 16) & 3);
+        if (!len || len > q) { bad = 1; break; }
+        if (type == 0) {
+            lit_after++;
+            q -= 1;
+        } else {
+            if (nt == 0 && lit_after) {
+                if (nt >= cap) { bad = 1; break; }
+                toks[nt].litrun = lit_after; toks[nt].mlen = 0; toks[nt].dist = 0; nt++;
+                lit_after = 0;
+            } else if (lit_after) {
+                toks[nt - 1].litrun = lit_after;
+                lit_after = 0;
+            }
+            if (nt >= cap) { bad = 1; break; }
+            toks[nt].litrun = 0;
+            toks[nt].mlen = len;
+            toks[nt].dist = rdist[q];
+            nt++;
+            q -= len;
+        }
     }
-    uint32_t nt = 0, litrun = 0;
-    if (k) {
-        for (uint32_t i = k - 1; i > 0; i--) {
-            uint32_t q0 = path[i], q1 = path[i - 1];
-            uint32_t meta = rmeta[q1];
-            uint8_t type = (uint8_t)((meta >> 16) & 3);
-            if (type == 0) litrun++;
-            else {
-                if (nt >= cap) { nt = 0; break; }
-                toks[nt].litrun = litrun;
-                toks[nt].mlen = q1 - q0;
-                toks[nt].dist = rdist[q1];
-                nt++;
-                litrun = 0;
+    if (!bad) {
+        if (lit_after) {
+            if (nt > 0) {
+                toks[nt - 1].litrun = lit_after;
+            } else {
+                if (nt >= cap) bad = 1;
+                else { toks[nt].litrun = lit_after; toks[nt].mlen = 0; toks[nt].dist = 0; nt++; }
             }
         }
-        if (nt < cap && litrun) {
-            toks[nt].litrun = litrun; toks[nt].mlen = 0; toks[nt].dist = 0; nt++;
+        if (!bad) {
+            for (uint32_t i = 0; i < nt / 2; i++) {
+                Token tmp = toks[i]; toks[i] = toks[nt - 1 - i]; toks[nt - 1 - i] = tmp;
+            }
         }
     }
-    free(dp); free(rmeta); free(rdist); free(path);
+    if (bad) nt = 0;
+    free(dp); free(rmeta); free(rdist);
     if (use_bt) bt_free(&bf); else finder_free(&f);
     return nt;
 }
@@ -1203,7 +1244,16 @@ static size_t compress_block(const uint8_t *src, uint32_t n, uint8_t *dst, size_
     Token *cur = toksA, *next = toksB;
     uint32_t nt = parse_greedy(src, n, cur, cap_tok);
     if (!nt) goto out;
-    for (uint32_t it = 0; it < a2_opt.iters; it++) {
+    uint32_t iters = a2_opt.iters;
+    if (a2_opt.adaptive) {
+        uint32_t printable = 0;
+        for (uint32_t i = 0; i < n; i++) {
+            uint8_t c = src[i];
+            if ((c >= 32 && c <= 126) || c == 9 || c == 10 || c == 13) printable++;
+        }
+        if ((uint64_t)printable * 10 < (uint64_t)n * 9) iters = 3;
+    }
+    for (uint32_t it = 0; it < iters; it++) {
         count_tokens(src, n, cur, nt, ndctx, st);
         build_tables(st, nctx_log2, ndctx, tabs);
         size_t sz = encode_block(tabs, cur, nt, src, n, encbuf, bufsz, cmdbuf, litbuf, bufsz,
@@ -1214,7 +1264,7 @@ static size_t compress_block(const uint8_t *src, uint32_t n, uint8_t *dst, size_
             best = sz;
         }
         if (it == 0 && limit && sz > limit) { best = 0; goto out; }
-        if (it + 1 < a2_opt.iters) {
+        if (it + 1 < iters) {
             make_prices(tabs, cur, nt, nctx, ndctx, pr);
             uint32_t nt2 = parse_dp(src, n, pr, next, cap_tok, tabs, ndctx);
             if (!nt2) break;

@@ -85,6 +85,8 @@ def main():
     for n in range(1, 25):
         roundtrip(f"aurora {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="aurora:4")
+        roundtrip(f"aurora fast {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
+                  profile="aurora:fast:4")
         roundtrip(f"helix {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="helix:4")
         roundtrip(f"elza64 {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
@@ -188,12 +190,15 @@ def main():
         roundtrip("elza64 profile: " + name, data, profile="elza64:4")
         roundtrip("neural profile: " + name, data, profile="neural")
         roundtrip("aurora profile: " + name, data, profile="aurora")
+        roundtrip("aurora fast profile: " + name, data, profile="aurora:fast")
     # Aurora multi-chunk decode: enough tokens to cross the 1024-token chunk
     # boundary, plus a long match and a literal-only tail.
     aurora_big = (b"The quick brown fox jumps over the lazy dog. " * 1500
                   + bytes((i * 131 + 7) & 0xFF for i in range(3000))
                   + b"abcabcabc" * 2000)
     roundtrip("aurora multi-chunk", aurora_big, profile="aurora")
+    roundtrip("aurora fast multi-chunk", aurora_big, profile="aurora:fast")
+    roundtrip("aurora fast block token", aurora_big, profile="aurora:4:fast")
     # Aurora malformed input: the four-slot distance flag (bit 2 of the block
     # flags byte) is not emitted and its tables are not built; a crafted
     # stream that sets it must be rejected cleanly, never read past them.

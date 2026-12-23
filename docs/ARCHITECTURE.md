@@ -162,7 +162,11 @@ match prefetch).  `auto` runs a bounded strict-< trial only in the
 high-entropy path (wins on long-period data; CM/PPM win compressible
 files).  It is +0.13% vs zstd -19 on 8 MB enwik8 and 3.4% behind
 Brotli q11 (2,288,519 B) - the remaining gap is the static-table
-overhead and the 16-context literal model.
+overhead and the 16-context literal model.  Encode-speed follow-up
+(SPEC 65): `aurora:fast` 8 MB enwik8 2,380,221 B (+0.48%) at 44.3 s wall
+median (<=77 s gate) / 33.28 s CPU median (2.35x vs default 78.28 s CPU on
+the same box), decode 110.97 MB/s median CPU unchanged; default `aurora`
+byte-identical.
 
 ### B. Crystal - semi-static / two-pass CM or PPM + rANS
 

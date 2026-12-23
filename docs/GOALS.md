@@ -164,7 +164,10 @@ achieved (SPEC 52); B6 was closed 2026-12-22 by a nonlinear SSE stage
       43,936 B (<= 44,173 by 237 B) at 228-261 MB/s decode; exact roundtrip,
       make test and Tear pass.  auto runs a bounded strict-< trial in the
       high-entropy path only (wins on long-period data, loses to CM/PPM on
-      compressible files).
+      compressible files).  Encode-speed follow-up (SPEC 65): `aurora:fast`
+      8 MB enwik8 2,380,221 B (+0.48%) at 44.3 s wall median (<=77 s gate)
+      / 33.28 s CPU median (2.35x vs default 78.28 s CPU on the same box),
+      decode 110.97 MB/s median CPU unchanged; default `aurora` byte-identical.
 - [x] B4. Helix: v5 block container with independently decodable sub-blocks
       and a shared dictionary/model seed (SPEC 52, 2026-12-22).  Shipped as
       opt-in `helix:KB[:zf4|elza|cm[:DICT_KB[:z]]]` (profile 22, container
