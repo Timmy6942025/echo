@@ -2186,7 +2186,8 @@ __attribute__((noinline)) void echo_predictor_push_byte(EchoPredictor *p, uint8_
         if (!continued) {
             uint32_t best_pos = 0, best_len = 0;
             uint32_t cands[3] = { c1, c2, c3 };
-            for (int t = 0; t < ECHO_MATCH_CANDS; t++) {
+            int ncands = ECHO_MATCH_CANDS < 3 ? ECHO_MATCH_CANDS : 3;
+            for (int t = 0; t < ncands; t++) {
                 if (cands[t] == 0) continue;
                 uint32_t cand = cands[t] - 1;
                 if (cand >= p->hist_len) continue;
