@@ -33,6 +33,7 @@ profiles when you know what you want:
 ./echo enc in out ppmv2        # PPM v2: best text ratio, table/pool scale with input
 ./echo enc in out elzaib:1024  # elza + executable (BCJ) filter
 ./echo enc in out zfast        # fast sequence + rANS tier
+./echo enc in out prism        # structured records: CSV / key=value log / JSONL transform
 ```
 
 ## Results vs zstd 1.5.7
@@ -54,6 +55,7 @@ every experiment is in [docs/SPEC.md](docs/SPEC.md).
 | fast tier vs zstd -1 | **3.2-7.1% smaller** | | Canterbury+Calgary / Silesia / enwik8 |
 | parallel decode, 4 threads | **1,005 MB/s** | 344 MB/s | zstd's decoder is single-threaded |
 | numeric sensor streams | **285,435 B** | 588,193 B (-19) | 2.06x smaller |
+| structured records, `prism` | **33,718 / 46,912 B** | 75,792 / 162,713 B (-19) | tele2 / numeric.bin: 2.25x / 3.47x smaller, -30.7% / -34.6% vs auto |
 | project scorecard | **16 wins, 0 losses, 1 tie** | | 17 dimensions, `bench/bench_scorecard.py` |
 
 ## Which profile for what
@@ -66,11 +68,13 @@ every experiment is in [docs/SPEC.md](docs/SPEC.md).
 | large data, faster encode | | `elzaf:2048` (5.8x faster encode, +1.4% size) |
 | executables, best ratio | | `elzaib:KB` (fast decode) or `bin` (slower, CM) |
 | maximum ratio, time no object | | `ppmv2` (big text), `long`, `bin` (executables), `nci` (records) |
+| CSV / key=value logs / JSONL records | smallest | `auto` (prism trial) or explicit `prism` |
 | throughput | | `zfast` / `zf4`; `pturbo` decodes over 1 GB/s in parallel |
 
 Other profiles: `fast`, `lite`, `text`, `small`, `numeric`, `turbo`, `local`,
 `byte`, `o5`, `ppm`, `delta`, `varint`, `bcj`, `zfblk:KB`, `blocki:KB` (parallel
-CM blocks) - see [docs/PERFORMANCE.md](docs/PERFORMANCE.md) and `src/cli.c`.
+CM blocks), `prism` (structured records) - see
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md) and `src/cli.c`.
 
 ## Sessions
 
@@ -144,7 +148,13 @@ roughly matched at 400 KiB (11.6 MB vs 12.0 MB) and lower on large ones
 (enwik8: 388 MB vs 850 MB at zstd -22). On Silesia,
 `auto` now beats zstd -22 on all 12 files (e.g. nci 1,614,070 vs
 1,664,988; ooffice 2,356,012 vs 2,595,311). `elza`'s block independence costs size at 100 MB+
-(+11.3% vs zstd on enwik8). Echo targets links and storage where ratio matters
+(+11.3% vs zstd on enwik8). `prism` (structured records) is a reversible
+columnar transform coded by the NCI_SG backend: it reaches 33,718 B on
+tele2.txt and 46,912 B on numeric.bin (2.25x / 3.47x smaller than zstd -19,
+-30.7% / -34.6% vs auto) with exact roundtrip; it applies to inputs up to
+4 MiB without NUL bytes, and its decode is the NCI_SG backend decode of the
+smaller transformed stream (1.8-12.2x faster than the old auto decode on the
+six structured corpora). Echo targets links and storage where ratio matters
 more than decode CPU - or use the fast tier when it doesn't.
 
 ## Layout

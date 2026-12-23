@@ -7258,8 +7258,8 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    decimal-plane powers and DIGITS only for ndig <= 19; pack_bits/unpack_bits
    store 8 LE bytes per value for widths > 56; per-column element budget
    (2*orig_len+1024) enforced before allocation; encoder rejects > 4096
-   shapes.  tests/prismtest.c (in make test) covers these plus 300 mutated
-   PZ2 streams.
+   shapes and > 65536 columns (round 2).  tests/prismtest.c (in make test)
+   covers these plus 300 mutated PZ2 streams.
    Command: ./echo enc tests/data/tele2.txt out prism; ./echo dec out out.dec.
 
 56. B3 Crystal: semi-static / two-pass PPM + rANS gate NOT MET

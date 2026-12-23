@@ -2221,6 +2221,7 @@ typedef struct {
 } ColSet;
 
 static int colset_new(ColSet *cs, unsigned key_k) {
+    if (cs->ncols >= 65536) return -1;
     if (cs->ncols == cs->cap_cols) {
         size_t cap = cs->cap_cols ? cs->cap_cols * 2 : 16;
         SliceVec *nc = realloc(cs->cols, cap * sizeof(SliceVec));
@@ -2539,6 +2540,7 @@ static int build_bundle(Parsed *P, Buf *out, uint64_t *est_out) {
         if (buf_put_bytes(out, P->labels.p[lab], P->labels.n[lab])) goto done;
         if (buf_put_varint(out, keymap[k].col)) goto done;
     }
+    if (cs.ncols > 65536) goto done;
     size_t hdr_len = out->len;
     if (buf_put_varint(out, cs.ncols)) goto done;
     uint64_t total_est = est_bits_q12(out->data, hdr_len);
