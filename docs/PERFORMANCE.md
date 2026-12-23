@@ -579,6 +579,87 @@ the harness:
 | logs 64 B x 1000 | 18,693 | 36,221 | 25,014 |
 | logs 1 KiB x 100 | 18,172 | 23,178 | 19,210 |
 
+## Streaming v5 session header (SPEC 74)
+
+Opt-in `senc3`/`sdec3` (or `senc2 ... chdr5`/`v5`; `echo_session_enc_set_v5`,
+`bench_stream.py --chdr 3`) replaces the chdr4 per-message header with a
+session preamble plus 1-byte short frames for fixed-size messages
+(`clen` <= 127) and extended frames for flags/explicit fields.  Old
+v2/v3/v4 parsing and output are untouched (72 harness comparisons
+byte-identical); old decoders reject v5 with `ECHO_ERR_MAGIC`.
+
+Header bytes per message (harness):
+
+| msgsize | chdr4 | v5 |
+|---|---|---|
+| 64 B (x1000) | 6.872 | 1.005 |
+| 256 B (x1000) | 7.874 | 1.010 |
+| 1 KiB (x1000) | 8.37 | 2.008 |
+| 64 KiB (x20, logs/json) | 9.0 | 3.35 |
+| 1 MiB (x2, logs/json) | 10.0 | 7.5 |
+
+Ratio, mean over logs/telemetry/json/text for 64 B-1 KiB and logs/json
+for 64 KiB/1 MiB (harness, non-LTO -O3 -mcpu=native, load 7.5-10.5):
+
+| msgsize x count | echo-fast chdr4 | echo-fast v5 | zstd -19 stream | zstd -19 flush | v5 vs stream |
+|---|---|---|---|---|---|
+| 64 B x 1000 | 0.291 | 0.200 | 0.191 | 0.434 | +4.8% |
+| 256 B x 1000 | 0.184 | 0.157 | 0.173 | 0.273 | -9.0% |
+| 1 KiB x 1000 | 0.149 | 0.143 | 0.167 | 0.198 | -14.2% |
+| 64 KiB x 20 (logs) | 0.1490 | 0.1489 | 0.1858 | 0.1859 | -19.9% |
+| 64 KiB x 20 (json) | 0.0684 | 0.0683 | 0.1116 | 0.1120 | -38.8% |
+| 1 MiB x 2 (logs) | 0.1477 | 0.1477 | 0.1843 | 0.1843 | -19.9% |
+| 1 MiB x 2 (json) | 0.0674 | 0.0674 | 0.1113 | 0.1113 | -39.4% |
+
+Per-class, 64 B x 1000 and 256 B x 1000 (wire bytes / ratio):
+
+| class | 64 B chdr4 | 64 B v5 | 64 B zstd-19 stream | 256 B chdr4 | 256 B v5 | 256 B zstd-19 stream |
+|---|---|---|---|---|---|---|
+| logs | 18,693 / 0.292 | 12,826 / 0.200 | 12,343 / 0.193 | 49,052 / 0.192 | 42,187 / 0.165 | 48,080 / 0.188 |
+| telemetry | 11,871 / 0.185 | 6,004 / 0.094 | 4,223 / 0.066 | 24,380 / 0.095 | 17,514 / 0.068 | 16,269 / 0.064 |
+| json | 12,938 / 0.202 | 7,071 / 0.110 | 7,407 / 0.116 | 27,422 / 0.107 | 20,556 / 0.080 | 28,910 / 0.113 |
+| text | 31,059 / 0.485 | 25,192 / 0.394 | 24,801 / 0.388 | 87,856 / 0.343 | 80,998 / 0.316 | 83,968 / 0.328 |
+
+Per-class, 1 KiB x 1000:
+
+| class | chdr4 | v5 | zstd-19 stream |
+|---|---|---|---|
+| logs | 162,786 / 0.159 | 156,920 / 0.153 | 190,593 / 0.186 |
+| telemetry | 68,941 / 0.067 | 62,076 / 0.061 | 64,698 / 0.063 |
+| json | 78,910 / 0.077 | 72,046 / 0.070 | 114,503 / 0.112 |
+| text | 301,473 / 0.294 | 295,607 / 0.289 | 313,779 / 0.306 |
+
+Latency/init/VmHWM (harness, fast, 100 messages, reps 3, core 3;
+chdr4 -> v5): init 0.027-0.079 ms (same; schedule outliers at 3.9/5.6 ms),
+first-byte 2.90-8.33 -> 1.67-7.98 ms, per-message enc/dec medians within
+noise (64 B 0.202-0.352/0.196-0.371 -> 0.197-0.318/0.202-0.353 ms),
+VmHWM 2,276-4,332 -> 2,276-4,352 KiB (+20 KiB allocator rounding at
+256 B; text 64 B lower by 212 KiB).  64 B x 1000 first-byte 4.7-14.4 ms;
+VmHWM 2,616-5,956 KiB (chdr4 2,612-5,976).
+
+CLI (logs/json, 64/1024 B x 100, 2 reps, core 3): wire v5 1,668 / 1,037 /
+17,678 / 8,448 B vs chdr4 2,163 / 1,532 / 18,172 / 9,040 B; VmHWM
+2,280-5,224 KiB vs 2,280-5,220 KiB.
+
+Per-class telemetry: the CM payload alone is 0.078 vs zstd -19 stream
+0.066 at 64 B (5.0 vs 4.2 B/msg); at 256 B payload 0.0645 vs 0.0636
+(+1.4%) and the 1 B/msg header takes total to +7.6%.  Header is no
+longer the cause; closing it needs a model/profile change.
+
+Commands:
+  python3 bench/bench_stream.py --no-cli --classes logs telemetry json \
+    text --sizes 64 256 --counts 1000 --echo-codecs echo-fast \
+    --zstd-levels 19 --zstd-modes flush stream --chdr 3
+  python3 bench/bench_stream.py --no-cli --classes logs telemetry json \
+    text --sizes 1024 --counts 1000 --echo-codecs echo-fast \
+    --zstd-levels 19 --zstd-modes flush stream --chdr 3
+  python3 bench/bench_stream.py --no-cli --classes logs json \
+    --sizes 65536 --counts 20 --reps 1 --echo-codecs echo-fast \
+    --zstd-levels 19 --zstd-modes flush stream --chdr 3
+  python3 bench/bench_stream.py --no-cli --classes logs json \
+    --sizes 1048576 --counts 2 --reps 1 --echo-codecs echo-fast \
+    --zstd-levels 19 --zstd-modes flush stream --chdr 3
+
 ## Embedded / ESP32-S3 profiles (host-measured, SPEC 71)
 
 `esp32/` builds the MCU profiles tiny/balanced/max/full from the same
