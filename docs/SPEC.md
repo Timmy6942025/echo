@@ -7058,8 +7058,608 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    won).  source.txt auto unchanged at 53,796 (PPMV2) and skips the
    trial.  make test passes.
 
-50. Aurora: Brotli-class LZ77 + context-modeled static Huffman codec
-   (codec id 4, `aurora[:KB]`; 2026-12-23).  A new block codec
+50. B0 research infrastructure: Tear PTB1 / corruption / session model and
+   the core-pinned benchmark matrix (2026-12-22).  No codec or wire-format
+   change; existing streams are untouched.
+   Tear (`tests/tear/infra.prop.test.ts`, 6 tests) adds: (a) PTB1 block
+   independence at real split sizes (512 KiB, 512 KiB+1, 768 KiB, 1 MiB;
+   1..4 threads; split geometry nb=min(ceil(len/256K), threads, 64),
+   bs=ceil(len/nb); every block decoded from a synthetic single-block
+   container equals its raw slice; deterministic per thread count;
+   cross-thread roundtrip; header corruption rejected cleanly; below
+   2*PT_MINBLK stays one block) plus a deterministic 1 MiB/4-thread test
+   covering all four blocks; (b) structured ESP/2 frame corruption across
+   v2/v3/v4 headers, digest and fec/fecm/fecq modes: 15 mutation kinds
+   (bad magic/version/profile, truncation at structural offsets,
+   clen/plain_len overflow, digest flip, payload flip, CRC/SYNC/FIN flag
+   toggles, seq jump/old, stream mutation, parity flip) checked against
+   exact prefix / loss-until-SYNC / full-data contracts or clean no-crash
+   exit; (c) a stateful ESP/2 session model mirroring echo_session_recv/
+   flush and the sdec2 loop (seq tracking, 64-frame reorder window, SYNC
+   resets, digest failures, FEC P/Q repair, lost-until-SYNC) compared
+   byte-for-byte with sdec2 across scripted drops, duplicates, reorders,
+   digest corruption, seq jumps, SYNC toggles and truncation; (d) FEC
+   single/double-loss repair (fec/fecm/fecq; Q-only cannot repair two
+   losses; the property asserts a parity frame and non-SYNC victim are
+   found and exercises fec/fecm/fecq: 20 runs 3/6/11, dropped=2 in 9);
+   (e) roundtrip + corrupted-stream no-crash for every shipped
+   codec (35 profiles including elzaf/elzai/elzaib, ppm/ppmv2, nci/ncisg,
+   bin, long, text, zf4, zfca, o5, lzs, lzsf, adlz, autofast, zfblk and
+   bcj/maxbcj/zfastbcj with ELF-header inputs).  Heavy process-spawning
+   properties cap their default run count with .withOptions({maxRuns})
+   (PTB1 16, corruption 24, model 24, FEC 20, codecs 24) so they stay
+   inside Tear's 30 s generation budget on the shared Pi; PBT_MAX_RUNS /
+   PBT_PROFILE=nightly still run the full count.  The existing predictor
+   reset property drops its redundant plain sdec2 spawn (the combined-
+   stream decode already asserts the roundtrip) and caps at 60 runs.
+   Measured: `make tear-test` 16 tests pass in 77.85 s under loadavg
+   15.6-16.6 (90.02 s under loadavg 20.15; new file 12.99 s, 6 tests;
+   existing predictor-reset test 19.97 s alone); stress runs
+   PBT_PROFILE=nightly PBT_MAX_RUNS=200 on structured corruption +
+   stateful model (35.05 s, 0 fail), PBT_MAX_RUNS=100 on FEC (12.77 s,
+   0 fail) and on PTB1 + all-codecs (39.58 s, 0 fail); `make test` passes
+   (codertest 400,000 cases, prototest, sessiontest, bcjtest, ppmtest,
+   tests/test.py, hdr_fuzz 1,329 cases, numeric_test 7/7, pturbo_test
+   0 failures).
+   `bench/bench_matrix.py` measures exact sizes, wall medians over --reps
+   runs, and true VmHWM (bench_hwm.c LD_PRELOAD) for Echo profiles and
+   zstd levels, pinned with taskset -c <core>, wrapped in bench_monitor.py
+   (temperature/frequency/throttle summary folded into JSON), with
+   /proc/loadavg contention reporting and CSV/JSON output including the
+   exact commands.  Defaults are modest (tests/data text/json/telemetry/
+   binary, zfast+auto, zstd -1/-19, 3 reps, 16 MB cap).  Sample run
+   (core 2, reps 3, loadavg 18.54->18.42, max 22.67, contention=yes;
+   monitor 40.9..44.3 C, 1800 MHz, no throttle flags; all 16 rows
+   roundtrip ok, size-stable): exact sizes text.txt auto 41,978 / zfast
+   51,352 / zstd -1 55,353 / zstd -19 44,173; json.txt auto 25,303 /
+   zfast 66,423 / zstd -1 63,192 / zstd -19 50,896; telemetry.txt auto
+   13,083 / zfast 32,277 / zstd -1 32,447 / zstd -19 24,134; binary.bin
+   auto 110,364 / zfast 147,854 / zstd -1 159,028 / zstd -19 128,174.
+   VmHWM encode/decode KiB: text auto 11,264/9,960 vs zstd -19
+   12,236/2,764; json auto 31,024/29,288 vs 12,236/2,764; telemetry auto
+   22,412/19,048 vs 7,628/2,636; binary auto 10,600/10,344 vs
+   12,096/2,764.  Wall medians under that contention (e.g. text auto
+   enc 11.478 s / dec 7.160 s vs zstd -19 2.103 s / 0.081 s) are
+   reported with the loadavg; sizes and VmHWM are exact.
+   Ledger convention: every prototype gets the next numbered SPEC entry
+   with exact sizes, Ir, VmHWM, an equivalent zstd comparison, the
+   command, and a Tear roundtrip + corruption case; new codecs are added
+   to ALL_PROFILES in tests/tear/infra.prop.test.ts.
+
+51. Neural mixer trial: nonlinear SSE stage integrated as opt-in profile
+   34 `neural`; MLP/feature expansion rejected (2026-12-22).  Gate:
+   >= 3% ratio at <= 10% decode cost on text.txt + enwik8 8 MB.  The
+   gate is met by a nonlinear SSE stage, not by an MLP.  The text CM's
+   APM2 stage is re-keyed from match state x match length (ctx 28,
+   1024 rows) to the classic PAQ SSE context - partial-byte tree node
+   x previous-byte high nibble,
+   `(((1<<j)|byte_so_far)<<4)|(pv>>4)`, 4096 rows - at rate 10 and
+   blend 2/4 (was 1/4), and APM1's blend is rebalanced 3/4 -> 2/4.
+   Measured (payload bytes; the CLI adds the 5-byte compact header):
+   text.txt 40,506 vs 41,973 = -3.50% (CLI 40,511 vs 41,978);
+   enwik8 1 MB 293,808 vs 303,496 = -3.19%; enwik8 8 MB 2,301,467 vs
+   2,382,213 = -3.39% (-80,746 B; CLI 2,301,473, roundtrip exact).
+   Decode Ir on text.txt (cachegrind,
+   -O2 -g harness): 2,208,533,065 vs 2,208,304,679 = +0.01% (the
+   ctx-64 build adds ~1.45M Ir; the 11/10 APM rate split keeps the
+   variable-shift NEON path, while the rate-11 variant measured
+   2,197,482,601 = -0.49% but is 544 B larger on text.txt).  Peak RSS:
+   the 4096-row APM2 table is +198 KiB (4096 vs 1024 rows x 33 x 2 B);
+   measured VmHWM text.txt enc 10,216 vs 10,660 KiB, dec 10,200 vs
+   10,020 KiB; enwik8 1 MB enc 11,880 vs 12,196 KiB, dec 11,868 vs
+   11,536 KiB (delta within +-0.3 MB).  Wall medians (3 runs, core 3,
+   box load ~16-22): text.txt enc 4.285 -> 4.681 s, dec 5.186 -> 5.211
+   s; enwik8 1 MB enc 16.708 -> 19.531 s, dec 23.837 -> 20.758 s -
+   ranges overlap under contention; Ir is the arbiter.  Corpora (CLI
+   sizes, vs `text`): Canterbury 11/11 smaller, aggregate 447,727 vs
+   459,203 (-2.50%); Calgary 18/18 smaller, aggregate 868,915 vs
+   893,662 (-2.77%); tests/data 13-file aggregate 1,485,709 vs
+   1,508,358 (-1.50%), with logs.txt -4.97%, source.txt -3.60%,
+   text.txt -3.49%, tele2.txt -2.96%, binary.bin -2.71%; only
+   bitstream.bin loses (+664 B, +0.42%).  zstd -19: text.txt 44,173 B
+   (neural -8.3%), enwik8 1 MB 312,705 B (neural -6.0%).  Rejected
+   with numbers (all on top of the APM2=64 base 41,050 B text.txt /
+   294,970 B enwik8 1 MB): feature-expansion mixer inputs (8 product
+   features 41,092 / 297,768; 4 sigmoid 41,398 / 299,159; 6 mixed
+   41,175 / 297,768; 6 sigmoid 41,589 / 300,387), residual MLP H=2
+   fixed 41,182, H=4 fixed 41,412, H=2 trained 42,539, H=4 trained
+   44,100; logit blend 40,863; dynamic APM2 rate 9->10 40,634-40,650;
+   third APM stage 40,509 (ctx 4) to 40,784 (ctx 6); APM2 rate 11
+   41,050, rate 9 40,715 (enwik8 1 MB 295,945 worse), blend 3 40,826,
+   blend 4 41,693, 5-bit prev 40,784, 6-bit 40,834; APM1 blend 4
+   41,303, rate 10 40,917, rate 12 40,892, ctx 64 40,790, ctx 65
+   40,548, ctx 66 40,697.  Integrated as opt-in profile 34 `neural`
+   (separate echonn.o object, nn_rename.h, compact container only);
+   existing profiles are byte-identical (verified against the
+   pre-change binary: text.txt text/max/auto, source.txt text/auto,
+   json.txt auto, binary.bin auto, english.txt text, enwik8 1 MB
+   text), old decoders reject profile 34 cleanly ("unknown profile
+   34").  make test and Tear pass; UBSAN and valgrind clean.
+   Reproduce (lab /home/timmy/tmpbuild/neural; bench_txt.c drives the
+   predictor directly): build the final harness with
+   `OPT="-O2 -g" ./build_var.sh final_g -DECHO_APM_BLEND1=2
+   -DECHO_APM2_CTX=64 -DECHO_APM2_ROWS=4096 -DECHO_APM2_RATE=10
+   -DECHO_APM_BLEND2=2`, encode with `./final_g data/text.txt enc
+   text_final.e` (40,506 B), and measure decode with `valgrind
+   --tool=cachegrind --cachegrind-out-file=cg_final_text.out ./final_g
+   data/text.txt dec text_final.e` (2,208,533,065 Ir); the baseline is
+   `OPT="-O2 -g" ./build_var.sh base_txt_g` (2,208,304,679 Ir).  CLI
+   sizes: `./echo enc tests/data/text.txt out neural` (40,511) vs
+   `text` (41,978); enwik8 8 MB `./echo enc enwik8_8m out neural`
+   (2,301,473, roundtrip exact).  Corpora and byte-identity checks:
+   verify1.sh and verify2.sh in the same lab.
+
+52. Helix v5 block container (opt-in `helix:KB[:zf4|elza|cm[:DICT_KB[:z]]]`;
+   2026-12-22, INTEGRATED).  A new block-container version (version byte 5)
+   in profile 22 with independently decodable sub-blocks, a manifest for
+   parallel scheduling, a shared-context header, and per-sub-block codec /
+   entropy-layer ids.  Payload after the CLI header: u8 version=5, u8 flags
+   (bit0 has_dict, bit1 has_seed, bit2 dict_zf4), u8 entropy (0 =
+   codec-native range coder, 1 = static table), u8 reserved, u32 block_size,
+   u32 nblocks, u32 dict_len, u32 seed_len, then a manifest of nblocks
+   entries {u8 codec, u8 bflags, varint enc_len, varint raw_len}, then the
+   shared dictionary store (raw or ZF4-compressed, varint length when
+   compressed), then the sub-block payloads in manifest order.  Codecs:
+   0 raw, 1 ZF4 (static entropy layer), 2 CM/MAX (range coder, fresh
+   predictor per block, optional warm-up from the shared dictionary), 3 elza
+   (range coder, optional shared dictionary).  The dictionary is a prefix of
+   the original data stored once; sub-blocks cover the remaining bytes, so
+   it is not duplicated.  `seed_len` is reserved for a future model seed /
+   histogram (0 in this version; the shared dictionary is the model seed for
+   CM warm-up and elza history).  v1/v2 block containers and zfblk v1 are
+   untouched; old streams decode and old profiles stay byte-identical
+   (verified against the pre-change binary on text.txt: block:64, blocki:64,
+   elzai:64, elzaf:64, zfblk:64 all byte-identical; old v1/v2/zfblk streams
+   decode byte-exactly with the new binary).  Old decoders reject v5 cleanly
+   ("block decode failed", exit 1).  The decoder validates the manifest grid,
+   raw/enc sums, flags, codec ids and dictionary bounds; Tear's mutation
+   property found one real bug during development (an empty input with
+   `helix:4:elza:2:1` emitted the dict_zf4 flag with no dictionary; fixed by
+   emitting the flag only when dict_len > 0, and tests/test.py now covers
+   empty inputs for both zf4 and compressed-dict elza).
+
+   Gate (>= 4x decode scaling on 4 cores at <= 1% size loss vs the
+   single-stream profile; old streams decode; streaming latency not worse):
+   MET by the ZF4 fast tier.  8 MB enwik8 (8,388,608 B), exact sizes:
+   single-stream zfast 3,196,672 B, zf4 3,198,191 B; v5 ZF4 1 MB blocks
+   (`helix:1024`) 3,207,629 B = +0.343% vs zfast (+0.295% vs zf4); 2 MB
+   blocks (`helix:2048`) 3,202,510 B = +0.183% vs zfast (+0.135% vs zf4).
+   Existing zfblk:1024 is 3,207,594 B (+0.342%) and zfblk:2048 3,202,483 B
+   (+0.182%); v5's manifest/header costs 29-35 B over zfblk.  Decode
+   scaling (in-process harness, 8 MB enwik8, best of 5, box load average
+   11-14 from sibling threads): v5 ZF4 1 MB blocks 1T CPU 0.0637 s, 4T
+   total CPU 0.0640 s, max per-thread CPU 0.0147 s -> 4.33x critical-path
+   scaling; vs single-stream zfast CPU 0.0773-0.0951 s = 5.26-6.47x, vs
+   single-stream zf4 CPU 0.0620-0.0632 s = 4.22-4.30x.  2 MB blocks: 1T
+   0.0631 s, 4T max thread 0.0154 s -> 4.10x; vs zfast 5.02x, vs zf4
+   4.03x.  4T wall on the loaded box was 0.104 s (80.7 MB/s) vs 1T wall
+   0.350 s (24.0 MB/s) for 1 MB blocks (3.37x wall; 1T wall is inflated by
+   contention; the CPU critical path is the contention-independent
+   scaling).  Existing zfblk:1024 measured 4.17x critical-path (1T 0.0647 s,
+   4T max thread 0.0155 s), zfblk:2048 3.90x.  Streaming: header+manifest
+   is 84 B for 8 x 1 MB blocks (56 B for 4 x 2 MB); the manifest is at the
+   front so a scheduler can dispatch every sub-block immediately, and the
+   first sub-block (382,670 B compressed / 1,048,576 B raw) is independently
+   decodable in ~1/8 of the full 1T CPU time (~8 ms), so time-to-first-output
+   is bounded by one sub-block rather than the whole stream; the dictionary
+   store is also at the front (raw or ZF4).  VmHWM: helix:1024 on 8 MB
+   enwik8 22,020 KiB encode / 13,204 KiB decode (4T); text.txt 2,520 KiB
+   encode / 2,068 KiB decode (4T).  text.txt helix:1024 51,397 B (zfast
+   51,352 B, +0.09%).  zstd 1.5.7 comparison at the equivalent fast
+   setting (`zstd -1 -c enwik8_8m | wc -c`): 3,443,447 B vs helix:1024
+   3,207,629 B = -6.85% smaller than zstd -1; zstd -19 is 2,365,824 B
+   (matches the elza reference); text.txt zstd -1 55,353 B vs helix:1024
+   51,397 B = -7.15%.  zstd -1 single-thread decode on the 8 MB slice:
+   user CPU 0.043-0.080 s (wall 0.198-0.423 s under load 14.8), encode
+   user CPU 0.194-0.221 s; helix:1024 4T decode wall 0.104 s on the
+   loaded box (80.7 MB/s).
+
+   Negative results (recorded with numbers): the range-coded codecs cannot
+   meet <= 1% size loss at 4-way parallelism with the existing models, even
+   with a shared dictionary prefix.  elza (elzaf settings, 8 MB enwik8):
+   single-stream elzaf:8192 2,418,907 B (elzai single-stream reference
+   2,363,346 B); 4 x 2 MB blocks elzaf:2048 2,521,404 B (+4.24% vs elzaf
+   single, +6.69% vs elzai single); 8 x 1 MB elzaf:1024 2,591,135 B
+   (+7.12% / +9.64%).  v5 elza 2 MB blocks: no dict 2,521,425 B (+4.24% /
+   +6.69%); 16 KB raw dict 2,528,746 B (+4.54% / +6.99%); 64 KB raw dict
+   2,555,780 B (+5.66% vs elzaf single; the raw dict costs 65,536 B and
+   saves 31,181 B of payload); 64 KB ZF4-compressed dict 2,515,679 B
+   (+4.01% / +6.44%; net -5,746 B vs no dict); 256 KB raw dict 2,679,884 B
+   (+10.8%); 256 KB ZF4 dict 2,511,366 B (+3.82% / +6.26%; net -10,059 B
+   vs no dict).  v5 elza 1 MB blocks + 64 KB ZF4 dict 2,573,521 B (+6.39% /
+   +8.89%).  The block-split loss is dominated by lost cross-block matches
+   (window reset), not model cold-start: on text.txt, 4 x 100 KB blocks
+   67,452 B vs single 43,353 B (+55.6%), while the same blocks with the
+   full preceding history as dictionary (not independently decodable) are
+   43,966 B (+1.4%).  CM (MAX, 8 MB enwik8): single-stream max 2,428,477 B;
+   blocki:2048 (4 x 2 MB) 2,562,038 B (+5.50%); blocki:4096 (2 x 4 MB)
+   2,485,839 B (+2.36%); v5 CM 1 MB blocks + 64 KB shared-dict warm-up
+   (`helix:1024:cm:64`) 2,621,124 B (+7.93%).  CM decode on 8 MB
+   blocki:2048 (4 x 2 MB blocks): 1T CPU 35.9-37.6 s (wall 117-121 s under
+   load 18-20), 4T total CPU 34.6-34.8 s (wall 41-44 s = 2.86x wall under
+   load; per-thread CPU ~8.6 s -> ~4.3x critical path if 4 cores were free;
+   prior 100 MB 16 MB-block blocki measured 2.21x wall at +1.2% size due to
+   memory-bandwidth contention).  elza v5 2 MB blocks decode: 1T CPU
+   0.3788 s, 4T max thread 0.0970 s = 3.91x critical-path (4T wall 0.637 s
+   vs 1T 1.443 s under load 18.9); single-stream elzaf:8192 decode CPU
+   ~0.40-0.44 s.  So the shared-dictionary machinery works and is exercised,
+   but the existing range-coded models need a different entropy layer (the
+   future Helix target) to meet the gate.
+
+   Commands: `make CFLAGS="-O2 -mcpu=native -std=c11 -Isrc" echo` (non-LTO
+   iteration); `./echo enc enwik8_8m out.enc helix:1024` (8 MB enwik8
+   slice); `./echo dec out.enc out.bin 4`; lab harnesses in
+   /home/timmy/tmpbuild/helix (helix_v5.c, zf_bench.c, elza_bench.c,
+   firstblk.c).  Tests: default LTO `make` (echo/echo_text 721,264 B) and
+   `make test` pass (EXIT=0: codertest 400,000 cases, prototest,
+   sessiontest, bcjtest, ppmtest, tests/test.py including v5 roundtrips,
+   multi-thread decode, corruption fuzz and old containers, hdr_fuzz,
+   numeric_test, pturbo_test); the non-LTO build passes the same suite.
+   Goldens with the LTO binary: text.txt auto 41,978 B, old profiles
+   (block:64, blocki:64, elzai:64, elzaf:64, zfblk:64) byte-identical to
+   the pre-change binary.  Tear with the LTO binary: 12/12 properties pass
+   (2,488 assertions), including the new v5 round-trip/determinism and
+   mutation properties; an earlier run under box load 18-27 had the
+   unrelated sdec2 mutation property time out at 60 s (passes alone in
+   7.2 s) and the predictor-reset property hit its 30 s phase budget
+   (passes with `PBT_PROFILE=nightly PBT_MAX_RUNS=100`, 1 pass, 0 fail,
+   934 assertions).
+
+55. B5 Envelope selector: gate NOT MET (2026-12-22, bench tool landed;
+   selector tokens lab-only).  Gate: >= 90% of budget points won on the
+   42-file standard portfolio, no correctness regressions.  Portfolio:
+   Canterbury 11 + Calgary 18 + Silesia 12 + the first 8 MiB of enwik8
+   (md5 237766a94951aff8a1cc309f4800a458), 42 files, 226,389,465 B;
+   libzstd 1.5.7 levels 1..22; budgets 1, 2, 5, 10, 50, 200, 600 MB/s;
+   strict no-fallback (a cell is lost if no profile meets the budget);
+   exact sizes and roundtrip checks.  bench/bench_budget.py (landed in
+   this PR) measures exact sizes and in-process encode/decode speeds
+   (wall and CPU time) and replays the budgets; JSON cache.
+
+   Result (non-LTO -O2 -mcpu=native build, Raspberry Pi 4B, load
+   average ~12-22 from sibling threads; exact sizes deterministic,
+   speeds load-depressed):
+   - Aggregate sizes (42 files): zfca 67,743,846 B (matches the
+     2026-12-12 B=50 echo total 67.8 MB exactly); zstd -1 78,523,202 B
+     (matches the baseline 78.4 MB); zstd -19 56,694,745 B (baseline
+     zstd -19-ish 57.9 MB; all 42 files measured with libzstd 1.5.7).
+     Other Echo aggregates: zfast 75,288,727 B, lzs 74,057,420 B,
+     lzsf 78,195,241 B, lz 92,488,338 B, turbo 125,309,632 B, raw
+     226,389,641 B.
+   - Decode-speed budgets, CPU time (in-process codec CPU; the
+     convention that reproduces the baseline pattern zstd -19 at B=50,
+     zstd -1 at B=200, neither at B=600):
+       B    echo MB  zstd MB  wins   %      echo chosen (top)
+       1    67.52    56.69    18/42  42.9%  elza:27, zfca:13, elzaf:2048:2
+       2    67.52    56.69    18/42  42.9%  same
+       5    67.52    56.69    18/42  42.9%  same
+       10   67.52    56.69    18/42  42.9%  same
+       50   68.53    58.34    4/42    9.5%  zfca:32, turbo:4, elza:2,
+                                            elzaf:2048:1, zf4:1, zfast:1
+       200  118.86   69.34    0/42    0.0%  turbo:17, raw:11, zfca:1, lz:1
+       600  0.00     0.00     0/42    0.0%  -
+     overall 76/294 = 25.9%.  B=1..10 wins are all Canterbury/Calgary
+     (alice29, asyoulik, kennedy, lcet10, ptt5, sum, bib, book1, book2,
+     geo, news, obj2, paper1, paper2, paper6, pic, progc, trans);
+     Silesia slow-profile cells (auto/elza/elzaf:2048) were not fully
+     measured because elzaf:2048/elza encode on 5-51 MB files takes
+     minutes to hours (xml 374.5 s wall; dickens >30 min), so the
+     B=1..10 Echo aggregate is conservative (it uses zfca on Silesia).
+     B=50 wins: kennedy (elzaf:2048 57,799 vs zstd -22 64,814), ptt5
+     (elza 42,941 vs zstd -22 43,537), pic (elza 42,941 vs zstd -22
+     43,537) and x-ray (zfast 6,637,951 vs zstd -1 6,772,118; zstd -19
+     x-ray decodes at 30.4 MB/s CPU, below 50).  Echo serves 41/42 at
+     B=50 (xargs.1 unserved).  B=200: zstd -1 serves 38/42 files
+     (69.34 MB); Echo serves 30/42 (118.86 MB) with turbo/raw/zfca/lz;
+     0 wins.  B=600: neither tool serves any cell.
+   - Decode-speed budgets, wall time (in-process codec wall, best-of-3
+     on small files; load-depressed; partial: Echo wall speeds measured
+     on only 29.30-31.09 MB of the portfolio because Silesia fast-profile
+     wall speeds were mostly not measured, so Echo is treated as
+     unserved there): B=1 18/42, B=2 17/42, B=5 12/42, B=10 7/42, B=50
+     1/42, B=200 0/42, B=600 0/42; overall 55/294 = 18.7%.  Wall-time
+     speeds are lower than CPU time under load (e.g. zstd -19 on dickens
+     19.8 MB/s wall vs 51.5 MB/s CPU; zfca 45.0 vs 61.4 MB/s), so the
+     wall table is reported as a secondary convention.
+   - Encode-speed budgets, CPU time (partial: slow profiles and Silesia
+     zstd -19 encode speeds not fully measured): B=1 10/42, B=2 10/42,
+     B=5 10/42, B=10 14/42, B=50 3/42, B=200 0/42, B=600 0/42; overall
+     47/294 = 16.0%.  Wall encode: 25/294 = 8.5%; this table was
+     measured before the benchmark pinned to one CPU, and Echo's
+     elzaf/elzai block encoder can use up to 4 workers on multi-block
+     inputs, so the B5 wall encode table is not strictly single-thread
+     for those profiles (CPU encode is total CPU time and is the fairer
+     encode comparison; wall encode B=50/200/600 wins are 0/42 each, so
+     the upper bound is 168 + 0 = 168/294 = 57.1% < 90%; even using the
+     total measured wall-encode wins 25/294 gives at most 193/294 =
+     65.6% < 90%).  bench/bench_budget.py now pins the process
+     and Echo children to one CPU by default (--cpu N / --cpu -1).  The
+     ledger's "encode-speed" label does not match the 2026-12-12 replay
+     numbers; both conventions are recorded here.
+   - Gate: >=90% of 294 (file,budget) points = 265 wins required.
+     Measured 76/294 (25.9%) CPU decode, 55/294 (18.7%) wall decode,
+     47/294 (16.0%) CPU encode, 25/294 (8.5%) wall encode.  Upper
+     bound: even if Echo won all 168 cells at B=1/2/5/10, the measured
+     B=50/200/600 wins cap the total at 172/294 = 58.5% (CPU decode),
+     169/294 = 57.5% (wall decode), 171/294 = 58.2% (CPU encode) and
+     168/294 = 57.1% (wall encode; B=50/200/600 wins are 0/42 each;
+     using total measured 25/294 gives at most 193/294 = 65.6%), all
+     below 90%; the gate is not met.
+   - Gap: at B=50 zstd -19 is 56.69 MB vs Echo zfca 67.74 MB (+19.5%
+     aggregate); elza/elzaf:2048 closes the ratio gap to ~6% on xml
+     (elzaf:2048 482,829 vs zstd -19 452,941, +6.6%) and enwik8 (elza
+     2,363,346 vs zstd -19 2,365,441, -0.09%; elzaf:2048 2,523,564,
+     +6.7%) but decodes at 20-60 MB/s CPU / 6-27 MB/s wall single-thread
+     (below 50 wall).  At B=200 zstd -1 is 78.52 MB vs Echo zfast
+     75.29 MB (4.1% smaller aggregate) but zfast/zf4/zfca decode at
+     56-181 MB/s CPU under load (below 200), so Echo must use turbo
+     (125.31 MB) or raw and loses.  At B=600 neither fast tier reaches
+     600 MB/s with compressed size.  Closing the gate needs Aurora/
+     Crystal or the decode-speed reopen (elza >=50 MB/s wall at <=zstd
+     -19 size; zfast >=200 MB/s at <=zstd -1 size), not a selector
+     change.
+
+   Selector tokens (lab-only, uncommitted in the B5 worktree
+   /home/timmy/.capy/worktrees/jam_01MAFW5S2SEEKAJ046YP4MEQB1/echo,
+   not in this PR): `level=1..9` decode-speed ladder 600, 200, 100, 50,
+   20, 10, 5, 2, 1 MB/s; `level=10` = auto; `budget=DEC:B`/`budget=B`/
+   `decbudget=B`; `budget=ENC:B`/`encbudget=B`; `elza` single-stream
+   (one 1 GiB block, identical to shipped `elzai:1048576`).  Trial-based:
+   64 KiB sample with every candidate (auto, bcj/zfastbcj when
+   executable, ppmv2, elzaf:2048, elza for <=2 MiB, zfca, lzs, zfast,
+   zf4, lzsf, lz, turbo, raw), wall encode/decode speed (decode
+   best-of-3, best-of-2 when >0.2 s), sample speed < 0.75*budget
+   prefilter, max 3 full trials, fallback=1 if none meets budget;
+   stderr `budget: mode=... target=... chosen=... profile=... speed=...
+   fallback=...`; optional ECHO_CPU_TIME=1 adds `wall=...s cpu=...s`
+   (default output unchanged).  Existing profiles byte-identical after
+   the encode_frame/decode_frame refactor (5 files x 26 profiles:
+   auto,max,text,fast,lite,small,ppm,ppmv2,zfast,zf4,zfca,lz,lzs,lzsf,
+   turbo,elzai:64,elzaf:64,numeric,delta,varint,local,bcj,bin,long,
+   nci,raw; FAIL=0, every roundtrip exact).  Selector roundtrips on
+   empty, 1 B, 100 KB random, ELF (/bin/ls), 4.5 KB text and 400 KB
+   text for level=1/4/9/10, budget=DEC:50, budget=ENC:50, budget=1,
+   decbudget=200, encbudget=10; invalid tokens (level=0/11, budget=0/
+   abc/DEC:/50xyz, decbudget=-1, encbudget=nan, budget=inf) rejected
+   with rc=1.  Valgrind on level=4, level=9, budget=ENC:50 and elza
+   (4.5 KB text): rc=0, no errors.  tests/test.py adds selector
+   roundtrips and elza profile roundtrips; make test passes (EXIT=0,
+   including codertest 400000 cases, prototest, sessiontest, bcjtest,
+   ppmtest, tests/test.py, hdr_fuzz 1329 cases, numeric_test,
+   pturbo_test).  Tear: standard `make tear-test` is 9/10 pass; the
+   `predictor reset` property exceeds Tear's 30 s generation budget
+   (`TooSlow` health check, 30.3 s) under load average ~17.  With
+   `PBT_PROFILE=nightly PBT_MAX_RUNS=100` (same 100 runs, no 30 s
+   generation cap) all 10 properties pass, 2089 expects, 0 fail
+   (predictor reset 28.2 s); the failure is a load-induced harness
+   health check, not a correctness failure.  Selector peak RSS (VmHWM)
+   on alice29 152 KB: zfca 10,952 KiB, auto 11,268 KiB, level=4 26,984
+   KiB, level=9 27,040 KiB, level=10 11,268 KiB, budget=DEC:50 26,920
+   KiB, budget=ENC:50 16,452 KiB; on text.txt 400 KB: zfca/auto 11,268
+   KiB, level=4 24,728 KiB, level=9 24,752 KiB, budget=DEC:50 24,704
+   KiB, budget=ENC:50 15,076 KiB.  Selector trial overhead on 400 KB
+   text.txt under load average ~17 (CLI `time=` includes trials):
+   level=1 5.9 s, level=4 6.5 s, level=9 24.3 s (elza/elzaf:2048 trials
+   dominate), level=10 10.2 s, budget=DEC:50 7.9 s, budget=ENC:50 3.8 s;
+   the `budget:` stderr line reports the chosen profile's measured
+   speed, not the trial-inclusive CLI time.  Under heavy load,
+   encode-speed budgets can fall back to raw (alice29 budget=ENC:50
+   chose raw 152,093 B under load; text.txt chose turbo 129,223 B).
+   Rejected/not shipped: zfmax (61,860,566 B on 41 files, decode wall
+   regresses, still +6.8% vs zstd -19); elzaf:2048 as a general
+   large-input candidate (xml 374.5 s wall / 482,829 B, dickens >30 min
+   encode); selector tokens left lab-only because the gate is not met;
+   the 2026-12-12 replay's exact speed convention is not recoverable
+   (ledger says encode-speed, numbers fit decode-speed; original
+   proposal was --decode-budget/--mem-budget).
+
+   Commands (lab caches on persistent disk; `elzai:1048576` is the
+   master-compatible name for the lab `elza` token; the lab cache is
+   schema v2, so offline replay uses --offline and the original lab
+   profile list including `elza`):
+     python3 bench/bench_budget.py --corpora-root /home/timmy/echo/corpora \
+       --cache /home/timmy/tmpbuild/b5/cache_combined.json \
+       --workdir /home/timmy/tmpbuild/b5/work_echo --no-echo --no-zstd \
+       --offline --echo-profiles raw turbo lz lzsf lzs zfast zf4 zfca \
+         elzaf:2048 elza auto ppmv2 \
+       --speed cpu --budgets 1 2 5 10 50 200 600
+     python3 bench/bench_budget.py --corpora-root /home/timmy/echo/corpora \
+       --cache /home/timmy/tmpbuild/b5/cache_combined.json \
+       --workdir /home/timmy/tmpbuild/b5/work_echo --no-echo --no-zstd \
+       --offline --echo-profiles raw turbo lz lzsf lzs zfast zf4 zfca \
+         elzaf:2048 elza auto ppmv2 \
+       --speed wall --budgets 1 2 5 10 50 200 600
+   Full measurement (fresh cache, master-compatible profile list; CPU
+   columns require the lab ECHO_CPU_TIME=1 build, otherwise they fall
+   back to wall time; the process is pinned to the first allowed CPU by
+   default, use --cpu N or --cpu -1 to choose/disable):
+     python3 bench/bench_budget.py --corpora-root /home/timmy/echo/corpora \
+       --cache /tmp/b5_cache.json --workdir /tmp/b5_work \
+       --echo-profiles raw turbo lz lzsf lzs zfast zf4 zfca elzaf:2048 \
+         elzai:1048576 auto ppmv2 \
+       --zstd-levels 1 3 5 9 12 15 19 22 --speed cpu \
+       --budgets 1 2 5 10 50 200 600
+   Cache identity: schema v3 entries record the Echo binary SHA-256,
+   libzstd version string, and each input's size/SHA-256; a changed
+   binary, library or input drops the affected cached measurements
+   before reuse.  --offline skips identity validation to replay a
+   recorded cache (v2 or v3).  The B5 lab run used `elza` in place of
+   `elzai:1048576` (byte-identical streams) and separate caches for fast
+   Echo profiles, zstd small corpora, zstd Silesia -1/-19, and slow Echo
+   profiles on Canterbury/Calgary (--skip-slow-over 2.0).
+
+56. B3 Crystal: semi-static / two-pass PPM + rANS gate NOT MET
+   (2026-12-22, lab only, no repo code change).  Gate: <= 2,150,000 B
+   on the 8 MB enwik8 slice (md5 237766a94951aff8a1cc309f4800a458) at
+   >= 5 MB/s single-thread decode, exact roundtrip.  Lab
+   /home/timmy/tmpbuild/crystal (analyzer replicating ppm_lite exactly
+   to 19 B on 8 MB, plus crystal3/crystal4 prototypes).  Result:
+   adaptive PPM meets the size gate but decodes at 1.1-1.4 MB/s; every
+   semi-static model source tested fails the size gate.
+
+   Size (8 MB enwik8): shipped ppmv2 2,082,697 B; crystal3 (32-bit
+   hash, 16-bit counts, small APM) 2,096,327 B exact roundtrip;
+   crystal4 (8-bit counts maxtot 255, 4 inline pairs, uint16 pool,
+   64-bucket no-interpolation APM, window hash) 2,111,284 B exact
+   roundtrip (pool_used 1,728,272 uint16 = 3.46 MB); crystal4 slices:
+   1 MB 278,062 B, 2 MB 550,521 B, 4 MB 1,081,728 B.  Analyzer
+   (ideal bits, exact ppm_lite model): adaptive 8 MB maxtot 4096
+   sse2=0 apm_mode=1 2,098,590 B; maxtot 255 sse2=0 apm_mode=2
+   2,111,098 B (matches crystal4 +186 B); 1 MB 277,544 / 277,995 /
+   278,670 B.  Dropping the second APM stage costs 451 B on 1 MB
+   (+0.16%) and 2,263 B on 8 MB (+0.11%); maxtot 255 costs ~12.5 KB on
+   8 MB (+0.6%); full APM with prev1 (apm_mode=0) is 274,910 B on 1 MB
+   (-0.95%) but its 1.9 MB table misses L1/L2.
+
+   Decode speed (single thread, taskset -c 3, box load 12-27 from
+   sibling crew threads; CPU time = CLOCK_PROCESS_CPUTIME_ID):
+   shipped ppmv2 8 MB decode 8.796 s user + 0.260 s sys = 9.06 s CPU
+   = 0.93 MB/s (encode 11.40 s CPU, 2,082,697 B, roundtrip OK);
+   crystal3 8 MB decode 7.562 s CPU = 1.11 MB/s (encode 7.521 s);
+   crystal4 8 MB decode 5.920 s CPU = 1.42 MB/s (encode 6.540 s),
+   4 MB 3.498 s = 1.20 MB/s, 2 MB 1.494 s = 1.40 MB/s, 1 MB 0.62-0.74 s
+   = 1.4-1.7 MB/s.  Reference 7z PPMd order 6 (mem=256m, -mmt=1) on
+   the same 8 MB slice: 2,001,397 B, decode 5.964 s user + 0.141 s sys
+   = 1.37 MB/s CPU (encode 5.577 s user).  PMU (perf_event_open,
+   armv8_cortex_a72) on crystal4 decode: 8 MB 1216.2 cycles/byte,
+   575.0 inst/byte, 7.30 branch mispredicts/byte, 1.51 L1D refills/byte,
+   10.17 L2 refills/byte, 2.00 L2 writebacks/byte; 4 MB 1421.9 cycles,
+   574.9 inst, 7.74 br_mis, 10.56 L2 refills; 1 MB 1015-1100 cycles,
+   586.6 inst, 8.3 br_mis, 8.2-8.9 L2 refills.  Cachegrind Ir:
+   crystal3 913 Ir/byte/pass (decode_byte 757); crystal4 729 Ir/byte/pass
+   (decode_byte 665).  The 5 MB/s gate is ~352 cycles/byte at 1.76 GHz,
+   ~3.5x below crystal4 and ~3.6x below 7z PPMd on this box.
+
+   Semi-static model sources (analyzer, 8 MB enwik8):
+   - transmitted pruned model: T>=16 residual 1,962,372 B (kept 115,130
+     ctx / 1,005,165 sym), T>=32 residual 2,212,751 B (57,533 ctx /
+     652,233 sym), T>=64 residual 2,568,898 B (25,771 ctx / 371,063
+     sym).  T>=16 leaves 187,628 B for the model stream, but the sorted
+     symbol sets alone cost ~790 KB (avg 8.7 symbols/ctx, ~55 bits/ctx)
+     plus counts -> dead.
+   - prefix model (build on first P bytes, code rest frozen): P=64K
+     total 3,401,306 B; P=512K total 2,761,446 B (prefix 143,089 +
+     rest 2,618,356); P=1M total 2,588,669 B (prefix 278,056 + rest
+     2,310,613) -> dead.
+   - cumulative prevblock (model from blocks 0..i-1, block i frozen):
+     16K blocks 2,280,464 B; 32K 2,312,968 B; 64K 2,298,294 B; 128K
+     2,312,598 B; 256K 2,322,647 B; 512K 2,325,850 B (16K/32K at
+     maxtot 255/apm_mode 2, the rest at maxtot 4096/apm_mode 1) -> dead
+     (+9.5% at best).
+   - oracle (model built on whole file, frozen, no model cost): 8 MB
+     excl=1 1,536,807 B, excl=0 1,557,167 B; 1 MB 117,066 B.  Static
+     rANS prototype (crystal.c, oracle model, no exclusion, small APM):
+     1 MB 115,968 B, decode 0.372 s CPU = 2.82 MB/s under load, ~45
+     Ir/byte and ~1.1 LL misses/byte (cachegrind), est. 7.5-10 MB/s
+     idle - fast enough on an idle box, but no model source fits the
+     size budget.
+
+   Commands: analyzer `taskset -c 3 ./analyze2 adaptive
+   /home/timmy/tmpbuild/ppm2/enwik8m 6 20 8 <maxtot> 1 0 1 1 1 <sse2>
+   <apm_mode>`; prefix `./analyze2 prefix ... 524288 1 0 1 0 2`;
+   prevblock `./analyze2 prevblock ... 16384 1 1 1 0 2`; crystal4
+   `taskset -c 3 ./crystal4 bench /home/timmy/tmpbuild/ppm2/enwik8m
+   6 20 8 255 1 1`; 7z `7z a -t7z -m0=PPMd:o=6:mem=256m -mmt=1`;
+   shipped baseline `./echo enc ... ppmv2` / `./echo dec ...`.
+
+   What is needed to reopen: a model source that costs < ~50 KB on
+   8 MB (e.g., a shared dictionary/seed that predicts most order-4..6
+   contexts) or an adaptive decoder at ~350 cycles/byte (needs ~2.5x
+   fewer instructions and ~2x better IPC than crystal4).  Not attempted:
+   a static model trained into the binary (not general, not admissible).
+
+57. Decode-speed reopen A1/A2 (2026-12-22).  A1 integrated: the elza
+    decoder is rewritten byte-identically (src/elza.c) and a new
+    decode-optimised elza variant ships as block codec 4 (`elza64`).
+    A2 closed with a recorded negative result.
+
+    A1 byte-identical decoder rewrite (src/elza.c, codec 3 streams
+    unchanged): branchless dec_direct (per-bit renorm, branchless bit),
+    unrolled trees (dec_tree3/6/8, dec_rtree4), unrolled literal loops,
+    flat g_nxt[4096] with csel next-probability select, mask-form range
+    update `range = bound + ((range - bound - bound) & mask)`, `tst`
+    renorm check `(range & 0xFF000000u) == 0`, state transition tables,
+    always_inline decode_len/decode_dist.  Streams are byte-identical:
+    old and new encoders produce the same bytes (text.txt 42,889 B,
+    enwik256k 79,829 B; cmp on the payloads) and the CLI elzai:1024
+    payloads match the old elza.c streams.  Cachegrind (-O2 -g,
+    elzadec harness): enwik256k 19.76M -> 17.71M Ir (-10.4%),
+    mispredicts 344K -> 160.5K (-53%); text.txt 11.49M -> 10.35M Ir
+    (-9.9%), 186K -> 95.7K (-49%).  Interleaved single-process CPU-time
+    (CLOCK_THREAD_CPUTIME_ID, taskset -c 3, 151 reps, median/min):
+    enwik256k 23.76 -> 29.85 MB/s (+25.6%) / 27.88 -> 33.68 (+20.8%);
+    text.txt 70.65 -> 83.21 (+17.8%) / 75.24 -> 89.69 (+19.2%).
+
+    A1 new codec 4 `elza64` (src/elza64.c, CLI `elza64[:KB[:N]]`,
+    profile 22 block container): 64-bit range coder (uint64_t
+    range/code, __uint128_t low, 32-bit renormalisation, one 32-bit
+    word per renorm, 3-word init/flush) and 2-bit speculative
+    tree/literal decode (dec_tree2 decodes two bits from p[m] and its
+    child p[(m<<1)+bit1] with one renormalisation per pair; enc_tree/
+    enc_rtree/enc_bit_raw/enc_renorm mirror; matched-literal path and
+    single-bit flags stay 1-bit).  Size: text.txt 42,896 vs 42,889 (+7 B, +0.016%);
+    enwik256k 79,836 vs 79,829 (+7 B, +0.009%); small.txt 3,012 vs
+    3,007 (+5 B) - the +7 B is the 3-word (12 B) range-coder
+    init/flush vs 5 B.  Cachegrind: enwik256k 16.65M Ir (-15.7% vs
+    baseline), 112.9K mispredicts (-67%); text.txt 9.74M Ir (-15.2%),
+    69.4K mispredicts (-63%).  CPU-time (same harness): enwik256k
+    23.76 -> 29.86 MB/s (+25.7%, min 27.88 -> 35.21 = +26.3%);
+    text.txt 70.65 -> 85.55 (+21.1%, min 75.24 -> 91.85 = +22.1%).
+    Encode time within +-3% of elza (text.txt 3.05 vs 3.07 s,
+    enwik256k 2.48 vs 2.43 s CPU-time).  Existing codec 3 streams are
+    untouched; old decoders reject codec 4 cleanly (codec > 3 ->
+    block decode failed).  Both decoders gain a rep0-long bounds check
+    (`rep[0] + 1 > pos` -> error) that was missing on corrupt input.
+    Roundtrip: CLI elzai:1024 and elza64:1024 on text.txt/enwik256k,
+    tests/test.py (elza64 1..24 B, profile datasets, 80-frame mutation
+    fuzz), Tear PROFILES includes elza64:4.  make test and Tear pass.
+    True VmHWM (bench/bench_hwm.c LD_PRELOAD): elzai:1024 text.txt
+    enc 10,304 KiB / dec 2,152 KiB, enwik256k enc 9,056 / dec 2,024;
+    elza64:1024 text.txt enc 10,164 / dec 2,024, enwik256k enc 9,064 /
+    dec 1,896 - same or slightly lower (within allocator noise).
+    zstd comparison at the equivalent setting (zstd 1.5.7, `zstd -19`):
+    text.txt 44,173 B CLI (zstd -b19 44,167 B, 146.4 MB/s decode),
+    enwik256k 81,805 B CLI (zstd -b19 81,801 B, 36.9 MB/s decode);
+    elza64 CLI 42,915 / 79,855 B = -2.8% / -2.4% smaller than zstd -19
+    while zstd -19 decodes faster (146.4 / 36.9 MB/s vs elza64 85.55 /
+    29.86 MB/s CPU-time on the gate files).  Commands: build
+    `make CFLAGS="-O2 -mcpu=native -std=c11 -Isrc" echo`; CLI
+    `./echo enc text.txt out elza64:1024 && ./echo dec out back`;
+    cachegrind `valgrind --tool=cachegrind --branch-sim=yes
+    --cachegrind-out-file=/dev/null ./elzadec_opt_cg text.txt
+    text.txt.elz 1` (lab harness /home/timmy/tmpbuild/dec_reopen);
+    CPU-time `taskset -c 3 ./abx2 text.txt text.txt.elz
+    text.txt.elz64 151` (interleaved base/opt/e64, 151 reps,
+    CLOCK_THREAD_CPUTIME_ID, median/min); VmHWM `gcc -shared -fPIC -O2
+    -o /tmp/echo_hwm.so bench/bench_hwm.c && LD_PRELOAD=/tmp/echo_hwm.so
+    ./echo enc text.txt out elza64:1024`; zstd `zstd -19 -q -f -o
+    text.txt.zst text.txt` and `zstd -b19 -e19 -i2 text.txt`.
+
+    A2 zfast decode negative result (no +15% wall at equal size):
+    baseline cachegrind text.txt 2.55M Ir / 48.6K mispredicts, csv.txt
+    21.6M / 171.6K, binary.bin 5.1M / 98K.  Tried and rejected:
+    - 16-bit rANS renorm (RANS_L=2^16, 16-bit units, big-endian read
+      after byte reversal): sizes equal (text 51,347, csv 332,119,
+      binary 147,848 = -1 B), Ir +2-4% (2.90M/22.83M/5.22M),
+      mispredicts -5-8% - not a win.
+    - 2-literal loop unroll (zfast_lit2): Ir neutral/+1% (2.83M/
+      22.27M/4.99M), mispredicts -3-5% (47.2K/163.5K/95.5K) - not a win.
+    - Branchless zstd-style bit readers for literals and extra bits
+      (unconditional 8-byte reload per literal/GETBITS): mispredicts
+      -41..-53% (28.7K/80.9K/46.9K) but Ir +30-40% (3.56M/29.33M/
+      6.63M); CPU-time -5.8% text, -12.2% csv, -4.3% binary - slower.
+    - 4-literal unrolled zstd-style literal reader (one reload per 4
+      literals): Ir +20% text / +15% csv / +1.5% binary, mispredicts
+      -9.5% / -3.8% / -15.8%; CPU-time -4.4% text, -7.5% csv, +9.7%
+      binary - mixed, not a gate win.
+    The remaining zfast decode cost is the variable-length literal loop
+    and GETBITS refill branches; every branchless form tried pays more
+    in instructions than it saves in mispredicts on the A72.  A2 stays
+    open only for a format-level change (the opt-in zf4 profile already
+    ships faster at +17-204 B).
+
+61. Aurora: Brotli-class LZ77 + context-modeled static Huffman codec
+   (codec id 5, `aurora[:KB]`; 2026-12-23).  A new block codec
    (`src/aurora2.c`, AUR2 container: 16-byte file header + 8-byte block
    headers, 8 MB blocks, raw fallback) built for the fast high-ratio
    point: LZ77 with a bt4 binary-tree match finder and a forward DP
@@ -7093,7 +7693,7 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    4.8-17 s, VmHWM 25,176 KiB; decode VmHWM 11,156 KiB.  Exact
    roundtrip.
 
-   Integration: new codec id 4 (`BLK_CODEC_AURORA`), CLI token
+   Integration: new codec id 5 (`BLK_CODEC_AURORA`), CLI token
    `aurora[:KB]` (default block 8 MB, independent blocks), decoder in
    `blk_decode_fresh` and the v1 path; existing streams are unchanged
    (no existing codec or profile touched).  `auto` runs a bounded

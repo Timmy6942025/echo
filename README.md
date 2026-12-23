@@ -30,9 +30,11 @@ profiles when you know what you want:
 ./echo enc in out max          # full context-mixing model, smallest
 ./echo enc in out elzai:2048   # LZ+CM: zstd -19-class size, 20-70 MB/s decode
 ./echo enc in out elzai:2048:8 # same, 8 DP passes (smaller, slower encode)
+./echo enc in out aurora        # LZ77 + context-modeled static Huffman: zstd -19-class size at ~100 MB/s decode
 ./echo enc in out ppmv2        # PPM v2: best text ratio, table/pool scale with input
 ./echo enc in out elzaib:1024  # elza + executable (BCJ) filter
 ./echo enc in out zfast        # fast sequence + rANS tier
+./echo enc in out helix:1024   # v5 block container: ZF4 sub-blocks, parallel decode
 ```
 
 ## Results vs zstd 1.5.7
@@ -46,6 +48,7 @@ every experiment is in [docs/SPEC.md](docs/SPEC.md).
 | enwik8 (100 MB), `auto` | **22,670,476 B** | 25,272,471 B (-22) | 10.3% smaller |
 | enwik8 8 MB, `auto` | **2,082,697 B** | 2,365,824 B (-22) | 12.0% smaller |
 | enwik8 8 MB, `elzai` | **2,363,346 B @ 24 MB/s** | 2,365,824 B (-19) @ 85 MB/s | zstd-class size, ~20x faster than PPM |
+| enwik8 8 MB, `aurora` | **2,368,945 B @ 94-95 MB/s** (best 105.5) | 2,365,824 B (-19) @ 85 MB/s | zstd-class size and speed, 4x faster decode than elza |
 | enwik9 (1 GB), `long` | **202,611,221 B** | 213,721,214 B (-22) | 5.2% smaller |
 | enwik9 (1 GB), `ppmv2` | **186,371,543 B** | 213,721,214 B (-22) | 12.8% smaller |
 | Canterbury (11 files) | wins 11/11 | best point per file | 21.6% smaller aggregate |
@@ -64,13 +67,17 @@ every experiment is in [docs/SPEC.md](docs/SPEC.md).
 | text up to ~1 MB | smallest | `auto` (PPM wins while elza's model is cold) |
 | large text/binary | high ratio, 20-70 MB/s decode | `elzai:2048` (bigger blocks on 100 MB+: `elzai:8192`) |
 | large data, faster encode | | `elzaf:2048` (5.8x faster encode, +1.4% size) |
+| high-ratio, ~100 MB/s decode | | `aurora` (8 MB blocks; `aurora:KB` for smaller blocks) |
 | executables, best ratio | | `elzaib:KB` (fast decode) or `bin` (slower, CM) |
 | maximum ratio, time no object | | `ppmv2` (big text), `long`, `bin` (executables), `nci` (records) |
 | throughput | | `zfast` / `zf4`; `pturbo` decodes over 1 GB/s in parallel |
+| parallel fast decode | | `helix:KB` (v5 ZF4 sub-blocks; 4.33x critical-path scaling at +0.34% vs zfast) |
 
 Other profiles: `fast`, `lite`, `text`, `small`, `numeric`, `turbo`, `local`,
 `byte`, `o5`, `ppm`, `delta`, `varint`, `bcj`, `zfblk:KB`, `blocki:KB` (parallel
-CM blocks) - see [docs/PERFORMANCE.md](docs/PERFORMANCE.md) and `src/cli.c`.
+CM blocks), `helix:KB[:zf4|elza|cm[:DICT_KB[:z]]]` (v5 block container),
+`aurora[:KB]` (LZ77 + static Huffman block codec) - see
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md) and `src/cli.c`.
 
 ## Sessions
 
@@ -94,6 +101,10 @@ The session layer is where the "predictor persists" design pays off:
 - **elza** (`src/elza.c`): LZ77 with an LZMA-style binary arithmetic coder and a
   price-metered optimal parse - the speed/ratio middle tier. Ships as block
   codec 3 in the block container.
+- **Aurora** (`src/aurora2.c`): LZ77 with a bt4 match finder and forward DP
+  optimal parse, 4 repeat offsets, and context-modeled static Huffman tables
+  (16 literal contexts, length/distance contexts) - zstd -19-class size at
+  ~100 MB/s decode. Ships as block codec 5 (`aurora[:KB]`).
 - **zfast** (`src/zfast.c`): LZ + canonical Huffman / rANS / tANS fast tier.
 - **Session** (`src/session.c`, `src/proto.c`): ESP/2 framing, sequence numbers,
   reorder window, CRC32C + periodic digests, explicit resync, FEC.

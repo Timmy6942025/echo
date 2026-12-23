@@ -146,7 +146,7 @@ codec and an `auto` candidate.
 overhead can eat the gain; a good parse is a large amount of work.  The
 Brotli q11 existence proof (2.29 MB at 81 MB/s) makes the target credible.
 
-**Status (2026-12-23): SHIPPED (SPEC 50, codec id 4 `aurora[:KB]`).**
+**Status (2026-12-23): SHIPPED (SPEC 61, codec id 5 `aurora[:KB]`).**
 8 MB enwik8 2,368,945 B (gate <= 2,400,000 by 31,055 B; zstd -19
 2,365,824, +0.13%) at 11.96 Ir/byte (100.3M Ir/decode), 94-95 MB/s
 median in-process CPU decode (best 105.5 MB/s) on the shared Pi under
@@ -250,19 +250,19 @@ known gap (e.g., a BWT + rANS design that beats PPM on enwik8 at >=10 MB/s).
 
 ## 5. Prioritised programme
 
-Focus (2026-12-23): **B1 Aurora** shipped (SPEC 50); **B5 Envelope
+Focus (2026-12-23): **B1 Aurora** shipped (SPEC 61); **B5 Envelope
 selector** is the active track and B0 is supporting infrastructure.
 B2, B3, B4 and B6 are parked until B5 ships or closes with evidence -
 six parallel bets spread effort too thin for a single-researcher tree.
 
 | track | status | first experiment | gate | why |
 |---|---|---|---|---|
-| **B1 Aurora** | **shipped (SPEC 50)** | codec id 4 `aurora[:KB]` | met: 2,368,945 B @ 94-95 MB/s CPU (best 105.5), text 43,936 B @ 228-261 MB/s | fills the biggest envelope hole; Brotli proves it |
+| **B1 Aurora** | **shipped (SPEC 61)** | codec id 5 `aurora[:KB]` | met: 2,368,945 B @ 94-95 MB/s CPU (best 105.5), text 43,936 B @ 228-261 MB/s | fills the biggest envelope hole; Brotli proves it |
 | **B5 Envelope selector** | **active** | `auto` with a speed/ratio budget | beat zstd at every budget point | product coherence |
 | **B0 Research infrastructure** | **active (support)** | core-pinned matrix, Tear PTB1 | tear-test extended, roundtrip + corruption per codec | keeps the evidence honest |
 | **B2 Prism** | parked | Python transforms on JSON/CSV/logs | >=30% over auto on 2 files | direct route to a 10x domain win |
 | **B3 Crystal** | parked | static PPM/CM + rANS on 8 MB | <=2.15 MB @ >=5 MB/s | 5-20x on the max-ratio tier |
-| **B4 Helix** | parked | v5 block format with shared dictionary | 4x decode at <=1% size | parallel/streaming leadership |
+| **B4 Helix** | **achieved (SPEC 52)** | v5 block format with shared dictionary | 4x decode at <=1% size | parallel/streaming leadership |
 | **B6 Neural mixer** | parked | MLP vs logistic mixer | >=3% at <=10% decode | opportunistic ratio |
 
 The order is deliberate: Aurora has the clearest existence proof and the
@@ -293,7 +293,7 @@ those two have landed (or been closed with evidence).
 
 ## 7. Decision log
 
-- 2026-12-23: B1 Aurora shipped as codec id 4 (SPEC 50).  8 MB enwik8
+- 2026-12-23: B1 Aurora shipped as codec id 5 (SPEC 61).  8 MB enwik8
   2,368,945 B at 11.96 Ir/byte (100.3M Ir/decode), 94-95 MB/s median
   in-process CPU decode (best 105.5 MB/s) under load ~10; text.txt
   43,936 B at 228-261 MB/s; exact roundtrip, make test and Tear pass.
