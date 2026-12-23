@@ -1,4 +1,24 @@
-# Status (2026-12-22)
+# Status (2026-12-23)
+
+Latest (2026-12-23): Aurora ships as codec id 5 (`aurora[:KB]`, SPEC 61)
+- a Brotli-class LZ77 + context-modeled static Huffman codec for the fast
+high-ratio point.  8 MB enwik8 2,368,945 B (gate <= 2,400,000 by 31,055
+B; zstd -19 2,365,824, +0.13%) at 11.96 Ir/byte (100.3M Ir/decode,
+down from 12.46 after moving the literal/copy phase into a noinline
+chunk executor, a repeat-offset ring and a 3-token match prefetch);
+in-process CPU decode 105.4 MB/s median (range 91.7-108.4, 6 interleaved
+runs) on the shared Pi under load ~15, where the zf4 CLI decode baseline
+on the same box measures 70.8 MB/s CPU; wall 0.113-0.126 s including
+startup and I/O;
+encode 231 s, VmHWM 188,364 KiB encode / 14,176 KiB decode.  text.txt
+43,936 B (gate <= zstd -19 44,173 by 237 B) at 228-261 MB/s decode,
+VmHWM 25,176 / 11,156 KiB.  Exact roundtrip; `make test` and Tear pass;
+UBSAN and valgrind clean; 600 corruption mutations with 0 crashes or
+hangs.  `auto` runs a bounded strict-< Aurora trial only in the
+high-entropy path (H > 31539, 64 KiB..8 MiB, best > inlen/4): it wins
+on long-period data (1,048,576 -> 527,273 B, profile 22) and leaves
+compressible files byte-identical (CM/PPM win there).  Existing codecs
+and profiles are untouched.
 
 Latest (2026-12-22, later): Prism structured-data transform integrated as
 profile 35 (`prism`, SPEC 53): CSV / key=value log / JSONL records are
