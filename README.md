@@ -24,8 +24,8 @@ rejected, is in [docs/SPEC.md](docs/SPEC.md).
 
 - **Size vs zstd 1.5.7:** beats zstd's best point in aggregate on every
   standard corpus - Canterbury 11/11 (-21.6% aggregate), Calgary 18/18
-  (-14.3%), Silesia 12/12 (-12.0%), enwik8 100 MB -10.3%, enwik9 1 GB -12.8%
-  with `ppmv2`.
+  (-14.3%), Silesia 11/12 (-11.5% aggregate vs zstd --ultra -22; nci is
+  +2.2%), enwik8 100 MB -10.3%, enwik9 1 GB -12.8% with `ppmv2`.
 - **Project scorecard:** 16 wins, 0 losses, 1 tie of 17 dimensions
   (`bench/bench_scorecard.py`).
 - **Ratio at usable decode speed:** `elza64` (codec 4) is 2.4-2.8% smaller
@@ -83,11 +83,11 @@ profiles when you know what you want:
 |---|---|---|---|
 | Canterbury (11 files) | 404,790 B (`auto`) | 516,281 B (best point) | **-21.6%**, wins 11/11 |
 | Calgary (18 files) | 789,636 B (`auto`) | best point per file | **-14.3%**, wins 18/18 |
-| Silesia (12 files) | 46,557,913 B (`auto`) | 52,895,350 B (-22) | **-12.0%**, wins 12/12 |
+| Silesia (12 files) | 46,362,103 B (`auto`) | 52,369,178 B (--ultra -22) | **-11.5%**, wins 11/12 (nci +2.2%) |
 | enwik8 (100 MB) | 22,670,476 B (`auto`) | 25,272,471 B (-22) | **-10.3%** |
 | enwik8 (8 MB) | 2,082,697 B (`auto`) | 2,365,824 B (-22) | **-12.0%** |
-| enwik9 (1 GB) | 186,371,543 B (`ppmv2`) | 213,721,214 B (-22) | **-12.8%** |
-| enwik9 (1 GB) | 202,611,221 B (`long`) | 213,721,214 B (-22) | **-5.2%** |
+| enwik9 (1 GB) | 186,371,543 B (`ppmv2`) | 213,721,214 B (-22) | **-12.8%** (recorded 2026-12-15; not re-run in SPEC 68) |
+| enwik9 (1 GB) | 202,611,221 B (`long`) | 213,721,214 B (-22) | **-5.2%** (recorded 2026-12-15; not re-run in SPEC 68) |
 | numeric sensor streams (5 files) | 285,435 B (`auto`) | 588,193 B (-19) | **-51.5%** |
 | structured records (`prism`) | 33,718 / 46,912 B (tele2 / numeric.bin) | 75,792 / 162,713 B (-19) | **2.25x / 3.47x** smaller; -30.7% / -34.6% vs `auto` |
 | project scorecard | 16 wins, 0 losses, 1 tie | | 17 dimensions |
@@ -96,7 +96,7 @@ Calgary's 18/18 wins include obj1 (8,800 vs 9,832 B, -10.5%) via the
 a.out VAX BCJ filter and obj2 (66,281 vs 70,217 B, -5.6%) via the bounded
 `elzaf` auto trial (SPEC 60). The scorecard tie is determinism (both tools are
 deterministic). The numeric row is the five-file scorecard total; the
-scorecard was re-run 2026-12-22 ([docs/STATUS.md](docs/STATUS.md)). The
+scorecard was re-run 2026-12-23 ([docs/STATUS.md](docs/STATUS.md)). The
 `prism` row is tele2.txt / numeric.bin; on the other four structured corpora
 it is json 19,275 vs 25,303 B `auto` (-23.8%, 2.64x vs zstd -19), logs
 71,729 vs 93,233 (-23.1%, 1.80x), csv 148,607 vs 161,662 (-8.1%, 1.82x),
@@ -115,26 +115,20 @@ byte-identical (SPEC 65).
 
 ZF5 (profile 38, `zf5`; block codec 6, `zf5blk[:KB]`) is the zstd -1-class
 speed point: 42-file portfolio 70,438,495 B aggregate (-10.3% vs zstd -1
-78,523,202 B; 39/42 files smaller) at 227.2 MB/s aggregate in-process
-decode (min of 3 reps, pinned core 1, load 7.2; second run 225.4 MB/s),
-30/42 files >=200 MB/s; enwik8 169.6, x-ray 150.9, sao 161.7, webster
-183.7, mozilla 246.5, nci 295.4, samba 305.2, xml 437.2 MB/s; 10.39
-Ir/byte on enwik8.  B=200 replay with the in-process speeds: 8/42 wins
-(book1, book2, plrabn12, dickens, mr, ooffice, osdb, reymont), 30/42
-served vs zstd 38/42.  CLI decode CPU is I/O+startup bound on the shared
-Pi (73.9 MB/s aggregate; echo raw dec enwik8 61 ms CPU vs zf5 88-97 ms,
-zstd -1 CLI dec 109-121 ms under the same load).
-
-B=600 tier attempt (SPEC 70, not shipped): a lab ZF6 codec (LZ77 +
-4-stream token Huffman, 64 KiB window, dual-width decoder) reaches
-76,367,733 B aggregate on the 42-file portfolio (-2.75% vs zstd -1
-78,523,202 B; 16/42 files smaller) at 424.1 / 474.9 / 497.3 MB/s
-aggregate in-process decode (median 474.9; 3-6/42 files >=600 MB/s;
-pinned core 2/3, load 11.2-14.6, all 4 cores busy) - below the
->=600 MB/s gate.  Same-method zstd -1 on the same box: 290.2-310.9
-MB/s (median 302.3), 0/42 >=600; ZF6 is 1.53-1.64x zstd -1 decode at
-2.15 MB smaller.  No profile 39 / codec 7 was added; existing
-profiles/streams are untouched.
+78,523,202 B; 39/42 files smaller) at 233.9 MB/s aggregate in-process
+decode (shipped decoder, min of 3-5 reps per file, pinned core 1, load
+~7; three runs 217.2/246.1/233.9 MB/s, 24/32/30 files >=200 MB/s; fresh
+re-check on merged master under load ~9-10: 204.6-213.9 MB/s, 24-26/42
+>=200), 30/42 files >=200 MB/s; enwik8 210.1, x-ray 150.9, sao 169.0,
+webster 224.1, mozilla 230.2, nci 319.2, samba 323.7, xml 370.3 MB/s;
+10.39 Ir/byte decode-only on enwik8 (fresh CLI cachegrind 91.29M total =
+10.88 Ir/byte incl. startup/I/O).  B=200 replay with the in-process
+speeds: 9/42 wins (book1, book2, plrabn12, enwik8_8m, mr, ooffice, osdb,
+reymont, webster), 33/42 served vs zstd 38/42 (96/294 = 32.7%; range
+7-9/42 wins, 94-96/294 depending on near-200 files).  CLI decode CPU is
+I/O+startup bound on the shared Pi (73.9 MB/s aggregate; echo raw dec
+enwik8 61 ms CPU vs zf5 88-97 ms, zstd -1 CLI dec 109-121 ms under the
+same load).
 
 ### Speed
 
@@ -148,7 +142,7 @@ profiles/streams are untouched.
 | elza64 decode (codec 4) | 85.6 MB/s text.txt / 29.9 MB/s enwik256k CPU-time; 42,915 / 79,855 B | 146.4 / 36.9 MB/s; 44,173 / 81,805 B (-19) |
 | aurora decode (codec 5, 8 MB enwik8) | **105.4 MB/s median CPU (range 91.7-108.4) at 2,368,945 B**; 11.96 Ir/byte; text.txt 43,936 B at 228-261 MB/s; `aurora:fast` 110.97 MB/s median CPU at 2,380,221 B (13.04 Ir/byte) | 84.7 MB/s at 2,365,824 B (-19) |
 | aurora encode (codec 5, 8 MB enwik8) | `aurora` 231 s wall (SPEC 61, load 12-14); `aurora:fast` **44.3 s wall median (<=77 s gate), 33.28 s CPU median at 2,380,221 B (+0.48%)** | 1.3 MB/s (zstd -19) |
-| zf5 decode (profile 38, 42-file portfolio) | **227.2 MB/s aggregate in-process (min of 3 reps, pinned core 1, load 7.2; second run 225.4), 30/42 files >=200 MB/s at 70,438,495 B aggregate** (-10.3% vs zstd -1); enwik8 169.6, x-ray 150.9, sao 161.7, webster 183.7, mozilla 246.5, nci 295.4, samba 305.2, xml 437.2 MB/s; 10.39 Ir/byte enwik8 | zstd -1 78,523,202 B |
+| zf5 decode (profile 38, 42-file portfolio) | **233.9 MB/s aggregate in-process (shipped decoder, min of 3-5 reps per file, pinned core 1, load ~7; three runs 217.2/246.1/233.9, 24/32/30 files >=200 MB/s; fresh re-check on merged master under load ~9-10: 204.6-213.9 MB/s, 24-26/42 >=200), 30/42 files >=200 MB/s at 70,438,495 B aggregate** (-10.3% vs zstd -1); enwik8 210.1, x-ray 150.9, sao 169.0, webster 224.1, mozilla 230.2, nci 319.2, samba 323.7, xml 370.3 MB/s; 10.39 Ir/byte enwik8 | zstd -1 78,523,202 B |
 | elza encode | `elzai` 0.037 MB/s (4T, 2 MB blocks); `elzaf` 0.215 MB/s at +1.4% size | 1.3 MB/s (-19) |
 | parallel decode (4 threads, `pturbo`) | **1,005 MB/s** | 344 MB/s (single-threaded decoder) |
 | parallel CM decode (`blocki`, 4 threads) | 2.21x at +1.2% size | - |
@@ -159,13 +153,18 @@ profiles/streams are untouched.
 
 | input | Echo `auto` | zstd -19 |
 |---|---|---|
-| 512 B | **2,292 KiB** | 2,488 KiB |
-| 4 KiB | **2,276** | 2,628 |
-| 16 KiB | **2,784** | 2,884 |
-| 64 KiB | 9,340 | **3,916** |
-| 400 KiB text | **11,236** | 12,216 |
-| 1 MiB | 22,340 | **21,572** |
-| enwik8 (100 MB) | **388 MB** | 850 MB (zstd -22) |
+| 512 B | 2,608 KiB (LTO; PGO 2,292) | 2,500 KiB (fresh; 2,488 recorded) |
+| 4 KiB | 2,660 (LTO; PGO 2,276) | 2,632 (fresh; 2,628) |
+| 16 KiB | 2,928 (LTO; PGO 2,784) | 2,872 (fresh; 2,884) |
+| 64 KiB | 9,364 (LTO; PGO 9,340) | **3,788** (fresh; 3,916) |
+| 400 KiB text | **11,484** (fresh scorecard) | 11,968 (fresh scorecard) |
+| 1 MiB | 22,340 (recorded) | **21,572** (recorded) |
+| enwik8 (100 MB) | **334 MB** (334,296 KiB, LTO 2026-12-23) | 850 MB (zstd -22, recorded 2026-12-15) |
+
+Tiny rows: fresh LTO (non-PGO) build 2026-12-23 vs the shipped PGO build
+(SPEC 62, 2026-12-22); the LTO build is slightly above zstd -19 at
+512 B-16 KiB, so those wins are PGO-build-specific (SPEC 68).  The 400 KiB
+row and the fresh zstd numbers are the 2026-12-23 scorecard run (LTO).
 
 At matched memory budgets on the 42-file standard portfolio echo wins the
 size aggregate: 128 MiB cap 55.1 MB vs zstd 59.1 MB (all 42 files); 64 MiB
@@ -214,7 +213,7 @@ regresses. Explicit profiles when you know the data or the trade-off:
 | text, max ratio | smallest | `auto` (PPM v2), `ppmv2`; `long` for very large inputs |
 | text, CM with nonlinear SSE | smaller than `text` | `neural` |
 | large input, ratio + usable decode | | `elzai:KB` or `elza64:KB` |
-| high-ratio, ~100 MB/s decode | | `aurora` (8 MB blocks; `aurora:KB` for smaller blocks); `aurora:fast` for faster encode at +0.51% on 8 MB enwik8 |
+| high-ratio, ~100 MB/s decode | | `aurora` (8 MB blocks; `aurora:KB` for smaller blocks); `aurora:fast` for faster encode at +0.48% on 8 MB enwik8 |
 | large input, faster encode | | `elzaf:KB` |
 | executables | best ratio | `elzaib:KB` (fast decode) or `bin` (slower CM) |
 | fixed-column records | | `nci` / `ncisg` (`auto` trials it on record-like text) |
@@ -235,7 +234,7 @@ regresses. Explicit profiles when you know the data or the trade-off:
 | `lite` (2) | minimal CM model set | MCU / very slow CPU |
 | `numeric` (3) | 16-bit LE delta coder, 1/2/4 lanes | smooth sensor streams: 2.14x-4.60x smaller than zstd -19 at 30-40 MB/s |
 | `raw` (4) | store bytes verbatim (compact 1-4 B frame) | incompressible data; `auto` fallback |
-| `auto` (5) | bounded portfolio selector: numeric/delta/varint, fwdelta, prism on record-like text, FLZ, PPM v2, text/MAX CM, FAST, small, NCI on record-like text, text on compressible binaries, stride, local/turbo/aurora on high-entropy, BCJ on executables; strict-< admission; raw fallback | default for everything |
+| `auto` (5) | bounded portfolio selector: numeric/delta/varint, fwdelta, prism on record-like text, FLZ, PPM v2, text/MAX CM, FAST, small, NCI on record-like text, text on compressible binaries, stride, local/turbo/aurora on high-entropy, zf5 on fast LZ/raw/block candidates (64 KiB..16 MiB), BCJ on executables; strict-< admission; raw fallback | default for everything |
 | `byte` (6) | order-3 adaptive byte-level CDF coder | small/telemetry speed option (~22 MB/s) |
 | `lz` (7) | LZ77 + canonical Huffman | fast LZ (12-25 MB/s) |
 | `autofast` (8) | speed-priority auto, no predictor | fast general-purpose path |
@@ -260,10 +259,10 @@ regresses. Explicit profiles when you know the data or the trade-off:
 | `stride` (26; internal to `auto`) | stride-transposed MAX predictor | fixed-width records / tile data (`auto` trial; not an explicit CLI token) |
 | `bcj` (27) | executable filter wrapper (`maxbcj`, `zfastbcj` force the base) | x86/ARM/ARM-Thumb/ARM64/a.out VAX filters; `auto` applies it to detected executables |
 | `zfca` (28) | cache-aware MAXDEC zfast (ca256) | opt-in fast tier variant |
-| `zf5` (38) | LZ77 + 4-stream static Huffman, joint (LL,ML) sequence table, 32 KiB match window; separate object (`src/zf5.c`) | zstd -1-class speed point: 42-file portfolio 70,438,495 B (-10.3% vs zstd -1) at 227.2 MB/s aggregate in-process decode, 30/42 files >=200 MB/s; enwik8 2,992,862 B at 169.6 MB/s; `auto` runs a bounded strict-< trial only when the current best is a fast LZ/raw/block candidate with enc_len > inlen/4 in [64 KiB, 16 MiB] |
+| `zf5` (38) | LZ77 + 4-stream static Huffman, joint (LL,ML) sequence table, 32 KiB match window; separate object (`src/zf5.c`) | zstd -1-class speed point: 42-file portfolio 70,438,495 B (-10.3% vs zstd -1) at 233.9 MB/s aggregate in-process decode (three runs 217.2/246.1/233.9; 30/42 files >=200 MB/s); enwik8 2,992,862 B at 210.1 MB/s; `auto` runs a bounded strict-< trial only when the current best is a fast LZ/raw/block candidate with enc_len > inlen/4 in [64 KiB, 16 MiB] |
 | `ppm` (29) | original PPM (no update exclusion) | compatibility / comparison |
 | `long` (30) | long-range CM racing PPM (128 MB history, 2^21 match tables, 128 MiB PPM pool) | very large text / long-range duplicates: enwik9 202,611,221 B (-5.2% vs zstd -22); up to ~220 MB more table memory |
-| `nci` (31) | fixed-column record contexts | fixed-width records: Silesia nci 1,614,070 B (-3.1% vs zstd -22); opt-in (enwik8 +12.2%) |
+| `nci` (31) | fixed-column record contexts | fixed-width records: Silesia nci 1,614,070 B (-3.1% vs zstd -19 1,664,988 B; +2.2% vs zstd --ultra -22 1,579,587 B); opt-in (enwik8 +12.2%) |
 | `ppmv2` (32) | PPM with update exclusion + second escape APM; geometry scales with input | best text ratio: enwik9 186,371,543 B (-12.8% vs zstd -22), 8 MB enwik8 2,082,697 B; decode 1.96 MB/s (8 MB) / 1.19 MB/s (1 GB) |
 | `ncisg` (33) | NCI with size-gated tables | `auto`'s NCI trial on record-like text |
 | `neural` (34) | text CM + nonlinear SSE stage (APM2 keyed on partial-byte tree node x previous-byte high nibble, 4096 rows; APM1 blend 2/4) | smallest text CM: -3.49% vs `text` on text.txt, -3.39% on 8 MB enwik8, -3.19% on 1 MB; decode Ir +0.01%; opt-in, compact container only |
@@ -405,9 +404,9 @@ For fast iteration use a non-LTO build:
 
 `make test` runs `codertest` (400,000 random bit sequences), `prototest`,
 `sessiontest`, `bcjtest`, `ppmtest`, `prismtest`, `tests/test.py`,
-`tests/prism_test.py`, `tests/hdr_fuzz.py` (1,329 cases),
+`tests/prism_test.py`, `tests/hdr_fuzz.py` (1,498 cases),
 `tests/numeric_test.py` (7/7) and `tests/pturbo_test.py`.
-`make tear-test` runs the Tear property suites (16 tests, ~78 s under load;
+`make tear-test` runs the Tear property suites (18 tests, ~58-78 s under load;
 see [tests/tear/README.md](tests/tear/README.md)), including PTB1 block
 independence, structured ESP/2 corruption, a stateful session model and
 roundtrip + corruption coverage for every shipped codec. `./echo_text` is
@@ -440,7 +439,7 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
 | [docs/ALGORITHMS.md](docs/ALGORITHMS.md) | how each codec works and why |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | architecture audit, measured reference envelope, candidate designs and research gates |
 | [docs/OBJECTIVE.md](docs/OBJECTIVE.md) | the envelope goal and the rules for what counts as progress |
-| [docs/GOALS.md](docs/GOALS.md) | goal ledger (active: B1 Aurora; B0 support; B2 Prism, B4 Helix and B6 neural achieved; B5 re-run with Aurora, closed with evidence) |
+| [docs/GOALS.md](docs/GOALS.md) | goal ledger (achieved: B1 Aurora, B2 Prism, B4 Helix, B6 neural; B5 re-run with Aurora/ZF5, closed with evidence; B0 support active) |
 | [docs/SPEC.md](docs/SPEC.md) | format design + every experiment, integrated or rejected, with numbers |
 | [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | measured vs zstd tables, ratio/speed surface, peak RSS |
 | [docs/STATUS.md](docs/STATUS.md) | current verified state and open items |
@@ -490,10 +489,13 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
   per-byte cost); 3x CM decode at <=1% size loss is a boundary result (2.55x
   at +0.57%).
 - **Memory on small inputs.** Peak RSS is below zstd at 512 B-16 KiB
-  (2,292/2,276/2,784 KiB vs 2,488/2,628/2,884 KiB at zstd -19; encode+decode
-  max, best of 3), higher at 64 KiB (9,340 vs 3,916 KiB), roughly matched at
-  400 KiB (11,236 vs 12,216 KiB in the latest scorecard; 11,572 vs 12,036
-  in SPEC 49) and lower on large ones (enwik8: 388 MB vs 850 MB at zstd -22).
+  with the shipped PGO build (2,292/2,276/2,784 KiB vs 2,488/2,628/2,884 KiB
+  at zstd -19; encode+decode max, best of 3, SPEC 62); the fresh LTO
+  (non-PGO) build measures 2,608/2,660/2,928 KiB vs zstd -19 2,500/2,632/2,872
+  KiB, slightly above zstd at those sizes (SPEC 68).  Higher at 64 KiB
+  (9,340 PGO / 9,364 LTO vs 3,916/3,788 KiB), roughly matched at
+  400 KiB (11,484 vs 11,968 KiB in the latest scorecard; 11,572 vs 12,036
+  in SPEC 49) and lower on large ones (enwik8: 334 MB vs 850 MB at zstd -22).
   The fast profiles use ~1.9 MB at 16/64 KiB, below zstd. At matched memory
   budgets on the 42-file portfolio echo wins the size aggregate (128 MiB cap
   55.1 vs 59.1 MB; 64 MiB 31.0 vs 64.7 MB, 40/42 served; 16 MiB 23.4 vs
@@ -517,14 +519,20 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
   Aurora aggregate 58,619,050 B vs zstd -19 56,694,745 B, +3.4%, decode
   median 62 MB/s). At B=50 zstd -19 is 56.69 MB vs Echo 61.08 MB (+4.7%),
   at B=200 zstd serves 38/42 (69.34 MB) vs Echo 17/42 (18.76 MB, 0 wins),
-  at B=600 neither tool serves any cell (a lab ZF6 codec reached
-  76.37 MB at 424-497 MB/s in-process decode, below the 600 MB/s gate;
-  SPEC 70); selector tokens are lab-only, `bench/bench_budget.py` is
-  landed (SPEC 55, SPEC 63).
+  at B=600 neither tool serves any cell; selector tokens are lab-only,
+  `bench/bench_budget.py` is landed (SPEC 55, SPEC 63). With ZF5 in the
+  official replay (SPEC 66) B=50 Echo is 60.42 MB (zf5 chosen on 4 files,
+  wins still 7/42), B=200 is still 0/42 (CLI decode 22.3-283.1 MB/s,
+  median 118.0, >=200 on 2/42) and the total is 87/294 = 29.6%; with the
+  in-process zf5 speeds B=200 is 9/42 wins and 33/42 served (96/294 =
+  32.7%). B=600 still has no Echo profile.
 - **Known losses and costs.** Calgary is 18/18 vs zstd's best point:
   obj1 8,800 vs 9,832 B via the a.out VAX BCJ filter and obj2 66,281 vs
   70,217 B via the bounded `elzaf` auto trial, which costs +44% encode CPU
-  and +344 KiB VmHWM on obj2 (SPEC 60).
+  and +344 KiB VmHWM on obj2 (SPEC 60). Silesia nci is a loss vs
+  zstd --ultra -22: auto 1,614,070 B vs 1,579,587 B (+2.2%); the earlier
+  "-3.1% vs zstd -22" claim compared against zstd -19 (1,664,988 B)
+  (SPEC 68).
   `elza`'s block independence costs size at 100 MB+ (+11.3% vs zstd on
   enwik8). `long` costs up to ~220 MB more table memory than `ppmv2` at
   large inputs and decodes slower on 1 GB (1,139 vs 840 s). `nci` is opt-in
@@ -582,9 +590,9 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
 | `esp32/` | ESP32-S3 porting guide and measured MCU profiles |
 
 See [AGENTS.md](AGENTS.md) for the build/test commands, source map and
-contribution invariants. Current focus is B1 Aurora (shipped) and the B5
-envelope selector (re-run with Aurora, closed with evidence) in
-[docs/GOALS.md](docs/GOALS.md).
+contribution invariants. Current focus is the B5 envelope selector
+(re-run with Aurora and ZF5, closed with evidence) and the B0 support
+infrastructure in [docs/GOALS.md](docs/GOALS.md).
 
 ## Contributing
 

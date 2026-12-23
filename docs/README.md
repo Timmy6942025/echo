@@ -8,7 +8,7 @@ map and contribution invariants. The documents here go deeper:
 |---|---|
 | [OBJECTIVE.md](OBJECTIVE.md) | the envelope goal, the improvement contract and the branch policy |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | architecture audit, measured reference envelope, candidate designs and research gates |
-| [GOALS.md](GOALS.md) | the goal ledger (active focus: B1 Aurora and B5 Envelope selector) |
+| [GOALS.md](GOALS.md) | the goal ledger (achieved: B1 Aurora, B2 Prism, B4 Helix, B6 neural, B0 support; B5 Envelope selector closed with evidence) |
 | [SPEC.md](SPEC.md) | format design and the full experiment ledger - every idea, integrated or rejected, with numbers |
 | [PERFORMANCE.md](PERFORMANCE.md) | measured performance vs zstd: size, speed, memory, ratio/speed surface |
 | [STATUS.md](STATUS.md) | the current verified state and open items |

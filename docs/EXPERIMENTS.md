@@ -538,6 +538,10 @@ dickens 2,365,327/2,849,945; mozilla 14,690,734/15,071,672; mr
 1,151,141/1,348,462; samba 3,720,755/3,894,675; sao 4,723,377/5,000,576;
 webster 6,938,834/8,679,705; xml 444,659/453,209; x-ray
 3,684,408/5,129,827.  Totals 46,557,913 vs 52,895,350 = -12.0%.
+(Correction 2026-12-23, SPEC 68: the zstd numbers in this entry were
+measured with `zstd -22` without `--ultra`, which clamps to level 19;
+the true zstd --ultra -22 baseline is 52,369,178 B and nci is a loss.
+See SPEC 68 for the fresh per-file numbers.)
 
 ## 2026-12-15: final scorecard after all changes
 

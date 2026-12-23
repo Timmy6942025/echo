@@ -10,19 +10,20 @@ see `corpora/README.md`) and `bench_scorecard.py` (project dimensions).
 |---|---|---|
 | Canterbury (11 files) | 11/11 | **-21.6%** (404,790 vs 516,281 B at zstd best point; re-measured 2026-12-15) |
 | Calgary (18 files) | 18/18 | **-14.3%** (789,636 vs 920,934 B at zstd --ultra -22; obj1 8,800 vs 9,832, obj2 66,281 vs 70,217; old auto 796,389 B = -13.5%, 16/18; SPEC 60) |
-| Silesia (12 files) | 12/12 | **-12.0%** aggregate (46,557,913 vs 52,895,350 B at zstd -22, full re-measure 2026-12-15; each file: dickens 1.20x, mozilla 1.03x, mr 1.30x, nci 1.03x, ooffice 1.10x, osdb 1.25x, reymont 1.17x, samba 1.05x, sao 1.06x, webster 1.25x, xml 1.02x, x-ray 1.39x) |
+| Silesia (12 files) | 11/12 | **-11.5%** aggregate (46,362,103 vs 52,369,178 B at zstd --ultra -22, fresh re-measure 2026-12-23; each file: dickens 1.20x, mozilla 1.02x, mr 1.42x, nci 0.98x (loss +2.2%), ooffice 1.10x, osdb 1.25x, reymont 1.17x, samba 1.04x, sao 1.06x, webster 1.22x, xml 1.02x, x-ray 1.39x; mr 2,190,263 B via fwdelta profile 36; the 2026-12-15 baseline 52,895,350 B is not zstd --ultra -22: `zstd -22` without `--ultra` clamps to -19; SPEC 68) |
 | enwik8 (100 MB) | 1/1 | **-10.3% smaller** than zstd -22 (22,670,476 vs 25,272,471 B; PPM-v2 auto) |
-| enwik9 (1 GB), `long` | 1/1 | **-5.2% vs zstd -22** (202,611,221 vs 213,721,214 B; auto re-measured 2026-12-15: 186,371,543 = ppmv2, not the stale 221,026,428) |
-| enwik9 (1 GB), `ppmv2` | 1/1 | **-12.8% vs zstd -22** (186,371,543 vs 213,721,214 B; -7.9% vs `long`, exact roundtrip, 1.19 MB/s decode) |
+| enwik9 (1 GB), `long` | 1/1 | **-5.2% vs zstd -22** (202,611,221 vs 213,721,214 B; auto re-measured 2026-12-15: 186,371,543 = ppmv2, not the stale 221,026,428; not re-run in SPEC 68; zstd baseline verified as genuine -22 via the 128 MiB frame window) |
+| enwik9 (1 GB), `ppmv2` | 1/1 | **-12.8% vs zstd -22** (186,371,543 vs 213,721,214 B; -7.9% vs `long`, exact roundtrip, 1.19 MB/s decode; recorded 2026-12-15, not re-run in SPEC 68) |
 
 `bin` profile (opt-in, id 25) on ooffice: 2,356,012 B = **-9.2% vs zstd -22**
 (2,595,256 B).  Auto now reaches the same size on ooffice (2,356,012,
 measured 2026-12-15), and auto also uses the BIN context set on detected
 executables (SPEC 42-43), so the Silesia row above already reflects it.
 
-`long` profile (opt-in, id 30) on samba: 3,815,774 B = **-2.0% vs zstd -22**
-(3,894,675 B); nci -1.46%; enwik8 100 MB 23,218,632 B = **-8.1% vs
-zstd -22**.  It races PPM against a long-range CM and keeps the smaller
+`long` profile (opt-in, id 30) on samba: 3,815,774 B = **-1.3% vs zstd --ultra -22**
+(3,866,386 B); nci 1,854,790 B (-1.46% vs the old auto 1,882,203 B);
+enwik8 100 MB 23,218,632 B = **-8.1% vs zstd -22**.  It races PPM against a
+long-range CM and keeps the smaller
 payload, but auto's improved trials now beat it on the files above
 (auto: samba 3,720,755; nci 1,614,070; enwik8 22,670,476).  Costs at
 large inputs: up to ~220 MB more table memory than the shipped PPM
@@ -30,11 +31,13 @@ large inputs: up to ~220 MB more table memory than the shipped PPM
 2.9 MB peak at 512 B), a slower encode, and a slower 1 GB decode
 (1,139 vs 840 s).
 
-`nci` profile (opt-in, id 31) on nci: 1,614,070 B = **-3.1% vs zstd -22**
-(1,664,988 B) - the first nci win. Fixed-column record contexts for
-MDL/SDF data; also samba -4.5%, but enwik8 +12.2%, so it stays opt-in.
-Since SPEC 44 auto runs a bounded NCI trial on record-like text and
-reaches the same size on nci (1,614,070).
+`nci` profile (opt-in, id 31) on nci: 1,614,070 B = **-3.1% vs zstd -19**
+(1,664,988 B) but **+2.2% vs zstd --ultra -22** (1,579,587 B); the
+earlier "-3.1% vs zstd -22" claim compared against zstd -19 (SPEC 68
+correction).  Fixed-column record contexts for MDL/SDF data; also samba
+-4.5%, but enwik8 +12.2%, so it stays opt-in.  Since SPEC 44 auto runs a
+bounded NCI trial on record-like text and reaches the same size on nci
+(1,614,070).
 
 `auto` now closes both Calgary losses (SPEC 60): obj1 (a.out VAX
 executable) uses the new VAX BCJ filter (filter id 5) with the BIN base
@@ -127,7 +130,7 @@ RSS is ~31 MB on tele2/numeric/logs/csv (vs old auto 31.6/58.7/32.6/
 | elza decode (gate files, CPU-time, SPEC 57) | **byte-identical rewrite: +25.6% enwik256k / +17.8% text.txt vs pre-rewrite elza** (median; min +20.8% / +19.2%); `elza64` codec 4: +25.7% / +21.1% vs pre-rewrite (min +26.3% / +22.1%) at +7 B (+0.016% / +0.009%) | - |
 | aurora decode (single stream, enwik8 8 MB) | **105.4 MB/s median CPU (range 91.7-108.4) at 2,368,945 B**; 11.96 Ir/byte, 0.113-0.126 s wall incl. I/O under load ~15 (zf4 CLI baseline 70.8 MB/s CPU on the same box) | 84.7 MB/s at 2,365,824 B (zstd -19) |
 | aurora decode (text.txt 400 KB) | **228-261 MB/s in-process, 150-199 MB/s CLI wall at 43,936 B** | 44,173 B (zstd -19) |
-| zf5 decode (profile 38, 42-file portfolio) | **227.2 MB/s aggregate in-process (min of 3 reps, pinned core 1, load 7.2; second run 225.4), 30/42 files >=200 MB/s at 70,438,495 B aggregate** (zstd -1 78,523,202 B, -10.3%); enwik8 169.6, x-ray 150.9, sao 161.7, webster 183.7, mozilla 246.5, nci 295.4, samba 305.2, xml 437.2 MB/s; 10.39 Ir/byte enwik8 | zstd -1 78,523,202 B |
+| zf5 decode (profile 38, 42-file portfolio) | **233.9 MB/s aggregate in-process (shipped decoder, min of 3-5 reps per file, pinned core 1, load ~7; three runs 217.2/246.1/233.9, 24/32/30 files >=200 MB/s; fresh re-check on merged master under load ~9-10: 204.6-213.9 MB/s, 24-26/42 >=200), 30/42 files >=200 MB/s at 70,438,495 B aggregate** (zstd -1 78,523,202 B, -10.3%); enwik8 210.1, x-ray 150.9, sao 169.0, webster 224.1, mozilla 230.2, nci 319.2, samba 323.7, xml 370.3 MB/s; 10.39 Ir/byte enwik8 | zstd -1 78,523,202 B |
 | aurora encode (8 MB enwik8, SPEC 65) | `aurora` 231 s wall (SPEC 61, load 12-14); `aurora:fast` **44.3 s wall median (51.1/37.5 s runs, load ~8-10; <=77 s gate), 33.28 s CPU median (2.35x vs `aurora` 78.28 s CPU on the same box) at 2,380,221 B (+0.48%)** | 1.3 MB/s (zstd -19) |
 | elza decode (`elzai:1024`, 4 threads, 8 MB) | **67.7 MB/s at 2,566,125 B** (3.16x scaling; re-measured 2026-12-14 after copy vectorization, was 59.5) | - |
 | elza encode (`elzai`, 4 threads, 2 MB blocks, 8 MB) | 0.037 MB/s | 1.3 MB/s (zstd -19) |
@@ -137,7 +140,7 @@ The ratio/speed surface on enwik8 8 MB (one file, all measured):
 
 | mode | size | encode | decode |
 |---|---|---|---|
-| auto (PPM v2) | 2,086,454 B | 0.28 MB/s | 1.96 MB/s |
+| auto (PPM v2) | 2,082,697 B | 0.28 MB/s | 1.96 MB/s |
 | max (CM) | 2,428,477 B | 0.2-0.4 MB/s | 0.4 MB/s |
 | elza, single stream | **2,363,346 B** | 0.01 MB/s | 24.1 MB/s [1] |
 | `elzai:2048`, 4 threads | 2,488,066 B | 0.037 MB/s | **54.6 MB/s** |
@@ -239,13 +242,13 @@ enwik9 decode went from 937.8 s to 840.4 s.  Round 3 (2026-12-13):
 
 | input | echo auto | zstd -19 |
 |---|---|---|
-| 512 B | **2,292 KiB** | 2,488 KiB |
-| 4 KiB | **2,276** | 2,628 |
-| 16 KiB | **2,784** | 2,884 |
-| 64 KiB | 9,340 | **3,916** |
-| 400 KiB text (scorecard) | **11,236** | 12,216 |
-| 1 MiB | 22,340 | **21,572** |
-| enwik8 (100 MB) | **388 MB** | 850 MB (zstd -22) |
+| 512 B | 2,608 KiB (LTO; PGO 2,292) | 2,500 KiB (fresh; 2,488 recorded) |
+| 4 KiB | 2,660 (LTO; PGO 2,276) | 2,632 (fresh; 2,628) |
+| 16 KiB | 2,928 (LTO; PGO 2,784) | 2,872 (fresh; 2,884) |
+| 64 KiB | 9,364 (LTO; PGO 9,340) | **3,788** (fresh; 3,916) |
+| 400 KiB text (scorecard) | **11,484** (fresh LTO) | 11,968 (fresh LTO) |
+| 1 MiB | 22,340 (recorded) | **21,572** (recorded) |
+| enwik8 (100 MB) | **334 MB** (334,296 KiB, LTO 2026-12-23) | 850 MB (zstd -22, recorded 2026-12-15) |
 
 The 2026-12-12 integration brought the small-input rows down 2-5.5x
 (sparse on-demand tables, compact PPM bucket map, allocator tuning;
@@ -263,7 +266,12 @@ tiny-input RSS work (SPEC 62) adds lazy APM rows, compact sparse
 entry/match maps, the sparse indirect table and the decode allocator
 pin: 512 B/4 KiB/16 KiB auto are now 2,292/2,276/2,784 KiB (encode+decode
 max, best of 3), below zstd -19 at every gated size, with byte-identical
-streams.  64 KiB is 9,340 KiB (still above zstd; not gated).
+streams.  64 KiB is 9,340 KiB (still above zstd; not gated).  Fresh
+2026-12-23 verification (SPEC 68): the LTO (non-PGO) build measures
+2,608/2,660/2,928/9,364 KiB vs zstd -19 2,500/2,632/2,872/3,788 KiB, so
+the 512 B-16 KiB wins are PGO-build-specific; the fresh LTO scorecard
+measures the 400 KiB row at 11,484 vs 11,968 KiB (still a win) and the
+speed-profile row at 2,152 vs 3,404 KiB.
 
 At matched memory budgets on the 42-file standard portfolio echo wins the
 size aggregate: with a 128 MiB cap (all 42 files served) 55.1 MB vs zstd's
@@ -314,13 +322,20 @@ decode) or B=600 (needs >=600 MB/s decode at compressed size).
 B=200 tier reopen (SPEC 66, lab /home/timmy/tmpbuild/echo20): ZF5 v2
 (profile 38 `zf5` / block codec 6 `zf5blk`) reaches 70,438,495 B
 aggregate (-10.3% vs zstd -1 78,523,202 B) and decodes in-process at
-227.2 MB/s aggregate (30/42 files >=200 MB/s).  B=200 replay with the
-in-process speeds: 8/42 wins (book1, book2, plrabn12, dickens, mr,
-ooffice, osdb, reymont), 30/42 served vs zstd 38/42 (baseline SPEC 64:
-1/42 wins).  CLI decode CPU is I/O+startup bound on this box (73.9 MB/s
-aggregate, 0/42 >=200; echo raw dec enwik8 61 ms CPU vs zf5 88-97 ms,
-zstd -1 CLI dec 109-121 ms under the same load), so the B=200 tier
-still needs a CLI/I/O path that keeps >=200 MB/s end to end.
+233.9 MB/s aggregate (shipped decoder, three runs 217.2/246.1/233.9,
+24/32/30 files >=200 MB/s; fresh re-check on merged master under load
+~9-10: 204.6-213.9 MB/s, 24-26/42 >=200).  B=200 replay with the
+in-process speeds: 9/42 wins (book1, book2, plrabn12, enwik8_8m, mr,
+ooffice, osdb, reymont, webster), 33/42 served vs zstd 38/42 (96/294 =
+32.7%; range 7-9/42 wins, 94-96/294 depending on near-200 files;
+baseline SPEC 64: 1/42 wins).  In the official `bench_budget.py` replay
+(CLI decode-CPU method, `zf5` in DEFAULT_ECHO) B=50 Echo is 60.42 MB
+(zf5 chosen on 4 files, wins still 7/42), B=200 is still 0/42 (CLI
+decode 22.3-283.1 MB/s, median 118.0, >=200 on 2/42) and the total is
+87/294 = 29.6% unchanged.  CLI decode CPU is I/O+startup bound on this
+box (73.9 MB/s aggregate, 0/42 >=200; echo raw dec enwik8 61 ms CPU vs
+zf5 88-97 ms, zstd -1 CLI dec 109-121 ms under the same load), so the
+B=200 tier still needs a CLI/I/O path that keeps >=200 MB/s end to end.
 
 B=600 tier attempt (SPEC 70, lab /home/timmy/tmpbuild/echo24): NOT MET,
 not shipped.  ZF6 (LZ77 + 4-stream token Huffman, 64 KiB window,
@@ -556,12 +571,14 @@ echo falls back to raw: 10,485,765 B at ~315 MB/s (zstd -1: 10,486,014 B).
 
 echo wins decisively on small/classic corpora, incompressible overhead,
 memory at large inputs, and multithreaded throughput; it now beats
-zstd -22 on every Silesia file (-12.0% aggregate), every Calgary file
-(18/18, -14.3%) and on large text (enwik8 -10.3%, enwik9 ppmv2 -12.8%).
-Peak RSS at the 400 KiB size profile is now a win (11,236 vs 12,216 KiB
-in the latest scorecard; 11,572 vs 12,036 in SPEC 49), and 512 B-16 KiB
-auto peak RSS is below zstd -19 (SPEC 62); the remaining measured RSS
-loss is 64 KiB (9,340 vs 3,916 KiB).
+zstd --ultra -22 on 11 of 12 Silesia files (-11.5% aggregate; nci loses
++2.2%), every Calgary file (18/18, -14.3%) and on large text (enwik8
+-10.3%, enwik9 ppmv2 -12.8%).  Peak RSS at the 400 KiB size profile is
+now a win (11,484 vs 11,968 KiB in the latest scorecard; 11,572 vs 12,036 in
+SPEC 49), and 512 B-16 KiB auto peak RSS is below zstd -19 with the
+shipped PGO build (SPEC 62); the fresh LTO build is slightly above zstd
+-19 at 512 B-16 KiB (SPEC 68), and the remaining measured RSS loss is
+64 KiB (9,340 PGO / 9,364 LTO vs 3,916/3,788 KiB).
 
 The predictor profiles decode 100x+ slower than zstd - the fast tier
 (zfast/ZF4) is the zstd-class speed point, and the parallel containers
