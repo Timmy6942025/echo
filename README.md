@@ -23,8 +23,8 @@ thread unless noted. Full tables and methodology are in
 rejected, is in [docs/SPEC.md](docs/SPEC.md).
 
 - **Size vs zstd 1.5.7:** beats zstd's best point in aggregate on every
-  standard corpus - Canterbury 11/11 (-21.6% aggregate), Calgary 16/18
-  (-12.8%), Silesia 12/12 (-12.0%), enwik8 100 MB -10.3%, enwik9 1 GB -12.8%
+  standard corpus - Canterbury 11/11 (-21.6% aggregate), Calgary 18/18
+  (-14.3%), Silesia 12/12 (-12.0%), enwik8 100 MB -10.3%, enwik9 1 GB -12.8%
   with `ppmv2`.
 - **Project scorecard:** 16 wins, 0 losses, 1 tie of 17 dimensions
   (`bench/bench_scorecard.py`).
@@ -80,7 +80,7 @@ profiles when you know what you want:
 | corpus | Echo | zstd 1.5.7 | result |
 |---|---|---|---|
 | Canterbury (11 files) | 404,790 B (`auto`) | 516,281 B (best point) | **-21.6%**, wins 11/11 |
-| Calgary (18 files) | 796,389 B (`auto`) | best point per file | **-12.8%**, wins 16/18 |
+| Calgary (18 files) | 789,636 B (`auto`) | best point per file | **-14.3%**, wins 18/18 |
 | Silesia (12 files) | 46,557,913 B (`auto`) | 52,895,350 B (-22) | **-12.0%**, wins 12/12 |
 | enwik8 (100 MB) | 22,670,476 B (`auto`) | 25,272,471 B (-22) | **-10.3%** |
 | enwik8 (8 MB) | 2,082,697 B (`auto`) | 2,365,824 B (-22) | **-12.0%** |
@@ -90,8 +90,9 @@ profiles when you know what you want:
 | structured records (`prism`) | 33,718 / 46,912 B (tele2 / numeric.bin) | 75,792 / 162,713 B (-19) | **2.25x / 3.47x** smaller; -30.7% / -34.6% vs `auto` |
 | project scorecard | 16 wins, 0 losses, 1 tie | | 17 dimensions |
 
-Calgary's two losses are obj1 (+265 B) and obj2 (+1,520 B); no single
-profile wins those two. The scorecard tie is determinism (both tools are
+Calgary's 18/18 wins include obj1 (8,800 vs 9,832 B, -10.5%) via the
+a.out VAX BCJ filter and obj2 (66,281 vs 70,217 B, -5.6%) via the bounded
+`elzaf` auto trial (SPEC 60). The scorecard tie is determinism (both tools are
 deterministic). The numeric row is the five-file scorecard total; the
 scorecard was re-run 2026-12-22 ([docs/STATUS.md](docs/STATUS.md)). The
 `prism` row is tele2.txt / numeric.bin; on the other four structured corpora
@@ -222,9 +223,9 @@ regresses. Explicit profiles when you know the data or the trade-off:
 | `helix:KB` (22, v5) | v5 block container: front-loaded manifest, shared dictionary store (raw or ZF4), independently decodable sub-blocks, per-block codec/entropy ids; sub-codecs `zf4`, `elza`, `cm` with optional `DICT_KB` and `z` | parallel fast decode: `helix:1024` 3,207,629 B (+0.343% vs zfast), 4.33x critical-path scaling on 4 threads, -6.85% vs zstd -1 on 8 MB enwik8; elza/CM shared-dict paths miss the <=1% size gate (+4.0% / +5.5%) |
 | `zfblk:KB` (23) | block-parallel ZF4 container | parallel fast decode |
 | `zf4` (24) | ZF4 shared-bit-container tANS codec | fastest tier (123 MB/s decode on 8 MB enwik8; +17-204 B vs zfast) |
-| `bin` (25) | binary-tuned CM (alignment-aware contexts) | executables/binaries: ooffice 2,356,012 B (-9.2% vs zstd -22); `auto` uses it with BCJ on detected ELFs (binary.bin 110,364 B, 1.16x over zstd -22) |
+| `bin` (25) | binary-tuned CM (alignment-aware contexts) | executables/binaries: ooffice 2,356,012 B (-9.2% vs zstd -22); `auto` uses it with BCJ on detected ELFs and a.out VAX executables (binary.bin 110,364 B, 1.16x over zstd -22) |
 | `stride` (26; internal to `auto`) | stride-transposed MAX predictor | fixed-width records / tile data (`auto` trial; not an explicit CLI token) |
-| `bcj` (27) | executable filter wrapper (`maxbcj`, `zfastbcj` force the base) | x86/ARM/ARM-Thumb/ARM64 filters; `auto` applies it to detected executables |
+| `bcj` (27) | executable filter wrapper (`maxbcj`, `zfastbcj` force the base) | x86/ARM/ARM-Thumb/ARM64/a.out VAX filters; `auto` applies it to detected executables |
 | `zfca` (28) | cache-aware MAXDEC zfast (ca256) | opt-in fast tier variant |
 | `ppm` (29) | original PPM (no update exclusion) | compatibility / comparison |
 | `long` (30) | long-range CM racing PPM (128 MB history, 2^21 match tables, 128 MiB PPM pool) | very large text / long-range duplicates: enwik9 202,611,221 B (-5.2% vs zstd -22); up to ~220 MB more table memory |
@@ -240,10 +241,13 @@ regresses. Explicit profiles when you know the data or the trade-off:
 | token | codec | what it is | when to use / verified result |
 |---|---|---|---|
 | `elzai:KB[:N]` | 3 | LZ77 + LZMA-style binary CM + price-metered DP parse; `:N` DP passes 1..16 (default 2), best-of | large inputs: zstd -19-class size at 24-26 MB/s single-thread decode, 67.7 MB/s on 4 threads (1 MB blocks); encode 0.01-0.07 MB/s |
-| `elzaf:KB[:N]` | 3 | fast-encode elza (shallower search, 1 pass) | `elzaf:2048` (4 threads): 0.215 MB/s encode at +1.4% size vs `elzai:2048` (2,523,564 vs 2,488,066 B), same stream format |
+| `elzaf:KB[:N]` | 3 | fast-encode elza (shallower search, 1 pass) | `elzaf:2048` (4 threads): 0.215 MB/s encode at +1.4% size vs `elzai:2048` (2,523,564 vs 2,488,066 B), same stream format; `auto` trials it on medium (128-512 KiB) LZ-friendly binaries (SPEC 60) |
 | `elzaib:KB[:N]` | 3 + BCJ | elza + executable filter | executables: /usr/bin/zstd 397,716 B (-7.1% vs elzai), ooffice 2,296,699 B (-11.5% vs zstd -22) at 20.9 MB/s decode |
 | `elza64:KB[:N]` | 4 | decode-optimised elza: 64-bit range coder + 2-bit speculative trees/literals | large inputs, fastest elza decode: +7 B (+0.016%/+0.009%) vs codec 3, -15.5% Ir, -65% mispredicts, +25.7%/+21.1% CPU-time vs pre-rewrite; 42,915 / 79,855 B vs zstd -19 44,173 / 81,805 B (-2.8% / -2.4%) |
 | `aurora[:KB]` | 5 | LZ77 bt4 + forward DP optimal parse (3 iters, 4 rep offsets, maxlen 4096) + context-modeled static Huffman (16 literal contexts, 4 length/distance contexts, flat tables maxlen 11/9); AUR2 container, 8 MB blocks, raw fallback | fast high-ratio: 8 MB enwik8 2,368,945 B (+0.13% vs zstd -19) at 105.4 MB/s median CPU decode (range 91.7-108.4), 11.96 Ir/byte; text.txt 43,936 B (-0.5% vs zstd -19) at 228-261 MB/s; `auto` runs a bounded strict-< trial in the high-entropy path only |
+
+`auto` applies the matching BCJ filter on detected PE/ELF and a.out VAX
+executables, and trials `elzaf` on medium (128-512 KiB) LZ-friendly binaries.
 
 ## Sessions
 
@@ -299,7 +303,8 @@ unauthenticated, so it is a local demo only.
   parse: a greedy pass meters real prices, then the DP parses the block; the
   encoder keeps the smallest exact parse over `:N` passes. Codec 3
   (`elzai`/`elzaf`/`elzaib`); codec 4 (`elza64`) uses a 64-bit range coder
-  and 2-bit speculative tree/literal decode.
+  and 2-bit speculative tree/literal decode. `auto` trials `elzaf` on medium
+  (128-512 KiB) LZ-friendly binaries (SPEC 60).
 - **Aurora** (`src/aurora2.c`): LZ77 with a bt4 match finder and forward DP
   optimal parse (3 iterations, 4 repeat offsets, maxlen 4096) and
   context-modeled static Huffman tables (16 literal contexts, 4 length and
@@ -317,7 +322,8 @@ unauthenticated, so it is a local demo only.
 - **Transforms** (`src/numeric.c`, `src/prism.c`, `src/bcj.c`, `src/cli.c`):
   16-bit delta/varint/numeric, prism columnar transform, fixed-width lane
   delta (`fwdelta`), stride transpose, local block coder, executable BCJ
-  filters.
+  filters (x86, ARM, ARM-Thumb, ARM64, a.out VAX; `auto` applies them on
+  detected executables).
 - **Session** (`src/session.c`, `src/proto.c`): ESP/2 framing, sequence
   numbers, 64-slot reorder window, CRC32C + periodic 64-bit transcript
   digests, explicit resync, XOR/GF(256) FEC, lean v4 header.
@@ -392,8 +398,9 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
 
 ## Compatibility
 
-- The container header is versioned; decoders reject unknown versions and
-  unknown codecs cleanly instead of misdecoding (e.g. old decoders reject
+- The container header is versioned; decoders reject unknown versions,
+  unknown codecs and unknown BCJ filter ids cleanly instead of misdecoding
+  (e.g. old decoders reject
   profile 34/35 with "unknown profile N", codec 4 and Helix v5 with "block
   decode failed").
 - Adding a profile or block codec never changes the bytes of an existing
@@ -449,8 +456,10 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
   `zfca` 67.74 MB (+19.5%), at B=200 zstd -1 is 69.34 MB vs Echo 118.86 MB
   (30/42 served), at B=600 neither tool serves any cell; selector tokens are
   lab-only, `bench/bench_budget.py` is landed (SPEC 55).
-- **Known losses and costs.** Calgary loses obj1 (+265 B) and obj2
-  (+1,520 B) vs zstd's best point; no single profile wins those two.
+- **Known losses and costs.** Calgary is 18/18 vs zstd's best point:
+  obj1 8,800 vs 9,832 B via the a.out VAX BCJ filter and obj2 66,281 vs
+  70,217 B via the bounded `elzaf` auto trial, which costs +44% encode CPU
+  and +344 KiB VmHWM on obj2 (SPEC 60).
   `elza`'s block independence costs size at 100 MB+ (+11.3% vs zstd on
   enwik8). `long` costs up to ~220 MB more table memory than `ppmv2` at
   large inputs and decodes slower on 1 GB (1,139 vs 840 s). `nci` is opt-in

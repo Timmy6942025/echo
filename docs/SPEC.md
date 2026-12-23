@@ -7823,6 +7823,93 @@ sources preserved in /home/timmy/tmpbuild/innov/):
     open only for a format-level change (the opt-in zf4 profile already
     ships faster at +17-204 B).
 
+60. Calgary obj1/obj2 closure: a.out VAX BCJ filter + medium-binary
+    elzaf auto trial (2026-12-23).  Both remaining Calgary losses are
+    closed; Calgary is 18/18 vs zstd --ultra -22 (789,636 vs 920,934 B,
+    -14.26%; old auto 796,389 B = -13.52%, 16/18).  No new profile id
+    was needed: obj1 uses BCJ filter id 5 with the existing BIN base
+    profile, and obj2 uses the existing profile 22 block container
+    (codec 3 elza) emitted by a new bounded auto trial.
+
+    obj1 (21,504 B a.out VAX executable): auto 10,097 -> 8,800 B
+    (-1,297 B, -12.8% vs old auto; zstd --ultra -22 9,832 B, so
+    -1,032 B / -10.50%; old loss was +265 B).  src/bcj.c adds
+    BCJ_FILTER_VAX (id 5): vax_code transforms each 0xEF byte followed
+    by a 32-bit little-endian PC-relative displacement (mode E,
+    register 15 = PC) by adding the address after the operand (i+5);
+    the decoder subtracts the same address.  The 0xEF byte is left in
+    place and the four displacement bytes are skipped, so the scan
+    positions are identical on both sides and the transform is
+    reversible for any bytes.  bcj_detect recognizes 4.3BSD a.out
+    ZMAGIC/OMAGIC/NMAGIC headers (0x10b/0x107/0x108) with a consistent
+    text+data layout and a VAX code-density heuristic (>=32 0xEF
+    operands in the text section, >=50% of their targets inside the
+    image; obj1: 737 operands, 464 in range).  Auto's existing BCJ path
+    applies the filter and uses the BIN base profile; the wrapper is
+    [filter id 5][base profile 25][payload].  Old decoders reject the
+    new stream cleanly ("bad bcj frame"); the new decoder reads old
+    obj1 streams.  Cachegrind Ir: encode 217,834,306 -> 133,323,559
+    (-38.8%, auto skips the trial cascade on detected executables),
+    decode 126,380,217 -> 126,889,794 (+0.4%).  True VmHWM (LD_PRELOAD
+    bench_hwm.c): encode 6,388-6,396 -> 5,960-5,980 KiB; decode
+    7,004-7,016 -> 7,384-7,400 KiB (+384 KiB, BIN table geometry).
+    CPU time (5 reps, taskset -c 1, load ~13): encode user+sys
+    0.27-0.29 -> 0.17-0.19 s; decode 0.16-0.18 -> 0.15-0.18 s
+    (unchanged; wall medians were noisy under load: encode 443 -> 375
+    ms, decode 499 -> 779 ms).  Rejected VAX variants: EF-only with
+    i+1 (BIN 8,803) and i+0 (8,805) vs i+5 (8,798); adding CF/AF/FF
+    transforms hurt zstd (8,649/8,654/8,835 vs 8,631 for EF-only);
+    neural+VAX is 8,625 B (-175 B) but neural is much worse on ELF
+    (462,033 vs 402,982 on /usr/bin/zstd) and would need NEURAL in the
+    BCJ wrapper, so it was not shipped.
+
+    obj2 (246,814 B Mac resource fork, 15 CODE resources / 68k code):
+    auto 71,737 -> 66,281 B (-5,456 B, -7.6% vs old auto; zstd --ultra
+    -22 70,217 B, so -3,936 B / -5.61%; old loss was +1,520 B).  The
+    new auto trial in src/cli.c runs only for non-text, non-numeric
+    inputs in [128 KiB, 512 KiB] whose zfast length is within 25% of
+    the current best (LZ-friendly structure).  It encodes with
+    block_encode(..., 1 MiB, 0, 1, 2) (elzaf: fast-encode elza, same
+    block codec 3 stream, one block for <=512 KiB) and admits strict-<
+    only.  obj2: zfast 83,168 <= 71,737*1.25 = 89,671, elzaf 66,281 <
+    71,737; the stream is profile 22 block codec 3, which old decoders
+    already read (verified: old binary decodes the new obj2 stream).
+    The gate rejects pic/ptt5 (zfast 54,295 vs 32,562; 1.67x) and geo
+    (70,312 vs 48,205; 1.46x), where elzaf loses (44,553 and 58,728
+    B).  Cachegrind Ir: encode 3,486,548,550 -> 3,907,188,138 (+12.1%;
+    elzaf alone 405,633,427), decode 1,323,795,283 -> 16,117,002
+    (-98.8%; elzaf alone 16,117,013).  True VmHWM: encode
+    10,868-10,876 -> 11,204-11,224 KiB (+344 KiB); decode 10,088 ->
+    2,060 KiB (-8,028 KiB, -79.6%).  CPU time (3 reps): encode
+    1.76-1.94 -> 2.63-2.71 s (+44%); decode 1.31-1.52 -> 0.019-0.023 s
+    (~65x faster; wall median 3,759 -> 146 ms, 25.7x).  Rejected
+    alternatives: 68k branch filter (0x6X00 + 16-bit displacement ->
+    absolute target) hurt zstd (70,217 -> 70,732) and echo bin
+    (70,826 -> 71,451); 68k PC-relative EA heuristic hurt zstd
+    (77,374); elzai:1024 is 65,972 B (-309 B vs elzaf) but ~2.5x
+    encode time (elzai:1024:1 66,075; elzaf:1024:2 66,184; :4
+    66,162), so elzaf is the auto trial and elzai stays explicit.
+
+    Regression checks: the other 16 Calgary files are byte-identical
+    (old vs new auto exact sizes match; new total 789,636 B).
+    Canterbury 11/11 unchanged (404,790 B, all roundtrip OK);
+    tests/data 19 files old vs new byte-identical (total 1,515,525 B,
+    all roundtrip OK); all Silesia files are >512 KiB and not a.out,
+    so the new paths are not taken (outputs byte-identical by
+    construction; not re-run).  make test passes (codertest 400,000
+    cases, prototest, sessiontest, bcjtest, ppmtest, tests/test.py
+    including the new a.out VAX and medium-binary elzaf cases, hdr_fuzz
+    1329 cases, numeric_test, pturbo_test); UBSAN bcj_test and valgrind
+    memcheck (obj1 auto, obj2 elzaf, 128 KiB synthetic auto) 0 errors;
+    bench/bench_scorecard.py passes (16 wins / 0 losses / 1 tie).
+    Commands: build `make CFLAGS="-O2 -mcpu=native -std=c11 -Isrc"
+    echo`; sizes `taskset -c 2 ./echo enc <file> out auto`; zstd
+    `zstd --ultra -22 -q -f -o out.zst <file>`; cachegrind
+    `taskset -c 0 valgrind --tool=cachegrind
+    --cachegrind-out-file=/dev/null ./echo enc obj1 out auto`;
+    VmHWM `gcc -shared -fPIC -O2 -o /tmp/echo_hwm.so
+    bench/bench_hwm.c && LD_PRELOAD=/tmp/echo_hwm.so ./echo enc ...`.
+
 61. Aurora: Brotli-class LZ77 + context-modeled static Huffman codec
    (codec id 5, `aurora[:KB]`; 2026-12-23).  A new block codec
    (`src/aurora2.c`, AUR2 container: 16-byte file header + 8-byte block
