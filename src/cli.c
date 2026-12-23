@@ -15,6 +15,7 @@
 #include "bcj.h"
 #include "ppm_lite.h"
 #include "elza.h"
+#include "prism.h"
 #include "aurora2.h"
 
 /* Text-tuned predictor (separate compiled model). */
@@ -2320,6 +2321,86 @@ static double now_s(void) {
     return ts.tv_sec + ts.tv_nsec * 1e-9;
 }
 
+/* Prism structured-data transform (profile 35): the transform turns
+ * CSV / key=value log / JSONL records into a columnar PZ2 stream, which
+ * is then coded by the NCI_SG backend.  Payload layout:
+ *   [u8 kind][u8 mode][varint tlen][payload]
+ * mode 0 = raw transformed stream, mode 1 = NCI_SG-coded transformed
+ * stream.  Returns NULL when the transform does not apply or (with a
+ * non-zero limit) when the payload cannot beat it. */
+static uint8_t *prism_try_encode(const uint8_t *in, size_t inlen,
+                                 size_t *out_len, size_t limit) {
+    size_t tlen = 0;
+    uint8_t *t = prism_transform_encode(in, inlen, &tlen);
+    if (!t) return NULL;
+    EchoPredictor bp;
+    echo_predictor_init(&bp);
+    echo_predictor_set_profile(&bp, ECHO_PROFILE_NCI_SG);
+    size_t blen = 0;
+    uint8_t *b = NULL;
+    if (limit) {
+        if (limit <= 16) { echo_predictor_free(&bp); free(t); return NULL; }
+        b = echo_encode_limit(t, tlen, &blen, &bp, limit - 16);
+    } else {
+        b = echo_encode(t, tlen, &blen, &bp);
+    }
+    echo_predictor_free(&bp);
+    uint8_t mode = 1;
+    if (!b || blen >= tlen) {
+        free(b);
+        b = malloc(tlen ? tlen : 1);
+        if (!b) { free(t); return NULL; }
+        if (tlen) memcpy(b, t, tlen);
+        blen = tlen;
+        mode = 0;
+    }
+    uint8_t vh[10];
+    size_t vn = put_varint(vh, (uint64_t)tlen);
+    size_t plen = 2 + vn + blen;
+    uint8_t *p = malloc(plen);
+    if (!p) { free(b); free(t); return NULL; }
+    p[0] = t[3];
+    p[1] = mode;
+    memcpy(p + 2, vh, vn);
+    memcpy(p + 2 + vn, b, blen);
+    free(b);
+    free(t);
+    *out_len = plen;
+    return p;
+}
+
+/* Decode a prism payload into the original bytes (malloc'd), or NULL. */
+static uint8_t *prism_decode_payload(const uint8_t *p, size_t plen,
+                                     size_t orig, size_t *outlen) {
+    if (plen < 3) return NULL;
+    unsigned mode = p[1];
+    uint64_t tlen = 0;
+    size_t vn = 0;
+    if (get_varint(p + 2, plen - 2, &tlen, &vn) != 0) return NULL;
+    if (tlen > ((uint64_t)orig << 20) + (1u << 20)) return NULL;
+    size_t blen = plen - 2 - vn;
+    uint8_t *t = NULL;
+    if (mode == 0) {
+        if (blen != (size_t)tlen) return NULL;
+        t = malloc(blen ? blen : 1);
+        if (!t) return NULL;
+        if (blen) memcpy(t, p + 2 + vn, blen);
+    } else if (mode == 1) {
+        EchoPredictor bp;
+        echo_predictor_init(&bp);
+        echo_predictor_set_profile(&bp, ECHO_PROFILE_NCI_SG);
+        size_t tl = (size_t)tlen;
+        t = echo_decode(p + 2 + vn, blen, &tl, &bp, (size_t)tlen);
+        echo_predictor_free(&bp);
+        if (!t || tl != (size_t)tlen) { free(t); return NULL; }
+    } else {
+        return NULL;
+    }
+    uint8_t *out = prism_transform_decode(t, (size_t)tlen, orig, outlen);
+    free(t);
+    return out;
+}
+
 int main(int argc, char **argv) {
     if (argc >= 4 && argc <= 5 && strcmp(argv[1], "enc") == 0) {
         unsigned profile = ECHO_PROFILE_AUTO, lanes = 1;
@@ -2354,6 +2435,7 @@ int main(int argc, char **argv) {
             else if (strcmp(argv[4], "long") == 0) profile = ECHO_PROFILE_LONG;
             else if (strcmp(argv[4], "nci") == 0) profile = ECHO_PROFILE_NCI;
             else if (strcmp(argv[4], "ncisg") == 0) profile = ECHO_PROFILE_NCI_SG;
+            else if (strcmp(argv[4], "prism") == 0) profile = ECHO_PROFILE_PRISM;
             else if (strcmp(argv[4], "small") == 0) profile = ECHO_PROFILE_SMALL;
             else if (strcmp(argv[4], "adlz") == 0) profile = ECHO_PROFILE_ADLZ;
             else if (strcmp(argv[4], "fastx") == 0) profile = 14u;
@@ -2532,7 +2614,7 @@ int main(int argc, char **argv) {
             profile == ECHO_PROFILE_AUTOFAST || profile == ECHO_PROFILE_LOCAL ||
             profile == ECHO_PROFILE_BLOCK || profile == ECHO_PROFILE_ZFBLK ||
             profile == ECHO_PROFILE_PPM || profile == ECHO_PROFILE_PPMV2 ||
-            profile == ECHO_PROFILE_NEURAL ||
+            profile == ECHO_PROFILE_PRISM || profile == ECHO_PROFILE_NEURAL ||
             profile == ECHO_PROFILE_FWDELTA);
         int predictor_ready = 0;
         if (need_predictor) { echo_predictor_init(&p); predictor_ready = 1; }
@@ -2557,6 +2639,7 @@ int main(int argc, char **argv) {
             profile != ECHO_PROFILE_ZFCA &&
             profile != ECHO_PROFILE_BLOCK && profile != ECHO_PROFILE_ZFBLK &&
             profile != ECHO_PROFILE_PPM && profile != ECHO_PROFILE_PPMV2 &&
+            profile != ECHO_PROFILE_PRISM &&
             echo_predictor_set_profile(&p, profile) != 0) {
             fprintf(stderr, "unknown profile %u\n", profile);
             return 1;
@@ -3285,6 +3368,20 @@ int main(int argc, char **argv) {
                         profile = ECHO_PROFILE_NCI_SG; lanes = 1;
                     } else free(ncc);
                 }
+                /* Prism structured-data trial: reversible columnar
+                 * transform of CSV / key=value log / JSONL records,
+                 * coded by the NCI_SG backend.  Gated like the NCI trial
+                 * and bounded by the current best; strict-< admission
+                 * keeps every other file's bytes unchanged. */
+                if (!autofast && enc_len > 0 && use_text &&
+                    record_like(in, inlen)) {
+                    size_t pl = 0;
+                    uint8_t *pp = prism_try_encode(in, inlen, &pl, enc_len);
+                    if (pp && pl + 8 < enc_len) {
+                        free(enc); enc = pp; enc_len = pl;
+                        profile = ECHO_PROFILE_PRISM; lanes = 1;
+                    } else free(pp);
+                }
                 /* Cross-family text trial: the text CM is a different
                  * context set from MAX, and on some binary containers
                  * (Canterbury kennedy.xls, 17.6% printable - below random)
@@ -3360,6 +3457,31 @@ int main(int argc, char **argv) {
                 if (!pp) { fprintf(stderr, "ppm init failed\n"); return 1; }
                 enc = ppm_encode(pp, in, inlen, &enc_len);
                 ppm_free(pp);
+            }
+        } else if (profile == ECHO_PROFILE_PRISM) {
+            size_t pl = 0;
+            uint8_t *pp = prism_try_encode(in, inlen, &pl, 0);
+            if (!pp && inlen >= 64) {
+                /* Transform not applicable (binary, NUL bytes, or above
+                 * the transform size cap): fall back to the NCI_SG
+                 * backend directly instead of storing raw. */
+                EchoPredictor bp;
+                echo_predictor_init(&bp);
+                echo_predictor_set_profile(&bp, ECHO_PROFILE_NCI_SG);
+                enc = echo_encode(in, inlen, &enc_len, &bp);
+                echo_predictor_free(&bp);
+                profile = ECHO_PROFILE_NCI_SG;
+                lanes = 1;
+            } else if (!pp || pl + 16 >= inlen) {
+                free(pp);
+                enc = malloc(inlen ? inlen : 1);
+                if (inlen) memcpy(enc, in, inlen);
+                enc_len = inlen;
+                profile = ECHO_PROFILE_RAW;
+            } else {
+                enc = pp;
+                enc_len = pl;
+                lanes = 1;
             }
         } else {
             enc = echo_encode(in, inlen, &enc_len, &p);
@@ -3926,7 +4048,7 @@ int main(int argc, char **argv) {
             profile == ECHO_PROFILE_ZFCA ||
             profile == ECHO_PROFILE_BLOCK || profile == ECHO_PROFILE_ZFBLK ||
             profile == ECHO_PROFILE_PPM || profile == ECHO_PROFILE_PPMV2 ||
-            profile == ECHO_PROFILE_FWDELTA);
+            profile == ECHO_PROFILE_PRISM || profile == ECHO_PROFILE_FWDELTA);
         EchoPredictor p;
         if (need_predictor) echo_predictor_init(&p);
         if (profile != ECHO_PROFILE_STRIDE &&
@@ -3951,6 +4073,7 @@ int main(int argc, char **argv) {
             profile != ECHO_PROFILE_ZFCA &&
             profile != ECHO_PROFILE_BLOCK && profile != ECHO_PROFILE_ZFBLK &&
             profile != ECHO_PROFILE_PPM && profile != ECHO_PROFILE_PPMV2 &&
+            profile != ECHO_PROFILE_PRISM &&
             echo_predictor_set_profile(&p, profile) != 0) {
             fprintf(stderr, "unknown profile %u\n", profile);
             return 1;
@@ -4134,6 +4257,14 @@ int main(int argc, char **argv) {
             out = zfblk_decode(in + hdr_len, inlen - hdr_len, &outlen, (size_t)orig,
                                dec_threads);
             if (!out) { fprintf(stderr, "zfblk decode failed\n"); return 1; }
+        } else if (profile == ECHO_PROFILE_PRISM) {
+            out = prism_decode_payload(in + hdr_len, inlen - hdr_len,
+                                       (size_t)orig, &outlen);
+            if (!out || outlen != (size_t)orig) {
+                free(out);
+                fprintf(stderr, "prism decode failed\n");
+                return 1;
+            }
         } else {
             out = echo_decode(in + hdr_len, inlen - hdr_len, &outlen, &p, (size_t)orig);
             /* Corrupted payloads can fail before producing any output; the

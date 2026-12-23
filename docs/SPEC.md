@@ -7305,6 +7305,79 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    (passes with `PBT_PROFILE=nightly PBT_MAX_RUNS=100`, 1 pass, 0 fail,
    934 assertions).
 
+53. Prism structured-data transform (profile 35, `prism`; 2026-12-22).
+   Reversible columnar transform for CSV / key=value log / JSONL records.
+   prism_transform_encode() (src/prism.c) parses records into shapes
+   (skeleton + typed columns: numeric RAW/DELTA/DELTA2 x
+   VARINT/PLANES/BITPACK/CONST/DIGITS, dictionary, hex, prefix, text;
+   constant fields fold into the skeleton; variable-key columns merge per
+   shape), emits a PZ2 stream, and the NCI_SG backend (profile 33) codes
+   it.  The frame payload is [u8 kind][u8 mode][varint tlen][payload]
+   (mode 1 = NCI_SG payload, mode 0 = raw PZ2); the decoder inverts the
+   PZ2 stream after the backend decode.  Inputs with NUL bytes, < 64 B or
+   > 4 MiB skip the transform (explicit `prism` falls back to NCI_SG for
+   >= 64 B, raw for tiny); auto runs a bounded trial gated by
+   record_like() with strict-< admission, so other files keep their exact
+   bytes.  The string table is hash-indexed (FNV-1a open addressing), so
+   the transform encode is 0.1-1.4 s on the six corpora (was 0.8-13 s
+   with linear interning under load).
+   Gate: >= 30% smaller than Echo auto on >= 2 structured files, or >= 5x
+   smaller than zstd -19 on one; exact roundtrip; decode cost no worse
+   than the backend.  Measured (non-LTO build, core 2 pinned, loadavg
+   12-27 during the run; sizes exact):
+   - tele2.txt 373,835 -> 33,718 B vs old auto 48,673 (-30.73%, gate
+     met); zstd -19 75,792 (2.25x smaller than zstd -19); empirical
+     entropy floor ~28.5 KB.
+   - numeric.bin 1,068,890 -> 46,912 B vs old auto 71,738 (-34.61%, gate
+     met); zstd -19 162,713 (3.47x); floor ~46.3 KB (within 1.3%).
+   - json.txt 386,700 -> 19,275 B vs old auto 25,303 (-23.82%); zstd -19
+     50,896 (2.64x); floor ~17.5 KB.
+   - logs.txt 701,136 -> 71,729 B vs old auto 93,233 (-23.06%); zstd -19
+     129,057 (1.80x); floor ~70.7 KB (within 1.4%).
+   - csv.txt 804,026 -> 148,607 B vs old auto 161,662 (-8.08%); zstd -19
+     271,152 (1.82x); floor ~140 KB.
+   - telemetry.txt 177,500 -> 12,049 B vs old auto 13,083 (-7.90%);
+     zstd -19 24,134 (2.00x); floor ~11.8 KB (within 2%).
+   The 5x-vs-zstd-19 alternative is out of reach on these corpora: zstd
+   -19 is already 1.8-3.5x above the per-column entropy floor, so 5x
+   would require coding below the entropy of the data.
+   Decode cost (medians of 3, core 2 pinned, loadavg 12-27): prism decode
+   is faster than old auto decode on all six: tele2 0.87 vs 7.57 s (8.7x),
+   numeric 3.56 vs 12.60 (3.5x), json 0.68 vs 8.28 (12.2x), logs 3.22 vs
+   14.52 (4.5x), csv 4.98 vs 8.81 (1.8x), telemetry 0.75 vs 3.83 (5.1x).
+   The NCI_SG backend decoding the PZ2 stream alone takes 1.10/2.80/0.65/
+   2.19/4.97/0.50 s on the same run; the inverse transform adds 17/103/
+   14/16/53/7 ms (harness, idle), so prism decode is the backend cost
+   plus a negligible inverse pass.  Encode: explicit prism 1.55/4.16/
+   0.94/4.76/5.69/1.29 s vs old auto 19.05/34.38/21.10/34.46/59.92/
+   23.73 s (7-22x faster); auto adds the transform + bounded backend
+   trial on record-like files.  Peak RSS (VmHWM, KiB): prism encode
+   30,976/30,468/30,568/31,412/31,688/9,284 vs old auto 31,592/58,712/
+   31,072/32,568/27,332/22,448; prism decode 30,056/28,776/29,928/
+   30,184/30,440/9,336 vs old auto 29,860/53,156/29,220/29,988/10,660/
+   19,108 (csv's old auto used the lighter stride profile; telemetry's
+   transformed stream is small enough for the size-gated NCI_SG tables).
+   Old streams unchanged: text.txt auto 41,978 B (profile 12) is
+   byte-identical to the old binary; explicit ncisg 48,673 B (profile 33)
+   byte-identical; old decoder rejects profile 35 cleanly ("unknown
+   profile 35", exit 1).  Inputs > 4 MiB skip the transform (auto
+   unchanged; explicit prism falls back to NCI_SG).  tests/prism_test.py
+   (in make test) covers the six corpora roundtrip + gate sizes + auto
+   selection + old-profile isolation + synthetic CSV/JSONL/log + edge
+   cases + 80-frame corruption fuzz; make test and make tear-test pass.
+   Review round-1 fixes (all with regression tests in tests/prismtest.c and
+   tests/prism_test.py): ZPAD width bounds (1..32) and DEC width=0 before
+   render_num; predictor-specific head counts (RAW 0, DELTA 1, DELTA2 2);
+   DELTA2 reconstruction starts from the last head (heads 1,4 + second
+   difference 2 -> 1,4,9); JSON object whitespace after commas preserved;
+   top-level JSON array envelope attached to the first/last record; uint64
+   decimal-plane powers and DIGITS only for ndig <= 19; pack_bits/unpack_bits
+   store 8 LE bytes per value for widths > 56; per-column element budget
+   (2*orig_len+1024) enforced before allocation; encoder rejects > 4096
+   shapes and > 65536 columns (round 2).  tests/prismtest.c (in make test)
+   covers these plus 300 mutated PZ2 streams.
+   Command: ./echo enc tests/data/tele2.txt out prism; ./echo dec out out.dec.
+
 54. Fixed-width lane delta profile (profile 36, `fwdelta`; 2026-12-22).
     Follow-up to the A6 hunt (HUNT.md twentieth-twenty-third hunts, PR #1):
     Echo's delta/varint/numeric transforms are 16-bit only, leaving 64-bit
