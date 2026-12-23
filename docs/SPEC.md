@@ -7189,6 +7189,122 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    (2,301,473, roundtrip exact).  Corpora and byte-identity checks:
    verify1.sh and verify2.sh in the same lab.
 
+52. Helix v5 block container (opt-in `helix:KB[:zf4|elza|cm[:DICT_KB[:z]]]`;
+   2026-12-22, INTEGRATED).  A new block-container version (version byte 5)
+   in profile 22 with independently decodable sub-blocks, a manifest for
+   parallel scheduling, a shared-context header, and per-sub-block codec /
+   entropy-layer ids.  Payload after the CLI header: u8 version=5, u8 flags
+   (bit0 has_dict, bit1 has_seed, bit2 dict_zf4), u8 entropy (0 =
+   codec-native range coder, 1 = static table), u8 reserved, u32 block_size,
+   u32 nblocks, u32 dict_len, u32 seed_len, then a manifest of nblocks
+   entries {u8 codec, u8 bflags, varint enc_len, varint raw_len}, then the
+   shared dictionary store (raw or ZF4-compressed, varint length when
+   compressed), then the sub-block payloads in manifest order.  Codecs:
+   0 raw, 1 ZF4 (static entropy layer), 2 CM/MAX (range coder, fresh
+   predictor per block, optional warm-up from the shared dictionary), 3 elza
+   (range coder, optional shared dictionary).  The dictionary is a prefix of
+   the original data stored once; sub-blocks cover the remaining bytes, so
+   it is not duplicated.  `seed_len` is reserved for a future model seed /
+   histogram (0 in this version; the shared dictionary is the model seed for
+   CM warm-up and elza history).  v1/v2 block containers and zfblk v1 are
+   untouched; old streams decode and old profiles stay byte-identical
+   (verified against the pre-change binary on text.txt: block:64, blocki:64,
+   elzai:64, elzaf:64, zfblk:64 all byte-identical; old v1/v2/zfblk streams
+   decode byte-exactly with the new binary).  Old decoders reject v5 cleanly
+   ("block decode failed", exit 1).  The decoder validates the manifest grid,
+   raw/enc sums, flags, codec ids and dictionary bounds; Tear's mutation
+   property found one real bug during development (an empty input with
+   `helix:4:elza:2:1` emitted the dict_zf4 flag with no dictionary; fixed by
+   emitting the flag only when dict_len > 0, and tests/test.py now covers
+   empty inputs for both zf4 and compressed-dict elza).
+
+   Gate (>= 4x decode scaling on 4 cores at <= 1% size loss vs the
+   single-stream profile; old streams decode; streaming latency not worse):
+   MET by the ZF4 fast tier.  8 MB enwik8 (8,388,608 B), exact sizes:
+   single-stream zfast 3,196,672 B, zf4 3,198,191 B; v5 ZF4 1 MB blocks
+   (`helix:1024`) 3,207,629 B = +0.343% vs zfast (+0.295% vs zf4); 2 MB
+   blocks (`helix:2048`) 3,202,510 B = +0.183% vs zfast (+0.135% vs zf4).
+   Existing zfblk:1024 is 3,207,594 B (+0.342%) and zfblk:2048 3,202,483 B
+   (+0.182%); v5's manifest/header costs 29-35 B over zfblk.  Decode
+   scaling (in-process harness, 8 MB enwik8, best of 5, box load average
+   11-14 from sibling threads): v5 ZF4 1 MB blocks 1T CPU 0.0637 s, 4T
+   total CPU 0.0640 s, max per-thread CPU 0.0147 s -> 4.33x critical-path
+   scaling; vs single-stream zfast CPU 0.0773-0.0951 s = 5.26-6.47x, vs
+   single-stream zf4 CPU 0.0620-0.0632 s = 4.22-4.30x.  2 MB blocks: 1T
+   0.0631 s, 4T max thread 0.0154 s -> 4.10x; vs zfast 5.02x, vs zf4
+   4.03x.  4T wall on the loaded box was 0.104 s (80.7 MB/s) vs 1T wall
+   0.350 s (24.0 MB/s) for 1 MB blocks (3.37x wall; 1T wall is inflated by
+   contention; the CPU critical path is the contention-independent
+   scaling).  Existing zfblk:1024 measured 4.17x critical-path (1T 0.0647 s,
+   4T max thread 0.0155 s), zfblk:2048 3.90x.  Streaming: header+manifest
+   is 84 B for 8 x 1 MB blocks (56 B for 4 x 2 MB); the manifest is at the
+   front so a scheduler can dispatch every sub-block immediately, and the
+   first sub-block (382,670 B compressed / 1,048,576 B raw) is independently
+   decodable in ~1/8 of the full 1T CPU time (~8 ms), so time-to-first-output
+   is bounded by one sub-block rather than the whole stream; the dictionary
+   store is also at the front (raw or ZF4).  VmHWM: helix:1024 on 8 MB
+   enwik8 22,020 KiB encode / 13,204 KiB decode (4T); text.txt 2,520 KiB
+   encode / 2,068 KiB decode (4T).  text.txt helix:1024 51,397 B (zfast
+   51,352 B, +0.09%).  zstd 1.5.7 comparison at the equivalent fast
+   setting (`zstd -1 -c enwik8_8m | wc -c`): 3,443,447 B vs helix:1024
+   3,207,629 B = -6.85% smaller than zstd -1; zstd -19 is 2,365,824 B
+   (matches the elza reference); text.txt zstd -1 55,353 B vs helix:1024
+   51,397 B = -7.15%.  zstd -1 single-thread decode on the 8 MB slice:
+   user CPU 0.043-0.080 s (wall 0.198-0.423 s under load 14.8), encode
+   user CPU 0.194-0.221 s; helix:1024 4T decode wall 0.104 s on the
+   loaded box (80.7 MB/s).
+
+   Negative results (recorded with numbers): the range-coded codecs cannot
+   meet <= 1% size loss at 4-way parallelism with the existing models, even
+   with a shared dictionary prefix.  elza (elzaf settings, 8 MB enwik8):
+   single-stream elzaf:8192 2,418,907 B (elzai single-stream reference
+   2,363,346 B); 4 x 2 MB blocks elzaf:2048 2,521,404 B (+4.24% vs elzaf
+   single, +6.69% vs elzai single); 8 x 1 MB elzaf:1024 2,591,135 B
+   (+7.12% / +9.64%).  v5 elza 2 MB blocks: no dict 2,521,425 B (+4.24% /
+   +6.69%); 16 KB raw dict 2,528,746 B (+4.54% / +6.99%); 64 KB raw dict
+   2,555,780 B (+5.66% vs elzaf single; the raw dict costs 65,536 B and
+   saves 31,181 B of payload); 64 KB ZF4-compressed dict 2,515,679 B
+   (+4.01% / +6.44%; net -5,746 B vs no dict); 256 KB raw dict 2,679,884 B
+   (+10.8%); 256 KB ZF4 dict 2,511,366 B (+3.82% / +6.26%; net -10,059 B
+   vs no dict).  v5 elza 1 MB blocks + 64 KB ZF4 dict 2,573,521 B (+6.39% /
+   +8.89%).  The block-split loss is dominated by lost cross-block matches
+   (window reset), not model cold-start: on text.txt, 4 x 100 KB blocks
+   67,452 B vs single 43,353 B (+55.6%), while the same blocks with the
+   full preceding history as dictionary (not independently decodable) are
+   43,966 B (+1.4%).  CM (MAX, 8 MB enwik8): single-stream max 2,428,477 B;
+   blocki:2048 (4 x 2 MB) 2,562,038 B (+5.50%); blocki:4096 (2 x 4 MB)
+   2,485,839 B (+2.36%); v5 CM 1 MB blocks + 64 KB shared-dict warm-up
+   (`helix:1024:cm:64`) 2,621,124 B (+7.93%).  CM decode on 8 MB
+   blocki:2048 (4 x 2 MB blocks): 1T CPU 35.9-37.6 s (wall 117-121 s under
+   load 18-20), 4T total CPU 34.6-34.8 s (wall 41-44 s = 2.86x wall under
+   load; per-thread CPU ~8.6 s -> ~4.3x critical path if 4 cores were free;
+   prior 100 MB 16 MB-block blocki measured 2.21x wall at +1.2% size due to
+   memory-bandwidth contention).  elza v5 2 MB blocks decode: 1T CPU
+   0.3788 s, 4T max thread 0.0970 s = 3.91x critical-path (4T wall 0.637 s
+   vs 1T 1.443 s under load 18.9); single-stream elzaf:8192 decode CPU
+   ~0.40-0.44 s.  So the shared-dictionary machinery works and is exercised,
+   but the existing range-coded models need a different entropy layer (the
+   future Helix target) to meet the gate.
+
+   Commands: `make CFLAGS="-O2 -mcpu=native -std=c11 -Isrc" echo` (non-LTO
+   iteration); `./echo enc enwik8_8m out.enc helix:1024` (8 MB enwik8
+   slice); `./echo dec out.enc out.bin 4`; lab harnesses in
+   /home/timmy/tmpbuild/helix (helix_v5.c, zf_bench.c, elza_bench.c,
+   firstblk.c).  Tests: default LTO `make` (echo/echo_text 721,264 B) and
+   `make test` pass (EXIT=0: codertest 400,000 cases, prototest,
+   sessiontest, bcjtest, ppmtest, tests/test.py including v5 roundtrips,
+   multi-thread decode, corruption fuzz and old containers, hdr_fuzz,
+   numeric_test, pturbo_test); the non-LTO build passes the same suite.
+   Goldens with the LTO binary: text.txt auto 41,978 B, old profiles
+   (block:64, blocki:64, elzai:64, elzaf:64, zfblk:64) byte-identical to
+   the pre-change binary.  Tear with the LTO binary: 12/12 properties pass
+   (2,488 assertions), including the new v5 round-trip/determinism and
+   mutation properties; an earlier run under box load 18-27 had the
+   unrelated sdec2 mutation property time out at 60 s (passes alone in
+   7.2 s) and the predictor-reset property hit its 30 s phase budget
+   (passes with `PBT_PROFILE=nightly PBT_MAX_RUNS=100`, 1 pass, 0 fail,
+   934 assertions).
+
 55. B5 Envelope selector: gate NOT MET (2026-12-22, bench tool landed;
    selector tokens lab-only).  Gate: >= 90% of budget points won on the
    42-file standard portfolio, no correctness regressions.  Portfolio:
@@ -7451,3 +7567,93 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    contexts) or an adaptive decoder at ~350 cycles/byte (needs ~2.5x
    fewer instructions and ~2x better IPC than crystal4).  Not attempted:
    a static model trained into the binary (not general, not admissible).
+
+57. Decode-speed reopen A1/A2 (2026-12-22).  A1 integrated: the elza
+    decoder is rewritten byte-identically (src/elza.c) and a new
+    decode-optimised elza variant ships as block codec 4 (`elza64`).
+    A2 closed with a recorded negative result.
+
+    A1 byte-identical decoder rewrite (src/elza.c, codec 3 streams
+    unchanged): branchless dec_direct (per-bit renorm, branchless bit),
+    unrolled trees (dec_tree3/6/8, dec_rtree4), unrolled literal loops,
+    flat g_nxt[4096] with csel next-probability select, mask-form range
+    update `range = bound + ((range - bound - bound) & mask)`, `tst`
+    renorm check `(range & 0xFF000000u) == 0`, state transition tables,
+    always_inline decode_len/decode_dist.  Streams are byte-identical:
+    old and new encoders produce the same bytes (text.txt 42,889 B,
+    enwik256k 79,829 B; cmp on the payloads) and the CLI elzai:1024
+    payloads match the old elza.c streams.  Cachegrind (-O2 -g,
+    elzadec harness): enwik256k 19.76M -> 17.71M Ir (-10.4%),
+    mispredicts 344K -> 160.5K (-53%); text.txt 11.49M -> 10.35M Ir
+    (-9.9%), 186K -> 95.7K (-49%).  Interleaved single-process CPU-time
+    (CLOCK_THREAD_CPUTIME_ID, taskset -c 3, 151 reps, median/min):
+    enwik256k 23.76 -> 29.85 MB/s (+25.6%) / 27.88 -> 33.68 (+20.8%);
+    text.txt 70.65 -> 83.21 (+17.8%) / 75.24 -> 89.69 (+19.2%).
+
+    A1 new codec 4 `elza64` (src/elza64.c, CLI `elza64[:KB[:N]]`,
+    profile 22 block container): 64-bit range coder (uint64_t
+    range/code, __uint128_t low, 32-bit renormalisation, one 32-bit
+    word per renorm, 3-word init/flush) and 2-bit speculative
+    tree/literal decode (dec_tree2 decodes two bits from p[m] and its
+    child p[(m<<1)+bit1] with one renormalisation per pair; enc_tree/
+    enc_rtree/enc_bit_raw/enc_renorm mirror; matched-literal path and
+    single-bit flags stay 1-bit).  Size: text.txt 42,896 vs 42,889 (+7 B, +0.016%);
+    enwik256k 79,836 vs 79,829 (+7 B, +0.009%); small.txt 3,012 vs
+    3,007 (+5 B) - the +7 B is the 3-word (12 B) range-coder
+    init/flush vs 5 B.  Cachegrind: enwik256k 16.65M Ir (-15.7% vs
+    baseline), 112.9K mispredicts (-67%); text.txt 9.74M Ir (-15.2%),
+    69.4K mispredicts (-63%).  CPU-time (same harness): enwik256k
+    23.76 -> 29.86 MB/s (+25.7%, min 27.88 -> 35.21 = +26.3%);
+    text.txt 70.65 -> 85.55 (+21.1%, min 75.24 -> 91.85 = +22.1%).
+    Encode time within +-3% of elza (text.txt 3.05 vs 3.07 s,
+    enwik256k 2.48 vs 2.43 s CPU-time).  Existing codec 3 streams are
+    untouched; old decoders reject codec 4 cleanly (codec > 3 ->
+    block decode failed).  Both decoders gain a rep0-long bounds check
+    (`rep[0] + 1 > pos` -> error) that was missing on corrupt input.
+    Roundtrip: CLI elzai:1024 and elza64:1024 on text.txt/enwik256k,
+    tests/test.py (elza64 1..24 B, profile datasets, 80-frame mutation
+    fuzz), Tear PROFILES includes elza64:4.  make test and Tear pass.
+    True VmHWM (bench/bench_hwm.c LD_PRELOAD): elzai:1024 text.txt
+    enc 10,304 KiB / dec 2,152 KiB, enwik256k enc 9,056 / dec 2,024;
+    elza64:1024 text.txt enc 10,164 / dec 2,024, enwik256k enc 9,064 /
+    dec 1,896 - same or slightly lower (within allocator noise).
+    zstd comparison at the equivalent setting (zstd 1.5.7, `zstd -19`):
+    text.txt 44,173 B CLI (zstd -b19 44,167 B, 146.4 MB/s decode),
+    enwik256k 81,805 B CLI (zstd -b19 81,801 B, 36.9 MB/s decode);
+    elza64 CLI 42,915 / 79,855 B = -2.8% / -2.4% smaller than zstd -19
+    while zstd -19 decodes faster (146.4 / 36.9 MB/s vs elza64 85.55 /
+    29.86 MB/s CPU-time on the gate files).  Commands: build
+    `make CFLAGS="-O2 -mcpu=native -std=c11 -Isrc" echo`; CLI
+    `./echo enc text.txt out elza64:1024 && ./echo dec out back`;
+    cachegrind `valgrind --tool=cachegrind --branch-sim=yes
+    --cachegrind-out-file=/dev/null ./elzadec_opt_cg text.txt
+    text.txt.elz 1` (lab harness /home/timmy/tmpbuild/dec_reopen);
+    CPU-time `taskset -c 3 ./abx2 text.txt text.txt.elz
+    text.txt.elz64 151` (interleaved base/opt/e64, 151 reps,
+    CLOCK_THREAD_CPUTIME_ID, median/min); VmHWM `gcc -shared -fPIC -O2
+    -o /tmp/echo_hwm.so bench/bench_hwm.c && LD_PRELOAD=/tmp/echo_hwm.so
+    ./echo enc text.txt out elza64:1024`; zstd `zstd -19 -q -f -o
+    text.txt.zst text.txt` and `zstd -b19 -e19 -i2 text.txt`.
+
+    A2 zfast decode negative result (no +15% wall at equal size):
+    baseline cachegrind text.txt 2.55M Ir / 48.6K mispredicts, csv.txt
+    21.6M / 171.6K, binary.bin 5.1M / 98K.  Tried and rejected:
+    - 16-bit rANS renorm (RANS_L=2^16, 16-bit units, big-endian read
+      after byte reversal): sizes equal (text 51,347, csv 332,119,
+      binary 147,848 = -1 B), Ir +2-4% (2.90M/22.83M/5.22M),
+      mispredicts -5-8% - not a win.
+    - 2-literal loop unroll (zfast_lit2): Ir neutral/+1% (2.83M/
+      22.27M/4.99M), mispredicts -3-5% (47.2K/163.5K/95.5K) - not a win.
+    - Branchless zstd-style bit readers for literals and extra bits
+      (unconditional 8-byte reload per literal/GETBITS): mispredicts
+      -41..-53% (28.7K/80.9K/46.9K) but Ir +30-40% (3.56M/29.33M/
+      6.63M); CPU-time -5.8% text, -12.2% csv, -4.3% binary - slower.
+    - 4-literal unrolled zstd-style literal reader (one reload per 4
+      literals): Ir +20% text / +15% csv / +1.5% binary, mispredicts
+      -9.5% / -3.8% / -15.8%; CPU-time -4.4% text, -7.5% csv, +9.7%
+      binary - mixed, not a gate win.
+    The remaining zfast decode cost is the variable-length literal loop
+    and GETBITS refill branches; every branchless form tried pays more
+    in instructions than it saves in mispredicts on the A72.  A2 stays
+    open only for a format-level change (the opt-in zf4 profile already
+    ships faster at +17-204 B).

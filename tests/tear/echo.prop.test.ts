@@ -9,7 +9,7 @@ import { join } from "node:path";
 const ECHO = process.env.ECHO_BIN ?? join(import.meta.dir, "../../echo");
 const PROFILES = [
   "auto", "max", "fast", "lite", "byte", "lz", "turbo", "zfast",
-  "local", "raw", "small", "numeric", "delta", "varint", "neural",
+  "local", "raw", "small", "numeric", "delta", "varint", "helix:64", "elza64:4", "neural",
 ];
 
 propTest(
@@ -201,6 +201,64 @@ propTest(
         const out4 = join(dir, "p4.enc");
         execFileSync(ECHO, ["encpt", inp, out4, "4"], { stdio: "ignore" });
         expect(readFileSync(out).equals(readFileSync(out4)), "deterministic").toBe(true);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  ),
+);
+
+propTest(
+  "helix v5 containers round-trip across codecs and thread counts",
+  property(
+    gen.array(gen.int({ min: 0, max: 255 }), { maxLength: 8192 }),
+    gen.constantFrom("helix:4", "helix:4:elza:2", "helix:4:elza:2:1", "helix:4:cm:2"),
+    gen.constantFrom(1, 2, 4),
+    (bytes, profile, threads) => {
+      const dir = mkdtempSync(join(tmpdir(), "echo-v5-"));
+      try {
+        const inp = join(dir, "in.bin");
+        writeFileSync(inp, Buffer.from(bytes));
+        const enc = join(dir, "v5.enc");
+        execFileSync(ECHO, ["enc", inp, enc, profile], { stdio: "ignore" });
+        const dec = join(dir, "v5.dec");
+        execFileSync(ECHO, ["dec", enc, dec, String(threads)], { stdio: "ignore" });
+        expect(readFileSync(dec).equals(Buffer.from(bytes)), "v5-roundtrip").toBe(true);
+        const enc2 = join(dir, "v5b.enc");
+        execFileSync(ECHO, ["enc", inp, enc2, profile], { stdio: "ignore" });
+        expect(readFileSync(enc).equals(readFileSync(enc2)), "deterministic").toBe(true);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  ),
+);
+
+propTest(
+  "helix v5 compressed streams never crash on mutation",
+  property(
+    gen.int({ min: 1, max: 4 }),
+    gen.int({ min: 0, max: 65535 }),
+    (nmut, seed) => {
+      const dir = mkdtempSync(join(tmpdir(), "echo-v5mut-"));
+      try {
+        const inp = join(dir, "in.bin");
+        const data = Buffer.alloc(6000);
+        for (let i = 0; i < data.length; i++) data[i] = (i * 29 + 5) & 0xff;
+        writeFileSync(inp, data);
+        const enc = join(dir, "v5.enc");
+        execFileSync(ECHO, ["enc", inp, enc, "helix:4:elza:2"], { stdio: "ignore" });
+        const buf = readFileSync(enc);
+        let s = seed >>> 0;
+        for (let i = 0; i < nmut && buf.length > 0; i++) {
+          s = (s * 1103515245 + 12345) >>> 0;
+          buf[s % buf.length] ^= 1 << (s >>> 28);
+        }
+        const mut = join(dir, "mut.enc");
+        writeFileSync(mut, buf);
+        const d = spawnSync(ECHO, ["dec", mut, join(dir, "d.out")], { timeout: 20000 });
+        expect(d.signal, "no-crash").toBe(null);
+        expect(d.status === 0 || d.status === 1, "clean-exit").toBe(true);
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }

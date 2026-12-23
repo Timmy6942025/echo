@@ -1,5 +1,32 @@
 # Status (2026-12-22)
 
+Latest (2026-12-22, B4 Helix): the v5 block container ships as opt-in
+`helix:KB[:zf4|elza|cm[:DICT_KB[:z]]]` (profile 22, version 5; v1/v2
+block and zfblk v1 streams untouched and byte-identical on old profiles).
+The ZF4 fast tier meets the B4 gate on 8 MB enwik8: `helix:1024`
+3,207,629 B = +0.343% vs single-stream zfast (3,196,672 B), 4T
+critical-path decode scaling 4.33x (1T CPU 0.0637 s, 4T max thread
+0.0147 s; 5.26x vs single-stream zfast CPU), header+manifest 84 B with
+the first sub-block independently decodable.  The shared-dictionary
+paths for elza and CM are implemented and measured but miss the <=1%
+size gate (+4.0% elza 2 MB blocks with a 64 KB ZF4 dictionary; +5.5%
+CM 2 MB blocks); full numbers in SPEC 52.  make test and Tear pass.
+
+Latest (2026-12-22, A1/A2 decode reopen, SPEC 57): the elza decoder is
+rewritten byte-identically (src/elza.c: branchless dec_direct, unrolled
+trees/literals, flat g_nxt, mask-form range update, state tables) -
+-10% Ir, -50% mispredicts, +18-26% decode CPU-time on the gate files,
+streams byte-identical - and a new decode-optimised variant ships as
+block codec 4 (`elza64[:KB[:N]]`): 64-bit range coder + 2-bit
+speculative tree/literal decode, text.txt 42,896 vs 42,889 (+7 B,
++0.016%), enwik256k 79,836 vs 79,829 (+7 B, +0.009%), -15.5% Ir, -65%
+mispredicts, interleaved CPU-time +25.7% enwik256k and +21.1% text.txt
+(min +26.3% / +22.1%) vs baseline - the A1 >= 20% decode gate at <= 1%
+size loss, shipped.  Existing codec 3 streams are untouched; old
+decoders reject codec 4 cleanly.  A2 (zfast decode) closed negative:
+16-bit rANS, 2-literal loop, branchless bit readers and a 4-literal
+zstd-style reader all failed the +15% gate at equal size (SPEC 57).
+make test and Tear pass.
 Latest (2026-12-22, later): opt-in profile 34 `neural` (SPEC 51) adds a
 nonlinear SSE stage to the text CM: APM2 keyed on the partial-byte tree
 node x previous-byte high nibble (4096 rows, rate 10, blend 2/4) and

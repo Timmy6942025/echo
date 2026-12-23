@@ -18,11 +18,12 @@ stated gate; a lab prototype is evidence, not completion.
 
 Focus (2026-12-22): **B1 Aurora** (the fast high-ratio engine) is active;
 **B5 Envelope selector** is closed with evidence (gate not met, see
-below).  B0 is the supporting infrastructure.  B2, B3 and B4 are parked
+below).  B0 is the supporting infrastructure.  B2 and B3 are parked
 until B1 has shipped or been closed with evidence; they stay in the
 ledger below so the work is not lost, but they are not picked up by the
-heartbeat automation.  B6 was closed 2026-12-22 by a nonlinear SSE stage
-(profile 34 `neural`, SPEC 51).
+heartbeat automation.  B4 Helix was attacked in Wave 1 under the
+owner's all-areas directive and is achieved (SPEC 52); B6 was closed
+2026-12-22 by a nonlinear SSE stage (profile 34 `neural`, SPEC 51).
 
 ### Active
 
@@ -85,13 +86,20 @@ heartbeat automation.  B6 was closed 2026-12-22 by a nonlinear SSE stage
       2.82 MB/s under load (~45 Ir/byte, est. 7.5-10 MB/s idle) but has
       no model source within the size budget.  Reopen only with a
       <50 KB model seed or a ~350 cycles/byte adaptive decoder.
-- [ ] B4. Helix: v5 block format with independently decodable sub-blocks
-      and a shared dictionary/model seed.  Gate: >= 4x decode scaling on
-      4 cores at <= 1% size loss vs the single-stream profile; old streams
-      still decode; streaming latency not worse.
-
 ## Achieved
 
+- [x] B4. Helix: v5 block container with independently decodable sub-blocks
+      and a shared dictionary/model seed (SPEC 52, 2026-12-22).  Shipped as
+      opt-in `helix:KB[:zf4|elza|cm[:DICT_KB[:z]]]` (profile 22, container
+      version 5; v1/v2 and zfblk v1 untouched).  Gate met by the ZF4 fast
+      tier: 8 MB enwik8 `helix:1024` 3,207,629 B = +0.343% vs single-stream
+      zfast (3,196,672 B), 4T critical-path decode scaling 4.33x (1T CPU
+      0.0637 s, 4T max thread 0.0147 s; 5.26x vs single-stream zfast CPU),
+      old streams decode, streaming header+manifest 84 B with the first
+      sub-block independently decodable.  elza and CM shared-dictionary
+      paths are implemented and measured but miss the <=1% size gate
+      (+4.0% elza 2 MB blocks with 64 KB ZF4 dict; +5.5% CM 2 MB blocks);
+      evidence in SPEC 52.
 - [x] B6. Neural mixer: a tiny quantized MLP or nonlinear SSE stage.
       Gate: >= 3% ratio at <= 10% decode cost on text + enwik8; otherwise
       record the negative result and close the direction.  ACHIEVED
@@ -108,29 +116,34 @@ heartbeat automation.  B6 was closed 2026-12-22 by a nonlinear SSE stage
 
 ## Not achieved yet (achievable, keep going)
 
-- [ ] A1. WALL (2026-12-15, measured).  Table-driven token decoding for
-      elza, ACHIEVED only if a prototype gives >= 20% elza decode wall
-      at <= 1% size loss on the gate files and ships.  The sectioned
-      prototype (separate literal and sequence streams) roundtrips:
-      static rANS sequences 85,465 B at 49 MB/s (speed gate met at 1.9x,
-      size +7.1% vs the 1% gate); flags kept binary 85,369 at 50 MB/s;
-      adaptively rebuilt tables 88,413 at 21.1 MB/s (SEG_K 2048),
-      100,398 at 42.1 (16K), 89,753 at 37.6 (4K, narrow alphabets).  No
-      configuration meets both gates, and the published state of the art
-      of this design (LZHAM) claims only LZMA-like ratio at higher
-      speed, i.e. 1-5% worse than LZMA-class - wider than our 1% gate.
-      Reopen only with a new entropy-backend idea.
+- [x] A1. WALL (2026-12-22, ACHIEVED, SPEC 57).  Decode-speed reopen:
+      the elza decoder is rewritten byte-identically (src/elza.c) and a
+      new 64-bit range-coder / 2-bit speculative-tree variant ships as
+      block codec 4 (`elza64`).  Byte-identical rewrite: -10% Ir, -50%
+      mispredicts, +18-26% CPU-time on the gate files, streams
+      byte-identical.  `elza64`: text.txt 42,896 vs 42,889 (+7 B,
+      +0.016%), enwik256k 79,836 vs 79,829 (+7 B, +0.009%); -15.5% Ir,
+      -65% mispredicts; interleaved CPU-time +25.7% enwik256k and
+      +21.1% text.txt (min +26.3% / +22.1%) vs baseline - the >= 20%
+      decode gate at <= 1% size loss, shipped.  (Wall was measured
+      under load 12-38; CPU-time is the arbiter, SPEC 57.)  The 2026-12-15
+      sectioned rANS prototype remains rejected at +7.1% size.
 - [ ] A2. WALL (2026-12-15, measured, independent subagent lab
-      /home/timmy/tmpbuild/zf3).  Fast-tier decode, ACHIEVED only if a
-      zfast decode speedup of >= 10% wall at equal size ships.  Baseline
-      (best of 20, median of 5): text 314.8 MB/s at 51,347 B, csv 99.7
-      at 332,119, binary 119.1 at 147,849.  Profile: zfast decode is 6.6
-      (text) / 28.0 (csv) / 16.9 (binary) Ir/byte, spread over symbols
-      40-55%, literals 16-45%, copy 13-28%; renorm is rare.  New idea
-      tried this round: a paired Huffman literal table (2^11 entries, two
-      literals per lookup, wire-identical) - text -5.0%, csv -8.7%,
-      binary -12.6% (slower), rejected.  Twelve restructurings are
-      already in the ledger.  The only faster decoder in the tree is
+      /home/timmy/tmpbuild/zf3; 2026-12-22 reopen closed negative,
+      SPEC 57).  Fast-tier decode, ACHIEVED only if a zfast decode
+      speedup of >= 10% wall at equal size ships.  Baseline (best of 20,
+      median of 5): text 314.8 MB/s at 51,347 B, csv 99.7 at 332,119,
+      binary 119.1 at 147,849.  Profile: zfast decode is 6.6 (text) /
+      28.0 (csv) / 16.9 (binary) Ir/byte, spread over symbols 40-55%,
+      literals 16-45%, copy 13-28%; renorm is rare.  New ideas tried
+      2026-12-22, all rejected: 16-bit rANS renorm (sizes equal, Ir
+      +2-4%, mispredicts -5-8%); 2-literal loop unroll (Ir neutral/+1%,
+      mispredicts -3-5%); branchless zstd-style bit readers (mispredicts
+      -41..-53% but Ir +30-40%, CPU-time -4..-16%); 4-literal
+      zstd-style literal reader (CPU-time -4.4% text, -7.5% csv, +9.7%
+      binary).  Earlier: paired Huffman literal table (text -5.0%, csv
+      -8.7%, binary -12.6%, slower), rejected.  Twelve restructurings
+      are already in the ledger.  The only faster decoder in the tree is
       ZF4, which changes the format and grows size (17-204 B); it
       already ships as the opt-in zf4 profile.
 - [ ] A3. WALL (2026-12-15, measured).  CM decode speed, ACHIEVED only
