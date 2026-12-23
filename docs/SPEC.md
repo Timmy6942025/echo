@@ -8390,8 +8390,8 @@ sources preserved in /home/timmy/tmpbuild/innov/):
 
    Decode CPU (min of 3-5 reps, taskset -c 0, load average 8.4 / 9.9
    for run 1 / run 2; exact sizes deterministic, speeds load-depressed
-   and noisy): 23/24 of 42 files reach >=200 MB/s; the large files do
-   not: mozilla 225.0/196.4 MB/s, webster 176.0/154.5, nci
+   and noisy): 23/42 (run 1) and 24/42 (run 2) files reach >=200 MB/s;
+   the large files do not: mozilla 225.0/196.4 MB/s, webster 176.0/154.5, nci
    342.1/213.8, samba 261.4/296.8, osdb 213.3/121.2, mr 178.1/149.1,
    reymont 165.4/102.7, enwik8 146.8/154.8, ooffice 143.5/101.3, sao
    126.7/104.2, dickens 105.5/86.0, x-ray 78.2/84.3.  Aggregate
