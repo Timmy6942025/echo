@@ -8,12 +8,12 @@ LDFLAGS ?= -s
 
 all: echo echo_text
 
-echo: echo.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o elza_fast.o elza64.o
+echo: echo.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echonn.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o elza_fast.o elza64.o
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS) -lpthread -lm
 	-strip --strip-section-headers $@ 2>/dev/null
 
 # Text-tuned build: smaller mixer, slower counter decay, shorter match scan.
-echo_text: echo_text.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o elza_fast.o elza64.o
+echo_text: echo_text.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echonn.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o elza_fast.o elza64.o
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS) -lpthread -lm
 	-strip --strip-section-headers $@ 2>/dev/null
 
@@ -156,6 +156,14 @@ echosmall.o: $(SRC)/echo.c $(SRC)/echo.h $(SRC)/tables.h $(SRC)/sm_rename.h
 
 echotxt.o: $(SRC)/echo.c $(SRC)/echo.h $(SRC)/tables.h $(SRC)/txt_rename.h
 	$(CC) $(CFLAGS) -include txt_rename.h -DTXT_BUILD -DECHO_MIXCTX=512 -DECHO_MIX_LAYOUT=9 -DECHO_MIX_SHIFT=11 -DECHO_COUNT_LIMIT=1023 -DECHO_MATCH_MARGIN=3 -DECHO_MATCH_VMAX=32 -DECHO_APM_BLEND1=3 -DECHO_ET_IDX_TOP=1 -DECHO_HIBITS_HI=7 -DECHO_APM1_CTX=15 -DECHO_APM1_ROWS=4096 -DECHO_APM2_CTX=28 -DECHO_APM2_ROWS=1024 -DECHO_APM2_RATE=10 -DECHO_ECOUNT_LIMIT=29 -DECHO_DROP=2048 -c -o $@ $(SRC)/echo.c
+
+# Neural/nonlinear-SSE text profile (opt-in, wire id 34): the text-tuned
+# predictor with the APM2 stage keyed on the partial-byte tree node x the
+# previous byte's high nibble (the classic PAQ SSE context) and the APM1
+# blend rebalanced to 2/4.  Separate object so existing profiles stay
+# byte-identical.
+echonn.o: $(SRC)/echo.c $(SRC)/echo.h $(SRC)/tables.h $(SRC)/nn_rename.h
+	$(CC) $(CFLAGS) -include nn_rename.h -DTXT_BUILD -DECHO_MIXCTX=512 -DECHO_MIX_LAYOUT=9 -DECHO_MIX_SHIFT=11 -DECHO_COUNT_LIMIT=1023 -DECHO_MATCH_MARGIN=3 -DECHO_MATCH_VMAX=32 -DECHO_APM_BLEND1=2 -DECHO_ET_IDX_TOP=1 -DECHO_HIBITS_HI=7 -DECHO_APM1_CTX=15 -DECHO_APM1_ROWS=4096 -DECHO_APM2_CTX=64 -DECHO_APM2_ROWS=4096 -DECHO_APM2_RATE=10 -DECHO_APM_BLEND2=2 -DECHO_ECOUNT_LIMIT=29 -DECHO_DROP=2048 -c -o $@ $(SRC)/echo.c
 
 # Optional profile-guided build: trains on representative corpora, then
 # rebuilds with profile data. Yields ~25% faster LZ encode with identical

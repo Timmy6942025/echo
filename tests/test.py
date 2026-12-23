@@ -74,6 +74,8 @@ def main():
                   profile="elzai:4")
         roundtrip(f"elza64 {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="elza64:4")
+        roundtrip(f"neural {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
+                  profile="neural")
 
     # 1b. Fast byte-level coder profile
     for name in ("generated text", "repetitive", "random-ish"):
@@ -90,6 +92,7 @@ def main():
         roundtrip("lzsf profile: " + name, data, profile="lzsf")
         roundtrip("elzai profile: " + name, data, profile="elzai:4")
         roundtrip("elza64 profile: " + name, data, profile="elza64:4")
+        roundtrip("neural profile: " + name, data, profile="neural")
 
     # 1d. Delta-transform profile (16-bit deltas + MAX predictor)
     import math
