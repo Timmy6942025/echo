@@ -10181,7 +10181,7 @@ sources preserved in /home/timmy/tmpbuild/innov/):
     (loss by size) 105.96.  Independent min-of-5 idle-box scoreboard
     (`/tmp/dec_score.py`): all 29 small files >=55.85 MB/s (grammar 64,
     xargs 66, paper5 76, geo 73, fields 97, sum 89, obj1 55.85 loss);
-    enwik8 CLI decode 0.075 s = 111.6 MB/s.  Enwik8_8m size 2,358,898 B
+    enwik8 CLI decode 0.075-0.076 s = 110-112 MB/s.  Enwik8_8m size 2,358,898 B
     vs zstd B=50 2,365,434 B (win by 6,536 B, -0.28%); text.txt 43,237
     B vs aurora 43,936 B and zstd -19 44,173 B.
 
@@ -10239,13 +10239,13 @@ sources preserved in /home/timmy/tmpbuild/innov/):
     (decoder supports literal lengths 0..11); all measured streams are
     byte-identical after the fix (small files and enwik8 checked).
     Encode trade-off (same idle box, taskset -c 3): aurora:fast enwik8
-    12.83 s wall/CPU, 2,380,221 B; aurora3 enwik8 25.0 s wall/CPU,
-    2,358,898 B.  Small files: aurora:fast paper5 0.0137 s / grammar
+    12.83 s wall/CPU, 2,380,221 B; aurora3 enwik8 25.0-27.2 s wall/CPU
+    (two runs; final merged 27.2 s), 2,358,898 B.  Small files: aurora:fast paper5 0.0137 s / grammar
     0.0105 s / book1 0.862 s / kennedy 1.596 s vs aurora3 0.593 s /
     0.90 s / 7.2 s / 11.94 s.  So encode is ~2x slower than
     aurora:fast on enwik8 and much slower on small files; the brief's
     "encode not worse than aurora:fast" gate is NOT met, although
-    enwik8 encode 25.0 s is well under SPEC 65's 77 s wall gate.
+    enwik8 encode 25.0-27.2 s is well under SPEC 65's 77 s wall gate.
     Faster settings were measured and rejected for ratio: cfgmax=4/8
     20.56 s 2,363,393 B; cfgmax=16 20.92 s 2,358,958 B; cfgmax=32
     21.62 s 2,358,898 B; cfgmax=64 22.91 s 2,358,898 B; iters1 13.24 s

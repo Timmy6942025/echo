@@ -132,8 +132,8 @@ RSS is ~31 MB on tele2/numeric/logs/csv (vs old auto 31.6/58.7/32.6/
 | aurora decode (text.txt 400 KB) | **228-261 MB/s in-process, 150-199 MB/s CLI wall at 43,936 B** | 44,173 B (zstd -19) |
 | zf5 decode (profile 38, 42-file portfolio) | **256.2 MB/s aggregate in-process (shipped decoder, SPEC 69: min of 3 reps per file, pinned core 3, load 13.06; 30/42 files >=200 MB/s; SPEC 66 233.9 MB/s at load ~7), 30/42 files >=200 MB/s at 70,438,495 B aggregate** (zstd -1 78,523,202 B, -10.3%); enwik8 223.7, x-ray 183.6, sao 188.5, webster 206.4, mozilla 282.0, nci 383.6, samba 331.3, xml 542.2 MB/s; 10.09 Ir/byte enwik8; official CLI replay 92-94/294 (5-7/42 B=200 wins, was 87/294 0/42) | zstd -1 78,523,202 B |
 | aurora encode (8 MB enwik8, SPEC 65) | `aurora` 231 s wall (SPEC 61, load 12-14); `aurora:fast` **44.3 s wall median (51.1/37.5 s runs, load ~8-10; <=77 s gate), 33.28 s CPU median (2.35x vs `aurora` 78.28 s CPU on the same box) at 2,380,221 B (+0.48%)** | 1.3 MB/s (zstd -19) |
-| aurora3 decode (profile 41, 30 measured files, SPEC 73) | **53.95-184.54 MB/s CPU decode on the 28 winning files (official cache min of 3; all >=50 MB/s); enwik8_8m 2,358,898 B at 111.95 MB/s (CLI 0.075 s = 111.6 MB/s); text.txt 43,237 B at 218-232 MB/s; 19.66 Ir/byte enwik8_8m** | zstd B=50 2,365,434 B on enwik8_8m (aurora3 -0.28%) |
-| aurora3 encode (profile 41, 8 MB enwik8, SPEC 73) | 25.0 s wall/CPU at 2,358,898 B; slower than `aurora:fast` (12.83 s, 2,380,221 B) and much slower on small files (paper5 0.593 s vs 0.0137 s); encode gate not met | 1.3 MB/s (zstd -19) |
+| aurora3 decode (profile 41, 30 measured files, SPEC 73) | **53.95-184.54 MB/s CPU decode on the 28 winning files (official cache min of 3; all >=50 MB/s); enwik8_8m 2,358,898 B at 111.95 MB/s (CLI 0.075-0.076 s = 110-112 MB/s); text.txt 43,237 B at 218-232 MB/s; 19.66 Ir/byte enwik8_8m** | zstd B=50 2,365,434 B on enwik8_8m (aurora3 -0.28%) |
+| aurora3 encode (profile 41, 8 MB enwik8, SPEC 73) | 25.0-27.2 s wall/CPU (final merged 27.2 s) at 2,358,898 B; slower than `aurora:fast` (12.83 s, 2,380,221 B) and much slower on small files (paper5 0.593 s vs 0.0137 s); encode gate not met | 1.3 MB/s (zstd -19) |
 | elza decode (`elzai:1024`, 4 threads, 8 MB) | **67.7 MB/s at 2,566,125 B** (3.16x scaling; re-measured 2026-12-14 after copy vectorization, was 59.5) | - |
 | elza encode (`elzai`, 4 threads, 2 MB blocks, 8 MB) | 0.037 MB/s | 1.3 MB/s (zstd -19) |
 | elza encode (`elzaf`, fast variant) | **0.215 MB/s at +1.4% size** | 1.3 MB/s (zstd -19) |
@@ -540,17 +540,17 @@ while 10 Silesia files remain losses (aurora3 not measured there).
 
 Independent min-of-5 idle-box scoreboard (`/tmp/dec_score.py`): all 29
 small files >=55.85 MB/s (grammar 64, xargs 66, paper5 76, geo 73, fields
-97, sum 89, obj1 55.85 loss); enwik8 CLI decode 0.075 s = 111.6 MB/s.
+97, sum 89, obj1 55.85 loss); enwik8 CLI decode 0.075-0.076 s = 110-112 MB/s.
 text.txt 43,237 B at 218-232 MB/s CLI decode (vs aurora 43,936 B, zstd
 -19 44,173 B).
 
 Encode trade-off (same idle box, taskset -c 3): `aurora:fast` enwik8
-12.83 s wall/CPU at 2,380,221 B; `aurora3` enwik8 25.0 s wall/CPU at
-2,358,898 B.  Small files: `aurora:fast` paper5 0.0137 s / grammar
+12.83 s wall/CPU at 2,380,221 B; `aurora3` enwik8 25.0-27.2 s wall/CPU (final merged
+27.2 s) at 2,358,898 B.  Small files: `aurora:fast` paper5 0.0137 s / grammar
 0.0105 s / book1 0.862 s / kennedy 1.596 s vs `aurora3` 0.593 s / 0.90 s
 / 7.2 s / 11.94 s.  So encode is ~2x slower than `aurora:fast` on
 enwik8 and much slower on small files; the brief's "encode not worse
-than aurora:fast" gate is NOT met, although enwik8 encode 25.0 s is well
+than aurora:fast" gate is NOT met, although enwik8 encode 25.0-27.2 s is well
 under SPEC 65's 77 s wall gate.  Faster settings measured and rejected
 for ratio: cfgmax=4/8 20.56 s 2,363,393 B; cfgmax=16 20.92 s 2,358,958
 B; cfgmax=32 21.62 s 2,358,898 B; cfgmax=64 22.91 s 2,358,898 B;

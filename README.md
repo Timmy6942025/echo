@@ -131,7 +131,7 @@ remaining B=50 wins come from existing profiles (news/osdb via `aurora`,
 kennedy via `elzai:2048`, x-ray via `zf5`); 12 files lose (obj1, progp,
 dickens, mozilla, mr, nci, ooffice, reymont, samba, sao, webster, xml) and
 Silesia aurora3 was not measured.  Encode is slower than `aurora:fast`
-(8 MB enwik8 25.0 s wall/CPU vs 12.83 s; paper5 0.593 s vs 0.0137 s), so
+(8 MB enwik8 25.0-27.2 s wall/CPU vs 12.83 s; paper5 0.593 s vs 0.0137 s), so
 the encode gate is not met; the encode trade-off is recorded in SPEC 73.
 No auto trial; existing codec 5 streams are byte-identical.
 
@@ -203,8 +203,8 @@ xml -3.87%).  VmHWM enwik8_8m 19,784/13,928 KiB enc/dec, nci
 | elza64 decode (codec 4) | 85.6 MB/s text.txt / 29.9 MB/s enwik256k CPU-time; 42,915 / 79,855 B | 146.4 / 36.9 MB/s; 44,173 / 81,805 B (-19) |
 | aurora decode (codec 5, 8 MB enwik8) | **105.4 MB/s median CPU (range 91.7-108.4) at 2,368,945 B**; 11.96 Ir/byte; text.txt 43,936 B at 228-261 MB/s; `aurora:fast` 110.97 MB/s median CPU at 2,380,221 B (13.04 Ir/byte) | 84.7 MB/s at 2,365,824 B (-19) |
 | aurora encode (codec 5, 8 MB enwik8) | `aurora` 231 s wall (SPEC 61, load 12-14); `aurora:fast` **44.3 s wall median (<=77 s gate), 33.28 s CPU median at 2,380,221 B (+0.48%)** | 1.3 MB/s (zstd -19) |
-| aurora3 decode (profile 41, 30 measured files) | **53.95-184.54 MB/s CPU decode on the 28 winning files (official cache min of 3; all >=50 MB/s)**; enwik8_8m 2,358,898 B at 111.95 MB/s (CLI 0.075 s = 111.6 MB/s); text.txt 43,237 B at 218-232 MB/s; 19.66 Ir/byte enwik8_8m; B=50 replay 30/42 wins (baseline 7/42) | zstd B=50 2,365,434 B on enwik8_8m (aurora3 -0.28%) |
-| aurora3 encode (profile 41, 8 MB enwik8) | 25.0 s wall/CPU at 2,358,898 B; slower than `aurora:fast` (12.83 s, 2,380,221 B) and much slower on small files (paper5 0.593 s vs 0.0137 s); encode gate not met (SPEC 73) | 1.3 MB/s (zstd -19) |
+| aurora3 decode (profile 41, 30 measured files) | **53.95-184.54 MB/s CPU decode on the 28 winning files (official cache min of 3; all >=50 MB/s)**; enwik8_8m 2,358,898 B at 111.95 MB/s (CLI 0.075-0.076 s = 110-112 MB/s); text.txt 43,237 B at 218-232 MB/s; 19.66 Ir/byte enwik8_8m; B=50 replay 30/42 wins (baseline 7/42) | zstd B=50 2,365,434 B on enwik8_8m (aurora3 -0.28%) |
+| aurora3 encode (profile 41, 8 MB enwik8) | 25.0-27.2 s wall/CPU at 2,358,898 B; slower than `aurora:fast` (12.83 s, 2,380,221 B) and much slower on small files (paper5 0.593 s vs 0.0137 s); encode gate not met (SPEC 73) | 1.3 MB/s (zstd -19) |
 | zf5 decode (profile 38, 42-file portfolio) | **256.2 MB/s aggregate in-process (shipped decoder, SPEC 69: min of 3 reps per file, pinned core 3, load 13.06; 30/42 files >=200 MB/s; SPEC 66 233.9 MB/s at load ~7), 30/42 files >=200 MB/s at 70,438,495 B aggregate** (-10.3% vs zstd -1); enwik8 223.7, x-ray 183.6, sao 188.5, webster 206.4, mozilla 282.0, nci 383.6, samba 331.3, xml 542.2 MB/s; 10.09 Ir/byte enwik8; official CLI replay 92-94/294 (5-7/42 B=200 wins, was 87/294 0/42) | zstd -1 78,523,202 B |
 | zf6 decode (profile 39, 42-file portfolio) | **451.3 MB/s aggregate in-process (shipped decoder, min of 5-7 reps per file, pinned core 2/3, load 7.8-10.6; four runs 435.3/486.8/399.6/467.3, 2-5/42 files >=600 MB/s, 41/42 >=200), 76,367,733 B aggregate** (-2.75% vs zstd -1); enwik8 3,297,343 B at 452-467 MB/s; 4.61 Ir/byte enwik8_8m | zstd -1 78,523,202 B at 257.9-342.4 MB/s same-method (median 271.5; B5 cache 264.4 MB/s) |
 | cmfast decode (profile 40, 42-file portfolio) | **1.22-4.04 MB/s CPU on the 20 counted losing files (median 2.19; CLI decode-CPU, final LTO, full-run load ~4), 57,073,555 B aggregate** (+0.67% vs zstd B=1 selection 56,694,479 B; beats zstd on 20/22 baseline losing files by size and 20/22 at >=1 MB/s); enwik8_8m 2,303,010 B at 2.30 MB/s; 654 Ir/byte decode on 1 MiB enwik8; B=1 40/42, B=2 32/42 wins (35/42 quiet) | zstd B=1 selection 56,694,479 B (levels 19/22) |
@@ -327,7 +327,7 @@ regresses. Explicit profiles when you know the data or the trade-off:
 | `zf5` (38) | LZ77 + 4-stream static Huffman, joint (LL,ML) sequence table, 32 KiB match window; separate object (`src/zf5.c`); SPEC 69 decoder overhead reductions (const ztab, Kraft-complete table skip, workspace scratch, split stack frames, no-tree-coalesce-vars, CLI prefault + warmup; no format/encoder change) | zstd -1-class speed point: 42-file portfolio 70,438,495 B (-10.3% vs zstd -1) at 256.2 MB/s aggregate in-process decode (SPEC 69, load 13.06; 30/42 files >=200 MB/s); enwik8 2,992,862 B at 223.7 MB/s; 10.09 Ir/byte; official CLI replay 92-94/294 (5-7/42 B=200 wins, was 87/294 0/42); `auto` runs a bounded strict-< trial only when the current best is a fast LZ/raw/block candidate with enc_len > inlen/4 in [64 KiB, 16 MiB] |
 | `zf6` (39) | LZ77 + 4-stream token Huffman, 64 KiB window, full ntok candidate search {32..2048}, dual-width decoder; separate object (`src/zf6.c`) | ultra-fast opt-in: 42-file portfolio 76,367,733 B (-2.75% vs zstd -1) at 451.3 MB/s aggregate in-process decode (four runs 435.3/486.8/399.6/467.3; 41/42 files >=200 MB/s, 2-5/42 >=600); enwik8 3,297,343 B at 452-467 MB/s; 1.27-1.80x zstd -1 decode on the same box; no auto trial |
 | `cmfast` (40) | fast PPM coder: range coder, 2-way inline-pair hashed contexts, update exclusion, dense order-0/1, streak match model, record/column contexts, BCJ filter, CRC32 payload; separate object (`src/cmfast.c`); geometry derived from original length + mode/filter flags | fast CM/PPM opt-in: 1.22-4.04 MB/s CPU decode (median 2.19) on the 20 counted losing files; beats zstd B=1..10 selection on 20/22 baseline losing files by size and 20/22 at >=1 MB/s (all except mozilla/samba); B=1 40/42, B=2 32/42 (35/42 quiet), overall 124/294 = 42.2% vs baseline 92/294; 57,073,555 B aggregate (+0.67% vs zstd B=1); no auto trial |
-| `aurora3` (41) | LZ77 + context-modeled static Huffman literals + rANS/Huffman command streams; compact header, sparse literal header, two-level literal tables P=9, warm-up streams; separate object (`src/aurora3.c`); AUR3 container, 8 MB blocks, raw fallback | >=50 MB/s ratio opt-in: B=50 replay 30/42 wins (baseline 7/42; Echo 60,354,503 B vs zstd 58,336,774 B); 28/30 measured files won by aurora3 at 53.95-184.54 MB/s CPU decode; enwik8_8m 2,358,898 B (-0.28% vs zstd B=50) at 111.95 MB/s; text.txt 43,237 B at 218-232 MB/s; encode slower than `aurora:fast` (25.0 s vs 12.83 s enwik8; encode gate not met); no auto trial |
+| `aurora3` (41) | LZ77 + context-modeled static Huffman literals + rANS/Huffman command streams; compact header, sparse literal header, two-level literal tables P=9, warm-up streams; separate object (`src/aurora3.c`); AUR3 container, 8 MB blocks, raw fallback | >=50 MB/s ratio opt-in: B=50 replay 30/42 wins (baseline 7/42; Echo 60,354,503 B vs zstd 58,336,774 B); 28/30 measured files won by aurora3 at 53.95-184.54 MB/s CPU decode; enwik8_8m 2,358,898 B (-0.28% vs zstd B=50) at 111.95 MB/s; text.txt 43,237 B at 218-232 MB/s; encode slower than `aurora:fast` (25.0-27.2 s vs 12.83 s enwik8; encode gate not met); no auto trial |
 | `ppm` (29) | original PPM (no update exclusion) | compatibility / comparison |
 | `long` (30) | long-range CM racing PPM (128 MB history, 2^21 match tables, 128 MiB PPM pool) | very large text / long-range duplicates: enwik9 202,611,221 B (-5.2% vs zstd -22); up to ~220 MB more table memory |
 | `nci` (31) | fixed-column record contexts | fixed-width records: Silesia nci 1,614,070 B (-3.1% vs zstd -19 1,664,988 B; +2.2% vs zstd --ultra -22 1,579,587 B); opt-in (enwik8 +12.2%) |
@@ -461,7 +461,7 @@ unauthenticated, so it is a local demo only.
   (baseline 7/42; Echo 60,354,503 B vs zstd 58,336,774 B); 28/30 measured
   files won by aurora3 at 53.95-184.54 MB/s CPU decode; enwik8_8m
   2,358,898 B (-0.28% vs zstd B=50) at 111.95 MB/s; text.txt 43,237 B at
-  218-232 MB/s. Encode is slower than `aurora:fast` (25.0 s vs 12.83 s on
+  218-232 MB/s. Encode is slower than `aurora:fast` (25.0-27.2 s vs 12.83 s on
   8 MB enwik8; small files much slower), so the encode gate is not met;
   existing codec 5 streams are byte-identical (SPEC 73).
 - **zfast** (`src/zfast.c`): LZ + canonical Huffman / rANS / tANS fast tier;
@@ -681,7 +681,7 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
   opt-in (not in `auto`): it closes the B=50 ratio gap to 30/42 wins
   (baseline 7/42) while keeping decode >=53.95 MB/s on all 28 aurora3
   wins (enwik8 111.95 MB/s), but encode is slower than `aurora:fast`
-  (8 MB enwik8 25.0 s wall/CPU vs 12.83 s; paper5 0.593 s vs 0.0137 s;
+  (8 MB enwik8 25.0-27.2 s wall/CPU vs 12.83 s; paper5 0.593 s vs 0.0137 s;
   grammar 0.90 s vs 0.0105 s; book1 7.2 s vs 0.862 s; kennedy 11.94 s vs
   1.596 s), so the encode gate is not met.  Silesia aurora3 was not
   measured; 10 Silesia files remain B=50 losses (dickens, mozilla, mr,

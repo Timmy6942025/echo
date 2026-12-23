@@ -33,7 +33,7 @@ block codec 8 `aurora3blk`) closes the B=50 ratio gap: 30/42 wins
 (baseline 7/42; Echo 60,354,503 B vs zstd 58,336,774 B) with 28/30
 measured files won by aurora3 at >=53.95 MB/s CPU decode (enwik8_8m
 2,358,898 B at 111.95 MB/s), but encode is slower than `aurora:fast`
-(25.0 s vs 12.83 s on 8 MB enwik8; small files much slower), so the
+(25.0-27.2 s vs 12.83 s on 8 MB enwik8; small files much slower), so the
 encode gate is not met and B5 overall remains not met.  B0 is the
 supporting infrastructure (gate met, see below).  B2 Prism is achieved (SPEC 53); B3 Crystal remains parked
 and closed negative (SPEC 56/59).  B4 Helix was attacked in Wave 1 under
@@ -224,9 +224,9 @@ the owner's all-areas directive and is achieved (SPEC 52); B6 was closed
       text.txt 43,237 B at 218-232 MB/s); Silesia aurora3 not measured;
       12 losses (obj1, progp, dickens, mozilla, mr, nci, ooffice,
       reymont, samba, sao, webster, xml).  Encode gate NOT met vs
-      `aurora:fast` (enwik8 25.0 s vs 12.83 s; paper5 0.593 s vs
+      `aurora:fast` (enwik8 25.0-27.2 s vs 12.83 s; paper5 0.593 s vs
       0.0137 s; grammar 0.90 s vs 0.0105 s; book1 7.2 s vs 0.862 s;
-      kennedy 11.94 s vs 1.596 s), though enwik8 encode 25.0 s is under
+      kennedy 11.94 s vs 1.596 s), though enwik8 encode 25.0-27.2 s is under
       SPEC 65's 77 s wall gate; no auto trial, existing codec 5 streams
       byte-identical.  B=1..10/200/600 not replayed with aurora3.
       B5 overall remains NOT MET (needs the selector tokens landed and a
@@ -335,7 +335,7 @@ the owner's all-areas directive and is achieved (SPEC 52); B6 was closed
       `aurora3blk`): B=50 replay 30/42 wins (baseline 7/42), 28/30
       measured files won at 53.95-184.54 MB/s CPU decode, enwik8_8m
       2,358,898 B (-0.28% vs zstd B=50) at 111.95 MB/s; encode slower
-      than `aurora:fast` (25.0 s vs 12.83 s enwik8; small files much
+      than `aurora:fast` (25.0-27.2 s vs 12.83 s enwik8; small files much
       slower), so the encode gate is not met; existing codec 5 streams
       byte-identical.
 - [x] B4. Helix: v5 block container with independently decodable sub-blocks

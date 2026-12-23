@@ -16,10 +16,10 @@ text.txt 43,237 B at 218-232 MB/s CLI decode); the remaining B=50 wins
 come from existing profiles (news/osdb via aurora, kennedy via
 elzai:2048, x-ray via zf5); 12 losses (obj1, progp, dickens, mozilla,
 mr, nci, ooffice, reymont, samba, sao, webster, xml); Silesia aurora3
-not measured.  Encode gate NOT met vs `aurora:fast`: enwik8 25.0 s
-wall/CPU vs 12.83 s (2,358,898 vs 2,380,221 B), small files much slower
+not measured.  Encode gate NOT met vs `aurora:fast`: enwik8 25.0-27.2 s
+wall/CPU (final merged 27.2 s) vs 12.83 s (2,358,898 vs 2,380,221 B), small files much slower
 (paper5 0.593 s vs 0.0137 s; grammar 0.90 s vs 0.0105 s; book1 7.2 s vs
-0.862 s; kennedy 11.94 s vs 1.596 s); enwik8 encode 25.0 s is still
+0.862 s; kennedy 11.94 s vs 1.596 s); enwik8 encode 25.0-27.2 s is still
 under SPEC 65's 77 s wall gate.  Verification: merged master 23d311b2
 non-LTO build + `make test` RC=0 (all C tests incl. cmfasttest +
 tests/test.py incl. aurora3 tests + hdr_fuzz 2005/0 + numeric/pturbo/
