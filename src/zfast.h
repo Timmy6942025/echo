@@ -12,4 +12,6 @@ size_t ZF_compress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap);
 size_t ZF_compress_fmt(const uint8_t *src, size_t n, uint8_t *dst, size_t cap, int fmt);
 size_t ZF_decompress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap);
 const char *ZF_error(void);
+/* Thread-safe one-time table init; call before spawning decode workers. */
+void ZF_init(void);
 #endif

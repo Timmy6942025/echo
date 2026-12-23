@@ -12,6 +12,45 @@ telemetry 13,083, tele2 48,673, logs 93,233, json 25,303, csv 161,662,
 numeric 71,738, source 53,796).  make test and Tear pass.  64 KiB auto
 is 9,140 KiB (still above zstd; not gated).
 
+Latest (2026-12-22, B4 Helix): the v5 block container ships as opt-in
+`helix:KB[:zf4|elza|cm[:DICT_KB[:z]]]` (profile 22, version 5; v1/v2
+block and zfblk v1 streams untouched and byte-identical on old profiles).
+The ZF4 fast tier meets the B4 gate on 8 MB enwik8: `helix:1024`
+3,207,629 B = +0.343% vs single-stream zfast (3,196,672 B), 4T
+critical-path decode scaling 4.33x (1T CPU 0.0637 s, 4T max thread
+0.0147 s; 5.26x vs single-stream zfast CPU), header+manifest 84 B with
+the first sub-block independently decodable.  The shared-dictionary
+paths for elza and CM are implemented and measured but miss the <=1%
+size gate (+4.0% elza 2 MB blocks with a 64 KB ZF4 dictionary; +5.5%
+CM 2 MB blocks); full numbers in SPEC 52.  make test and Tear pass.
+
+Latest (2026-12-22, A1/A2 decode reopen, SPEC 57): the elza decoder is
+rewritten byte-identically (src/elza.c: branchless dec_direct, unrolled
+trees/literals, flat g_nxt, mask-form range update, state tables) -
+-10% Ir, -50% mispredicts, +18-26% decode CPU-time on the gate files,
+streams byte-identical - and a new decode-optimised variant ships as
+block codec 4 (`elza64[:KB[:N]]`): 64-bit range coder + 2-bit
+speculative tree/literal decode, text.txt 42,896 vs 42,889 (+7 B,
++0.016%), enwik256k 79,836 vs 79,829 (+7 B, +0.009%), -15.5% Ir, -65%
+mispredicts, interleaved CPU-time +25.7% enwik256k and +21.1% text.txt
+(min +26.3% / +22.1%) vs baseline - the A1 >= 20% decode gate at <= 1%
+size loss, shipped.  Existing codec 3 streams are untouched; old
+decoders reject codec 4 cleanly.  A2 (zfast decode) closed negative:
+16-bit rANS, 2-literal loop, branchless bit readers and a 4-literal
+zstd-style reader all failed the +15% gate at equal size (SPEC 57).
+make test and Tear pass.
+Latest (2026-12-22, later): opt-in profile 34 `neural` (SPEC 51) adds a
+nonlinear SSE stage to the text CM: APM2 keyed on the partial-byte tree
+node x previous-byte high nibble (4096 rows, rate 10, blend 2/4) and
+APM1 blend 2/4.  text.txt 40,511 B vs 41,978 `text` (-3.49%), enwik8
+8 MB 2,301,467 payload vs 2,382,213 (-3.39%; CLI 2,301,473, roundtrip
+exact), enwik8 1 MB 293,813 vs 303,501 (-3.19%); decode Ir +0.01%
+(2,208,533,065 vs 2,208,304,679); Canterbury
+11/11 smaller (-2.50% aggregate), Calgary 18/18 (-2.77%), tests/data
+13-file aggregate -1.50% (logs -4.97%, source -3.60%; only
+bitstream.bin +0.42%).  Existing profiles byte-identical; make test and
+Tear pass.  MLP/feature expansion rejected with numbers (SPEC 51).
+
 Latest (2026-12-22): the record_like() gate is tightened from 12.5% to
 34% column agreement (SPEC 49), so wrapped prose skips the NCI trial.
 text.txt auto moves 41,931 -> 41,978 B (+47 B, profile 12 TEXT) while

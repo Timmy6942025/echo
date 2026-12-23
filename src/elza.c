@@ -11,11 +11,11 @@
  */
 #include "elza.h"
 /* probability update table: exact same values as the arithmetic form */
-static uint16_t g_nxt[2][2048];
+static uint16_t g_nxt[4096];
 __attribute__((constructor)) static void nxt_init(void) {
     for (int p = 0; p < 2048; p++) {
-        g_nxt[0][p] = (uint16_t)(p + ((2048 - p) >> 5));
-        g_nxt[1][p] = (uint16_t)(p - (p >> 5));
+        g_nxt[p] = (uint16_t)(p + ((2048 - p) >> 5));
+        g_nxt[2048 + p] = (uint16_t)(p - (p >> 5));
     }
 }
 
@@ -24,6 +24,7 @@ __attribute__((constructor)) static void nxt_init(void) {
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <stdatomic.h>
 
 #ifndef ELZA_MINLEN
 #define ELZA_MINLEN 3
@@ -104,11 +105,11 @@ static inline void enc_bit(ElzEnc *e, uint16_t *prob, int bit) {
     uint32_t bound = (e->range >> 11) * *prob;
     if (!bit) {
         e->range = bound;
-        *prob = g_nxt[0][*prob];
+        *prob = g_nxt[*prob];
     } else {
         e->low += bound;
         e->range -= bound;
-        *prob = g_nxt[1][*prob];
+        *prob = g_nxt[2048 + *prob];
     }
     while (e->range < (1u << 24)) {
         e->range <<= 8;
@@ -144,37 +145,51 @@ static inline void dec_init(ElzDec *d, const uint8_t *in, const uint8_t *end) {
         d->code = (d->code << 8) | (d->in < d->end ? *d->in++ : 0);
 }
 
-static inline int dec_bit(ElzDec *d, uint16_t *prob) {
-    uint32_t bound = (d->range >> 11) * *prob;
-    /* Branchless: the data-dependent branch is unpredictable and costs
-     * far more than the extra cmov arithmetic (measured: decode wall
-     * +10..20% at +0.04% Ir, streams identical). */
-    uint32_t bit = (uint32_t)(d->code >= bound);
-    d->code -= bound & (0u - bit);
-    d->range = bit ? d->range - bound : bound;
-    *prob = g_nxt[bit][*prob];
-    while (d->range < (1u << 24)) {
-        d->range <<= 8;
-        d->code = (d->code << 8) | (d->in < d->end ? *d->in++ : 0);
+static __attribute__((always_inline)) inline int dec_bit(ElzDec *d, uint16_t *prob,
+                                                          uint16_t *nxt0, uint16_t *nxt1) {
+    uint32_t range = d->range, code = d->code;
+    uint32_t bound = (range >> 11) * *prob;
+    uint32_t bit = (uint32_t)(code >= bound);
+    uint32_t mask = 0u - bit;
+    code -= bound & mask;
+    range = bound + ((range - bound - bound) & mask);
+    *prob = (bit ? nxt1 : nxt0)[*prob];
+    if (__builtin_expect((range & 0xFF000000u) == 0, 0)) {
+        const uint8_t *in = d->in, *end = d->end;
+        range <<= 8;
+        code = (code << 8) | (in < end ? *in++ : 0);
+#pragma GCC unroll 1
+        while ((range & 0xFF000000u) == 0) {
+            range <<= 8;
+            code = (code << 8) | (in < end ? *in++ : 0);
+        }
+        d->in = in;
     }
+    d->range = range; d->code = code;
     return (int)bit;
 }
 
-static inline uint32_t dec_direct(ElzDec *d, int nbits) {
+static __attribute__((always_inline)) inline uint32_t dec_direct(ElzDec *d, int nbits) {
     uint32_t res = 0;
+    uint32_t range = d->range, code = d->code;
     for (int i = 0; i < nbits; i++) {
-        d->range >>= 1;
-        uint32_t bit = 0;
-        if (d->code >= d->range) {
-            d->code -= d->range;
-            bit = 1;
-        }
+        range >>= 1;
+        uint32_t bit = (uint32_t)(code >= range);
+        code -= range & (0u - bit);
         res = (res << 1) | bit;
-        while (d->range < (1u << 24)) {
-            d->range <<= 8;
-            d->code = (d->code << 8) | (d->in < d->end ? *d->in++ : 0);
+        if (__builtin_expect((range & 0xFF000000u) == 0, 0)) {
+            const uint8_t *in = d->in, *end = d->end;
+            range <<= 8;
+            code = (code << 8) | (in < end ? *in++ : 0);
+#pragma GCC unroll 1
+            while ((range & 0xFF000000u) == 0) {
+                range <<= 8;
+                code = (code << 8) | (in < end ? *in++ : 0);
+            }
+            d->in = in;
         }
     }
+    d->range = range; d->code = code;
     return res;
 }
 
@@ -188,9 +203,10 @@ static inline void enc_tree(ElzEnc *e, uint16_t *probs, int bits, uint32_t sym) 
     }
 }
 
-static inline uint32_t dec_tree(ElzDec *d, uint16_t *probs, int bits) {
+static __attribute__((always_inline)) inline uint32_t dec_tree(ElzDec *d, uint16_t *probs, int bits,
+                                                                uint16_t *nxt0, uint16_t *nxt1) {
     uint32_t m = 1;
-    for (int i = 0; i < bits; i++) m = (m << 1) | (uint32_t)dec_bit(d, &probs[m]);
+    for (int i = 0; i < bits; i++) m = (m << 1) | (uint32_t)dec_bit(d, &probs[m], nxt0, nxt1);
     return m - (1u << bits);
 }
 
@@ -204,13 +220,54 @@ static inline void enc_rtree(ElzEnc *e, uint16_t *probs, int bits, uint32_t sym)
     }
 }
 
-static inline uint32_t dec_rtree(ElzDec *d, uint16_t *probs, int bits) {
+static __attribute__((always_inline)) inline uint32_t dec_rtree(ElzDec *d, uint16_t *probs, int bits,
+                                                                uint16_t *nxt0, uint16_t *nxt1) {
     uint32_t m = 1, sym = 0;
     for (int i = 0; i < bits; i++) {
-        int b = dec_bit(d, &probs[m]);
+        int b = dec_bit(d, &probs[m], nxt0, nxt1);
         m = (m << 1) | (uint32_t)b;
         sym |= (uint32_t)b << i;
     }
+    return sym;
+}
+
+#define DBIT(d, p) ((uint32_t)dec_bit((d), (p), nxt0, nxt1))
+static __attribute__((always_inline)) inline uint32_t dec_tree3(ElzDec *d, uint16_t *p, uint16_t *nxt0, uint16_t *nxt1) {
+    uint32_t m = 1;
+    m = (m << 1) | DBIT(d, &p[m]);
+    m = (m << 1) | DBIT(d, &p[m]);
+    m = (m << 1) | DBIT(d, &p[m]);
+    return m - 8;
+}
+static __attribute__((always_inline)) inline uint32_t dec_tree6(ElzDec *d, uint16_t *p, uint16_t *nxt0, uint16_t *nxt1) {
+    uint32_t m = 1;
+    m = (m << 1) | DBIT(d, &p[m]);
+    m = (m << 1) | DBIT(d, &p[m]);
+    m = (m << 1) | DBIT(d, &p[m]);
+    m = (m << 1) | DBIT(d, &p[m]);
+    m = (m << 1) | DBIT(d, &p[m]);
+    m = (m << 1) | DBIT(d, &p[m]);
+    return m - 64;
+}
+static __attribute__((always_inline)) inline uint32_t dec_tree8(ElzDec *d, uint16_t *p, uint16_t *nxt0, uint16_t *nxt1) {
+    uint32_t m = 1;
+    m = (m << 1) | DBIT(d, &p[m]);
+    m = (m << 1) | DBIT(d, &p[m]);
+    m = (m << 1) | DBIT(d, &p[m]);
+    m = (m << 1) | DBIT(d, &p[m]);
+    m = (m << 1) | DBIT(d, &p[m]);
+    m = (m << 1) | DBIT(d, &p[m]);
+    m = (m << 1) | DBIT(d, &p[m]);
+    m = (m << 1) | DBIT(d, &p[m]);
+    return m - 256;
+}
+static __attribute__((always_inline)) inline uint32_t dec_rtree4(ElzDec *d, uint16_t *p, uint16_t *nxt0, uint16_t *nxt1) {
+    uint32_t m = 1, sym = 0;
+    uint32_t b;
+    b = DBIT(d, &p[m]); m = (m << 1) | b; sym |= b;
+    b = DBIT(d, &p[m]); m = (m << 1) | b; sym |= b << 1;
+    b = DBIT(d, &p[m]); m = (m << 1) | b; sym |= b << 2;
+    b = DBIT(d, &p[m]); sym |= b << 3;
     return sym;
 }
 
@@ -249,9 +306,12 @@ static void model_init(ElzModel *m) {
     for (size_t i = 0; i < sizeof(*m) / sizeof(uint16_t); i++) p[i] = 1024;
 }
 
-static inline int st_literal(int s) { return s < 4 ? 0 : (s < 10 ? s - 3 : s - 6); }
-static inline int st_match(int s) { return s < 7 ? 7 : 10; }
-static inline int st_rep(int s) { return s < 7 ? 8 : 11; }
+static const uint8_t st_lit_tab[12] = {0,0,0,0,1,2,3,4,5,6,4,5};
+static const uint8_t st_match_tab[12] = {7,7,7,7,7,7,7,10,10,10,10,10};
+static const uint8_t st_rep_tab[12] = {8,8,8,8,8,8,8,11,11,11,11,11};
+static inline int st_literal(int s) { return st_lit_tab[s]; }
+static inline int st_match(int s) { return st_match_tab[s]; }
+static inline int st_rep(int s) { return st_rep_tab[s]; }
 
 /* ------------------------------------------------------------------ */
 /* Match finder: hash chains over 4-byte prefixes.                       */
@@ -387,12 +447,13 @@ static void encode_len(ElzEnc *e, ElzModel *m, uint32_t len, uint32_t ps) {
     }
 }
 
-static uint32_t decode_len(ElzDec *d, ElzModel *m, uint32_t ps) {
-    if (!dec_bit(d, &m->len_choice[0]))
-        return 2 + dec_tree(d, m->len_low[ps], 3);
-    if (!dec_bit(d, &m->len_choice[1]))
-        return 2 + ELZA_LEN_LOW + dec_tree(d, m->len_mid[ps], 3);
-    return 2 + ELZA_LEN_LOW + ELZA_LEN_MID + dec_tree(d, m->len_high, 8);
+static __attribute__((always_inline)) inline uint32_t decode_len(ElzDec *d, ElzModel *m, uint32_t ps,
+                                                                  uint16_t *nxt0, uint16_t *nxt1) {
+    if (!dec_bit(d, &m->len_choice[0], nxt0, nxt1))
+        return 2 + dec_tree3(d, m->len_low[ps], nxt0, nxt1);
+    if (!dec_bit(d, &m->len_choice[1], nxt0, nxt1))
+        return 2 + ELZA_LEN_LOW + dec_tree3(d, m->len_mid[ps], nxt0, nxt1);
+    return 2 + ELZA_LEN_LOW + ELZA_LEN_MID + dec_tree8(d, m->len_high, nxt0, nxt1);
 }
 
 static void encode_dist(ElzEnc *e, ElzModel *m, uint32_t d, uint32_t len) {
@@ -412,18 +473,19 @@ static void encode_dist(ElzEnc *e, ElzModel *m, uint32_t d, uint32_t len) {
     }
 }
 
-static uint32_t decode_dist(ElzDec *d, ElzModel *m, uint32_t len) {
+static __attribute__((always_inline)) inline uint32_t decode_dist(ElzDec *d, ElzModel *m, uint32_t len,
+                                                                   uint16_t *nxt0, uint16_t *nxt1) {
     uint32_t ds = (len - 2) < ELZA_DIST_STATES ? (len - 2) : ELZA_DIST_STATES - 1;
-    uint32_t slot = dec_tree(d, m->dist_slot[ds], 6);
+    uint32_t slot = dec_tree6(d, m->dist_slot[ds], nxt0, nxt1);
     if (slot < 4) return slot;
     int bits = (int)(slot >> 1) - 1;
     uint32_t base = (2 | (slot & 1)) << bits;
     uint32_t rem;
     if (slot < 14) {
-        rem = dec_rtree(d, m->dist_special + 114 + base - slot - 1, bits);
+        rem = dec_rtree(d, m->dist_special + 114 + base - slot - 1, bits, nxt0, nxt1);
     } else {
         rem = dec_direct(d, bits - ELZA_ALIGN_BITS) << ELZA_ALIGN_BITS;
-        rem |= dec_rtree(d, m->align, ELZA_ALIGN_BITS);
+        rem |= dec_rtree4(d, m->align, nxt0, nxt1);
     }
     return base + rem;
 }
@@ -578,14 +640,20 @@ static void prices_build(const PriceMeter *pm, Prices *pr) {
 
 static uint16_t g_price0[2048];
 static void price_init(void) {
-    static int done = 0;
-    if (done) return;
-    done = 1;
-    for (int i = 1; i < 2048; i++) {
-        double bits = -log2((double)i / 2048.0);
-        g_price0[i] = (uint16_t)(bits * 16.0 + 0.5);
+    static _Atomic int state = 0;   /* 0 = uninit, 1 = filling, 2 = done */
+    if (atomic_load_explicit(&state, memory_order_acquire) == 2) return;
+    int expected = 0;
+    if (atomic_compare_exchange_strong_explicit(&state, &expected, 1,
+            memory_order_acq_rel, memory_order_acquire)) {
+        for (int i = 1; i < 2048; i++) {
+            double bits = -log2((double)i / 2048.0);
+            g_price0[i] = (uint16_t)(bits * 16.0 + 0.5);
+        }
+        g_price0[0] = 0xFFFF;
+        atomic_store_explicit(&state, 2, memory_order_release);
+    } else {
+        while (atomic_load_explicit(&state, memory_order_acquire) != 2) { }
     }
-    g_price0[0] = 0xFFFF;
 }
 
 size_t elza_compress_bound(size_t n) { return n + n / 2 + 4096; }
@@ -615,11 +683,18 @@ static inline uint32_t min_u32(uint32_t a, uint32_t b) { return a < b ? a : b; }
 
 #define DPN(q) (&dp[(q) & (DP_RING - 1)])
 
-size_t elza_encode(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
+size_t elza_encode_dict(const uint8_t *src, size_t n, const uint8_t *dict,
+                        size_t dictlen, uint8_t *dst, size_t cap) {
     if (!n) return 0;
     price_init();
+    size_t total = dictlen + n;
+    uint8_t *buf = malloc(total ? total : 1);
+    if (!buf) abort();
+    if (dictlen) memcpy(buf, dict, dictlen);
+    memcpy(buf + dictlen, src, n);
     Finder f;
-    finder_init(&f, src, n);
+    finder_init(&f, buf, total);
+    for (uint32_t i = 0; i < dictlen; i++) finder_insert(&f, i);
 
     /* ---- pass 1: greedy parse with price metering (output discarded) --- */
     PriceMeter *pm = calloc(1, sizeof *pm);
@@ -633,9 +708,9 @@ size_t elza_encode(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
 
     uint32_t rep[4] = {0, 0, 0, 0};
     int state = 0;
-    uint32_t pos = 0;
-    uint8_t prev_byte = 0;
-    while (pos < n) {
+    uint32_t pos = (uint32_t)dictlen;
+    uint8_t prev_byte = dictlen ? buf[dictlen - 1] : 0;
+    while (pos < total) {
         uint32_t lens[8], dists[8];
         int np = find_frontier(&f, pos, lens, dists, 8, ELZA_NICE);
         uint32_t blen = np ? lens[np - 1] : 0;
@@ -643,16 +718,16 @@ size_t elza_encode(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
         uint32_t rep_len = 0, rep_idx = 0;
         for (uint32_t r = 0; r < 4; r++) {
             if (rep[r] < pos) {
-                uint32_t lim = (uint32_t)(n - pos);
+                uint32_t lim = (uint32_t)(total - pos);
                 if (lim > ELZA_MAXLEN) lim = ELZA_MAXLEN;
-                uint32_t l = match_len(src + pos - rep[r] - 1, src + pos, lim);
+                uint32_t l = match_len(buf + pos - rep[r] - 1, buf + pos, lim);
                 if (l >= 2 && l > rep_len) { rep_len = l; rep_idx = r; }
             }
         }
         int emit_lit = 0;
         finder_insert(&f, pos);
         if (blen >= ELZA_MINLEN || rep_len >= 2) {
-            if (pos + 1 < n) {
+            if (pos + 1 < total) {
                 uint32_t l2 = 0, d2 = 0;
                 uint32_t hl[1], hd[1];
                 if (find_frontier(&f, pos + 1, hl, hd, 1, ELZA_NICE)) { l2 = hl[0]; d2 = hd[0]; }
@@ -661,16 +736,16 @@ size_t elza_encode(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
             }
         }
         if (emit_lit || (blen < ELZA_MINLEN && rep_len < 2)) {
-            code_token(&e, m, &state, rep, &prev_byte, src, pos, TOK_LIT, 1, 0, 0, pm);
+            code_token(&e, m, &state, rep, &prev_byte, buf, pos, TOK_LIT, 1, 0, 0, pm);
             pos++;
             continue;
         }
         if (rep_len >= 2 && rep_len >= blen) {
-            code_token(&e, m, &state, rep, &prev_byte, src, pos, TOK_REP, rep_len, 0, rep_idx, pm);
+            code_token(&e, m, &state, rep, &prev_byte, buf, pos, TOK_REP, rep_len, 0, rep_idx, pm);
             for (uint32_t i = 1; i < rep_len; i++) finder_insert(&f, pos + i);
             pos += rep_len;
         } else {
-            code_token(&e, m, &state, rep, &prev_byte, src, pos, TOK_MATCH, blen, bdist, 0, pm);
+            code_token(&e, m, &state, rep, &prev_byte, buf, pos, TOK_MATCH, blen, bdist, 0, pm);
             for (uint32_t i = 1; i < blen; i++) finder_insert(&f, pos + i);
             pos += blen;
         }
@@ -688,10 +763,11 @@ size_t elza_encode(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
     model_init(m = malloc(sizeof *m));
     enc_init(&e, dst, dst + cap);
     rep[0] = rep[1] = rep[2] = rep[3] = 0;
-    state = 0; pos = 0; prev_byte = 0;
+    state = 0; pos = (uint32_t)dictlen; prev_byte = dictlen ? buf[dictlen - 1] : 0;
     finder_free(&f);
-    finder_init(&f, src, n);
-    while (pos < n) {
+    finder_init(&f, buf, total);
+    for (uint32_t i = 0; i < dictlen; i++) finder_insert(&f, i);
+    while (pos < total) {
         uint32_t lens[8], dists[8];
         int np = find_frontier(&f, pos, lens, dists, 8, ELZA_NICE);
         uint32_t blen = np ? lens[np - 1] : 0;
@@ -699,17 +775,17 @@ size_t elza_encode(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
         uint32_t rep_len = 0, rep_idx = 0;
         for (uint32_t r = 0; r < 4; r++) {
             if (rep[r] < pos) {
-                uint32_t lim = (uint32_t)(n - pos);
+                uint32_t lim = (uint32_t)(total - pos);
                 if (lim > ELZA_MAXLEN) lim = ELZA_MAXLEN;
                 uint32_t l = 0;
-                while (l < lim && src[pos - rep[r] - 1 + l] == src[pos + l]) l++;
+                while (l < lim && buf[pos - rep[r] - 1 + l] == buf[pos + l]) l++;
                 if (l >= 2 && l > rep_len) { rep_len = l; rep_idx = r; }
             }
         }
         int emit_lit = 0;
         finder_insert(&f, pos);
         if (blen >= ELZA_MINLEN || rep_len >= 2) {
-            if (pos + 1 < n) {
+            if (pos + 1 < total) {
                 uint32_t hl[1], hd[1];
                 if (find_frontier(&f, pos + 1, hl, hd, 1, ELZA_NICE)) {
                     if (hl[0] > blen + 1 && hl[0] > rep_len + 1) emit_lit = 1;
@@ -717,16 +793,16 @@ size_t elza_encode(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
             }
         }
         if (emit_lit || (blen < ELZA_MINLEN && rep_len < 2)) {
-            code_token(&e, m, &state, rep, &prev_byte, src, pos, TOK_LIT, 1, 0, 0, NULL);
+            code_token(&e, m, &state, rep, &prev_byte, buf, pos, TOK_LIT, 1, 0, 0, NULL);
             pos++;
             continue;
         }
         if (rep_len >= 2 && rep_len >= blen) {
-            code_token(&e, m, &state, rep, &prev_byte, src, pos, TOK_REP, rep_len, 0, rep_idx, NULL);
+            code_token(&e, m, &state, rep, &prev_byte, buf, pos, TOK_REP, rep_len, 0, rep_idx, NULL);
             for (uint32_t i = 1; i < rep_len; i++) finder_insert(&f, pos + i);
             pos += rep_len;
         } else {
-            code_token(&e, m, &state, rep, &prev_byte, src, pos, TOK_MATCH, blen, bdist, 0, NULL);
+            code_token(&e, m, &state, rep, &prev_byte, buf, pos, TOK_MATCH, blen, bdist, 0, NULL);
             for (uint32_t i = 1; i < blen; i++) finder_insert(&f, pos + i);
             pos += blen;
         }
@@ -744,27 +820,29 @@ size_t elza_encode(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
     int iters = dp_iters();
     for (int it = 0; it < iters; it++) {
         for (int i = 0; i < DP_RING; i++) dp[i].cost = 0xFFFFFFFFu;
-        DPN(0)->cost = 0;
-        DPN(0)->state = 0;
-        DPN(0)->rep[0] = DPN(0)->rep[1] = DPN(0)->rep[2] = DPN(0)->rep[3] = 0;
+        DPN((uint32_t)dictlen)->cost = 0;
+        DPN((uint32_t)dictlen)->state = 0;
+        DPN((uint32_t)dictlen)->rep[0] = DPN((uint32_t)dictlen)->rep[1] = 0;
+        DPN((uint32_t)dictlen)->rep[2] = DPN((uint32_t)dictlen)->rep[3] = 0;
 
         finder_free(&f);
-        finder_init(&f, src, n);
-        for (uint32_t q = 0; q < n; q++) {
+        finder_init(&f, buf, total);
+        for (uint32_t i = 0; i < dictlen; i++) finder_insert(&f, i);
+        for (uint32_t q = (uint32_t)dictlen; q < total; q++) {
             DpNode *cq = DPN(q);
             if (cq->cost == 0xFFFFFFFFu) { finder_insert(&f, q); continue; }
             uint32_t cost = cq->cost;
             int st = cq->state;
             const uint32_t *rq = cq->rep;
-            if (q) {
-                rdist[q] = cq->dist;
-                rmeta[q] = (uint16_t)(cq->len | (cq->type << 9) | (cq->repidx << 11));
+            if (q > dictlen) {
+                rdist[q - dictlen] = cq->dist;
+                rmeta[q - dictlen] = (uint16_t)(cq->len | (cq->type << 9) | (cq->repidx << 11));
             }
             uint32_t ps = q & (ELZA_POS_STATES - 1);
 
             /* literal */
             {
-                uint32_t nc = cost + pr.lit[st >= 7][q ? (uint32_t)(src[q - 1] >> (8 - ELZA_LC)) : 0];
+                uint32_t nc = cost + pr.lit[st >= 7][q ? (uint32_t)(buf[q - 1] >> (8 - ELZA_LC)) : 0];
                 DpNode *t = DPN(q + 1);
                 if (nc < t->cost) {
                     t->cost = nc; t->len = 1; t->dist = 0; t->type = TOK_LIT;
@@ -775,9 +853,9 @@ size_t elza_encode(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
             /* rep matches */
             for (uint32_t r = 0; r < 4; r++) {
                 if (rq[r] >= q) continue;
-                uint32_t lim = (uint32_t)(n - q);
+                uint32_t lim = (uint32_t)(total - q);
                 if (lim > ELZA_MAXLEN) lim = ELZA_MAXLEN;
-                uint32_t l = match_len(src + q - rq[r] - 1, src + q, lim);
+                uint32_t l = match_len(buf + q - rq[r] - 1, buf + q, lim);
                 if (l < 2) continue;
                 uint32_t maxl = min_u32(l, 32);
                 for (uint32_t L = 2; L <= maxl + (l > maxl ? 1 : 0); L++) {
@@ -822,21 +900,21 @@ size_t elza_encode(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
             finder_insert(&f, q);
         }
         {
-            DpNode *t = DPN((uint32_t)n);
+            DpNode *t = DPN((uint32_t)total);
             rdist[n] = t->dist;
             rmeta[n] = (uint16_t)(t->len | (t->type << 9) | (t->repidx << 11));
         }
 
         /* backtrack into tend[0..nt) (token end positions, in order) */
         {
-            uint32_t q = (uint32_t)n;
+            uint32_t q = (uint32_t)total;
             nt = 0;
-            while (q > 0) { q -= (rmeta[q] & 511); nt++; }
+            while (q > dictlen) { q -= (rmeta[q - dictlen] & 511); nt++; }
             free(tend);
             tend = malloc((nt + 1) * sizeof(uint32_t));
             uint32_t k = nt;
-            q = (uint32_t)n;
-            while (q > 0) { tend[--k] = q; q -= (rmeta[q] & 511); }
+            q = (uint32_t)total;
+            while (q > dictlen) { tend[--k] = q; q -= (rmeta[q - dictlen] & 511); }
         }
 
         /* Encode this path with the real model.  That gives its exact
@@ -852,13 +930,13 @@ size_t elza_encode(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
         enc_init(&e2, scr, scr + n + n / 2 + 4096);
         uint32_t r2[4] = {0, 0, 0, 0};
         int st2 = 0;
-        uint8_t pv2 = 0;
+        uint8_t pv2 = dictlen ? buf[dictlen - 1] : 0;
         for (uint32_t i = 0; i < nt; i++) {
             uint32_t qe = tend[i];
-            uint32_t qq = qe - (rmeta[qe] & 511);
-            code_token(&e2, m2, &st2, r2, &pv2, src, qq,
-                       (rmeta[qe] >> 9) & 3, rmeta[qe] & 511, rdist[qe],
-                       (rmeta[qe] >> 11) & 3, pm2);
+            uint32_t qq = qe - (rmeta[qe - dictlen] & 511);
+            code_token(&e2, m2, &st2, r2, &pv2, buf, qq,
+                       (rmeta[qe - dictlen] >> 9) & 3, rmeta[qe - dictlen] & 511,
+                       rdist[qe - dictlen], (rmeta[qe - dictlen] >> 11) & 3, pm2);
         }
         enc_flush(&e2);
         size_t sz = (size_t)(e2.out - scr);
@@ -874,11 +952,17 @@ size_t elza_encode(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
     free(rdist);
     free(rmeta);
     finder_free(&f);
+    free(buf);
     return best_sz;
 #endif
     free(m);
     finder_free(&f);
+    free(buf);
     return (size_t)(e.out - dst);
+}
+
+size_t elza_encode(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
+    return elza_encode_dict(src, n, NULL, 0, dst, cap);
 }
 
 /* LZ copy: non-overlapping volume is copied in 16-byte chunks; the last
@@ -920,27 +1004,38 @@ size_t elza_decode(const uint8_t *src, size_t srclen, uint8_t *dst, size_t n) {
     model_init(m);
     ElzDec d;
     dec_init(&d, src, src + srclen);
+    uint16_t *const nxt0 = g_nxt, *const nxt1 = g_nxt + 2048;
     uint32_t rep[4] = {0, 0, 0, 0};
     int state = 0;
     uint32_t pos = 0;
     uint8_t prev_byte = 0;
     while (pos < n) {
         uint32_t ps = pos & (ELZA_POS_STATES - 1);
-        if (!dec_bit(&d, &m->is_match[state][ps])) {
+        if (!dec_bit(&d, &m->is_match[state][ps], nxt0, nxt1)) {
             uint16_t *probs = m->lit[prev_byte >> (8 - ELZA_LC)];
             uint32_t mnode = 1;
             if (state >= 7 && rep[0] < pos) {
                 uint32_t match_byte = dst[pos - rep[0] - 1];
                 uint32_t offs = 0x100;
-                while (mnode < 0x100) {
-                    match_byte <<= 1;
-                    uint32_t mb = match_byte & offs;
-                    uint32_t bit = (uint32_t)dec_bit(&d, &probs[offs + mb + mnode]);
-                    mnode = (mnode << 1) | bit;
-                    offs &= ~(match_byte ^ mnode);
-                }
+#define LITM_STEP() do { \
+                    match_byte <<= 1; \
+                    uint32_t mb = match_byte & offs; \
+                    uint32_t bit = (uint32_t)dec_bit(&d, &probs[offs + mb + mnode], nxt0, nxt1); \
+                    mnode = (mnode << 1) | bit; \
+                    offs &= ~(match_byte ^ mnode); \
+                } while (0)
+                LITM_STEP(); LITM_STEP(); LITM_STEP(); LITM_STEP();
+                LITM_STEP(); LITM_STEP(); LITM_STEP(); LITM_STEP();
+#undef LITM_STEP
             } else {
-                while (mnode < 0x100) mnode = (mnode << 1) | (uint32_t)dec_bit(&d, &probs[mnode]);
+                mnode = (mnode << 1) | DBIT(&d, &probs[mnode]);
+                mnode = (mnode << 1) | DBIT(&d, &probs[mnode]);
+                mnode = (mnode << 1) | DBIT(&d, &probs[mnode]);
+                mnode = (mnode << 1) | DBIT(&d, &probs[mnode]);
+                mnode = (mnode << 1) | DBIT(&d, &probs[mnode]);
+                mnode = (mnode << 1) | DBIT(&d, &probs[mnode]);
+                mnode = (mnode << 1) | DBIT(&d, &probs[mnode]);
+                mnode = (mnode << 1) | DBIT(&d, &probs[mnode]);
             }
             uint8_t b = (uint8_t)(mnode - 256);
             dst[pos++] = b;
@@ -948,11 +1043,12 @@ size_t elza_decode(const uint8_t *src, size_t srclen, uint8_t *dst, size_t n) {
             state = st_literal(state);
             continue;
         }
-        if (dec_bit(&d, &m->is_rep[state])) {
+        if (dec_bit(&d, &m->is_rep[state], nxt0, nxt1)) {
             uint32_t idx;
-            if (!dec_bit(&d, &m->is_rep_g0[state])) {
+            if (!dec_bit(&d, &m->is_rep_g0[state], nxt0, nxt1)) {
                 idx = 0;
-                if (!dec_bit(&d, &m->is_rep0_long[state][ps])) {
+                if (!dec_bit(&d, &m->is_rep0_long[state][ps], nxt0, nxt1)) {
+                    if (rep[0] + 1 > pos) return (size_t)-1;
                     dst[pos] = dst[pos - rep[0] - 1];
                     pos++;
                     prev_byte = dst[pos - 1];
@@ -960,11 +1056,11 @@ size_t elza_decode(const uint8_t *src, size_t srclen, uint8_t *dst, size_t n) {
                     continue;
                 }
             } else {
-                if (!dec_bit(&d, &m->is_rep_g1[state])) idx = 1;
-                else if (!dec_bit(&d, &m->is_rep_g2[state])) idx = 2;
+                if (!dec_bit(&d, &m->is_rep_g1[state], nxt0, nxt1)) idx = 1;
+                else if (!dec_bit(&d, &m->is_rep_g2[state], nxt0, nxt1)) idx = 2;
                 else idx = 3;
             }
-            uint32_t len = decode_len(&d, m, ps);
+            uint32_t len = decode_len(&d, m, ps, nxt0, nxt1);
             uint32_t tmp = rep[idx];
             for (uint32_t r = idx; r > 0; r--) rep[r] = rep[r - 1];
             rep[0] = tmp;
@@ -974,8 +1070,8 @@ size_t elza_decode(const uint8_t *src, size_t srclen, uint8_t *dst, size_t n) {
             prev_byte = dst[pos - 1];
             state = st_rep(state);
         } else {
-            uint32_t len = decode_len(&d, m, ps);
-            uint32_t dist = decode_dist(&d, m, len) + 1;
+            uint32_t len = decode_len(&d, m, ps, nxt0, nxt1);
+            uint32_t dist = decode_dist(&d, m, len, nxt0, nxt1) + 1;
             if (dist > pos || pos + len > n) return (size_t)-1;
             lz_copy(dst, pos, dist, len, (uint32_t)n);
             pos += len;
@@ -985,6 +1081,102 @@ size_t elza_decode(const uint8_t *src, size_t srclen, uint8_t *dst, size_t n) {
             state = st_match(state);
         }
     }
+    free(m);
+    return n;
+}
+
+size_t elza_decode_dict(const uint8_t *src, size_t srclen, const uint8_t *dict,
+                        size_t dictlen, uint8_t *dst, size_t n) {
+    if (!n) return 0;
+    if (!dictlen) return elza_decode(src, srclen, dst, n);
+    size_t total = dictlen + n;
+    uint8_t *buf = malloc(total ? total : 1);
+    if (!buf) abort();
+    memcpy(buf, dict, dictlen);
+    ElzModel *m = malloc(sizeof *m);
+    if (!m) abort();
+    model_init(m);
+    ElzDec d;
+    dec_init(&d, src, src + srclen);
+    uint16_t *const nxt0 = g_nxt, *const nxt1 = g_nxt + 2048;
+    uint32_t rep[4] = {0, 0, 0, 0};
+    int state = 0;
+    uint32_t pos = (uint32_t)dictlen;
+    uint8_t prev_byte = buf[dictlen - 1];
+    while (pos < total) {
+        uint32_t ps = pos & (ELZA_POS_STATES - 1);
+        if (!dec_bit(&d, &m->is_match[state][ps], nxt0, nxt1)) {
+            uint16_t *probs = m->lit[prev_byte >> (8 - ELZA_LC)];
+            uint32_t mnode = 1;
+            if (state >= 7 && rep[0] < pos) {
+                uint32_t match_byte = buf[pos - rep[0] - 1];
+                uint32_t offs = 0x100;
+#define LITM_STEP() do { \
+                    match_byte <<= 1; \
+                    uint32_t mb = match_byte & offs; \
+                    uint32_t bit = (uint32_t)dec_bit(&d, &probs[offs + mb + mnode], nxt0, nxt1); \
+                    mnode = (mnode << 1) | bit; \
+                    offs &= ~(match_byte ^ mnode); \
+                } while (0)
+                LITM_STEP(); LITM_STEP(); LITM_STEP(); LITM_STEP();
+                LITM_STEP(); LITM_STEP(); LITM_STEP(); LITM_STEP();
+#undef LITM_STEP
+            } else {
+                mnode = (mnode << 1) | DBIT(&d, &probs[mnode]);
+                mnode = (mnode << 1) | DBIT(&d, &probs[mnode]);
+                mnode = (mnode << 1) | DBIT(&d, &probs[mnode]);
+                mnode = (mnode << 1) | DBIT(&d, &probs[mnode]);
+                mnode = (mnode << 1) | DBIT(&d, &probs[mnode]);
+                mnode = (mnode << 1) | DBIT(&d, &probs[mnode]);
+                mnode = (mnode << 1) | DBIT(&d, &probs[mnode]);
+                mnode = (mnode << 1) | DBIT(&d, &probs[mnode]);
+            }
+            uint8_t b = (uint8_t)(mnode - 256);
+            buf[pos++] = b;
+            prev_byte = b;
+            state = st_literal(state);
+            continue;
+        }
+        if (dec_bit(&d, &m->is_rep[state], nxt0, nxt1)) {
+            uint32_t idx;
+            if (!dec_bit(&d, &m->is_rep_g0[state], nxt0, nxt1)) {
+                idx = 0;
+                if (!dec_bit(&d, &m->is_rep0_long[state][ps], nxt0, nxt1)) {
+                    if (rep[0] + 1 > pos) { free(buf); free(m); return (size_t)-1; }
+                    buf[pos] = buf[pos - rep[0] - 1];
+                    pos++;
+                    prev_byte = buf[pos - 1];
+                    state = st_rep(state);
+                    continue;
+                }
+            } else {
+                if (!dec_bit(&d, &m->is_rep_g1[state], nxt0, nxt1)) idx = 1;
+                else if (!dec_bit(&d, &m->is_rep_g2[state], nxt0, nxt1)) idx = 2;
+                else idx = 3;
+            }
+            uint32_t len = decode_len(&d, m, ps, nxt0, nxt1);
+            uint32_t tmp = rep[idx];
+            for (uint32_t r = idx; r > 0; r--) rep[r] = rep[r - 1];
+            rep[0] = tmp;
+            if (rep[0] + 1 > pos || pos + len > total) { free(buf); free(m); return (size_t)-1; }
+            lz_copy(buf, pos, rep[0] + 1, len, (uint32_t)total);
+            pos += len;
+            prev_byte = buf[pos - 1];
+            state = st_rep(state);
+        } else {
+            uint32_t len = decode_len(&d, m, ps, nxt0, nxt1);
+            uint32_t dist = decode_dist(&d, m, len, nxt0, nxt1) + 1;
+            if (dist > pos || pos + len > total) { free(buf); free(m); return (size_t)-1; }
+            lz_copy(buf, pos, dist, len, (uint32_t)total);
+            pos += len;
+            prev_byte = buf[pos - 1];
+            for (uint32_t r = 3; r > 0; r--) rep[r] = rep[r - 1];
+            rep[0] = dist - 1;
+            state = st_match(state);
+        }
+    }
+    memcpy(dst, buf + dictlen, n);
+    free(buf);
     free(m);
     return n;
 }

@@ -29,6 +29,7 @@
 #define ECHO_PROFILE_BCJ     27u   /* executable filter container: [filter id][base profile][payload] */
 #define ECHO_PROFILE_ZFCA    28u   /* cache-aware MAXDEC zfast, ca256 (separate object; opt-in) */
 #define ECHO_PROFILE_ADLZ    13u   /* LZ + adaptive L1 literal coder */   /* text-tuned predictor (separate object) */
+#define ECHO_PROFILE_NEURAL  34u   /* text CM + node x prev-nibble APM2 SSE (separate object) */
 
 /* lanes = number of interleaved 16-bit value streams (1, 2 or 4).
  * echo_encode_numeric_auto tries each and returns the best encoding plus

@@ -1,0 +1,47 @@
+/* Symbol renaming macros: compile echo.c a third time with the
+ * neural/nonlinear-SSE profile constants under a private namespace so it
+ * can coexist with the max and text predictors. */
+#define echo_br_bit nn_br_bit
+#define echo_br_init nn_br_init
+#define echo_bw_align nn_bw_align
+#define echo_bw_bit nn_bw_bit
+#define echo_bw_free nn_bw_free
+#define echo_bw_init nn_bw_init
+#define echo_dec_bit nn_dec_bit
+#define echo_dec_free nn_dec_free
+#define echo_dec_init nn_dec_init
+#define echo_decode nn_decode
+#define echo_enc_bit nn_enc_bit
+#define echo_enc_flush nn_enc_flush
+#define echo_enc_free nn_enc_free
+#define echo_enc_init nn_enc_init
+#define echo_encode nn_encode
+#define echo_encode_limit nn_encode_limit
+#define echo_init_tables nn_init_tables
+#define echo_predictor_begin_byte nn_predictor_begin_byte
+#define echo_predictor_digest nn_predictor_digest
+#define echo_predictor_drop_mask nn_predictor_drop_mask
+#define echo_predictor_free nn_predictor_free
+#define echo_predictor_init nn_predictor_init
+#define echo_predictor_predict nn_predictor_predict
+#define echo_predictor_push_byte nn_predictor_push_byte
+#define echo_predictor_set_mask nn_predictor_set_mask
+#define echo_predictor_set_profile nn_predictor_set_profile
+#define echo_predictor_scale_tables nn_predictor_scale_tables
+#define echo_predictor_update nn_predictor_update
+#define echo_predictor_end_byte nn_predictor_end_byte
+#define echo_rate_lut nn_rate_lut
+#define echo_squash_lut nn_squash_lut
+#define echo_stretch_lut nn_stretch_lut
+#define echo_stretch_clut nn_stretch_clut
+#define echo_encode_cont_begin nn_encode_cont_begin
+#define echo_encode_cont_finish nn_encode_cont_finish
+#define echo_encode_cont_abandon nn_encode_cont_abandon
+#define txt_encode_buf nn_encode_buf
+#define txt_encode_buf_limit nn_encode_buf_limit
+#define txt_decode_buf nn_decode_buf
+#define txt_encode_buf_long nn_encode_buf_long
+#define txt_decode_buf_long nn_decode_buf_long
+#define txt_cont_begin nn_cont_begin
+#define txt_cont_finish nn_cont_finish
+#define txt_cont_abandon nn_cont_abandon
