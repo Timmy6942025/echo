@@ -1,5 +1,27 @@
 # Status (2026-12-23)
 
+Latest (2026-12-23, ESP32/embedded refresh, SPEC 71): the esp32/ porting
+guide is rebuilt and re-measured on master 8414672c (host Pi 4B, no ESP32
+hardware).  Build fix: esp32/build.sh now compiles and links the full CLI
+codec portfolio (numeric/fb/fastlz/turbo/zfast/zfca/zf5/bcj/ppm_lite/elza/
+elza_fast/elza64/prism/aurora2/echotxt/echonn/echosmall) with the Makefile
+per-object flags; echo.c/cli.c stay per-profile.  Two runtime bugs fixed:
+(1) ECHO_APM1_SHIFT with default ECHO_APM1_CTX=2 overflowed the APM1 table
+(tiny/balanced/max now pass -DECHO_APM1_CTX=0; full keeps layout 2);
+(2) src/echo.c match candidate loop read cands[3] with ECHO_MATCH_CANDS=4
+(max/full now CANDS=3; loop capped at 3; default build byte-identical on
+5 corpora).  Fresh medians of 2 runs (12/12 roundtrip PASS): tiny 16,177 /
+69,208 / 40,358 B at 0.44-0.50 MB/s; balanced 14,710 / 54,681 / 32,582 B
+at 0.31-0.36 MB/s; max 14,480 / 53,472 / 31,232 B at 0.28-0.33 MB/s; full
+14,477 / 52,605 / 30,582 B at 0.21-0.26 MB/s (telemetry/tele2/json).
+Per-predictor memory: tiny 0.78 MiB, balanced 1.68 MiB, max 3.20 MiB, full
+22.83 MiB (mixer 19,456 B, sizeof(EchoPredictor) 22,528 B).  balanced keeps
+93.5-98.4% of full ratio at 1/13.6 memory and 1.42-1.51x CPU speed.
+New codecs/profiles are reachable in the MCU build but not MCU-tuned; auto
+now picks prism/fwdelta/zf5 (telemetry 12,051 B balanced), so bench.sh
+passes the explicit max runtime profile.  No ESP32 timing is claimed;
+scaling arithmetic only (balanced ~50-58 KB/s clock-only, 8-10 KB/s severe).
+
 Latest (2026-12-23, streaming latency, SPEC 67): the session layer now
 streams and starts lazily.  `senc2`/`sdec2` emit and decode each frame as
 it arrives instead of buffering the whole stream: time to first output
@@ -415,7 +437,8 @@ Open items being worked:
   integration (binary +8.1%, text dominated by PPM).  Full numbers in
   SPEC.md; lab artifacts in /home/timmy/tmpbuild/frontier/.  No id
   policy change made (header-extension proposal documented).
-- esp32 port source drift: re-validation on hardware needed
+- esp32 port: host build fixed and re-measured on master 8414672c (SPEC 71);
+  no ESP32 hardware, hardware re-validation still needed
 
 Closed since the last update (verdicts in SPEC.md):
 - APM unaligned NEON store (pre-existing UB, found by UBSAN fuzz):

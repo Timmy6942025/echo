@@ -546,9 +546,14 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
   consumed the frame into its model, so a corrupt frame forces resync (no
   rollback). The SOCKS5 relay control channel is unauthenticated (local demo
   only).
-- **ESP32-S3.** No ESP32 timing is claimed as measured; `balanced` keeps
-  92-96% of full compression at 1.66 MiB per predictor; `full` (22.68 MiB)
-  does not fit 8 MB PSRAM.
+- **ESP32-S3.** No ESP32 timing is claimed as measured; host-measured MCU
+  profiles (SPEC 71, 2026-12-23): `balanced` keeps 93.5-98.4% of full
+  compression at 1.68 MiB per predictor (1.42-1.51x faster than full on the
+  Pi 4B); `tiny` is 0.78 MiB at +11.7-32.0% size; `max` is 3.20 MiB at
+  +0.0-2.1%; `full` (22.83 MiB) does not fit 8 MB PSRAM.  The new codecs
+  (prism/fwdelta/zf5/aurora/elza64/neural) are reachable in the host MCU
+  build but not MCU-tuned; `auto` picks them, so the MCU benchmark uses
+  the explicit `max` profile.
 
 ## Layout
 

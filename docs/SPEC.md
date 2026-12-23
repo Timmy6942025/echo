@@ -577,21 +577,27 @@ SOCKS client --plaintext--> proxy ==Echo frames/TCP==> relay --plaintext--> dest
 
 ### 10.2 ESP32-S3 reduced profiles (`esp32/`)
 
-The full model needs ~22.5 MB, beyond MCU SRAM but feasible in 8 MB PSRAM
+The full model needs ~22.83 MiB, beyond MCU SRAM but feasible in 8 MB PSRAM
 with a reduced profile. `esp32/` contains a porting guide, build/bench scripts,
-a documented config header and **measured** results:
+a documented config header and **measured** results (refreshed 2026-12-23 on
+master 8414672c, SPEC 71; host-measured on the Pi 4B, no ESP32 hardware):
 
 | Profile | Per predictor | telemetry / tele2 / json | Pi encode MB/s |
 |---------|--------------:|--------------------------|---------------:|
-| tiny | 0.76 MiB | 16,380 / 68,378 / 40,074 | 0.25–0.28 |
-| balanced | 1.66 MiB | 15,422 / 58,258 / 34,148 | 0.20–0.25 |
-| max | 3.15 MiB | 15,274 / 56,316 / 32,744 | 0.15–0.17 |
-| full | 22.68 MiB | 14,341 / 52,249 / 30,910 | 0.13–0.15 |
+| tiny | 0.78 MiB | 16,177 / 69,208 / 40,358 | 0.44–0.50 |
+| balanced | 1.68 MiB | 14,710 / 54,681 / 32,582 | 0.31–0.36 |
+| max | 3.20 MiB | 14,480 / 53,472 / 31,232 | 0.28–0.33 |
+| full | 22.83 MiB | 14,477 / 52,605 / 30,582 | 0.21–0.26 |
 
-`balanced` keeps 92–96 % of full compression. No ESP32 timing is claimed as
-measured; the document shows conservative scaling arithmetic (roughly 5–20
-KB/s depending on PSRAM and soft-multiply costs). Verdict: **balanced is
-viable on an 8 MB-PSRAM S3 Plus; full is not.**
+`balanced` keeps 93.5–98.4 % of full compression. The new profiles/codecs
+(neural 34, prism 35, fwdelta 36, zf5 38, elza64 codec 4, aurora codec 5 +
+aurora:fast, Helix v5, VAX BCJ) are linked and reachable in the host-measured
+MCU build, but their tables are not reduced by the MCU flags; `auto` now picks
+them (e.g. telemetry 12,051 B on balanced) and bypasses the MCU predictor
+tables, so `bench.sh` passes the explicit `max` runtime profile. No ESP32
+timing is claimed as measured; the document shows conservative scaling
+arithmetic (roughly 8–58 KB/s depending on PSRAM and soft-multiply costs).
+Verdict: **balanced is viable on an 8 MB-PSRAM S3 Plus; full is not.**
 
 ---
 
@@ -9214,3 +9220,109 @@ sources preserved in /home/timmy/tmpbuild/innov/):
        telemetry json text --sizes 64 1024 --counts 1 10 100 1000 \
        --echo-codecs echo-fast echo-smart --zstd-levels 1 19 \
        --json /tmp/bench_cli.json
+
+71. ESP32/embedded refresh: host build fixed and re-measured on master
+   8414672c (2026-12-23, SPEC 71).  Refreshed `esp32/` (README.md,
+   RESULTS.md, build.sh, bench.sh, echo_mcu_config.h) against the current
+   sources.  No ESP32 hardware; all numbers are host-measured on the Pi 4B.
+
+   Build break on master: `esp32/build.sh` compiled only echo.c, proto.c,
+   session.c and cli.c.  cli.c/session.c now reference the full codec
+   portfolio, so the link failed with undefined references (sm_decode_buf,
+   TURBO_decompress/error, AD_decompress, txt_decode_buf,
+   txt_encode_buf_limit, fb_decode/fb_decode_o5/fb_decode_local, fb_encode,
+   ZF_decompress/ZF_compress/ZF_compressBound/ZF_error, FLZ_error,
+   FLZ_decompress/FLZ_compress/FLZ_compressBound/FLZ_defaults,
+   elza_dp_iters/elzaf_dp_iters/elza64_dp_iters, aurora2_set_fast,
+   ppm_new/ppm_decode/ppm_free, ranku_decode, echo_decode_numeric,
+   echo_encode_numeric_auto).  Fix: build.sh now compiles the shared codec
+   objects once with the top-level Makefile per-object flags (numeric,
+   fb/fb5/fblocal, fastlz/fastlzh/adlit, plz, pecho, turbo/pturbo, ranku,
+   zfast/zfca/zf5, bcj, ppm_lite, elza/elza_fast/elza64, prism, aurora2,
+   echotxt/echonn/echosmall) and links them into every profile binary;
+   echo.c and cli.c are compiled per profile (cli.c uses ECHO_DROP in the
+   Helix v5 warm-up).  Added mtime/flags-stamp freshness caching so repeated
+   bench runs skip unchanged objects.
+
+   Runtime break 1 (APM1): echo.h defaults ECHO_APM1_CTX=2, whose context
+   index is fixed at 2048 rows and ignores ECHO_APM1_SHIFT, while
+   ECHO_APM1_ROWS = 4096 >> ECHO_APM1_SHIFT.  tiny/balanced/max (shift
+   5/4/2) allocated 128/256/1024 rows but indexed up to 2047, corrupting the
+   heap on delta/varint/auto (mremap_chunk/free invalid pointer; valgrind
+   invalid reads in apm_pp_b_eager/apm_update_two).  Fix: pass
+   -DECHO_APM1_CTX=0 for tiny/balanced/max (layout 0 uses the shift and fits
+   4096>>shift rows exactly); full keeps the upstream default layout 2.
+   echo_mcu_config.h documents the pairing.
+
+   Runtime break 2 (match candidates): src/echo.c indexed `cands[3]` in a
+   loop bounded by ECHO_MATCH_CANDS; max/full set CANDS=4, so t=3 read out
+   of bounds.  At -O3 the encoder and decoder read different stack garbage
+   and diverged (64 KiB telemetry roundtrip failed at byte 485/486; -O2
+   passed).  Fix: cap the loop at 3 (`ncands = ECHO_MATCH_CANDS < 3 ?
+   ECHO_MATCH_CANDS : 3`); max/full profile CANDS set to 3.  No behavior
+   change for shipped builds (CANDS <= 3): a default -O2 build with the fix
+   produced byte-identical `max` streams on telemetry/tele2/json/text/csv
+   vs the pre-fix binary.
+
+   memcalc fixes: apm1 now uses ECHO_APM1_ROWS (128/256/1024/4096 rows =
+   8,448/16,896/67,584/270,336 B), apm2 uses ECHO_APM2_ROWS, mixer is
+   256*19*4 = 19,456 B and sizeof(EchoPredictor) = 22,528 B (the old
+   3,160 B / 2,304 B / 2048>>shift figures were stale).  Per-predictor
+   totals: tiny 820,672 B (0.78 MiB), balanced 1,763,008 B (1.68 MiB),
+   max 3,353,792 B (3.20 MiB), full 23,938,240 B (22.83 MiB).
+
+   bench.sh changes: passes the explicit `max` runtime profile because the
+   default `auto` portfolio now picks prism/fwdelta/zf5/aurora and bypasses
+   the MCU predictor tables; sets ECHO_CPU_TIME=1 and parses the CLI's
+   `cpu=` field (CLOCK_PROCESS_CPUTIME_ID; the CLI's `time=` field is now
+   wall time); records and re-checks sha256 of src/*.c and src/*.h.
+
+   Results (median of two runs, loadavg 12.3; sizes deterministic and
+   identical across runs; 12/12 enc->dec->cmp PASS):
+     profile   telemetry / tele2 / json (B)        CPU s (median)          MB/s (CPU)
+     tiny      16,177 / 69,208 / 40,358             0.357 / 0.854 / 0.855   0.44-0.50
+     balanced  14,710 / 54,681 / 32,582             0.489 / 1.204 / 1.072   0.31-0.36
+     max       14,480 / 53,472 / 31,232             0.542 / 1.326 / 1.294   0.28-0.33
+     full      14,477 / 52,605 / 30,582             0.695 / 1.788 / 1.617   0.21-0.26
+   vs full size: tiny +11.7/+31.6/+32.0%, balanced +1.6/+3.9/+6.5%, max
+   +0.0/+1.6/+2.1%.  CPU speedup vs full: tiny 1.89-2.09x, balanced
+   1.42-1.51x, max 1.25-1.35x.  balanced keeps 93.5-98.4% of full ratio at
+   1/13.6 of the memory.  The old 2026-12-14 RESULTS.md numbers (tiny 16,380/68,378/
+   40,074, balanced 15,422/58,258/34,148, max 15,274/56,316/32,744, full
+   14,814/54,735/31,568) are superseded; the old "full reproduces reference
+   SPEC sizes" claim no longer holds because the shipped max object uses
+   -DECHO_MIX_LAYOUT=58 -DECHO_DROP=96 while the esp32 full profile is the
+   upstream-default compile.
+
+   New codecs/profiles on master: all are linked and reachable in the
+   host-measured MCU build (auto on telemetry/tele2/json, all PASS: tiny
+   12,080/35,111/19,741; balanced 12,051/33,754/19,322; max 12,057/33,796/
+   19,333; full 12,063/33,781/19,328).  On echo_mcu telemetry: auto 12,051
+   (= prism 12,051), neural 13,765, fwdelta 177,504 (raw fallback on text),
+   zf5 29,463, zf5blk 29,477, aurora 25,237, aurora:fast 25,095,
+   elza64:1024 24,583, helix:1024 32,309; all roundtrip.  They are not
+   governed by the MCU table macros (neural uses echonn.o; prism/fwdelta use
+   the main predictor with NCI_SG/MAX scaling; zf5/elza64/aurora/Helix/BCJ
+   have their own tables), so a firmware fork should exclude them to save
+   flash/RAM.  The 1 MiB history cap keeps hist_len below ECHO_MATCH_GATE
+   (4 MiB), so match tables stay at ECHO_MATCH_BITS; inputs >= 4 MiB trigger
+   the size-gated entry-table scaling (+2 bits) unless ECHO_SCALE_MIN is
+   overridden.
+
+   Scaling arithmetic (NOT measured): balanced 0.310-0.363 MB/s / 6.25 =
+   50-58 KB/s clock-only; 25-29 KB/s at 12.5x; 8-10 KB/s at 37.5x.  tiny
+   70-80 KB/s clock-only; max 45-52 KB/s; full 33-41 KB/s.
+
+   Docs updated: esp32/README.md, esp32/RESULTS.md, esp32/echo_mcu_config.h,
+   docs/SPEC.md §10.2 + item 71, docs/STATUS.md, docs/PERFORMANCE.md,
+   README.md ESP32 bullet, .gitignore (echo_tiny).  docs/GOALS.md has no
+   embedded claims (checked).  Tests: non-LTO `make CFLAGS="-O2 -mcpu=native
+   -std=c11 -Isrc" test` passed all C tests + tests/test.py + hdr_fuzz
+   (1498 cases, 0 fails) + numeric_test (7/7) + pturbo_test (0 failures) +
+   prism_test; default-build byte-identical check on 5 corpora.
+
+   Commands:
+     cd esp32 && ./build.sh && ./bench.sh
+     sha256sum -c esp32/build/bench/source_hashes.txt
+     ./esp32/echo_mcu enc tests/data/telemetry.txt /tmp/t.enc max
+     ./esp32/echo_mcu dec /tmp/t.enc /tmp/t.dec && cmp tests/data/telemetry.txt /tmp/t.dec
