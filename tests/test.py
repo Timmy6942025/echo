@@ -184,6 +184,32 @@ def main():
                   + bytes((i * 131 + 7) & 0xFF for i in range(3000))
                   + b"abcabcabc" * 2000)
     roundtrip("aurora multi-chunk", aurora_big, profile="aurora")
+    # Aurora malformed input: the four-slot distance flag (bit 2 of the block
+    # flags byte) is not emitted and its tables are not built; a crafted
+    # stream that sets it must be rejected cleanly, never read past them.
+    asrc = os.path.join(TMP, "aurora_flag.in")
+    aenc = os.path.join(TMP, "aurora_flag.echo")
+    with open(asrc, "wb") as f:
+        f.write(b"the quick brown fox jumps over the lazy dog.\n" * 200)
+    run([ECHO, "enc", asrc, aenc, "aurora"])
+    with open(aenc, "rb") as f:
+        abuf = bytearray(f.read())
+    amagic = abuf.find(b"AUR2")
+    if amagic < 0 or amagic + 20 > len(abuf):
+        FAILS += 1
+        print("FAIL aurora dist4 flag: AUR2 header not found")
+    else:
+        abuf[amagic + 19] |= 0x04
+        ap = os.path.join(TMP, "aurora_flag.bad")
+        with open(ap, "wb") as f:
+            f.write(abuf)
+        r = subprocess.run([ECHO, "dec", ap, os.path.join(TMP, "aurora_flag.out")],
+                           capture_output=True)
+        if r.returncode != 1:
+            FAILS += 1
+            print(f"FAIL aurora dist4 flag: expected clean rejection, got rc={r.returncode}")
+        else:
+            print("ok   aurora dist4 flag rejected")
 
     # 1d. Delta-transform profile (16-bit deltas + MAX predictor)
     import math

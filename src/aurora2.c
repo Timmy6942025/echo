@@ -1183,7 +1183,7 @@ static size_t encode_block(const Tables *t, const Token *toks, uint32_t nt,
     return hs + cs + ls;
 }
 
-static size_t compress_block(const uint8_t *src, uint32_t n, uint8_t *dst, size_t cap) {
+static size_t compress_block(const uint8_t *src, uint32_t n, uint8_t *dst, size_t cap, size_t limit) {
     uint32_t nctx_log2 = a2_opt.nctx_log2;
     uint32_t nctx = 1u << nctx_log2;
     uint32_t ndctx = a2_opt.ndctx;
@@ -1213,6 +1213,7 @@ static size_t compress_block(const uint8_t *src, uint32_t n, uint8_t *dst, size_
             memcpy(dst, encbuf, sz);
             best = sz;
         }
+        if (it == 0 && limit && sz > limit) { best = 0; goto out; }
         if (it + 1 < a2_opt.iters) {
             make_prices(tabs, cur, nt, nctx, ndctx, pr);
             uint32_t nt2 = parse_dp(src, n, pr, next, cap_tok, tabs, ndctx);
@@ -1246,7 +1247,7 @@ size_t aurora2_compress_bound(size_t n) {
     return n + n / 8 + 65536 + 64;
 }
 
-size_t aurora2_compress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
+size_t aurora2_compress_limit(const uint8_t *src, size_t n, uint8_t *dst, size_t cap, size_t limit) {
     if (cap < 16) return 0;
     if (n > 0xFFFFFFF0u) return 0;
     uint32_t block = a2_opt.block ? a2_opt.block : (8u << 20);
@@ -1261,7 +1262,13 @@ size_t aurora2_compress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) 
     for (uint32_t b = 0; b < nblocks; b++) {
         uint32_t usize = (uint32_t)((n - off > block) ? block : (n - off));
         if (pos + 8 > cap) return 0;
-        size_t c = compress_block(src + off, usize, dst + pos + 8, cap - pos - 8);
+        size_t blim = 0;
+        if (limit) {
+            if (pos + 8 >= limit) return 0;
+            blim = limit - pos - 8;
+        }
+        size_t c = compress_block(src + off, usize, dst + pos + 8, cap - pos - 8, blim);
+        if (limit && (c == 0 || c >= usize)) return 0;
         if (c == 0 || c >= usize) {
             if (pos + 8 + usize > cap) return 0;
             uint32_t zero = 0;
@@ -1275,9 +1282,14 @@ size_t aurora2_compress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) 
             memcpy(dst + pos + 4, &usize, 4);
             pos += 8 + c;
         }
+        if (limit && pos > limit) return 0;
         off += usize;
     }
     return pos;
+}
+
+size_t aurora2_compress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
+    return aurora2_compress_limit(src, n, dst, cap, 0);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1401,7 +1413,7 @@ static size_t decompress_block(const uint8_t *src, size_t csize, uint8_t *dst, s
     uint32_t lenctx_mode = (flags >> 3) & 3;
     uint32_t runctx_mode = (flags >> 5) & 3;
     if (src[0] != 2 || nctx_log2 > 5 || ndctx < 1 || ndctx > A2_MAX_DCTX ||
-        lenctx_mode > 2 || runctx_mode > 2) return (size_t)-1;
+        lenctx_mode > 2 || runctx_mode > 2 || dist4) return (size_t)-1;
     uint32_t cmd_size, lit_size;
     memcpy(&cmd_size, src + 4, 4);
     memcpy(&lit_size, src + 8, 4);

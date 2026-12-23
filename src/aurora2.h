@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 size_t aurora2_compress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap);
+size_t aurora2_compress_limit(const uint8_t *src, size_t n, uint8_t *dst, size_t cap, size_t limit);
 size_t aurora2_decompress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap);
 size_t aurora2_compress_bound(size_t n);
 

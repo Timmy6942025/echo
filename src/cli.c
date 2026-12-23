@@ -1133,7 +1133,8 @@ static void *elz_enc_worker(void *arg) {
 }
 
 static uint8_t *block_encode(const uint8_t *in, size_t inlen, size_t *outlen,
-                             unsigned bsize, unsigned gain, int indep, int force_elza) {
+                             unsigned bsize, unsigned gain, int indep, int force_elza,
+                             size_t limit) {
     if (bsize < 4096) bsize = 4096;
     if (gain > 100) gain = 100;
     size_t nblk = inlen ? (inlen + bsize - 1) / bsize : 0;
@@ -1145,7 +1146,8 @@ static uint8_t *block_encode(const uint8_t *in, size_t inlen, size_t *outlen,
 
     if (force_elza == 4) {
         /* Aurora blocks: self-contained per block (v2 container).  Encode
-         * sequentially: each 8 MB block's DP state is ~300 MB. */
+         * sequentially: each 8 MB block's DP state is ~300 MB.  With a
+         * limit (auto trial), abort as soon as the output cannot beat it. */
         size_t off = 0;
         for (size_t b = 0; b < nblk; b++) {
             size_t n = inlen - off;
@@ -1153,7 +1155,13 @@ static uint8_t *block_encode(const uint8_t *in, size_t inlen, size_t *outlen,
             size_t cap = aurora2_compress_bound(n);
             uint8_t *c = malloc(cap ? cap : 1);
             if (!c) abort();
-            size_t cl = aurora2_compress(in + off, n, c, cap);
+            size_t blim = 0;
+            if (limit) {
+                if (total + 8 >= limit) { free(c); goto aurora_abort; }
+                blim = limit - total - 8;
+            }
+            size_t cl = aurora2_compress_limit(in + off, n, c, cap, blim);
+            if (limit && (cl == 0 || cl > blim)) { free(c); goto aurora_abort; }
             if (!cl || cl > n) {
                 free(c);
                 c = malloc(n ? n : 1);
@@ -1173,6 +1181,10 @@ static uint8_t *block_encode(const uint8_t *in, size_t inlen, size_t *outlen,
         }
         indep = 1;
         goto assemble;
+    aurora_abort:
+        for (size_t b = 0; b < nblk; b++) free(pay[b]);
+        free(pay); free(ent);
+        return NULL;
     }
 
     if (force_elza) {
@@ -2786,7 +2798,7 @@ int main(int argc, char **argv) {
                     return 1;
                 }
             } else
-                enc = block_encode(in, inlen, &enc_len, blk_bsize, blk_gain, blk_indep, blk_force);
+                enc = block_encode(in, inlen, &enc_len, blk_bsize, blk_gain, blk_indep, blk_force, 0);
         } else if (profile == ECHO_PROFILE_ZFBLK) {
             enc = zfblk_encode(in, inlen, &enc_len, zfb_bsize);
         } else if (profile == ECHO_PROFILE_RAW) {
@@ -2916,12 +2928,17 @@ int main(int argc, char **argv) {
                  * files keep their exact bytes. */
                 if (!autofast && inlen >= 65536 && inlen <= (8u << 20) &&
                     best_len > inlen / 4) {
-                    size_t al = 0;
-                    uint8_t *ac = block_encode(in, inlen, &al, 8u << 20, 0, 1, 4);
-                    if (ac && al < best_len) {
-                        free(best); best = ac; best_len = al;
-                        best_prof = ECHO_PROFILE_BLOCK;
-                    } else free(ac);
+                    size_t nblk = (inlen + (8u << 20) - 1) / (8u << 20);
+                    size_t ovh = 9 + 5 * nblk;
+                    if (best_len > ovh) {
+                        size_t al = 0;
+                        uint8_t *ac = block_encode(in, inlen, &al, 8u << 20, 0, 1, 4,
+                                                   best_len - ovh);
+                        if (ac && al < best_len) {
+                            free(best); best = ac; best_len = al;
+                            best_prof = ECHO_PROFILE_BLOCK;
+                        } else free(ac);
+                    }
                 }
                 if (best) {
                     enc = best; enc_len = best_len; profile = best_prof;

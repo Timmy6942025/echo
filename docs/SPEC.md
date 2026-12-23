@@ -7863,16 +7863,24 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    `blk_decode_fresh` and the v1 path; existing streams are unchanged
    (no existing codec or profile touched).  `auto` runs a bounded
    strict-< Aurora trial only in the high-entropy path (H > 31539) for
-   inputs 64 KiB..8 MiB whose current best is > inlen/4; it wins on
-   long-period data (auto 1,048,576 -> 527,273 B, profile 22) and
-   loses to CM/PPM on compressible files (segments.bin 163,476 vs
-   348,724; bitstream 156,356 vs 221,095; binary 110,364 vs 129,875;
-   english 65,406 vs 68,283), so the gate keeps those byte-identical.
-   `make test` (C tests + Python suite incl. aurora tiny 1..24 B,
-   generated text/repetitive/random, multi-chunk 88,500 B) and Tear
-   pass; UBSAN clean on 63 KB and 100 KB encode+decode; valgrind clean
-   on 64 KB text decode; 300 mutations of an Echo text stream and 300
-   of a raw AUR2 1 MB stream (58/49 accepted, 0 crash, 0 hang).
+   inputs 64 KiB..8 MiB whose current best is > inlen/4; the incumbent
+   limit (best_len minus the 9 + 5*nblk container header) is passed to
+   `aurora2_compress_limit`, which aborts after the greedy-parse encode
+   if it already exceeds the bound, so incompressible inputs do not pay
+   the full DP encode.  It wins on long-period data (auto 1,048,576 ->
+   527,273 B, profile 22) and loses to CM/PPM on compressible files
+   (segments.bin 163,476 vs 348,724; bitstream 156,356 vs 221,095;
+   binary 110,364 vs 129,875; english 65,406 vs 68,283), so the gate
+   keeps those byte-identical.  The decoder rejects the unused
+   four-slot distance flag (`dist4`, bit 2 of the block flags byte):
+   the encoder never emits it and its distance tables are not built, so
+   a crafted stream that sets it is rejected cleanly (regression test in
+   tests/test.py).  `make test` (C tests + Python suite incl. aurora
+   tiny 1..24 B, generated text/repetitive/random, multi-chunk 88,500 B,
+   dist4 rejection) and Tear pass; UBSAN clean on 63 KB and 100 KB
+   encode+decode; valgrind clean on 64 KB text decode; 300 mutations of
+   an Echo text stream and 300 of a raw AUR2 1 MB stream (58/49
+   accepted, 0 crash, 0 hang).
 
    Decode optimisation (same streams, byte-identical output): the
    literal/copy phase moved into a noinline `a2_exec_chunk` (frees
@@ -7895,3 +7903,27 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    vs 298,722; 8 MB 2,378,665 vs 2,368,945, -48% encode time but
    +9.7 KB), dist4 and lencands (neutral/worse), branchless first
    literal (+1.6M Ir/MB, slower).
+
+   Reproduce: build with `make CFLAGS="-O2 -mcpu=native -std=c11 -Isrc"
+   echo` (the shipped binary is the default LTO+PGO `make`).  The 8 MB
+   slice is the first 8,388,608 bytes of enwik8 (`head -c 8388608
+   corpora/enwik8 > /tmp/e8`; lab copy
+   /home/timmy/tmpbuild/aurora2/data/enwik8_8m).  Size + roundtrip:
+   `./echo enc /tmp/e8 /tmp/e8.echo aurora && ./echo dec /tmp/e8.echo
+   /tmp/e8.dec && cmp /tmp/e8 /tmp/e8.dec` (2,368,945 B); text.txt:
+   `./echo enc tests/data/text.txt /tmp/t.echo aurora` (43,936 B).
+   zstd -19: `zstd -19 -c /tmp/e8 | wc -c` (2,365,824 B) and
+   `zstd -19 -c tests/data/text.txt | wc -c` (44,173 B).  VmHWM:
+   `/usr/bin/time -v ./echo enc ...` (Maximum resident set size).
+   Decode CPU/wall: the in-process harness is the lab `bench.c`
+   (`dbench <aurora-payload> <orig-size> <reps>`: one warmup plus reps
+   timed decodes, median of CLOCK_PROCESS_CPUTIME_ID and
+   CLOCK_MONOTONIC, prints wall `dec=` and CPU-time `cpu=` MB/s); the
+   payload is the AUR2 stream inside the Echo container (`tail -c +21
+   /tmp/e8.echo > /tmp/e8.a2`, 20-byte header; for text.txt the header
+   is 19 bytes, `tail -c +20`), run as `taskset -c 0 ./aurora2 dbench
+   /tmp/e8.a2 8388608 5`.  Cachegrind: `valgrind --tool=cachegrind
+   --cache-sim=yes --branch-sim=yes --cachegrind-out-file=/tmp/cg.out
+   ./aurora2 dbench /tmp/e8.a2 8388608 1` (one warmup + one timed
+   decode; divide totals by 2).  Lab source and bench.c:
+   /home/timmy/tmpbuild/aurora2 (src/aurora2.c is the shipped file).
