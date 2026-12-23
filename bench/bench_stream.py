@@ -2,7 +2,7 @@
 """Streaming latency/throughput bench: Echo's session layer vs zstd streaming.
 
 Compares the ESP/2 session path (senc2/sdec2: fast / smart profiles, chdr4
-lean headers) against zstd streaming on deterministic message streams
+lean headers; --chdr 3 selects the opt-in v5 header) against zstd streaming on deterministic message streams
 (logs, telemetry, JSON, text) across message sizes (64 B .. 16 KiB) and
 message counts (1 .. 1000).
 
@@ -377,7 +377,7 @@ def run_cli_first_byte(cmd, stdin_bytes, timeout):
     return t_first, t_total, len(first) + len(rest)
 
 
-def cli_echo_args(echo, msgsize, codec, streams):
+def cli_echo_args(echo, msgsize, codec, streams, chdr=2):
     args = [echo, "senc2", str(msgsize)]
     if codec == "echo-fast":
         args.append("fast")
@@ -391,18 +391,18 @@ def cli_echo_args(echo, msgsize, codec, streams):
         raise ValueError(codec)
     if streams != 4:
         args += ["streams", str(streams)]
-    args.append("chdr4")
+    args.append("chdr5" if chdr >= 3 else "chdr4")
     return args
 
 
 def measure_cli(echo, zstd, hwm_so, core, pinned, blob, cls, msgsize, count,
-                codec, zstd_level, zstd_mode, streams, reps, timeout):
+                codec, zstd_level, zstd_mode, streams, reps, timeout, chdr=2):
     """Run one CLI configuration: encode + decode, wall time, VmHWM,
     first-byte latency, round-trip check."""
     rows = []
     prefix = ["taskset", "-c", str(core)] if pinned else []
     if codec.startswith("echo-"):
-        enc_cmd = prefix + cli_echo_args(echo, msgsize, codec, streams)
+        enc_cmd = prefix + cli_echo_args(echo, msgsize, codec, streams, chdr)
         dec_cmd = prefix + [echo, "sdec2"]
         mode = "frames"
     else:
@@ -549,7 +549,8 @@ def main():
     ap.add_argument("--cli-reps", type=int, default=0,
                     help="CLI reps per config (0 = auto by count)")
     ap.add_argument("--streams", type=int, default=4)
-    ap.add_argument("--chdr", type=int, default=2)
+    ap.add_argument("--chdr", type=int, default=2,
+                    help="session header version: 2 = v4 lean, 3 = v5 opt-in")
     ap.add_argument("--echo-sync", type=int, default=0,
                     help="Echo session SYNC interval in frames (0 = never; first frame always SYNC)")
     ap.add_argument("--core", type=int, default=2)
@@ -711,7 +712,8 @@ def main():
                         print(f"[cli] {cls} {msgsize}x{count} {codec}", file=sys.stderr, flush=True)
                         r = measure_cli(echo_path, args.zstd, hwm_so, args.core, args.pinned,
                                         slice_blob, cls, msgsize, count, codec, 0,
-                                        "frames", args.streams, cli_reps, args.timeout)
+                                        "frames", args.streams, cli_reps, args.timeout,
+                                        args.chdr)
                         if r:
                             rows.append(r)
                             write_outputs()
@@ -721,7 +723,8 @@ def main():
                                   file=sys.stderr, flush=True)
                             r = measure_cli(echo_path, args.zstd, hwm_so, args.core, args.pinned,
                                             slice_blob, cls, msgsize, count, f"zstd-{lvl}",
-                                            lvl, zmode, args.streams, cli_reps, args.timeout)
+                                            lvl, zmode, args.streams, cli_reps, args.timeout,
+                                            args.chdr)
                             if r:
                                 rows.append(r)
                                 write_outputs()
