@@ -19,6 +19,24 @@ from Aurora alone (B=200/600 still need a zstd -1-class codec at
 remain lab-only/uncommitted; `bench/bench_budget.py` now includes
 `aurora` in its default profile list.
 
+Latest (2026-12-23, Calgary obj1/obj2, SPEC 60): both remaining
+Calgary losses are closed; Calgary is 18/18 vs zstd --ultra -22
+(789,636 vs 920,934 B, -14.3%; old auto 796,389 B = -13.5%, 16/18).
+obj1 (21,504 B a.out VAX executable) drops 10,097 -> 8,800 B (-10.5%
+vs zstd 9,832) via a new VAX PC-relative BCJ filter (filter id 5) with
+the existing BIN base profile; old decoders reject the new stream
+cleanly.  obj2 (246,814 B Mac resource fork / 68k code) drops
+71,737 -> 66,281 B (-5.6% vs zstd 70,217) via a new bounded auto trial
+of elzaf on medium (128-512 KiB) non-text, non-numeric binaries whose
+zfast length is within 25% of the current best; the stream is the
+existing profile 22 block codec 3, so old decoders read it.  The other
+16 Calgary files are byte-identical; Canterbury (404,790 B) and
+tests/data (1,515,525 B) are byte-identical.  obj1 encode Ir -38.8%
+(auto skips the trial cascade on detected executables), decode Ir
++0.4%; obj2 decode CPU 1.38 -> 0.021 s (65x) and VmHWM 10,088 -> 2,060
+KiB, encode CPU 1.85 -> 2.67 s (+44%) and VmHWM 10,876 -> 11,220 KiB
+(+344 KiB).  make test passes; no new profile id was needed.
+
 Latest (2026-12-23): Aurora ships as codec id 5 (`aurora[:KB]`, SPEC 61)
 - a Brotli-class LZ77 + context-modeled static Huffman codec for the fast
 high-ratio point.  8 MB enwik8 2,368,945 B (gate <= 2,400,000 by 31,055
@@ -275,11 +293,12 @@ record contexts) - nci 1,614,070 B (-3.1% vs zstd -22), the first
 nci win; opt-in (enwik8 +12.2%).
 
 Current verified results vs zstd 1.5.7 (best point per corpus):
-Canterbury 11/11 wins, -20.8%; Calgary 16/18, -12.8%;
-Silesia 9/12, -8.7%; enwik8 (100 MB) -3.9% vs zstd -22.
-Scorecard: 16 wins / 1 tie - the last loss (peak RSS at the size
-profile) is now a win: 10,412 vs 12,232 KiB median. Every scorecard
-dimension was independently re-verified on 2026-12-12 (ledger).
+Canterbury 11/11 wins, -21.6%; Calgary 18/18, -14.3%;
+Silesia 12/12, -12.0%; enwik8 (100 MB) -10.3% vs zstd -22.
+Scorecard: 16 wins / 0 losses / 1 tie - the last loss (peak RSS at the
+size profile) is now a win: 11,572 vs 12,036 KiB (SPEC 49). Every
+scorecard dimension was independently re-verified on 2026-12-12
+(ledger).
 
 Open items being worked:
 - Structural decode innovation push COMPLETE (2026-12-13): PPM decode
