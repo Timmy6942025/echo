@@ -965,6 +965,97 @@ B; bulk enc/dec 5/5; model bytes win; feature surface win;
 parallel 4T enc 397/128, dec 959/335 MB/s; log
 /home/timmy/tmpbuild/echo32/logs/scorecard_p42.log).
 
+## Aurora4: closing the B=5/10/50 aurora3 ratio gaps (SPEC 77)
+
+`aurora4` (profile 45) is variant 1 of `src/aurora3.c`: same block codec
+8, raw block format version 1 (9-byte header), opt-in (no auto trial).
+Variant 0 is profile 41 and stays byte-identical; profile 42 is
+`aurora3f` (SPEC 78), profile 43 is `cmfast2` (SPEC 76) and profile 44
+is reserved for ECHO-33; both aurora3 presets coexist in the merged
+tree.  It
+closes the 0.5-6.5% aurora3 ratio gaps on 8 of the 11 files losing at
+B=5/10/50 (obj1, progp, dickens, reymont, mr, ooffice, nci, webster);
+xml, samba and mozilla remain losses (see SPEC 77 for the rejected
+experiments).
+
+Per-file result on the 8 target files (final LTO CLI sizes; zstd B=50 =
+zstd -19/-22 selection from the official cache; decode MB/s and encode
+CPU are the official replay figures):
+
+| file | aurora4 B | zstd B=50 B | delta B | aurora3 B | decode MB/s | encode CPU s |
+|---|---:|---:|---:|---:|---:|---:|
+| obj1 | 9,785 | 9,828 | -43 | 9,878 | 69.14 | 1.9 s |
+| progp | 10,423 | 10,448 | -25 | 10,501 | 158.77 | 2.2 s |
+| dickens | 2,846,984 | 2,849,941 | -2,957 | 2,865,733 | 83.88 | 86.1 s |
+| reymont | 1,342,384 | 1,348,458 | -6,074 | 1,359,737 | 120.84 | 50.5 s |
+| mr | 3,046,912 | 3,107,144 | -60,232 | 3,124,184 | 63.14 | 73.4 s |
+| ooffice | 2,563,948 | 2,595,003 | -31,055 | 2,639,546 | 58.93 | 29.3 s |
+| nci | 1,602,822 | 1,664,984 | -62,162 | 1,748,792 | 273.74 | 112.7 s |
+| webster | 8,463,222 | 8,679,359 | -216,137 | 9,110,557 | 110.80 | 162.3 s |
+
+Encode trade-off: aurora4 is 1.46x aurora3 encode CPU on obj1, 1.56x
+progp, 2.29x dickens, 2.33x reymont, 2.43x mr, 1.89x ooffice, ~12x
+webster (163 s vs 13 s) and ~40x nci (121 s vs 3 s; aurora3's parse is
+very fast on long matches); absolute encode times 1.7-163 s, tiny files
+1.9-3.0 s vs 0.1 s.  The defaults were chosen for ratio: iters=2 loses
+reymont (1,350,205 B raw vs zstd 1,348,458) and shrinks dickens's
+margin to 761 B; cfgmax=37 on mr is 3.4 KB smaller but ~90 s vs 70 s
+CPU; nci iters=3 is 1,575,400 B at ~238 s CPU vs 1,602,816 B at 128 s
+CPU.
+
+Codec changes (variant 1 only): 64 literal contexts (nctx_log2 up to
+6), raw_sel up to 31, nt up to 64, 37 new configs before the old list
+(cfgmax 12 for n>1 MB); deeper parse defaults (depth 128/nice 256 for
+n<=1 MB, depth 64/nice 128 for larger, iters 3 up to 12 MB, iters 2
+above); min-match-3 hash chain in greedy and DP; DP literal-run length
+state with per-run-context run_price; variant 1 distance buckets
+(len<=3 -> 0, else 1+(len-4)>>3); tiny-file fast path preferring a
+raw_sel<=2 config within 32 B of the best.  Decoder: lit_info_b[256]
+precomputed for all raw_sel (removes the ctx_map + lit_info_ctx double
+lookup in a3_lit_run), 64-context arrays, variant distance buckets in
+the command loops and super_tab.  Build: aurora3.o is compiled with
+`-O2 -fno-unroll-loops` (hot loops are hand-unrolled; this shrank
+aurora3.o 226,877 -> 164,957 B non-LTO, sped up decode (obj1 57 -> 61
+MB/s, progp 128 -> 151, ooffice 54.8 -> 57.0 in-process; streams
+byte-identical); with it the final merged LTO binary (master f34d3655)
+is 1,212,956 B, 103,468 B below zstd 1,316,424 B, while without it the
+earlier 295d5e7b-merged build was 1,376,780 B, over zstd).
+
+Official B5 replay (merged LTO binary = master bbe00ad8 + aurora4 as
+profile 44, 21 profiles incl. cmfast2, aurora3f and aurora4, pinned
+CPU 0, reps 3 / reps-large 1, cache cache_official_final2.json, log
+replay_official_final2.log; the final PR binary adds master f34d3655
+elza decode speedups (codec 3, byte-identical) and renumbers aurora4
+44 -> 45, target sizes re-verified unchanged):
+215/294 = 73.1% (baseline 186/294 = 63.3%; SPEC 78 190/294 =
+64.6%; SPEC 76 197/294 = 67.0%).  Per budget: B=1 41/42, B=2 41/42,
+B=5 41/42, B=10 40/42, B=50 38/42, B=200 14/42, B=600 0/42.
+B=50 losses: xargs.1[turbo:2845 vs z19:1724], mozilla[aurora4:15371398 vs z19:15065760], samba[aurora4:4073014 vs z19:3897788], xml[aurora4:465287 vs z19:452941].
+B=5 losses: samba[aurora4:4073014 vs z19:3897788].
+B=10 losses: samba[aurora4:4073014 vs z19:3897788], xml[aurora4:465287 vs z19:452941].
+Target files decode 58.93-273.74 MB/s CPU (min ooffice); encode 1.9-162.3 s.
+
+
+Verification (final merged LTO binary on master f34d3655, ./echo and
+./echo_text 1,212,956 B, 103,468 B below zstd 1,316,424 B): `make test`
+RC=0 (7m18s, 726 ok lines incl. cmfasttest/cmfast2test, tests/test.py
+with new aurora4 regressions and SPEC 78's aurora3f tests, hdr_fuzz
+2,512/0, numeric, pturbo, prism); non-LTO tests/test.py 528 ok; UBSAN
+clean on 11 inputs x aurora4/aurora3; valgrind 0 errors / 0 leaks on
+aurora4 enc/dec obj1; profile 41 output byte-identical to the
+pre-change binary on obj1, xml.2m, dickens.2m, alice29.txt; merged
+aurora3/aurora3f sizes match SPEC 78 and aurora4 (profile 45) sizes
+match the pre-merge binary on the final binary (8 target files + 12
+small-file cross-checks, all roundtrip); Tear 18 pass / 0 fail / 2,588
+expect() calls (17.37 s); scorecard 16 wins / 0 losses / 1 tie of 17
+(binary size 1,212,956 vs 1,316,424 B win; tiny latency 3,921 vs 7,187
+ms; speed RSS 2,160 vs 3,456 KiB; size RSS 11,448 vs 12,084 KiB;
+parallel 4T enc 464/178, dec 1,048/369 MB/s); cachegrind decode
+aurora3.c Ir/byte obj1 24.90, progp 11.87, ooffice 29.98, dickens 16.91
+(totals incl. harness 32.23 / 15.10 / 30.05 / 16.94); VmHWM encode /
+decode KiB obj1 22,996 / 11,520, progp 24,796 / 11,392, ooffice
+158,992 / 13,196, nci 592,656 / 38,132, webster 776,680 / 59,136.
+
 ## Streaming latency: session layer vs zstd streaming (SPEC 67)
 
 `bench/bench_stream.py` (`make stream-bench`) compares the ESP/2 session
