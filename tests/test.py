@@ -555,6 +555,55 @@ def main():
                 print(f"FAIL aurora3 crafted {name}: expected clean rejection, got rc={r.returncode}")
             else:
                 print(f"ok   aurora3 crafted {name} rejected")
+    roundtrip("aurora3s text", b"the quick brown fox jumps over the lazy dog.\n" * 200,
+              profile="aurora3s")
+    roundtrip("aurora3s repetitive", bytes(range(64)) * 100, profile="aurora3s")
+    roundtrip("aurora3s random-ish", bytes((i * 73 + 19) & 0xFF for i in range(5000)),
+              profile="aurora3s")
+    a3s_src = os.path.join(TMP, "aurora3s_cfg.in")
+    a3s_enc = os.path.join(TMP, "aurora3s_cfg.echo")
+    a3s_dec = os.path.join(TMP, "aurora3s_cfg.out")
+    a3s_data = (b"int main(void) { return 0; }\n" * 80 +
+                bytes((i * 29 + 7) & 0xFF for i in range(1024)))
+    with open(a3s_src, "wb") as f:
+        f.write(a3s_data)
+    a3s_bad = 0
+    for ci in range(20):
+        env = dict(os.environ, A3_CFGONLY=str(ci))
+        r = subprocess.run([ECHO, "enc", a3s_src, a3s_enc, "aurora3s"], capture_output=True, env=env)
+        if r.returncode != 0:
+            a3s_bad += 1
+            print(f"FAIL aurora3s config {ci}: encode rc={r.returncode}")
+            continue
+        with open(a3s_enc, "rb") as f:
+            buf = f.read()
+        off = 1
+        while off < len(buf) and (buf[off] & 0x80):
+            off += 1
+        pay = off + 2
+        if pay + 6 >= len(buf) or buf[off + 1] != 44:
+            a3s_bad += 1
+            print(f"FAIL aurora3s config {ci}: profile byte {buf[off + 1] if off + 1 < len(buf) else -1}")
+            continue
+        b0, b1, b2 = buf[pay], buf[pay + 1], buf[pay + 2]
+        nctx = (b0 >> 2) & 7
+        nd = ((b0 >> 5) & 7) + 1
+        raw = b2 & 15
+        nt = (b2 >> 4) + 1
+        if (b0 & 3) != 3 or nd != 1 or raw > 2 or nt > (1 << nctx) or (b1 & 0x3C) != 0 or (b1 >> 4) != 0:
+            a3s_bad += 1
+            print(f"FAIL aurora3s config {ci}: header {b0:02x} {b1:02x} {b2:02x}")
+            continue
+        r = subprocess.run([ECHO, "dec", a3s_enc, a3s_dec], capture_output=True)
+        with open(a3s_dec, "rb") as f:
+            got = f.read() if r.returncode == 0 else b""
+        if r.returncode != 0 or got != a3s_data:
+            a3s_bad += 1
+            print(f"FAIL aurora3s config {ci}: decode rc={r.returncode} len={len(got)}")
+    if a3s_bad:
+        FAILS += 1
+    else:
+        print("ok   aurora3s configs 0-19")
     # Aurora4 (profile 42, same block codec 8, raw format version 1):
     # 64-context literal tables, 9-byte block header, greedy+DP parse.
     roundtrip("aurora4 text", b"the quick brown fox jumps over the lazy dog.\n" * 200,
