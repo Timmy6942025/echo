@@ -40,7 +40,7 @@ def check(frame, orig, label):
 
 data = bytes(rng.randrange(256) for _ in range(3000))
 frames = []
-for prof in (None, "max", "ppm", "zf4", "zfca", "zf5", "zf6", "cmfast", "aurora3", "aurora4", "turbo", "zfast"):
+for prof in (None, "max", "ppm", "zf4", "zfca", "zf5", "zf6", "cmfast", "cmfast2", "aurora3", "aurora3f", "aurora4", "turbo", "zfast"):
     frames.append((*encode(data, prof), f"prof={prof}"))
 frames.append((*encode(b"abc" * 10000, None), "period3-auto"))
 
