@@ -2622,6 +2622,7 @@ int main(int argc, char **argv) {
             else if (strcmp(argv[4], "aurora3") == 0) profile = ECHO_PROFILE_AURORA3;
             else if (strcmp(argv[4], "aurora3f") == 0) profile = ECHO_PROFILE_AURORA3_FAST;
             else if (strcmp(argv[4], "aurora3s") == 0) profile = ECHO_PROFILE_AURORA3_SMALL;
+            else if (strcmp(argv[4], "aurora3s46") == 0) profile = ECHO_PROFILE_AURORA3_SMALL46;
             else if (strcmp(argv[4], "aurora4") == 0) profile = ECHO_PROFILE_AURORA4;
             else if (strcmp(argv[4], "aurora5") == 0) profile = ECHO_PROFILE_AURORA5;
             else if (strncmp(argv[4], "aurora3blk", 10) == 0) {
@@ -2824,7 +2825,7 @@ int main(int argc, char **argv) {
             profile == ECHO_PROFILE_ZF6 || profile == ECHO_PROFILE_CMFAST ||
             profile == ECHO_PROFILE_CMFAST2 ||
             profile == ECHO_PROFILE_AURORA3 || profile == ECHO_PROFILE_AURORA3_FAST ||
-            profile == ECHO_PROFILE_AURORA3_SMALL ||
+            profile == ECHO_PROFILE_AURORA3_SMALL || profile == ECHO_PROFILE_AURORA3_SMALL46 ||
             profile == ECHO_PROFILE_AURORA4 || profile == ECHO_PROFILE_AURORA5 ||
             profile == ECHO_PROFILE_O5 || profile == ECHO_PROFILE_AUTO ||
             profile == ECHO_PROFILE_SMALL || profile == ECHO_PROFILE_LONG ||
@@ -2857,7 +2858,7 @@ int main(int argc, char **argv) {
             profile != ECHO_PROFILE_ZF6 && profile != ECHO_PROFILE_CMFAST &&
             profile != ECHO_PROFILE_CMFAST2 &&
             profile != ECHO_PROFILE_AURORA3 && profile != ECHO_PROFILE_AURORA3_FAST &&
-            profile != ECHO_PROFILE_AURORA3_SMALL &&
+            profile != ECHO_PROFILE_AURORA3_SMALL && profile != ECHO_PROFILE_AURORA3_SMALL46 &&
             profile != ECHO_PROFILE_AURORA4 && profile != ECHO_PROFILE_AURORA5 &&
             profile != ECHO_PROFILE_BLOCK && profile != ECHO_PROFILE_ZFBLK &&
             profile != ECHO_PROFILE_PPM && profile != ECHO_PROFILE_PPMV2 &&
@@ -2959,6 +2960,12 @@ int main(int argc, char **argv) {
             uint8_t *dst = malloc(cap ? cap : 1);
             if (!dst) abort();
             size_t dl = aurora3_raw_compress_small(in, inlen, dst, cap);
+            LZ_OR_RAW(dl, dst);
+        } else if (profile == ECHO_PROFILE_AURORA3_SMALL46) {
+            size_t cap = aurora3_raw_bound(inlen);
+            uint8_t *dst = malloc(cap ? cap : 1);
+            if (!dst) abort();
+            size_t dl = aurora3_raw_compress_small46(in, inlen, dst, cap);
             LZ_OR_RAW(dl, dst);
         } else if (profile == ECHO_PROFILE_AURORA4) {
             size_t cap = aurora3_raw_bound(inlen);
@@ -4455,7 +4462,7 @@ int main(int argc, char **argv) {
             profile == ECHO_PROFILE_ZF6 || profile == ECHO_PROFILE_CMFAST ||
             profile == ECHO_PROFILE_CMFAST2 ||
             profile == ECHO_PROFILE_AURORA3 || profile == ECHO_PROFILE_AURORA3_FAST ||
-            profile == ECHO_PROFILE_AURORA3_SMALL ||
+            profile == ECHO_PROFILE_AURORA3_SMALL || profile == ECHO_PROFILE_AURORA3_SMALL46 ||
             profile == ECHO_PROFILE_AURORA4 || profile == ECHO_PROFILE_AURORA5 ||
             profile == ECHO_PROFILE_BLOCK || profile == ECHO_PROFILE_ZFBLK ||
             profile == ECHO_PROFILE_PPM || profile == ECHO_PROFILE_PPMV2 ||
@@ -4485,7 +4492,7 @@ int main(int argc, char **argv) {
             profile != ECHO_PROFILE_ZF6 && profile != ECHO_PROFILE_CMFAST &&
             profile != ECHO_PROFILE_CMFAST2 &&
             profile != ECHO_PROFILE_AURORA3 && profile != ECHO_PROFILE_AURORA3_FAST &&
-            profile != ECHO_PROFILE_AURORA3_SMALL &&
+            profile != ECHO_PROFILE_AURORA3_SMALL && profile != ECHO_PROFILE_AURORA3_SMALL46 &&
             profile != ECHO_PROFILE_AURORA4 && profile != ECHO_PROFILE_AURORA5 &&
             profile != ECHO_PROFILE_BLOCK && profile != ECHO_PROFILE_ZFBLK &&
             profile != ECHO_PROFILE_PPM && profile != ECHO_PROFILE_PPMV2 &&
@@ -4500,7 +4507,7 @@ int main(int argc, char **argv) {
                         profile == ECHO_PROFILE_ZF5 || profile == ECHO_PROFILE_ZF6 ||
                         profile == ECHO_PROFILE_CMFAST || profile == ECHO_PROFILE_CMFAST2 ||
                         profile == ECHO_PROFILE_AURORA3 || profile == ECHO_PROFILE_AURORA3_FAST ||
-                        profile == ECHO_PROFILE_AURORA3_SMALL ||
+                        profile == ECHO_PROFILE_AURORA3_SMALL || profile == ECHO_PROFILE_AURORA3_SMALL46 ||
                         profile == ECHO_PROFILE_AURORA4 || profile == ECHO_PROFILE_AURORA5 ||
                         profile == 14u || profile == 15u ||
                         profile == ECHO_PROFILE_LZ || profile == ECHO_PROFILE_LZS ||
@@ -4529,7 +4536,7 @@ int main(int argc, char **argv) {
             ZF5_warm();
         }
         if (profile == ECHO_PROFILE_AURORA3 || profile == ECHO_PROFILE_AURORA3_FAST ||
-            profile == ECHO_PROFILE_AURORA3_SMALL || profile == ECHO_PROFILE_AURORA4 || profile == ECHO_PROFILE_AURORA5) {
+            profile == ECHO_PROFILE_AURORA3_SMALL || profile == ECHO_PROFILE_AURORA3_SMALL46 || profile == ECHO_PROFILE_AURORA4 || profile == ECHO_PROFILE_AURORA5) {
             size_t csz = inlen - hdr_len;
             a3_scratch_cap = aurora3_raw_scratch_size(csz);
             a3_scratch = malloc(a3_scratch_cap ? a3_scratch_cap : 1);
@@ -4585,7 +4592,7 @@ int main(int argc, char **argv) {
                 return 1;
             }
         } else if (profile == ECHO_PROFILE_AURORA3 || profile == ECHO_PROFILE_AURORA3_FAST ||
-                   profile == ECHO_PROFILE_AURORA3_SMALL || profile == ECHO_PROFILE_AURORA4 || profile == ECHO_PROFILE_AURORA5) {
+                   profile == ECHO_PROFILE_AURORA3_SMALL || profile == ECHO_PROFILE_AURORA3_SMALL46 || profile == ECHO_PROFILE_AURORA4 || profile == ECHO_PROFILE_AURORA5) {
             outlen = (size_t)orig;
             if (aurora3_raw_decompress_scratch(in + hdr_len, inlen - hdr_len, out, outlen,
                                                a3_scratch, a3_scratch_cap) != outlen) {
