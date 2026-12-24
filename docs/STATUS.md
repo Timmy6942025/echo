@@ -1,9 +1,89 @@
 # Status (2026-12-24)
 
+Latest (2026-12-24, B=200 small-file decode speed follow-up, profile 44
+`aurora3s`, SPEC 79): shipped opt-in profile 44 (`aurora3s`, reusing
+block codec 8's raw block format; no new codec id, no auto trial) and
+non-model decoder optimizations shared with profiles 41/42/45 (opt20:
+`huff_codes_tused`, `fill16`, 4-byte `hbr_refill`, pointer `copy_match`
+fast path, `lit_mode` 1/2, `pad_lit`, shared zero table, tick removal,
+`a3_cmd_loop_huff_nd1`, warm streams 5/6).  Profile 44 encoder preset:
+`g_fast=1` + `g_small=1`, 20 configs `a3_small_cfgs` (nctx_log2 4/3/2,
+raw_sel 2/1, ntables 16/8/4/2/1, ndctx=1, ctx_fixed=1, shared_bm=1,
+lit_bits_sel=0, lenctx=0, runctx=0, fine=0), speed-first order
+`a3_small_order`, allowance 32 B over the minimum estimated size for
+min_est < 65,536 and 64 + min_est/50 (2%) above, single candidate with
+a rank check, reparse rpens {8,16,24}.  Profile 41/42 encoder output is
+byte-identical (paper1 17,507/17,473 B, fields.c 3,000/2,983 B, alice29
+48,580/49,082 B, trans 16,923/16,961 B, ptt5 38,316/42,002 B, progc
+12,749/12,746 B, kennedy 59,528/89,418 B).  Two decoder correctness
+bugs found by the replay and fixed: (a) the unrolled literal table fill
+for code lengths 6/7/8 wrote past the table when size < 512 (lit_bits=11
+profile 41 streams with mx<9: alice29 48,580 B and cp.html 7,612 B
+RT_FAIL, kennedy 59,528 B failed); the fast fill is now gated on
+size == 512; (b) `lit_mode` 1 assumed ctx_fixed=1 (context = prev >>
+lit_sh), but profile 41 progl (15,031 B, raw_sel=2, ctx_fixed=0,
+ntables=nctx) uses cmap[prev]; lit_mode 1 now requires cfg.ctx_fixed,
+else lit_mode 2.  After the fixes all 42 files roundtrip for profiles
+41/42/44/45 and the golden profile 41/42 streams decode correctly.
+Profile 44 fits zstd's B=200 selection on all 15 target files (fields.c
+2,988 vs 3,015; paper4 5,297 vs 5,520; cp.html 7,626 vs 7,713; paper1
+17,473 vs 17,618; paper6 12,674 vs 12,728; progc 12,724 vs 12,790;
+progl 15,117 vs 15,150; paper3 17,158 vs 17,183; bib 30,726 vs 31,924;
+geo 62,304 vs 68,426; alice29 49,197 vs 49,211; asyoulik 45,009 vs
+45,137; news 123,279 vs 127,737; lcet10 124,232 vs 127,497; kennedy
+88,591 vs 106,588).  Official B5 replay (merged LTO binary = master
+347ca7b1 + profile 44, 22 profiles incl. aurora4, pinned CPU 2, reps 3
+/ reps-large 1, load 0.2-1.7, 5,735.8 s; echo fresh for all 22 profiles,
+zstd 1.5.7 baseline reused from cache_p42.json with `--no-zstd`; cache
+/home/timmy/tmpbuild/echo33/cache_p44c.json, JSON
+/home/timmy/tmpbuild/echo33/replay_p44c.json, log
+/home/timmy/tmpbuild/echo33/replay_p44c.log): 222/294 = 75.5% (SPEC 78
+baseline 190/294 = 64.6%; SPEC 77 master 215/294 = 73.1%).  Per budget:
+B=1 41/42 (52.53 vs 56.69 MB), B=2 41/42 (52.53 vs 56.69), B=5 41/42
+(54.29 vs 56.69), B=10 40/42 (55.59 vs 56.69), B=50 39/42 (56.32 vs
+58.34 MB; SPEC 77 38/42, +xargs.1 speed noise), B=200 20/42 (67.42 vs
+69.33 MB; baseline 14/42; +6 wins: bib, news, progl, kennedy, lcet10
+via aurora3s and nci via aurora4; Echo serves 40/42, zstd 38/42), B=600
+0/42 (115.08 vs 0.00 MB; Echo serves 25/42, zstd 0/42).  B=200 chosen:
+zf5:11, turbo:9, aurora3s:8, aurora3f:4, zfca:3, aurora3:2, aurora4:2,
+zf6:1.  aurora3s 42/42 ok, size sum 65,208,118 B, decode 55.54-524.51
+MB/s CPU (median 177.11), encode 0.02-15.01 MB/s (median 0.11).  Gate
+>=25/42 NOT MET (20/42): 5 of the 15 target files flip to wins (progl
+235.7, kennedy 256.1, lcet10 240.4, news 205.5, bib 201.2 MB/s); the
+remaining 10 need 1.02-2.00x decode speedups (alice29 1.02x at 195.7,
+asyoulik 1.13x, paper1 1.19x, paper3 1.30x, paper6 1.31x, progc 1.32x,
+cp.html 1.43x, geo 1.56x, fields.c 1.72x, paper4 2.00x).  Ratio gate
+met on all 15 target files.  Decode cost (cachegrind, a3reps_opt20,
+reps=2 minus reps=1, CPU 3): fields.c 13.57 Ir/byte, paper4 17.15,
+cp.html 12.00, paper1 12.19, paper6 13.22, progc 12.87, progl 8.29,
+paper3 13.40, bib 9.60, geo 14.90, alice29 10.59, asyoulik 11.96, news
+9.57, lcet10 8.66, kennedy 11.56.  Verification: non-LTO make test RC=0
+(392.5 s; C tests + tests/test.py all passed incl. new aurora3s tests +
+hdr_fuzz 2005/0 + numeric 7/0 + pturbo 0 failures + prism all passed);
+LTO make -j2 RC=0 (242.2 s): ./echo 1,225,244 B (sha256
+ba59f922a54a3138d444ea3929e6417e284f50af26a1b0a88d3ff04cc218c0dc),
+./echo_text 1,221,148 B (sha256
+2455cfef7e6531d68d3cc6d26af099e2df306a114df73b08e23aad7b934f5596),
+91,180 B below zstd 1,316,424 B; LTO make test RC=0 (397.5 s; 730 ok,
+0 fail); Tear 18 pass / 0 fail (2,553 expect calls, 16.57 s); UBSAN
+clean on aurora3s encode+decode of 12 files, aurora3 alice29/cp.html/
+progl, aurora3f fields.c, aurora4 paper1/fields.c and 60 mutated/
+truncated profile 44 streams (22 ok / 38 clean reject / 0 bad);
+valgrind 0 errors / no leaks on aurora3s fields.c/paper1 enc+dec,
+aurora3 alice29/progl dec and aurora3f alice29 dec; scorecard 16 wins /
+0 losses / 1 tie of 17 (binary size 1,225,244 vs 1,316,424 B; size all
+756,926 vs 1,045,843 B; target 285,378 vs 551,031; numeric 285,435 vs
+588,193; tiny size 254 vs 337 B; tiny latency 3,692 vs 6,980 ms; speed
+RSS 2,184 vs 3,580 KiB; size RSS 11,460 vs 12,096 KiB; deps 4 vs 7;
+determinism tie; incompressible 200,004 vs 200,019 B; segmented 163,476
+vs 317,720 B; bulk enc/dec 5/5; model bytes win; feature surface win;
+parallel 4T enc 740/224, dec 1282/370 MB/s; log
+/home/timmy/tmpbuild/echo33/scorecard_p44.log).
+
 Latest (2026-12-24, Aurora4 profile 45, SPEC 77): shipped opt-in profile
 45 (`aurora4`, variant 1 of `src/aurora3.c`; profile 42 is `aurora3f`
-from SPEC 78, profile 43 is cmfast2 from SPEC 76, profile 44 reserved
-for ECHO-33) closing the 0.5-6.5% aurora3 ratio gaps on 8 of the 11
+from SPEC 78, profile 43 is cmfast2 from SPEC 76, profile 44 is aurora3s
+from SPEC 79) closing the 0.5-6.5% aurora3 ratio gaps on 8 of the 11
 files losing at B=5/10/50 (obj1, progp, dickens, reymont, mr, ooffice,
 nci, webster); xml, samba and mozilla remain losses.  Same block codec
 8, raw block format version 1 (9-byte header; decoder accepts ver 3 and
