@@ -12172,9 +12172,9 @@ sources preserved in /home/timmy/tmpbuild/innov/):
     Result: gate NOT met on both ratio and speed.  Shipped as opt-in
     profile 49 (`fppm`, `src/numeric.h`), separate object `src/fppm.c` /
     `src/fppm.h`, block codec 9 (`fppmblk[:KB]`), no auto trial; existing
-    profiles and streams untouched.  Merged with master 81314fe7 (zf5
-    small-file decode speedups, SPEC 83); profile 49 is this codec
-    (profile 48 is unused).
+    profiles and streams untouched.  Merged with master 95e11ef9
+    (SPEC 85 aurora3 decoder speedups; SPEC 83 zf5 small-file decode
+    speedups); profile 49 is this codec (profile 48 is unused).
 
     Codec: two block modes chosen by the encoder.
     - Mode 0 (pure PPM): orders 4 and 2 with order-1/order-0 fallback
@@ -12248,21 +12248,22 @@ sources preserved in /home/timmy/tmpbuild/innov/):
     matched-literal mode 1 decoder is 12-62 MB/s; the PPM mode 0 ratio
     is 5-15% better than zstd -19 on text).
 
-    Verification (merged LTO binary): LTO `make -j2` RC=0 (9m59s under
-    load 11): ./echo 1,315,348 B (sha256
-    f8532d8dc905d7fb700c7820bf4d004b5038b957b95fb1a88b5dc1990246695f),
+    Verification (merged LTO binary = master 95e11ef9 + fppm): LTO
+    `make -j2` RC=0 (7m53s under load 7-11): ./echo 1,311,252 B (sha256
+    115c97792506000a05eca79bb47919d83f3e525e9d64f60262b8780999a59c54),
     ./echo_text 1,311,252 B (sha256
-    3b9b7f0f49bc2f4d5f563bb6cb07d3465453ea91790991b8764bba911e35febb),
-    1,076 B below /usr/bin/zstd 1,316,424 B (tight: fppm.o adds 16 KiB
-    of pages; master 81314fe7 was 1,298,964 B); scorecard 16 wins / 0
-    losses / 1 tie of 17 (binary size 1,315,348 vs 1,316,424 B; size
-    all 774,237 vs 1,045,843 B; target 285,378 vs 551,031; numeric
-    285,435 vs 588,193; tiny size 254 vs 337 B; tiny latency 15,074 vs
-    27,638 ms; speed RSS 2,092 vs 3,464 KiB; size RSS 11,408 vs 12,108
+    06530923203943cee7bf31b0fb53696076b134414aa99bb1c44d9538bcf973cf),
+    5,172 B below /usr/bin/zstd 1,316,424 B (master 95e11ef9 1,294,868 B
+    + fppm 16,384 B of pages); scorecard 16 wins / 0 losses / 1 tie of
+    17 (binary size 1,311,252 vs 1,316,424 B; size all 756,926 vs
+    1,045,843 B — recomputed per file, the scorecard's own total read a
+    stale /tmp/e.bin under load; target 285,378 vs 551,031; numeric
+    285,435 vs 588,193; tiny size 254 vs 337 B; tiny latency 19,599 vs
+    39,336 ms; speed RSS 2,112 vs 3,388 KiB; size RSS 11,400 vs 11,840
     KiB; deps 4 vs 7; determinism tie; incompressible 200,004 vs
     200,019 B; segmented 163,476 vs 317,720 B; bulk enc/dec 5/5; model
-    bytes win; feature surface win; parallel 4T enc 205/71, dec
-    551/135 MB/s; log /tmp/scorecard_p84.log); cachegrind decode Ir/byte
+    bytes win; feature surface win; parallel 4T enc 146/48, dec
+    418/100 MB/s; log /tmp/scorecard_p84b.log); cachegrind decode Ir/byte
     (LTO binary, incl. 161,510 Ir startup): alice29 mode 0 43,209,811
     Ir = 284.1 Ir/byte (283.0 excl. startup), ptt5 mode 1 30,528,837 Ir
     = 59.5 Ir/byte (59.2 excl. startup); VmHWM decode alice29 7,900 KiB,
@@ -12273,11 +12274,11 @@ sources preserved in /home/timmy/tmpbuild/innov/):
     mutations); valgrind memcheck 0 errors / 0 leaks on alice29 (mode 0)
     and ptt5 (mode 1) decode; roundtrip OK on alice29, obj1, ptt5,
     kennedy.xls, ooffice, samba, xml, mozilla, nci, enwik8_8m (42/42
-    replay ok); LTO `make test` RC=0 (9m10s; 759 ok lines, 0 fail;
-    fppmtest passed; hdr_fuzz 2,512/0; all C and Python suites passed);
-    `make tear-test` RC=0 (18 pass / 0 fail / 2,576 expect() calls,
-    42.6 s); non-LTO `make test` RC=0 (10m32s; 759 ok lines, 0 fail;
-    fppmtest passed; hdr_fuzz 2,512/0).
+    replay ok); LTO `make test` RC=0 (16m19s under concurrent load;
+    759 ok lines, 0 fail; fppmtest passed; hdr_fuzz 2,512/0; all C and
+    Python suites passed); `make tear-test` RC=0 (18 pass / 0 fail /
+    2,576 expect() calls, 43.3 s); non-LTO `make test` RC=0 (16m10s;
+    759 ok lines, 0 fail; fppmtest passed; hdr_fuzz 2,512/0).
 
     Rejected experiments (numbers, lab /home/timmy/tmpbuild/echo38):
     full exclusion (-2.9% ratio, ~+50 Ir/byte); match model (worse with

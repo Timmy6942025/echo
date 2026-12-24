@@ -87,19 +87,24 @@ ECHO-37's cache_p83 + fresh fppm measurements, pinned CPU 1, load
 8-11): 235/294 = 79.9% (unchanged from master 81314fe7; B=1/2/5/10/50
 42/42, B=200 25/42, B=600 0/42); fppm chosen 0 times at every budget,
 0 cells flipped vs master or vs pre-aurora5 baseline e0206897.
-Verification: LTO `make -j2` RC=0 (9m59s under load 11); ./echo
-1,315,348 B (sha256 f8532d8d...), ./echo_text 1,311,252 B, 1,076 B
-below zstd 1,316,424 B (tight; master 81314fe7 was 1,298,964 B);
-scorecard 16 wins / 0 losses / 1 tie of 17 (binary size 1,315,348 vs
-1,316,424 B); cachegrind decode Ir/byte alice29 mode 0 284.1 Ir/byte
+Merged with master 95e11ef9 (SPEC 85 aurora3 decoder speedups).
+Verification (merged LTO binary = master 95e11ef9 + fppm): LTO
+`make -j2` RC=0 (7m53s under load 7-11); ./echo 1,311,252 B (sha256
+115c9779...), ./echo_text 1,311,252 B (sha256 06530923...), 5,172 B
+below zstd 1,316,424 B (master 95e11ef9 1,294,868 B + fppm 16,384 B of
+pages); scorecard 16 wins / 0 losses / 1 tie of 17 (binary size
+1,311,252 vs 1,316,424 B; size all 756,926 vs 1,045,843 B recomputed
+per file — the scorecard's own total read a stale /tmp/e.bin under
+load); cachegrind decode Ir/byte alice29 mode 0 284.1 Ir/byte
 (283.0 excl. startup), ptt5 mode 1 59.5 Ir/byte (59.2 excl. startup);
 VmHWM decode alice29 7,900 KiB, ptt5 7,912 KiB (CLI baseline 7,888
 KiB), encode alice29 7,912 KiB, ptt5 8,324 KiB; UBSAN clean on
 fppmtest; valgrind memcheck 0 errors / 0 leaks on alice29 and ptt5
-decode; LTO `make test` RC=0 (9m10s; 759 ok lines, 0 fail; fppmtest
-passed; hdr_fuzz 2,512/0); `make tear-test` RC=0 (18 pass / 0 fail /
-2,576 expect() calls, 42.6 s); non-LTO `make test` RC=0 (10m32s; 759
-ok lines, 0 fail; fppmtest passed; hdr_fuzz 2,512/0).  Docs:
+decode; LTO `make test` RC=0 (16m19s under concurrent load; 759 ok
+lines, 0 fail; fppmtest passed; hdr_fuzz 2,512/0); `make tear-test`
+RC=0 (18 pass / 0 fail / 2,576 expect() calls, 43.3 s); non-LTO
+`make test` RC=0 (16m10s; 759 ok lines, 0 fail; fppmtest passed;
+hdr_fuzz 2,512/0).  Docs:
 docs/SPEC.md item 84 (after 83), docs/STATUS.md, docs/PERFORMANCE.md,
 README.md; bench_budget.py DEFAULT_ECHO adds fppm; docs/GOALS.md not
 ticked (gate not met).
