@@ -4,6 +4,8 @@
 #include <math.h>
 #include <stdio.h>
 
+static int g_fast = 0;
+
 #define A3_MAGIC      0x33525541u   /* "AUR3" */
 #define A3_MAXLEN     4096u
 #define A3_MINMATCH   4u
@@ -222,8 +224,14 @@ static void huff_lengths(const uint32_t *freq, int n, int maxlen, uint8_t *lens)
 
 static const uint8_t a3_rev8_tab[256] = { 0,128,64,192,32,160,96,224,16,144,80,208,48,176,112,240,8,136,72,200,40,168,104,232,24,152,88,216,56,184,120,248,4,132,68,196,36,164,100,228,20,148,84,212,52,180,116,244,12,140,76,204,44,172,108,236,28,156,92,220,60,188,124,252,2,130,66,194,34,162,98,226,18,146,82,210,50,178,114,242,10,138,74,202,42,170,106,234,26,154,90,218,58,186,122,250,6,134,70,198,38,166,102,230,22,150,86,214,54,182,118,246,14,142,78,206,46,174,110,238,30,158,94,222,62,190,126,254,1,129,65,193,33,161,97,225,17,145,81,209,49,177,113,241,9,137,73,201,41,169,105,233,25,153,89,217,57,185,121,249,5,133,69,197,37,165,101,229,21,149,85,213,53,181,117,245,13,141,77,205,45,173,109,237,29,157,93,221,61,189,125,253,3,131,67,195,35,163,99,227,19,147,83,211,51,179,115,243,11,139,75,203,43,171,107,235,27,155,91,219,59,187,123,251,7,135,71,199,39,167,103,231,23,151,87,215,55,183,119,247,15,143,79,207,47,175,111,239,31,159,95,223,63,191,127,255 };
 static inline uint32_t rev_bits(uint32_t v, int n) {
+#if defined(__aarch64__)
+    uint32_t r_;
+    __asm__("rbit %w0, %w1" : "=r"(r_) : "r"(v));
+    return r_ >> (32 - n);
+#else
     if (n <= 8) return (uint32_t)a3_rev8_tab[v & 255u] >> (8 - n);
     return ((uint32_t)a3_rev8_tab[v & 255u] << (n - 8)) | ((uint32_t)a3_rev8_tab[(v >> 8) & 255u] >> (16 - n));
+#endif
 }
 static inline __attribute__((always_inline)) void huff_codes(const uint8_t *lens, int n, uint16_t *codes) {
     uint16_t bl[16];
@@ -2286,7 +2294,7 @@ static size_t encode_block(Tables *t, const Token *toks, uint32_t nt,
                 size_t rans_tb_b = (rans_tb_bits + 7) / 8;
                 if ((size_t)rsz[s] + rans_tb_b + 3 < huff_b + huff_tb_b) ru |= (uint8_t)(1u << s);
             }
-            if (getenv("A3_NORANS")) ru = 0;
+            if (g_fast || getenv("A3_NORANS")) ru = 0;
             t->rans_use = ru;
         }
     }
@@ -2436,7 +2444,7 @@ static size_t estimate_block_size(const Stats *st, const Tables *t, const A3Cfg 
         htb = (htb + 7) / 8; rtb = (rtb + 7) / 8;
         if (rsz[k] + rtb + 3 < hb2 + htb) ru |= (uint8_t)(1u << k);
     }
-    if (getenv("A3_NORANS")) ru = 0;
+    if (g_fast || getenv("A3_NORANS")) ru = 0;
     Tables *tw = (Tables *)t;
     tw->rans_use = ru;
     uint64_t cs_bits = st->ex_run + st->ex_len + st->ex_dist;
@@ -2535,8 +2543,8 @@ static size_t compress_block(const uint8_t *src, uint32_t n, uint8_t *dst, size_
     uint32_t nt = parse_greedy(src, n, cur, cap_tok, ps->depth, ps->nice, ps->maxlen, (int)ps->hashbits);
     if (!nt) goto out;
     uint32_t greedy_nt = nt;
-    uint32_t pens[5] = { 4, 8, 16, 24, 192 };
-    int npens = 5;
+    uint32_t pens[8] = { 4, 8, 16, 24, 192, 32, 64, 96 };
+    int npens = g_fast ? 8 : 5;
     { const char *ev = getenv("A3_TOKENPEN"); if (ev) { int v = atoi(ev); if (v >= 0 && v <= 4096) { pens[0] = (uint32_t)v; npens = 1; } } }
     if (n > (1u << 20)) { pens[0] = ps->token_pen; npens = 1; }
     if (npens > 1) {
@@ -2754,6 +2762,61 @@ static size_t compress_block(const uint8_t *src, uint32_t n, uint8_t *dst, size_
         }
         for (int ci = 0; ci < ncfg; ci++) if (n > (8u << 20) && cfgs[ci].fine == 0) cfgs[ci].fine = 2;
         { const char *ev = getenv("A3_NT"); if (ev) { int v = atoi(ev); if (v >= 1 && v <= 16) for (int ci = 0; ci < ncfg; ci++) cfgs[ci].ntables = (uint8_t)v; } }
+        if (g_fast) {
+            int w = 0;
+            for (int ci = 0; ci < ncfg; ci++)
+                if (cfgs[ci].raw_sel <= 2 && cfgs[ci].ctx_fixed == 1) cfgs[w++] = cfgs[ci];
+            ncfg = w;
+            static const A3Cfg fast_extra[] = {
+                { 4, 4, 2, 1, 1, 0, 0, 0, 16, 0 },
+                { 4, 4, 2, 1, 1, 0, 2, 2, 16, 0 },
+                { 4, 4, 2, 1, 1, 0, 1, 1, 16, 0 },
+                { 4, 4, 2, 1, 1, 0, 0, 0, 8, 0 },
+                { 4, 4, 2, 1, 1, 0, 2, 2, 8, 0 },
+                { 4, 4, 2, 1, 1, 0, 1, 1, 8, 0 },
+                { 4, 4, 2, 1, 1, 0, 0, 0, 4, 0 },
+                { 4, 4, 2, 1, 1, 0, 2, 2, 4, 0 },
+                { 4, 4, 2, 1, 1, 0, 0, 0, 2, 0 },
+                { 4, 4, 2, 1, 1, 0, 2, 2, 2, 0 },
+                { 4, 4, 2, 1, 1, 0, 0, 0, 1, 0 },
+                { 4, 4, 2, 1, 1, 0, 2, 2, 1, 0 },
+                { 3, 4, 2, 1, 1, 0, 0, 0, 8, 0 },
+                { 3, 4, 2, 1, 1, 0, 2, 2, 8, 0 },
+                { 3, 4, 2, 1, 1, 0, 0, 0, 4, 0 },
+                { 3, 4, 2, 1, 1, 0, 2, 2, 4, 0 },
+                { 4, 1, 2, 1, 1, 0, 0, 0, 4, 0 },
+                { 4, 2, 2, 1, 1, 0, 0, 0, 4, 0 },
+                { 4, 1, 2, 1, 1, 0, 0, 0, 8, 0 },
+                { 4, 2, 2, 1, 1, 0, 0, 0, 8, 0 },
+                { 4, 1, 2, 1, 1, 0, 0, 0, 16, 0 },
+                { 4, 2, 2, 1, 1, 0, 0, 0, 16, 0 },
+            };
+            static const A3Cfg fast_extra_small[] = {
+                { 2, 1, 2, 1, 1, 0, 0, 0, 4, 0 },
+                { 2, 1, 2, 1, 1, 0, 2, 2, 4, 0 },
+                { 2, 1, 2, 1, 1, 0, 1, 1, 4, 0 },
+                { 2, 2, 2, 1, 1, 0, 0, 0, 4, 0 },
+                { 2, 2, 2, 1, 1, 0, 2, 2, 4, 0 },
+                { 2, 1, 2, 1, 1, 0, 0, 0, 2, 0 },
+                { 2, 1, 2, 1, 1, 0, 0, 0, 1, 0 },
+                { 2, 2, 2, 1, 1, 0, 0, 0, 2, 0 },
+                { 2, 2, 2, 1, 1, 0, 0, 0, 1, 0 },
+                { 3, 1, 2, 1, 1, 0, 0, 0, 8, 0 },
+                { 3, 1, 2, 1, 1, 0, 2, 2, 8, 0 },
+                { 3, 1, 2, 1, 1, 0, 0, 0, 4, 0 },
+                { 3, 1, 2, 1, 1, 0, 0, 0, 2, 0 },
+                { 3, 1, 2, 1, 1, 0, 0, 0, 1, 0 },
+                { 3, 2, 2, 1, 1, 0, 0, 0, 8, 0 },
+                { 3, 2, 2, 1, 1, 0, 2, 2, 8, 0 },
+                { 3, 2, 2, 1, 1, 0, 0, 0, 4, 0 },
+                { 3, 2, 2, 1, 1, 0, 0, 0, 2, 0 },
+                { 3, 2, 2, 1, 1, 0, 0, 0, 1, 0 },
+            };
+            for (size_t fi = 0; fi < sizeof(fast_extra) / sizeof(fast_extra[0]) && ncfg < 240; fi++) cfgs[ncfg++] = fast_extra[fi];
+            if (n <= 32u * 1024u)
+                for (size_t fi = 0; fi < sizeof(fast_extra_small) / sizeof(fast_extra_small[0]) && ncfg < 240; fi++) cfgs[ncfg++] = fast_extra_small[fi];
+            for (int ci = 0; ci < ncfg; ci++) cfgs[ci].lit_bits_sel = 0;
+        }
         int trace = getenv("A3_TRACE") != NULL;
         int cfgmax = ncfg;
         if (n > (12u << 20) && cfgmax > 8) cfgmax = 8;
@@ -2933,20 +2996,20 @@ size_t aurora3_compress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) 
 /* ------------------------------------------------------------------ */
 /* block decode                                                        */
 /* ------------------------------------------------------------------ */
-static inline __attribute__((always_inline)) void copy_match(uint8_t *dst, uint32_t outpos, uint32_t src_off, uint32_t len, uint32_t usize) {
-    uint8_t *p = dst + outpos;
-    const uint8_t *s = dst + src_off;
-    uint32_t d = outpos - src_off;
+static inline __attribute__((always_inline)) void copy_match(uint8_t *p, uint32_t outpos, uint32_t d, uint32_t len, uint32_t safe16, uint32_t safe8) {
+    const uint8_t *s = p - d;
     if (d >= 16) {
-        if (outpos + len + 15 <= usize) {
-            do { memcpy(p, s, 16); p += 16; s += 16; len -= 16; } while ((int32_t)len > 0);
+        if (outpos + len <= safe16) {
+            if (len <= 16) { memcpy(p, s, 16); }
+            else { do { memcpy(p, s, 16); p += 16; s += 16; len -= 16; } while ((int32_t)len > 0); }
         } else {
             while (len >= 16) { memcpy(p, s, 16); p += 16; s += 16; len -= 16; }
             if (len) memcpy(p, s, len);
         }
     } else if (d >= 8) {
-        if (outpos + len + 7 <= usize) {
-            do { memcpy(p, s, 8); p += 8; s += 8; len -= 8; } while ((int32_t)len > 0);
+        if (outpos + len <= safe8) {
+            if (len <= 8) { memcpy(p, s, 8); }
+            else { do { memcpy(p, s, 8); p += 8; s += 8; len -= 8; } while ((int32_t)len > 0); }
         } else {
             while (len >= 8) { memcpy(p, s, 8); p += 8; s += 8; len -= 8; }
             if (len) memcpy(p, s, len);
@@ -2992,7 +3055,7 @@ static inline __attribute__((always_inline)) void copy_match(uint8_t *dst, uint3
     }
 }
 
-typedef struct { uint32_t run, len, src_off; } A3Tok;
+typedef struct { uint32_t run, len, dist; } A3Tok;
 typedef struct {
     uint64_t lbuf;
     uint32_t lnbits;
@@ -3081,88 +3144,128 @@ static __attribute__((noinline)) uint32_t a3_exec_chunk(uint8_t *dst, uint32_t e
         const A3Tok *tok_arr, A3LitState *ls, const uint16_t *lit_tab,
         const uint8_t *lit_ctx_lut, const uint32_t *lit_off, const uint32_t *lit_mask_ctx,
         const uint32_t *lit_sec_off, const uint32_t *lit_sec_shift, uint32_t usize,
-        uint32_t raw_sel, const uint8_t *ctx_map, const uint64_t *lit_info_ctx, const uint64_t *lit_info_b) {
+        uint32_t raw_sel, const uint8_t *ctx_map, const uint64_t *lit_info_ctx, const uint64_t *lit_info_b,
+        const uint64_t *lit_info_raw) {
     uint64_t lbuf = ls->lbuf;
     uint32_t lnbits = ls->lnbits;
     const uint8_t *lp = ls->lp;
     const uint8_t *lend = ls->lend;
     uint32_t prev = ls->prev, prev2 = ls->prev2, lastd = ls->lastd;
     uint8_t *op = dst + exec_pos;
+    uint32_t safe16 = usize >= 15 ? usize - 15 : 0;
+    uint32_t safe8 = usize >= 7 ? usize - 7 : 0;
 #define LREFILL() do { if (lp > lend + 8) lp = lend + 128; uint64_t v_; memcpy(&v_, lp, 8); lbuf |= v_ << lnbits; lp += (63 - lnbits) >> 3; lnbits |= 56; } while (0)
-    if (raw_sel <= 2) {
-#define LIT_ONE() do { \
-            uint64_t info_ = lit_info_b[prev]; \
-            uint32_t le_ = lit_tab[(uint32_t)info_ + (uint32_t)(lbuf & (uint32_t)(info_ >> 32))]; \
-            uint32_t ll_ = le_ & 15; \
-            if (__builtin_expect(ll_ == 0, 0)) { \
-                uint32_t ctx_ = lit_ctx_lut[prev]; \
-                uint32_t sh_ = lit_sec_shift[ctx_]; \
-                uint32_t idx_ = (le_ >> 4) << sh_; \
-                idx_ += (uint32_t)((lbuf >> 9) & ((1u << sh_) - 1u)); \
-                le_ = lit_tab[lit_sec_off[ctx_] + idx_]; \
-                ll_ = le_ & 15; \
-            } \
-            lbuf >>= ll_; lnbits -= ll_; \
-            uint32_t s_ = le_ >> 4; \
-            *op++ = (uint8_t)s_; \
-            prev = s_; \
-        } while (0)
+#define LIT_ONE_B() do { \
+        uint64_t info_ = lit_info_b[prev]; \
+        uint32_t le_ = lit_tab[(uint32_t)info_ + (uint32_t)(lbuf & (uint32_t)(info_ >> 32))]; \
+        uint32_t ll_ = le_ & 15; \
+        if (__builtin_expect(ll_ == 0, 0)) { \
+            uint32_t ctx_ = lit_ctx_lut[prev]; \
+            uint32_t sh_ = lit_sec_shift[ctx_]; \
+            uint32_t idx_ = (le_ >> 4) << sh_; \
+            idx_ += (uint32_t)((lbuf >> 9) & ((1u << sh_) - 1u)); \
+            le_ = lit_tab[lit_sec_off[ctx_] + idx_]; \
+            ll_ = le_ & 15; \
+        } \
+        lbuf >>= ll_; lnbits -= ll_; \
+        uint32_t s_ = le_ >> 4; \
+        *op++ = (uint8_t)s_; \
+        prev = s_; \
+    } while (0)
+#define LIT_ONE_R(RAW_EXPR, UPD_PREV2) do { \
+        uint32_t raw_ = (RAW_EXPR); \
+        uint64_t info_ = lit_info_raw[raw_]; \
+        uint32_t le_ = lit_tab[(uint32_t)info_ + (uint32_t)(lbuf & (uint32_t)(info_ >> 32))]; \
+        uint32_t ll_ = le_ & 15; \
+        if (__builtin_expect(ll_ == 0, 0)) { \
+            uint32_t ctx_ = ctx_map[raw_]; \
+            uint32_t sh_ = lit_sec_shift[ctx_]; \
+            uint32_t idx_ = (le_ >> 4) << sh_; \
+            idx_ += (uint32_t)((lbuf >> 9) & ((1u << sh_) - 1u)); \
+            le_ = lit_tab[lit_sec_off[ctx_] + idx_]; \
+            ll_ = le_ & 15; \
+        } \
+        lbuf >>= ll_; lnbits -= ll_; \
+        uint32_t s_ = le_ >> 4; \
+        dst[ep++] = (uint8_t)s_; \
+        if (UPD_PREV2) prev2 = prev; \
+        prev = s_; \
+    } while (0)
+#define EXEC_LOOP_B() do { \
+    for (uint32_t i = 0; i < ntok; i++) { \
+        A3Tok tok = tok_arr[i]; \
+        uint32_t run = tok.run, len = tok.len, dist = tok.dist; \
+        __builtin_prefetch(dst + tok_arr[i + 3].dist); \
+        if (run) { \
+            while (run >= 4) { LREFILL(); LIT_ONE_B(); LIT_ONE_B(); LIT_ONE_B(); LIT_ONE_B(); run -= 4; } \
+            if (run >= 2) { LREFILL(); LIT_ONE_B(); LIT_ONE_B(); run -= 2; } \
+            if (run) { LREFILL(); LIT_ONE_B(); } \
+        } \
+        if (len) { \
+            uint32_t ep = (uint32_t)(op - dst); \
+            copy_match(op, ep, dist, len, safe16, safe8); \
+            op += len; \
+            prev = op[-1]; \
+        } \
+    } \
+} while (0)
+#define EXEC_LOOP_R(RAW_EXPR, UPD_PREV2, UPD_MPREV2, UPD_LASTD) do { \
+    uint32_t ep = (uint32_t)(op - dst); \
+    for (uint32_t i = 0; i < ntok; i++) { \
+        A3Tok tok = tok_arr[i]; \
+        uint32_t run = tok.run, len = tok.len, dist = tok.dist; \
+        __builtin_prefetch(dst + tok_arr[i + 3].dist); \
+        if (run) { \
+            while (run >= 4) { LREFILL(); LIT_ONE_R(RAW_EXPR, UPD_PREV2); LIT_ONE_R(RAW_EXPR, UPD_PREV2); LIT_ONE_R(RAW_EXPR, UPD_PREV2); LIT_ONE_R(RAW_EXPR, UPD_PREV2); run -= 4; } \
+            if (run >= 2) { LREFILL(); LIT_ONE_R(RAW_EXPR, UPD_PREV2); LIT_ONE_R(RAW_EXPR, UPD_PREV2); run -= 2; } \
+            if (run) { LREFILL(); LIT_ONE_R(RAW_EXPR, UPD_PREV2); } \
+        } \
+        if (len) { \
+            copy_match(dst + ep, ep, dist, len, safe16, safe8); \
+            ep += len; \
+            prev = dst[ep - 1]; \
+            if (UPD_MPREV2) prev2 = dst[ep - 2]; \
+            if (UPD_LASTD) lastd = dist; \
+        } \
+    } \
+    op = dst + ep; \
+} while (0)
+    switch (raw_sel) {
+    case 0: case 1: case 2: EXEC_LOOP_B(); break;
+    case 8: EXEC_LOOP_R(((prev >> 2) & 0x3Fu) | ((ep & 3u) << 6), 0, 0, 0); break;
+    case 11: EXEC_LOOP_R(((prev >> 2) & 0x3Fu) | ((ep & 1u) << 6), 0, 0, 0); break;
+    case 17: EXEC_LOOP_R(({ uint32_t mb_ = (lastd && ep >= lastd) ? dst[ep - lastd] : 0; (mb_ & 0xF0u) | (prev & 0x0Fu); }), 0, 0, 1); break;
+    case 18: EXEC_LOOP_R(({ uint32_t mb_ = (lastd && ep >= lastd) ? dst[ep - lastd] : 0; prev ^ mb_; }), 0, 0, 1); break;
+    case 24: EXEC_LOOP_R((prev & 0x3Fu) | ((prev2 & 0x03u) << 6), 1, 1, 0); break;
+    case 27: EXEC_LOOP_R((prev & 0x7Fu) | ((prev2 & 0x01u) << 7), 1, 1, 0); break;
+    default:
         for (uint32_t i = 0; i < ntok; i++) {
             A3Tok tok = tok_arr[i];
-            uint32_t run = tok.run;
-            uint32_t len = tok.len;
-            uint32_t src_off = tok.src_off;
-            __builtin_prefetch(dst + tok_arr[i + 3].src_off);
+            uint32_t run = tok.run, len = tok.len, dist = tok.dist;
+            __builtin_prefetch(dst + tok_arr[i + 3].dist);
             if (run) {
-                while (run >= 2) {
-                    if (lnbits < 24) LREFILL();
-                    LIT_ONE();
-                    LIT_ONE();
-                    run -= 2;
-                }
-                if (run) {
-                    if (lnbits < 12) LREFILL();
-                    LIT_ONE();
-                }
+                uint32_t ep = (uint32_t)(op - dst);
+                ls->lbuf = lbuf; ls->lnbits = lnbits; ls->lp = lp; ls->prev = prev; ls->prev2 = prev2; ls->lastd = lastd;
+                ep = a3_lit_run(dst, ep, run, ls, lit_tab, ctx_map, lit_info_ctx,
+                                lit_sec_off, lit_sec_shift, raw_sel);
+                op = dst + ep;
+                lbuf = ls->lbuf; lnbits = ls->lnbits; lp = ls->lp; prev = ls->prev; prev2 = ls->prev2;
             }
             if (len) {
                 uint32_t ep = (uint32_t)(op - dst);
-                copy_match(dst, ep, src_off, len, usize);
+                copy_match(op, ep, dist, len, safe16, safe8);
                 op += len;
                 prev = op[-1];
+                prev2 = op[-2];
+                lastd = dist;
             }
         }
-#undef LIT_ONE
-        ls->lbuf = lbuf;
-        ls->lnbits = lnbits;
-        ls->lp = lp;
-        ls->prev = prev;
-        return (uint32_t)(op - dst);
+        break;
     }
-    for (uint32_t i = 0; i < ntok; i++) {
-        A3Tok tok = tok_arr[i];
-        uint32_t run = tok.run;
-        uint32_t len = tok.len;
-        uint32_t src_off = tok.src_off;
-        __builtin_prefetch(dst + tok_arr[i + 3].src_off);
-        if (run) {
-            uint32_t ep = (uint32_t)(op - dst);
-            ls->lbuf = lbuf; ls->lnbits = lnbits; ls->lp = lp; ls->prev = prev; ls->prev2 = prev2; ls->lastd = lastd;
-            ep = a3_lit_run(dst, ep, run, ls, lit_tab, ctx_map, lit_info_ctx,
-                            lit_sec_off, lit_sec_shift, raw_sel);
-            op = dst + ep;
-            lbuf = ls->lbuf; lnbits = ls->lnbits; lp = ls->lp; prev = ls->prev; prev2 = ls->prev2;
-        }
-        if (len) {
-            uint32_t ep = (uint32_t)(op - dst);
-            copy_match(dst, ep, src_off, len, usize);
-            uint32_t mstart = ep;
-            op += len;
-            prev = op[-1];
-            prev2 = op[-2];
-            lastd = mstart - src_off;
-        }
-    }
+#undef EXEC_LOOP_R
+#undef EXEC_LOOP_B
+#undef LIT_ONE_R
+#undef LIT_ONE_B
 #undef LREFILL
     ls->lbuf = lbuf;
     ls->lnbits = lnbits;
@@ -3195,6 +3298,7 @@ typedef struct {
     const uint8_t *ctx_map;
     const uint64_t *lit_info_ctx;
     const uint64_t *lit_info_b;
+    const uint64_t *lit_info_raw;
     const uint8_t *cmdbuf, *litbuf;
     uint32_t bit_len, lit_size;
     uint32_t ndctx, fine, raw_sel, ctx_fixed, nctx_log2;
@@ -3214,6 +3318,7 @@ static __attribute__((noinline)) size_t a3_cmd_loop_huff(const A3CmdCtx *c) {
     const uint8_t *ctx_map = c->ctx_map;
     const uint64_t *lit_info_ctx = c->lit_info_ctx;
     const uint64_t *lit_info_b = c->lit_info_b;
+    const uint64_t *lit_info_raw = c->lit_info_raw;
     const uint8_t *cp = c->cmdbuf, *cend = cp + c->bit_len;
     const uint8_t *lp = c->litbuf, *lend = lp + c->lit_size;
     uint32_t ndctx = c->ndctx, fine = c->fine;
@@ -3236,29 +3341,72 @@ static __attribute__((noinline)) size_t a3_cmd_loop_huff(const A3CmdCtx *c) {
     uint32_t outpos = 0, prev = block_off ? dst[block_off - 1] : 0;
     uint32_t prev2 = block_off > 1 ? dst[block_off - 2] : 0;
     uint32_t reps[4] = { 0, 0, 0, 0 };
-    uint32_t rhead = 0;
-    uint32_t len_bucket = 0, rep_flag = 0;
-    uint8_t ctx_pair[8];
-    for (int i = 0; i < 8; i++) {
-        uint32_t rf = (uint32_t)i >> 2, lb = (uint32_t)i & 3;
-        uint32_t rc = runctx_mode == 0 ? 0u : (runctx_mode == 1 ? rf : lb);
-        uint32_t lc = lenctx_mode == 0 ? 0u : (lenctx_mode == 1 ? rf : lb);
-        ctx_pair[i] = (uint8_t)(rc | (lc << 4));
+    uint64_t rhead = 0;
+    uint32_t lc_prev = 0, rep_flag = 0;
+    uint32_t ctx_pair[128];
+    uint16_t super_tab[16 * 256];
+    {
+        uint8_t pair_seen[256];
+        memset(pair_seen, 0xff, sizeof pair_seen);
+        uint32_t npairs = 0;
+        int use_super = (usize >= 32768 && c->bit_len >= 1024);
+        for (uint32_t rf = 0; rf < 2; rf++) {
+            for (uint32_t lc = 0; lc < 64; lc++) {
+                uint32_t lcc = lc < 15 ? lc : 15;
+                uint32_t lb = (lcc > 2) + (lcc > 6) + (lcc > 14);
+                uint32_t rc = runctx_mode == 0 ? 0u : (runctx_mode == 1 ? rf : lb);
+                uint32_t lcx = lenctx_mode == 0 ? 0u : (lenctx_mode == 1 ? rf : lb);
+                uint32_t cp = rc | (lcx << 4);
+                uint32_t pi = 0;
+                if (use_super) {
+                    if (pair_seen[cp] == 0xff) {
+                        if (npairs >= 16) { use_super = 0; }
+                        else {
+                            pair_seen[cp] = (uint8_t)npairs;
+                            const uint16_t *rt = lt_tab + (rc << 9);
+                            const uint16_t *lt = len_tab + (lcx << 9);
+                            uint16_t *st = super_tab + (npairs << 8);
+                            for (uint32_t x = 0; x < 256; x++) {
+                                uint32_t e = rt[x];
+                                uint32_t l = e & 15;
+                                uint32_t sym = e >> 4;
+                                uint16_t se = 0;
+                                if (sym < 15) {
+                                    uint32_t e2 = lt[(x >> l) & 255];
+                                    uint32_t l2 = e2 & 15;
+                                    uint32_t lc2 = e2 >> 4;
+                                    if (lc2 < 16 && l + l2 <= 8) {
+                                        uint32_t dc = lc2 >> 3;
+                                        if (dc >= ndctx) dc = ndctx - 1;
+                                        se = (uint16_t)(sym | (lc2 << 4) | ((l + l2) << 8) | (dc << 12));
+                                    }
+                                }
+                                st[x] = se;
+                            }
+                            npairs++;
+                        }
+                    }
+                    if (use_super) pi = pair_seen[cp];
+                }
+                ctx_pair[(rf << 6) | lc] = cp | (pi << 24);
+            }
+        }
+        if (!use_super) {
+            memset(super_tab, 0, 256 * sizeof(uint16_t));
+            for (uint32_t i = 0; i < 128; i++) ctx_pair[i] &= 0xffu;
+        }
     }
     const uint32_t seq_mask = A3_SEQ_SIZE - 1;
-    uint32_t dist_base_tab[A3_DIST_SYMS];
-    uint8_t dist_eb_tab[A3_DIST_SYMS];
+    uint64_t dist_de[A3_DIST_SYMS];
     for (uint32_t s = 0; s < nd - 7; s++) {
         if (!(fine & 1)) {
             uint32_t k = 2 + (s >> 1);
             uint32_t bit = s & 1u;
-            dist_base_tab[s] = (2u | bit) << (k - 1);
-            dist_eb_tab[s] = (uint8_t)(k - 1);
+            dist_de[s] = (uint64_t)((2u | bit) << (k - 1)) | ((uint64_t)(k - 1) << 32);
         } else {
             uint32_t k = 2 + (s >> 2);
             uint32_t idx = s & 3u;
-            dist_base_tab[s] = (4u | idx) << (k - 2);
-            dist_eb_tab[s] = (uint8_t)(k - 2);
+            dist_de[s] = (uint64_t)((4u | idx) << (k - 2)) | ((uint64_t)(k - 2) << 32);
         }
     }
     A3Tok tok_arr[A3_CHUNK + 4];
@@ -3271,56 +3419,79 @@ static __attribute__((noinline)) size_t a3_cmd_loop_huff(const A3CmdCtx *c) {
     while (!done) {
         uint32_t chunk_start = gbase + outpos;
         uint32_t ntok = 0;
-        while (ntok < A3_CHUNK && outpos < usize) {
-            uint32_t cp2 = ctx_pair[(rep_flag << 2) | len_bucket];
-            uint32_t run_ctx = cp2 & 15;
-            uint32_t len_ctx = cp2 >> 4;
+        const uint32_t *cp_row = rep_flag ? ctx_pair + 64 : ctx_pair;
+        while (outpos < usize) {
+            uint32_t cpv = cp_row[lc_prev];
+            uint32_t cp2 = cpv & 0xff;
+            uint32_t so = cpv >> 16;
             CREFILL_FAST();
-            uint32_t e = lt_tab[(run_ctx << 9) | (uint32_t)(cbuf & seq_mask)];
-            uint32_t l = e & 15;
-            cbuf >>= l; cnbits -= l;
-            uint32_t sym = e >> 4;
-            uint32_t run;
-            if (sym < 15) run = sym;
-            else if (sym == 15) { run = 15 + CGET(8); cbuf >>= 8; cnbits -= 8; }
-            else if (sym == 16) { run = 271 + CGET(16); cbuf >>= 16; cnbits -= 16; }
-            else { run = 65807 + CGET(24); cbuf >>= 24; cnbits -= 24; }
-            uint32_t rem = (uint32_t)usize - outpos;
-            if (run >= rem) {
-                if (run != rem) goto fail_loop;
-                tok_arr[ntok++] = (A3Tok){ run, 0, 0 };
-                outpos += run;
-                break;
-            }
-            uint32_t e2 = len_tab[(len_ctx << 9) | (uint32_t)(cbuf & seq_mask)];
-            uint32_t l2 = e2 & 15;
-            cbuf >>= l2; cnbits -= l2;
-            uint32_t lc = e2 >> 4;
-            uint32_t len;
-            if (lc < 16) len = lc + 2;
-            else if (!(fine & 1)) {
-                uint32_t s = lc - 16;
-                int k = 4 + (int)(s >> 1);
-                uint32_t bit = s & 1u;
-                uint32_t eb = (uint32_t)(k - 1);
-                if (eb > 12) goto fail_loop;
-                uint32_t extra = CGET(eb);
-                cbuf >>= eb; cnbits -= eb;
-                len = 2 + ((2u | bit) << (k - 1)) + extra;
+            uint16_t se = super_tab[so + (uint32_t)(cbuf & 255)];
+            uint32_t run, len, dc, lc;
+            if (__builtin_expect(se != 0, 1)) {
+                run = se & 15;
+                lc = (se >> 4) & 15;
+                len = lc + 2;
+                uint32_t bits = (se >> 8) & 15;
+                dc = se >> 12;
+                uint32_t rem = (uint32_t)usize - outpos;
+                if (__builtin_expect(run >= rem, 0)) {
+                    if (run != rem) goto fail_loop;
+                    tok_arr[ntok++] = (A3Tok){ run, 0, 0 };
+                    outpos += run;
+                    break;
+                }
+                cbuf >>= bits; cnbits -= bits;
+                if (len > rem - run) goto fail_loop;
             } else {
-                uint32_t s = lc - 16;
-                int k = 4 + (int)(s >> 2);
-                uint32_t idx = s & 3u;
-                uint32_t eb = (uint32_t)(k - 2);
-                if (eb > 12) goto fail_loop;
-                uint32_t extra = CGET(eb);
-                cbuf >>= eb; cnbits -= eb;
-                len = 2 + ((4u | idx) << (k - 2)) + extra;
+                uint32_t run_ctx = cp2 & 15;
+                uint32_t len_ctx = cp2 >> 4;
+                uint32_t e = lt_tab[(run_ctx << 9) | (uint32_t)(cbuf & seq_mask)];
+                uint32_t l = e & 15;
+                cbuf >>= l; cnbits -= l;
+                uint32_t sym = e >> 4;
+                if (sym < 15) run = sym;
+                else {
+                    if (sym == 15) { run = 15 + CGET(8); cbuf >>= 8; cnbits -= 8; }
+                    else if (sym == 16) { run = 271 + CGET(16); cbuf >>= 16; cnbits -= 16; }
+                    else { run = 65807 + CGET(24); cbuf >>= 24; cnbits -= 24; }
+                }
+                uint32_t rem = (uint32_t)usize - outpos;
+                if (run >= rem) {
+                    if (run != rem) goto fail_loop;
+                    tok_arr[ntok++] = (A3Tok){ run, 0, 0 };
+                    outpos += run;
+                    break;
+                }
+                uint32_t e2 = len_tab[(len_ctx << 9) | (uint32_t)(cbuf & seq_mask)];
+                uint32_t l2 = e2 & 15;
+                cbuf >>= l2; cnbits -= l2;
+                lc = e2 >> 4;
+                if (lc < 16) { len = lc + 2; dc = lc >> 3; }
+                else if (!(fine & 1)) {
+                    uint32_t s = lc - 16;
+                    int k = 4 + (int)(s >> 1);
+                    uint32_t bit = s & 1u;
+                    uint32_t eb = (uint32_t)(k - 1);
+                    if (eb > 12) goto fail_loop;
+                    uint32_t extra = CGET(eb);
+                    cbuf >>= eb; cnbits -= eb;
+                    len = 2 + ((2u | bit) << (k - 1)) + extra;
+                    dc = (len - 2) >> 3;
+                } else {
+                    uint32_t s = lc - 16;
+                    int k = 4 + (int)(s >> 2);
+                    uint32_t idx = s & 3u;
+                    uint32_t eb = (uint32_t)(k - 2);
+                    if (eb > 12) goto fail_loop;
+                    uint32_t extra = CGET(eb);
+                    cbuf >>= eb; cnbits -= eb;
+                    len = 2 + ((4u | idx) << (k - 2)) + extra;
+                    dc = (len - 2) >> 3;
+                }
+                if (dc >= ndctx) dc = ndctx - 1;
+                if (len > rem - run) goto fail_loop;
+                if (cnbits < 40) CREFILL_FAST();
             }
-            if (len > rem - run) goto fail_loop;
-            if (cnbits < 32) CREFILL_FAST();
-            uint32_t dc = (len - 2) >> 3;
-            if (dc >= ndctx) dc = ndctx - 1;
             uint32_t e3 = dist_tab[(dc << 9) | (uint32_t)(cbuf & seq_mask)];
             uint32_t l3 = e3 & 15;
             cbuf >>= l3; cnbits -= l3;
@@ -3328,18 +3499,19 @@ static __attribute__((noinline)) size_t a3_cmd_loop_huff(const A3CmdCtx *c) {
             uint32_t d;
             if (dsym >= 7) {
                 uint32_t slot = dsym - 7;
-                uint32_t eb = dist_eb_tab[slot];
+                uint64_t de = dist_de[slot];
+                uint32_t eb = (uint32_t)(de >> 32);
                 uint32_t extra = CGET(eb);
                 cbuf >>= eb; cnbits -= eb;
-                d = dist_base_tab[slot] + extra;
+                d = (uint32_t)de + extra;
                 rhead = (rhead - 1) & 3;
                 reps[rhead] = d;
-                rep_flag = 0;
+                rep_flag = 0; cp_row = ctx_pair;
             } else if (dsym >= 4) {
                 d = dsym - 3;
                 rhead = (rhead - 1) & 3;
                 reps[rhead] = d;
-                rep_flag = 0;
+                rep_flag = 0; cp_row = ctx_pair;
             } else {
                 uint32_t idx = (rhead + dsym) & 3;
                 d = reps[idx];
@@ -3349,17 +3521,16 @@ static __attribute__((noinline)) size_t a3_cmd_loop_huff(const A3CmdCtx *c) {
                 }
                 reps[rhead] = d;
                 if (d == 0) goto fail_loop;
-                rep_flag = 1;
+                rep_flag = 1; cp_row = ctx_pair + 64;
             }
             uint32_t limit = outpos + run + block_off;
             if (d > limit) goto fail_loop;
-            uint32_t src_off = limit - d;
-            tok_arr[ntok++] = (A3Tok){ run, len, src_off };
+            tok_arr[ntok++] = (A3Tok){ run, len, d };
             outpos += run + len;
-            len_bucket = (uint32_t)(len > 4) + (uint32_t)(len > 8) + (uint32_t)(len > 16);
+            lc_prev = lc;
             if (--tick == 0) {
                 tick = 64;
-                if (cp > cend + 64) goto fail_loop;
+                if (ntok >= A3_CHUNK - 64) break;
             }
         }
         if (outpos == usize) done = 1;
@@ -3369,7 +3540,7 @@ static __attribute__((noinline)) size_t a3_cmd_loop_huff(const A3CmdCtx *c) {
         {
             a3_exec_chunk(dst, chunk_start, ntok, tok_arr, &ls, lit_tab, lit_ctx_lut,
                           lit_off, lit_mask_ctx, lit_sec_off, lit_sec_shift, gbase + (uint32_t)usize,
-                          raw_sel, ctx_map, lit_info_ctx, lit_info_b);
+                          raw_sel, ctx_map, lit_info_ctx, lit_info_b, lit_info_raw);
             lp = ls.lp; lnbits = ls.lnbits; lbuf = ls.lbuf;
             prev = ls.prev; prev2 = ls.prev2;
         }
@@ -3396,6 +3567,7 @@ static __attribute__((noinline)) size_t a3_cmd_loop_huff_fast(const A3CmdCtx *c)
     const uint8_t *ctx_map = c->ctx_map;
     const uint64_t *lit_info_ctx = c->lit_info_ctx;
     const uint64_t *lit_info_b = c->lit_info_b;
+    const uint64_t *lit_info_raw = c->lit_info_raw;
     const uint8_t *cp = c->cmdbuf, *cend = cp + c->bit_len;
     const uint8_t *lp = c->litbuf, *lend = lp + c->lit_size;
     uint32_t raw_sel = c->raw_sel, ctx_fixed = c->ctx_fixed, nctx_log2 = c->nctx_log2;
@@ -3417,23 +3589,24 @@ static __attribute__((noinline)) size_t a3_cmd_loop_huff_fast(const A3CmdCtx *c)
     uint32_t outpos = 0, prev = block_off ? dst[block_off - 1] : 0;
     uint32_t prev2 = block_off > 1 ? dst[block_off - 2] : 0;
     uint32_t reps[4] = { 0, 0, 0, 0 };
-    uint32_t rhead = 0;
-    uint32_t len_bucket = 0, rep_flag = 0;
-    uint8_t ctx_pair[8];
-    for (int i = 0; i < 8; i++) {
-        uint32_t rf = (uint32_t)i >> 2, lb = (uint32_t)i & 3;
-        uint32_t rc = runctx_mode == 0 ? 0u : (runctx_mode == 1 ? rf : lb);
-        uint32_t lc = lenctx_mode == 0 ? 0u : (lenctx_mode == 1 ? rf : lb);
-        ctx_pair[i] = (uint8_t)(rc | (lc << 4));
+    uint64_t rhead = 0;
+    uint32_t lc_prev = 0, rep_flag = 0;
+    uint8_t ctx_pair_lc[128];
+    for (uint32_t rf = 0; rf < 2; rf++) {
+        for (uint32_t lc = 0; lc < 64; lc++) {
+            uint32_t lcc = lc < 15 ? lc : 15;
+            uint32_t lb = (lcc > 2) + (lcc > 6) + (lcc > 14);
+            uint32_t rc = runctx_mode == 0 ? 0u : (runctx_mode == 1 ? rf : lb);
+            uint32_t lcx = lenctx_mode == 0 ? 0u : (lenctx_mode == 1 ? rf : lb);
+            ctx_pair_lc[(rf << 6) | lc] = (uint8_t)(rc | (lcx << 4));
+        }
     }
     const uint32_t seq_mask = A3_SEQ_SIZE - 1;
-    uint32_t dist_base_tab[A3_DIST_SYMS];
-    uint8_t dist_eb_tab[A3_DIST_SYMS];
+    uint64_t dist_de[A3_DIST_SYMS];
     for (uint32_t s = 0; s < nd - 7; s++) {
         uint32_t k = 2 + (s >> 1);
         uint32_t bit = s & 1u;
-        dist_base_tab[s] = (2u | bit) << (k - 1);
-        dist_eb_tab[s] = (uint8_t)(k - 1);
+        dist_de[s] = (uint64_t)((2u | bit) << (k - 1)) | ((uint64_t)(k - 1) << 32);
     }
     A3Tok tok_arr[A3_CHUNK + 4];
     uint32_t tick = 64;
@@ -3445,8 +3618,8 @@ static __attribute__((noinline)) size_t a3_cmd_loop_huff_fast(const A3CmdCtx *c)
     while (!done) {
         uint32_t chunk_start = gbase + outpos;
         uint32_t ntok = 0;
-        while (ntok < A3_CHUNK && outpos < usize) {
-            uint32_t cp2 = ctx_pair[(rep_flag << 2) | len_bucket];
+        while (outpos < usize) {
+            uint32_t cp2 = ctx_pair_lc[(rep_flag << 6) | lc_prev];
             uint32_t run_ctx = cp2 & 15;
             uint32_t len_ctx = cp2 >> 4;
             CREFILL_FAST();
@@ -3456,9 +3629,11 @@ static __attribute__((noinline)) size_t a3_cmd_loop_huff_fast(const A3CmdCtx *c)
             uint32_t sym = e >> 4;
             uint32_t run;
             if (sym < 15) run = sym;
-            else if (sym == 15) { run = 15 + CGET(8); cbuf >>= 8; cnbits -= 8; }
-            else if (sym == 16) { run = 271 + CGET(16); cbuf >>= 16; cnbits -= 16; }
-            else { run = 65807 + CGET(24); cbuf >>= 24; cnbits -= 24; }
+            else {
+                if (sym == 15) { run = 15 + CGET(8); cbuf >>= 8; cnbits -= 8; }
+                else if (sym == 16) { run = 271 + CGET(16); cbuf >>= 16; cnbits -= 16; }
+                else { run = 65807 + CGET(24); cbuf >>= 24; cnbits -= 24; }
+            }
             uint32_t rem = (uint32_t)usize - outpos;
             if (run >= rem) {
                 if (run != rem) goto fail_loop;
@@ -3483,7 +3658,7 @@ static __attribute__((noinline)) size_t a3_cmd_loop_huff_fast(const A3CmdCtx *c)
                 len = 2 + ((2u | bit) << (k - 1)) + extra;
             }
             if (len > rem - run) goto fail_loop;
-            if (cnbits < 32) CREFILL_FAST();
+            if (cnbits < 40) CREFILL_FAST();
             uint32_t e3 = dist_tab[(uint32_t)(cbuf & seq_mask)];
             uint32_t l3 = e3 & 15;
             cbuf >>= l3; cnbits -= l3;
@@ -3491,10 +3666,11 @@ static __attribute__((noinline)) size_t a3_cmd_loop_huff_fast(const A3CmdCtx *c)
             uint32_t d;
             if (dsym >= 7) {
                 uint32_t slot = dsym - 7;
-                uint32_t eb = dist_eb_tab[slot];
+                uint64_t de = dist_de[slot];
+                uint32_t eb = (uint32_t)(de >> 32);
                 uint32_t extra = CGET(eb);
                 cbuf >>= eb; cnbits -= eb;
-                d = dist_base_tab[slot] + extra;
+                d = (uint32_t)de + extra;
                 rhead = (rhead - 1) & 3;
                 reps[rhead] = d;
                 rep_flag = 0;
@@ -3516,13 +3692,12 @@ static __attribute__((noinline)) size_t a3_cmd_loop_huff_fast(const A3CmdCtx *c)
             }
             uint32_t limit = outpos + run + block_off;
             if (d > limit) goto fail_loop;
-            uint32_t src_off = limit - d;
-            tok_arr[ntok++] = (A3Tok){ run, len, src_off };
+            tok_arr[ntok++] = (A3Tok){ run, len, d };
             outpos += run + len;
-            len_bucket = (uint32_t)(len > 4) + (uint32_t)(len > 8) + (uint32_t)(len > 16);
+            lc_prev = lc;
             if (--tick == 0) {
                 tick = 64;
-                if (cp > cend + 64) goto fail_loop;
+                if (ntok >= A3_CHUNK - 64) break;
             }
         }
         if (outpos == usize) done = 1;
@@ -3532,7 +3707,7 @@ static __attribute__((noinline)) size_t a3_cmd_loop_huff_fast(const A3CmdCtx *c)
         {
             a3_exec_chunk(dst, chunk_start, ntok, tok_arr, &ls, lit_tab, lit_ctx_lut,
                           lit_off, lit_mask_ctx, lit_sec_off, lit_sec_shift, gbase + (uint32_t)usize,
-                          raw_sel, ctx_map, lit_info_ctx, lit_info_b);
+                          raw_sel, ctx_map, lit_info_ctx, lit_info_b, lit_info_raw);
             lp = ls.lp; lnbits = ls.lnbits; lbuf = ls.lbuf;
             prev = ls.prev; prev2 = ls.prev2;
         }
@@ -3729,6 +3904,14 @@ static size_t decompress_block(const uint8_t *src, size_t csize, uint8_t *dst, s
     if (hdec_build(lctab, 7, lc_len, 12)) return (size_t)-1;
     uint8_t tablen[16][256];
     memset(tablen, 0, (size_t)nt * 256);
+    uint8_t tused[16][256];
+    uint16_t tused_n[16];
+    memset(tused_n, 0, sizeof tused_n);
+#define SET_TAB(k_, i_, v_) do { \
+        uint32_t vv_ = (uint32_t)(v_); \
+        tablen[(k_)][(i_)] = (uint8_t)vv_; \
+        if (vv_) { lit_bl[(k_)][vv_]++; if (vv_ > lit_mx[(k_)]) lit_mx[(k_)] = (uint8_t)vv_; tused[(k_)][tused_n[(k_)]++] = (uint8_t)(i_); } \
+    } while (0)
     uint16_t lit_bl[16][16];
     uint8_t lit_mx[16];
     memset(lit_bl, 0, sizeof lit_bl);
@@ -3815,9 +3998,7 @@ static size_t decompress_block(const uint8_t *src, size_t csize, uint8_t *dst, s
                     hbr_skip(&vr, (int)(le & 15));
                     uint32_t v = le >> 4;
                     if (v < 1 || v > 11) return (size_t)-1;
-                    tablen[k][i] = (uint8_t)v;
-                    lit_bl[k][v]++;
-                    if (v > lit_mx[k]) lit_mx[k] = (uint8_t)v;
+                    SET_TAB(k, i, v);
                 }
                 continue;
             }
@@ -3836,9 +4017,7 @@ static size_t decompress_block(const uint8_t *src, size_t csize, uint8_t *dst, s
                 hbr_skip(&vr, (int)(le & 15));
                 uint32_t v = le >> 4;
                 if (v < 1 || v > 11) return (size_t)-1;
-                tablen[k][i] = (uint8_t)v;
-                lit_bl[k][v]++;
-                if (v > lit_mx[k]) lit_mx[k] = (uint8_t)v;
+                SET_TAB(k, i, v);
                 gotnz++;
             }
             if (gotnz != sk) return (size_t)-1;
@@ -3867,8 +4046,7 @@ static size_t decompress_block(const uint8_t *src, size_t csize, uint8_t *dst, s
                 int d = (int)(le >> 4);
                 int v = prev + d - 11;
                 if (v < 0 || v > 11) return (size_t)-1;
-                tablen[k][i] = (uint8_t)v;
-                if (v) { lit_bl[k][v]++; if (v > lit_mx[k]) lit_mx[k] = (uint8_t)v; }
+                SET_TAB(k, i, v);
                 prev = v;
             }
         }
@@ -3907,8 +4085,7 @@ static size_t decompress_block(const uint8_t *src, size_t csize, uint8_t *dst, s
                 uint32_t i = bm_idx[j];
                 uint32_t v = r3_dec_sym(&rd, rl_tab);
                 if (rd.err || v > 11) return (size_t)-1;
-                tablen[k][i] = (uint8_t)v;
-                if (v) { lit_bl[k][v]++; if (v > lit_mx[k]) lit_mx[k] = (uint8_t)v; }
+                SET_TAB(k, i, v);
             }
         if (rd.err || rd.x != A3_RANS_L || rd.p != rd.end) return (size_t)-1;
         p += lsz;
@@ -3930,8 +4107,7 @@ static size_t decompress_block(const uint8_t *src, size_t csize, uint8_t *dst, s
                 hbr_skip(&r, (int)(le & 15));
                 uint32_t v = le >> 4;
                 if (v > 11) return (size_t)-1;
-                tablen[k][i] = (uint8_t)v;
-                if (v) { lit_bl[k][v]++; if (v > lit_mx[k]) lit_mx[k] = (uint8_t)v; }
+                SET_TAB(k, i, v);
             }
         if (r.err) return (size_t)-1;
         p += (size_t)((r.bitpos + 7) / 8);
@@ -4005,6 +4181,7 @@ static size_t decompress_block(const uint8_t *src, size_t csize, uint8_t *dst, s
     uint32_t lit_off[A3_MAX_NCTX], lit_mask_ctx[A3_MAX_NCTX];
     uint32_t lit_sec_off[A3_MAX_NCTX], lit_sec_shift[A3_MAX_NCTX];
     uint64_t lit_info_b[256];
+    uint64_t lit_info_raw[256];
     uint8_t ctx_map[256];
     uint64_t lit_info_ctx[A3_MAX_NCTX];
     uint32_t lit_entries = 0, toff_save[16], soff_save[16], shift_save[16], tab_max[16];
@@ -4037,7 +4214,7 @@ static size_t decompress_block(const uint8_t *src, size_t csize, uint8_t *dst, s
                 psz[k] = 2; ssz[k] = 0; shift_save[k] = 0;
                 memset(lit_codes[k], 0, sizeof lit_codes[k]);
             } else {
-                huff_codes_counts(tablen[k], bm_idx, bm_M, lit_bl[k], lit_codes[k]);
+                huff_codes_counts(tablen[k], tused[k], tused_n[k], lit_bl[k], lit_codes[k]);
                 if (mx <= 9) {
                     psz[k] = 1u << mx; ssz[k] = 0; shift_save[k] = 0;
                 } else {
@@ -4092,6 +4269,8 @@ static size_t decompress_block(const uint8_t *src, size_t csize, uint8_t *dst, s
                 ctx_map[r] = cfg.ctx_fixed ? (uint8_t)(r >> shift) : cmap[r];
             for (uint32_t c = 0; c < nctx; c++)
                 lit_info_ctx[c] = (uint64_t)lit_off[c] | ((uint64_t)lit_mask_ctx[c] << 32);
+            for (uint32_t r = 0; r < raw_size; r++)
+                lit_info_raw[r] = lit_info_ctx[ctx_map[r]];
         }
     }
     size_t hs = (size_t)(p - src);
@@ -4111,7 +4290,7 @@ static size_t decompress_block(const uint8_t *src, size_t csize, uint8_t *dst, s
                 + (size_t)((ru & 1) ? nrunctx : 0) * A3_RANS_M * 4
                 + (size_t)((ru & 2) ? nlenctx : 0) * A3_RANS_M * 4
                 + (size_t)((ru & 4) ? cfg.ndctx : 0) * A3_RANS_M * 4
-                + (size_t)bit_len + 2048 + (size_t)lit_size + 2048;
+                + (size_t)bit_len + 16384 + (size_t)lit_size + 2048;
     uint8_t stackbuf[96 * 1024];
     uint8_t *heapbuf = NULL;
     uint8_t *base = stackbuf;
@@ -4132,7 +4311,7 @@ static size_t decompress_block(const uint8_t *src, size_t csize, uint8_t *dst, s
     if (ru & 1) { rt_run = (uint32_t *)(base + off); off += (size_t)nrunctx * A3_RANS_M * 4; }
     if (ru & 2) { rt_len = (uint32_t *)(base + off); off += (size_t)nlenctx * A3_RANS_M * 4; }
     if (ru & 4) { rt_dist = (uint32_t *)(base + off); off += (size_t)cfg.ndctx * A3_RANS_M * 4; }
-    uint8_t *cmdbuf = base + off; off += (size_t)bit_len + 2048;
+    uint8_t *cmdbuf = base + off; off += (size_t)bit_len + 16384;
     uint8_t *litbuf = base + off;
     size_t ret = (size_t)-1;
     if (!(ru & 1))
@@ -4157,8 +4336,8 @@ static size_t decompress_block(const uint8_t *src, size_t csize, uint8_t *dst, s
         uint32_t kraft = 0;
         for (uint32_t l = 1; l <= mx; l++) kraft += (uint32_t)lit_bl[k][l] << (mx - l);
         int complete = (kraft == (1u << mx));
-        const uint8_t *sidx = bm_idx;
-        uint32_t sm = bm_M;
+        const uint8_t *sidx = tused[k];
+        uint32_t sm = tused_n[k];
         if (mx <= 9) {
             uint32_t size = 1u << mx;
             uint16_t def = (uint16_t)((0u << 4) | mx);
@@ -4211,6 +4390,7 @@ static size_t decompress_block(const uint8_t *src, size_t csize, uint8_t *dst, s
             }
         }
     }
+#undef SET_TAB
     if (ru & 1)
         for (uint32_t c = 0; c < nrunctx; c++) r3_tab_build(rt_run + (size_t)c * A3_RANS_M, run_freq[c], A3_LITRUN_SYMS);
     if (ru & 2)
@@ -4230,7 +4410,7 @@ static size_t decompress_block(const uint8_t *src, size_t csize, uint8_t *dst, s
     if (ru & 4) R3_INIT(rd_dist, rsz[2]);
 #undef R3_INIT
     memcpy(cmdbuf, rp, bit_len);
-    memset(cmdbuf + bit_len, 0, 2048);
+    memset(cmdbuf + bit_len, 0, 16384);
     memcpy(litbuf, rp + bit_len, lit_size);
     memset(litbuf + lit_size, 0, 2048);
 
@@ -4242,6 +4422,7 @@ static size_t decompress_block(const uint8_t *src, size_t csize, uint8_t *dst, s
         cc.lit_off = lit_off; cc.lit_mask_ctx = lit_mask_ctx;
         cc.lit_sec_off = lit_sec_off; cc.lit_sec_shift = lit_sec_shift;
         cc.cmap = cmap; cc.ctx_map = ctx_map; cc.lit_info_ctx = lit_info_ctx; cc.lit_info_b = lit_info_b;
+        cc.lit_info_raw = lit_info_raw;
         cc.cmdbuf = cmdbuf; cc.bit_len = bit_len;
         cc.litbuf = litbuf; cc.lit_size = lit_size;
         cc.ndctx = cfg.ndctx; cc.fine = cfg.fine; cc.raw_sel = cfg.raw_sel;
@@ -4360,7 +4541,7 @@ static size_t decompress_block(const uint8_t *src, size_t csize, uint8_t *dst, s
                     len = 2 + ((4u | idx) << (k - 2)) + extra;
                 }
                 if (len > rem - run) goto fail_loop;
-                if (cnbits < 32) CREFILL_FAST();
+                if (cnbits < 40) CREFILL_FAST();
                 uint32_t dc = (len - 2) >> 3;
                 if (dc >= cfg.ndctx) dc = cfg.ndctx - 1;
                 uint32_t dsym;
@@ -4399,8 +4580,7 @@ static size_t decompress_block(const uint8_t *src, size_t csize, uint8_t *dst, s
                 }
                 uint32_t limit = outpos + run + block_off;
                 if (d > limit) goto fail_loop;
-                uint32_t src_off = limit - d;
-                tok_arr[ntok++] = (A3Tok){ run, len, src_off };
+                tok_arr[ntok++] = (A3Tok){ run, len, d };
                 outpos += run + len;
                 len_bucket = (uint32_t)(len > 4) + (uint32_t)(len > 8) + (uint32_t)(len > 16);
                 if (--tick == 0) {
@@ -4415,7 +4595,7 @@ static size_t decompress_block(const uint8_t *src, size_t csize, uint8_t *dst, s
             {
                 a3_exec_chunk(dst, chunk_start, ntok, tok_arr, &ls, lit_tab, lit_ctx_lut,
                               lit_off, lit_mask_ctx, lit_sec_off, lit_sec_shift, gbase + (uint32_t)usize,
-                              cfg.raw_sel, ctx_map, lit_info_ctx, lit_info_b);
+                              cfg.raw_sel, ctx_map, lit_info_ctx, lit_info_b, lit_info_raw);
                 lp = ls.lp; lnbits = ls.lnbits; lbuf = ls.lbuf;
                 prev = ls.prev; prev2 = ls.prev2;
             }
@@ -4453,6 +4633,12 @@ size_t aurora3_raw_compress_limit(const uint8_t *src, size_t n, uint8_t *dst, si
 }
 size_t aurora3_raw_compress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
     return aurora3_raw_compress_limit(src, n, dst, cap, 0);
+}
+size_t aurora3_raw_compress_fast(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
+    g_fast = 1;
+    size_t r = aurora3_raw_compress_limit(src, n, dst, cap, 0);
+    g_fast = 0;
+    return r;
 }
 size_t aurora3_raw_decompress(const uint8_t *src, size_t csize, uint8_t *dst, size_t usize) {
     return decompress_block(src, csize, dst, (uint32_t)usize, 0, NULL, 0);

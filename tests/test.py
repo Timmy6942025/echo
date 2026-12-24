@@ -466,6 +466,53 @@ def main():
     a3head = _random.Random(1234).randbytes(1 << 20)
     a3far = a3head + b"\x00" * (16 * 1024 * 1024) + a3head[:4096]
     roundtrip("aurora3 far backref", a3far, profile="aurora3")
+    # Chunk-boundary context: the super-table command loop must keep the
+    # previous rep-match context across a 960-token chunk boundary when
+    # lenctx/runctx mode 1 is selected.  Force the mode-1 config on a 40 KB
+    # input with >960 tokens.
+    a3x = 2
+    def _a3nxt():
+        nonlocal a3x
+        a3x = (1664525 * a3x + 1013904223) & 0xFFFFFFFF
+        return (a3x >> 16) & 0xFF
+    a3blk = bytes(_a3nxt() for _ in range(64))
+    a3chunk = bytearray()
+    for _ in range(700):
+        b = bytearray(a3blk)
+        for _ in range(3):
+            b[_a3nxt() % 64] = _a3nxt()
+        a3chunk += b
+    a3cb = bytes(a3chunk[:40000])
+    a3src = os.path.join(TMP, "aurora3_cb.in")
+    a3enc = os.path.join(TMP, "aurora3_cb.echo")
+    a3dec = os.path.join(TMP, "aurora3_cb.out")
+    with open(a3src, "wb") as f:
+        f.write(a3cb)
+    env = dict(os.environ, A3_CFGONLY="9", A3_TOKENPEN="4")
+    r = subprocess.run([ECHO, "enc", a3src, a3enc, "aurora3f"], capture_output=True, env=env)
+    if r.returncode != 0:
+        FAILS += 1
+        print(f"FAIL aurora3 chunk-boundary: encode rc={r.returncode}")
+    else:
+        with open(a3enc, "rb") as f:
+            a3buf = f.read()
+        a3off = 1
+        while a3off < len(a3buf) and (a3buf[a3off] & 0x80):
+            a3off += 1
+        a3pay = a3off + 2
+        flags = a3buf[a3pay + 1] if a3pay + 1 < len(a3buf) else 0
+        if ((flags >> 4) & 3) != 1 or ((flags >> 6) & 3) != 1:
+            FAILS += 1
+            print(f"FAIL aurora3 chunk-boundary: expected lenctx/runctx 1, got flags 0x{flags:02x}")
+        else:
+            r = subprocess.run([ECHO, "dec", a3enc, a3dec], capture_output=True)
+            with open(a3dec, "rb") as f:
+                got = f.read() if r.returncode == 0 else b""
+            if r.returncode != 0 or got != a3cb:
+                FAILS += 1
+                print(f"FAIL aurora3 chunk-boundary: decode rc={r.returncode} len={len(got)}")
+            else:
+                print("ok   aurora3 chunk-boundary")
     a3src = os.path.join(TMP, "aurora3_trunc.in")
     a3enc = os.path.join(TMP, "aurora3_trunc.echo")
     with open(a3src, "wb") as f:

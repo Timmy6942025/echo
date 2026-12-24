@@ -52,7 +52,7 @@ aurora2.o: $(SRC)/aurora2.c $(SRC)/aurora2.h
 	$(CC) $(CFLAGS) -c -o $@ $(SRC)/aurora2.c
 
 aurora3.o: $(SRC)/aurora3.c $(SRC)/aurora3.h
-	$(CC) $(CFLAGS) -c -o $@ $(SRC)/aurora3.c
+	$(CC) $(CFLAGS) -O2 -fno-unroll-loops -c -o $@ $(SRC)/aurora3.c
 
 # Fast-encode elza: shallower match search and one DP pass.  The stream is
 # plain elza (codec 3) - decode is identical - so no new codec id exists.
@@ -121,7 +121,7 @@ zf6.o: $(SRC)/zf6.c $(SRC)/zfast.h $(SRC)/zf6.h $(SRC)/zf6_rename.h
 cmfast.o: $(SRC)/cmfast.c $(SRC)/cmfast.h $(SRC)/bcj.h
 	$(CC) $(CFLAGS) -c -o $@ $(SRC)/cmfast.c
 
-# CMFAST2: faster CMFAST variant (profile 42).  The per-mode decoder loops
+# CMFAST2: faster CMFAST variant (profile 43).  The per-mode decoder loops
 # are specialized copies; -fno-unroll-loops keeps the object compact.
 cmfast2.o: $(SRC)/cmfast2.c $(SRC)/cmfast2.h $(SRC)/cmfast2_dec.inc $(SRC)/bcj.h
 	$(CC) $(CFLAGS) -fno-lto -fno-unroll-loops -c -o $@ $(SRC)/cmfast2.c

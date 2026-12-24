@@ -1,4 +1,4 @@
-/* CMFAST2: fast PPM coder (Echo profile 42, opt-in).
+/* CMFAST2: fast PPM coder (Echo profile 43, opt-in).
  *
  * A faster variant of CMFAST (profile 40) with the same LZMA-style range
  * coder and payload layout ([flags][crc32][range-coded stream]), but a
