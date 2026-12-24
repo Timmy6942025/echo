@@ -990,13 +990,15 @@ CPU are the official replay figures):
 | nci | 1,602,822 | 1,664,984 | -62,162 | 1,748,792 | @@NCI_DEC@@ | @@NCI_ENC@@ |
 | webster | 8,463,222 | 8,679,359 | -216,137 | 9,110,557 | @@WEBSTER_DEC@@ | @@WEBSTER_ENC@@ |
 
-Encode trade-off: aurora4 is 1.4-1.85x aurora3 encode CPU on dickens,
-1.97x mr, 1.02x nci, 1.21x webster, 2.37x reymont and 2.97x ooffice;
-tiny files take 1.9-3.0 s absolute vs 0.1 s for aurora3.  The defaults
-were chosen for ratio: iters=2 loses reymont (1,350,205 B raw vs zstd
-1,348,458) and shrinks dickens's margin to 761 B; cfgmax=37 on mr is
-3.4 KB smaller but ~90 s vs 70 s CPU; nci iters=3 is 1,575,400 B at
-~238 s CPU vs 1,602,816 B at 128 s CPU.
+Encode trade-off: aurora4 is 1.46x aurora3 encode CPU on obj1, 1.56x
+progp, 2.29x dickens, 2.33x reymont, 2.43x mr, 1.89x ooffice, ~12x
+webster (163 s vs 13 s) and ~40x nci (121 s vs 3 s; aurora3's parse is
+very fast on long matches); absolute encode times 1.7-163 s, tiny files
+1.9-3.0 s vs 0.1 s.  The defaults were chosen for ratio: iters=2 loses
+reymont (1,350,205 B raw vs zstd 1,348,458) and shrinks dickens's
+margin to 761 B; cfgmax=37 on mr is 3.4 KB smaller but ~90 s vs 70 s
+CPU; nci iters=3 is 1,575,400 B at ~238 s CPU vs 1,602,816 B at 128 s
+CPU.
 
 Codec changes (variant 1 only): 64 literal contexts (nctx_log2 up to
 6), raw_sel up to 31, nt up to 64, 37 new configs before the old list
@@ -1018,15 +1020,22 @@ was 1,376,780 B).
 
 @@REPLAY_PERF@@
 
-Verification: final merged LTO `make test` RC=0 (6m19s, 700 ok lines
-incl. tests/test.py with new aurora4 regressions and SPEC 78's aurora3f
-tests, hdr_fuzz 2,174/0, numeric, pturbo, prism); non-LTO tests/test.py
-528 ok; UBSAN clean on 11 inputs x aurora4/aurora3; valgrind 0 errors /
-0 leaks on aurora4 enc/dec obj1; profile 41 output byte-identical to the
-pre-change binary on obj1, xml.2m, dickens.2m, alice29.txt; merged
-aurora3/aurora3f sizes match SPEC 78 and aurora4 sizes match the
-pre-merge binary; @@TEAR_PERF@@; scorecard @@SCORECARD_PERF@@;
-cachegrind decode @@CACHEGRIND_PERF@@; VmHWM @@VMHWM_PERF@@.
+Verification: final merged LTO `make test` RC=0 (6m36s, 726 ok lines
+incl. cmfasttest/cmfast2test, tests/test.py with new aurora4
+regressions and SPEC 78's aurora3f tests, hdr_fuzz 2,174/0, numeric,
+pturbo, prism); non-LTO tests/test.py 528 ok; UBSAN clean on 11 inputs
+x aurora4/aurora3; valgrind 0 errors / 0 leaks on aurora4 enc/dec obj1;
+profile 41 output byte-identical to the pre-change binary on obj1,
+xml.2m, dickens.2m, alice29.txt; merged aurora3/aurora3f sizes match
+SPEC 78 and aurora4 sizes match the pre-merge binary; Tear 18 pass / 0
+fail / 2,588 expect() calls (17.37 s); scorecard 16 wins / 0 losses / 1
+tie of 17 (binary size 1,221,148 vs 1,316,424 B win; tiny latency 5,467
+vs 8,772 ms; speed RSS 2,180 vs 3,568 KiB; size RSS 11,460 vs 12,092
+KiB; parallel 4T enc 451/171, dec 1,038/354 MB/s); cachegrind decode
+aurora3.c Ir/byte obj1 24.90, progp 11.87, ooffice 29.98, dickens 16.91
+(totals incl. harness 32.23 / 15.10 / 30.05 / 16.94); VmHWM encode /
+decode KiB obj1 22,996 / 11,520, progp 24,796 / 11,392, ooffice
+158,992 / 13,196, nci 592,656 / 38,132, webster 776,680 / 59,136.
 
 ## Streaming latency: session layer vs zstd streaming (SPEC 67)
 

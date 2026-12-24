@@ -299,7 +299,7 @@ the owner's all-areas directive and is achieved (SPEC 52); B6 was closed
       all 8 target files decode >=@@MIN_DEC@@ MB/s; encode 1.5-2.4x
       aurora3 on most files, ~12x webster and ~40x nci (absolute 163 s
       and 121 s); profile 41 streams byte-identical; merged LTO binary
-      @@BINSIZE@@ B.  B5 overall remains NOT MET (needs the selector
+      1,221,148 B.  B5 overall remains NOT MET (needs the selector
       tokens landed and a >=600 MB/s tier).
 - [x] B0. Research infrastructure: core-pinned reproducible benchmark
       matrix, thermal logging, Tear PTB1 block-independence and structured

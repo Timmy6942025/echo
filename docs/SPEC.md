@@ -10890,12 +10890,15 @@ sources preserved in /home/timmy/tmpbuild/innov/):
      nci       1,602,822     1,664,984   -62,162  1,748,792   @@NCI_DEC@@   @@NCI_ENC@@
      webster   8,463,222     8,679,359  -216,137  9,110,557   @@WEBSTER_DEC@@   @@WEBSTER_ENC@@
    (encode CPU is the in-process aurora4 encode time; aurora3 baseline
-   encode CPU on the same files: dickens 42.2 s, reymont 24.0 s, mr
-   32.0 s, ooffice 14.2 s, nci 125.7 s, webster 142.5 s, obj1/progp
-   0.1 s.  Encode is 1.4-1.85x aurora3 on dickens, 1.97x mr, 1.02x nci,
-   1.21x webster, 2.37x reymont and 2.97x ooffice; tiny files 1.9-3.0 s
-   absolute vs 0.1 s for aurora3.  mr's final size is 3,046,912 B: the
-   earlier 3,080,060 B figure was an intermediate source state.)
+   encode CPU on the same files in the SPEC 75 replay: obj1 1.15 s,
+   progp 1.42 s, dickens 32.11 s, reymont 17.48 s, mr 25.88 s, ooffice
+   14.36 s, nci 2.94 s, webster 12.21 s.  Encode is 1.46x aurora3 on
+   obj1, 1.56x progp, 2.29x dickens, 2.33x reymont, 2.43x mr, 1.89x
+   ooffice, ~12x webster (163 s vs 13 s) and ~40x nci (121 s vs 3 s;
+   aurora3's parse is very fast on long matches); absolute encode times
+   1.7-163 s, tiny files 1.9-3.0 s vs 0.1 s.  mr's final size is
+   3,046,912 B: the earlier 3,080,060 B figure was an intermediate
+   source state.)
 
    Codec / encoder (src/aurora3.c, variant 1):
    - 64 literal contexts (nctx_log2 up to 6), raw_sel up to 31, nt up to
@@ -10957,11 +10960,13 @@ sources preserved in /home/timmy/tmpbuild/innov/):
 
    Verification:
    - Build: non-LTO `make CFLAGS="-O2 -mcpu=native -std=c11 -Isrc -Wall
-     -Wextra" -j1 echo`; final LTO `make clean && make -j2` (./echo and
-     ./echo_text 1,245,708 B each; echo sha256
-     fae91e41630ba876329888bcb7eaa2f656a3ec042d40475b9bbbd3edef40d522,
+     -Wextra" -j1 echo`; final LTO `make clean && make -j2` on merged
+     master bbe00ad8 (./echo 1,221,148 B, ./echo_text 1,225,244 B;
+     echo sha256
+     f4fc73d9edd0e19837b018744caccf73f8d696eb9e7a52e3dd2dc5314e1af096,
      echo_text sha256
-     074a6273cb454b3d2ba2cd2bdf69f05e76038535e9642b3b5eef8a790d5132cf).
+     0a444f64f8ad11bc56b6518a7ce72ef3d1a9a84c75bbf0adf711954038d0fb53;
+     ./echo is 95,276 B below /usr/bin/zstd 1,316,424 B).
    - Byte-identical profile 41: aurora3 output unchanged vs the pre-change
      binary on obj1, xml.2m, dickens.2m, alice29.txt (a3rawbench_base vs
      a3v A3_VARIANT=0); merged aurora3 sizes match SPEC 78 (paper1
@@ -10969,21 +10974,37 @@ sources preserved in /home/timmy/tmpbuild/innov/):
      aurora3f matches SPEC 78 (17,473 / 2,983 / 49,082 / 16,961 B);
      aurora4 sizes match the pre-merge binary (obj1 9,785, progp 10,423,
      paper1 17,495, fields.c 3,011, alice29 48,666, trans 16,813 B).
-   - `make test` on the final merged LTO build: RC=0 (6m19s; 700 ok
-     lines: all C tests + tests/test.py incl. new aurora4 regressions
-     (1..24 B, text, repetitive, random-ish, multi-block, long match,
-     far backref, truncated rejected, crafted bad version/raw_sel/nt/
-     flags2 rejected) and SPEC 78's aurora3f/chunk-boundary tests +
-     hdr_fuzz 2,174 cases / 0 fails + numeric + pturbo + prism).
+   - `make test` on the final merged LTO build: RC=0 (6m36s; 726 ok
+     lines: all C tests incl. cmfasttest/cmfast2test + tests/test.py
+     incl. new aurora4 regressions (1..24 B, text, repetitive,
+     random-ish, multi-block, long match, far backref, truncated
+     rejected, crafted bad version/raw_sel/nt/flags2 rejected) and
+     SPEC 78's aurora3f/chunk-boundary tests + hdr_fuzz 2,174 cases /
+     0 fails + numeric + pturbo + prism).
    - UBSAN build (-O1 -g -fsanitize=undefined -fno-sanitize-recover=all):
      0 failures on 11 inputs x aurora4/aurora3 (tiny1, tiny3, text, rep,
      randish, longmatch, obj1, progp, zeros 100k, alt 300k, rand4k).
    - Valgrind on the LTO binary: aurora4 encode+decode obj1 0 errors, no
      leaks, roundtrip ok.
-   - `make tear-test`: @@TEAR@@
-   - Scorecard (final LTO build): @@SCORECARD@@
-   - Cachegrind decode Ir/byte: @@CACHEGRIND@@
-   - VmHWM: @@VMHWM@@
+   - `make tear-test`: RC=0 (18 pass / 0 fail / 2,588 expect() calls,
+     17.37 s).
+   - Scorecard (final LTO build, load ~1.3): 16 wins / 0 losses / 1 tie
+     of 17 (binary size 1,221,148 vs 1,316,424 B win; size all 756,926
+     vs 1,045,843 B; target 285,378 vs 551,031; numeric 285,435 vs
+     588,193; tiny size 254 vs 337 B; tiny latency 5,467 vs 8,772 ms;
+     speed RSS 2,180 vs 3,568 KiB; size RSS 11,460 vs 12,092 KiB; deps
+     4 vs 7; determinism tie; incompressible 200,004 vs 200,019 B;
+     segmented 163,476 vs 317,720 B; bulk enc/dec 5/5; model bytes win;
+     feature surface win; parallel 4T enc 451/171, dec 1,038/354 MB/s;
+     log /home/timmy/tmpbuild/echo31/logs/scorecard_final.log).
+   - Cachegrind decode Ir (cold harness, total includes loader/harness;
+     aurora3.c function total): obj1 535,354 (24.90 Ir/byte; total
+     693,000 = 32.23), progp 586,111 (11.87; total 745,611 = 15.10),
+     ooffice 184,458,548 (29.98; total 184,847,576 = 30.05), dickens
+     172,318,064 (16.91; total 172,708,215 = 16.94).
+   - VmHWM (Python RUSAGE_CHILDREN per process, aurora4): obj1 encode
+     22,996 KiB / decode 11,520 KiB; progp 24,796 / 11,392; ooffice
+     158,992 / 13,196; nci 592,656 / 38,132; webster 776,680 / 59,136.
 
    Commands:
      make CFLAGS="-O2 -mcpu=native -std=c11 -Isrc -Wall -Wextra" -j1 echo

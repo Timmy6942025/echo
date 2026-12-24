@@ -35,10 +35,17 @@ dickens 2,846,984 vs 2,849,941 (-2,957) @@DICKENS_DEC@@; reymont
 3,107,144 (-60,232) @@MR_DEC@@; ooffice 2,563,948 vs 2,595,003
 (-31,055) @@OOFFICE_DEC@@; nci 1,602,822 vs 1,664,984 (-62,162)
 @@NCI_DEC@@; webster 8,463,222 vs 8,679,359 (-216,137) @@WEBSTER_DEC@@.
-Encode is slower than aurora3 (1.4-1.85x dickens, 1.97x mr, 1.02x nci,
-1.21x webster, 2.37x reymont, 2.97x ooffice; tiny files 1.9-3.0 s vs
-0.1 s).  `make tear-test`: @@TEAR@@.  Scorecard: @@SCORECARD@@.
-Cachegrind decode: @@CACHEGRIND@@.  VmHWM: @@VMHWM@@.
+Encode is slower than aurora3 (1.46x obj1, 1.56x progp, 2.29x dickens,
+2.33x reymont, 2.43x mr, 1.89x ooffice, ~12x webster 163 s vs 13 s, ~40x
+nci 121 s vs 3 s; tiny files 1.9-3.0 s vs 0.1 s).  `make tear-test`:
+RC=0 (18 pass / 0 fail / 2,588 expect() calls, 17.37 s).  Scorecard:
+16 wins / 0 losses / 1 tie of 17 (binary size 1,221,148 vs 1,316,424 B
+win; tiny latency 5,467 vs 8,772 ms; speed RSS 2,180 vs 3,568 KiB; size
+RSS 11,460 vs 12,092 KiB; parallel 4T enc 451/171, dec 1,038/354 MB/s).
+Cachegrind decode aurora3.c Ir/byte: obj1 24.90, progp 11.87, ooffice
+29.98, dickens 16.91 (totals incl. harness 32.23/15.10/30.05/16.94).
+VmHWM encode/decode KiB: obj1 22,996/11,520, progp 24,796/11,392,
+ooffice 158,992/13,196, nci 592,656/38,132, webster 776,680/59,136.
 
 Latest (2026-12-24, faster CM profile 43 `cmfast2`, SPEC 76): shipped
 opt-in profile 43 (`cmfast2`), a faster variant of cmfast (profile 40)
