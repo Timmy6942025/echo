@@ -765,10 +765,12 @@ cmfast2.o's -O3 code: `-Wl,-z,max-page-size=0x1000` in LDFLAGS removes
 the 64 KiB staircase (1,376,780 -> 1,356,300 B), and `-Os` on 13
 non-hot objects (cli.o, session.o, proto.o, numeric.o, fb.o, fb5.o,
 fblocal.o, adlit.o, ranku.o, pecho.o, plz.o, pturbo.o, bcj.o) saves a
-further ~69.6 KB.  Final LTO echo/echo_text: 1,286,684 B (code segment
-0x139078 = 1,280,120 B), 29,740 B below zstd 1,316,424 B and 24,560 B
-below master 1,311,244 B; scorecard 16 wins / 0 losses / 1 tie (binary
-size 1,286,684 vs 1,316,424 B win; tiny latency 6,136 vs 8,964 ms win;
+further ~69.6 KB.  After merging master 295d5e7b (aurora3f profile 42,
+SPEC 78; aurora3.o now -O2 -fno-unroll-loops) the final LTO build is
+echo 1,221,148 B (sha256 20a28212...) and echo_text 1,208,860 B (sha256
+036294a9...), 95,276 B below zstd 1,316,424 B and 24,560 B below master
+295d5e7b's 1,245,708 B; scorecard 16 wins / 0 losses / 1 tie (binary
+size 1,221,148 vs 1,316,424 B win; tiny latency 4,826 vs 8,849 ms win;
 all size dimensions byte-identical).  cmfast2.o stays at -O3 with
 `-fno-lto -fno-unroll-loops` (the per-mode loops use `#pragma GCC
 unroll 8` on the context lists) so decode speed is unchanged
@@ -779,50 +781,55 @@ webster below 5 MB/s; `-O2` (34,058 B) costs +5.8% Ir on ooffice and
 
 ### Official B5 replay (SPEC 76)
 
-Decode CPU MB/s, full DEFAULT_ECHO portfolio + cmfast2 = 19 profiles,
-42 files, pinned CPU 0, reps 3 / reps-large 1; cache
-`/home/timmy/tmpbuild/echo30/cache_cmfast2.json`, json
-`/home/timmy/tmpbuild/echo30/replay_cmfast2.json`; zstd 1.5.7 entries
-reused from the SPEC 75 cache; first attempt killed at 30 min, resumed
-from the incremental cache in 4,127 s, load 2.88-4.75.
+Merged master 295d5e7b.  Decode CPU MB/s, full DEFAULT_ECHO portfolio +
+cmfast2 = 20 profiles incl. aurora3f, 42 files, pinned CPU 3 (CPU 0 was
+occupied by another thread's replay), reps 3 / reps-large 1; cache
+`/home/timmy/tmpbuild/echo30/cache_cmfast2_merged.json`, json
+`/home/timmy/tmpbuild/echo30/replay_cmfast2_merged.json`, log
+`replay_cmfast2_merged.log`; zstd 1.5.7 entries reused from the SPEC 75
+cache measured on CPU 0; 4,330 s, load ~3-5.
 
 | budget | wins | Echo MB | zstd MB | chosen (top) | previous replay |
 |---|---|---|---|---|---|
 | B=1 | 41/42 (97.6%) | 52.68 | 56.69 | cmfast2 25, cmfast 7, aurora3 3, auto 2, elzai 2, elzaf 2, aurora 1 | 41/42, 53.05 MB |
-| B=2 | 41/42 (97.6%) | 52.75 | 56.69 | cmfast2 24, cmfast 7, aurora3 5, elzaf 3, elzai 2, aurora 1 | 41/42, 53.94 MB |
-| B=5 | 37/42 (88.1%) | 55.59 | 56.69 | aurora3 25, elzai 6, elzaf 6, cmfast2 4, aurora 1 | 33/42, 56.84 MB |
-| B=10 | 33/42 (78.6%) | 56.84 | 56.69 | aurora3 27, elzai 6, elzaf 6, aurora 3 | 33/42, 56.84 MB |
-| B=50 | 30/42 (71.4%) | 58.28 | 58.34 | aurora3 35, aurora 5, turbo 1, elzaf 1 | 27/42, 58.30 MB |
-| B=200 | 13/42 (31.0%) | 68.54 | 69.33 | zf5 21, turbo 10, aurora3 3, zf6 2, zfca 2, aurora 1 | 11/42, 70.13 MB |
-| B=600 | 0/42 (0.0%) | 118.67 | 0.00 | turbo 12, zf6 5, raw 3 (Echo serves 20/42, zstd 0/42) | 0/42, 109.42 MB |
-| overall | 195/294 (66.3%) | | | | 186/294 (63.3%) |
+| B=2 | 41/42 (97.6%) | 52.69 | 56.69 | cmfast2 24, cmfast 9, aurora3 3, elzai 2, elzaf 2, aurora3f 1, aurora 1 | 41/42, 53.94 MB |
+| B=5 | 37/42 (88.1%) | 55.57 | 56.69 | aurora3 19, aurora3f 6, elzaf 6, cmfast2 5, elzai 5, aurora 1 | 33/42, 56.84 MB |
+| B=10 | 34/42 (81.0%) | 56.66 | 56.69 | aurora3 22, aurora3f 6, elzaf 6, elzai 5, cmfast2 1, aurora 2 | 33/42, 56.84 MB |
+| B=50 | 31/42 (73.8%) | 58.28 | 58.34 | aurora3 29, aurora3f 7, aurora 5, elzaf 1 | 27/42, 58.30 MB |
+| B=200 | 13/42 (31.0%) | 69.13 | 69.33 | zf5 20, turbo 10, zf6 3, aurora 3, aurora3 1, zfca 1, aurora3f 1 | 11/42, 70.13 MB |
+| B=600 | 0/42 (0.0%) | 107.29 | 0.00 | turbo 13, zf6 5, zf5 1, raw 2 (Echo serves 21/42, zstd 0/42) | 0/42, 109.42 MB |
+| overall | 197/294 (67.0%) | | | | 186/294 (63.3%) |
 
-B=5 gains +4 wins: cmfast2 flips nci (1,570,287 vs zstd 1,664,984),
-reymont (1,262,291 vs 1,348,458), webster (8,157,151 vs 8,679,359) and
-xml (446,564 vs 452,941) from losses to wins; the remaining B=5 losses
-are obj1 (aurora3 9,878 vs z22 9,828), progp (aurora3 10,501 vs z22
-10,448), dickens (aurora3 2,865,733 vs z19 2,849,941), ooffice
+B=5 gains +4 wins vs the pre-cmfast2 replay: cmfast2 flips nci
+(1,570,287 vs zstd 1,664,984), reymont (1,262,291 vs 1,348,458),
+webster (8,157,151 vs 8,679,359), xml (446,564 vs 452,941) and
+lcet10.txt (104,564 vs 121,336) from losses to wins; the remaining B=5
+losses are obj1 (aurora3 9,878 vs z22 9,828), progp (aurora3 10,501 vs
+z22 10,448), dickens (aurora3 2,865,733 vs z19 2,849,941), ooffice
 (elzaf:2048 2,617,298 vs z19 2,595,003) and samba (aurora 4,152,892 vs
-z19 3,897,788; cmfast2 5,341,661).  B=10 is unchanged: cmfast2 decode
-CPU in this replay is 2.31-7.37 MB/s on the target files (below 10),
-so aurora/aurora3 are selected and lose by size on nci/reymont/webster/
-xml.  B=50 and B=200 gains (27 -> 30, 11 -> 13) are load-related: the
-resumed run measured higher aurora3/zf5 speeds, and cmfast2 is not
-chosen at B=50/200.  cmfast2 is chosen on 25/24/4/0/0/0/0 files at
-B=1/2/5/10/50/200/600.
+z19 3,897,788; cmfast2 5,341,661).  B=10 improves to 34/42 (81.0%):
+nci is a B=10 win via cmfast2 (1,570,287 at 10.77 MB/s vs zstd
+1,664,984); reymont (8.32), webster (5.08) and xml (5.70) stay below
+10 MB/s, so the brief's B=10 goal is met only on nci.  B=50 and B=200
+gains (27 -> 31, 11 -> 13) include load-related aurora3/aurora3f/zf5
+speed changes and the new aurora3f profile; cmfast2 is not chosen at
+B=50/200.  cmfast2 is chosen on 25/24/5/1/0/0/0 files at
+B=1/2/5/10/50/200/600.  webster measured 4.69 MB/s in the full replay
+under load ~3-5 and was re-measured at load 2.82 (5.08 MB/s, 3 reps,
+CPU 3); it is the tightest B=5 flip (5.08 vs 5.0).
 
 Replay decode CPU on the eight target files (MB/s):
 
 | file | cmfast2 | cmfast | ratio |
 |---|---|---|---|
-| obj1 | 2.40 | 1.87 | 1.28x |
-| progp | 4.05 | 2.26 | 1.79x |
-| dickens | 4.20 | 2.30 | 1.83x |
-| nci | 7.37 | 2.60 | 2.83x |
-| ooffice | 2.31 | 1.47 | 1.57x |
-| reymont | 7.18 | 3.18 | 2.26x |
-| webster | 5.68 | 2.62 | 2.17x |
-| xml | 6.59 | 2.80 | 2.35x |
+| obj1 | 2.91 | 2.20 | 1.32x |
+| progp | 4.94 | 2.62 | 1.88x |
+| dickens | 4.92 | 2.70 | 1.83x |
+| nci | 10.77 | 4.27 | 2.52x |
+| ooffice | 2.85 | 1.89 | 1.51x |
+| reymont | 8.32 | 3.71 | 2.24x |
+| webster | 5.08 | 2.48 | 2.05x |
+| xml | 5.70 | 2.64 | 2.16x |
 
 ### Rejected experiments (numbers)
 

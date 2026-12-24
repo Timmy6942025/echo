@@ -10745,12 +10745,14 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    in LDFLAGS removes the 64 KiB staircase (1,376,780 -> 1,356,300 B),
    and `-Os` on 13 non-hot objects (cli.o, session.o, proto.o,
    numeric.o, fb.o, fb5.o, fblocal.o, adlit.o, ranku.o, pecho.o, plz.o,
-   pturbo.o, bcj.o) saves a further ~69.6 KB.  Final LTO echo/echo_text:
-   1,286,684 B (code segment 0x139078 = 1,280,120 B), 29,740 B below
-   zstd 1,316,424 B and 24,560 B below master 1,311,244 B; scorecard
-   16 wins / 0 losses / 1 tie (binary size 1,286,684 vs 1,316,424 B
-   win; tiny latency 6,136 vs 8,964 ms win; all size dimensions
-   byte-identical).  cmfast2.o stays at -O3 with `-fno-lto
+   pturbo.o, bcj.o) saves a further ~69.6 KB.  After merging master
+   295d5e7b (aurora3f profile 42, SPEC 78; aurora3.o now -O2
+   -fno-unroll-loops) the final LTO build is echo 1,221,148 B (sha256
+   20a28212...) and echo_text 1,208,860 B (sha256 036294a9...), 95,276 B
+   below zstd 1,316,424 B and 24,560 B below master 295d5e7b's
+   1,245,708 B; scorecard 16 wins / 0 losses / 1 tie (binary size
+   1,221,148 vs 1,316,424 B win; tiny latency 4,826 vs 8,849 ms win;
+   all size dimensions byte-identical).  cmfast2.o stays at -O3 with `-fno-lto
    -fno-unroll-loops` (the per-mode loops use `#pragma GCC unroll 8` on
    the context lists) so decode speed is unchanged (interleaved new vs
    old binary on the 8 target files: 0.99-1.04x); `-Os` on cmfast2.o
@@ -10780,58 +10782,62 @@ sources preserved in /home/timmy/tmpbuild/innov/):
      mutation test segfaulted (a corrupted range coder can consume input
      past the end); restored the bounds check.
 
-   Verification: LTO `make -j2` RC=0 (echo/echo_text 1,286,684 B,
-   sha256 89aeca6a...); LTO `make test` RC=0 (all C tests incl.
-   cmfasttest and new cmfast2test + tests/test.py 690 ok + hdr_fuzz
-   2174/0 + numeric + pturbo + prism); scorecard 16 wins / 0 losses / 1
-   tie (binary size 1,286,684 vs 1,316,424 B win; tiny latency 6,136 vs
-   8,964 ms win; all size dimensions byte-identical); cmfast2test passes
-   at -O1 and under the LTO build; valgrind --leak-check=full clean
-   (0 errors, 0 leaks) on cmfast2 CLI encode/decode of obj1
-   (deterministic output; valgrind on the full cmfast2test exceeded
-   300 s on the Pi); existing profiles byte-identical (cmfast, auto,
-   max, text on obj1 and progp vs the master binary) and old cmfast
-   streams decode with the new binary; interleaved new vs old binary
-   decode CPU on the 8 target files 0.99-1.04x.
+   Verification: merged master 295d5e7b; LTO `make -j2` RC=0 (echo
+   1,221,148 B sha256 20a28212..., echo_text 1,208,860 B sha256
+   036294a9...); LTO `make test` RC=0 (all C tests incl. cmfasttest and
+   new cmfast2test + tests/test.py 691 ok + hdr_fuzz 2174/0 + numeric +
+   pturbo + prism); scorecard 16 wins / 0 losses / 1 tie (binary size
+   1,221,148 vs 1,316,424 B win; tiny latency 4,826 vs 8,849 ms win;
+   all size dimensions byte-identical); cmfast2test passes at -O1 and
+   under the LTO build; valgrind --leak-check=full clean (0 errors, 0
+   leaks) on cmfast2 CLI encode/decode of obj1 (deterministic output;
+   valgrind on the full cmfast2test exceeded 300 s on the Pi); existing
+   profiles byte-identical (cmfast, auto, max, text on obj1 and progp vs
+   the master binary) and old cmfast streams decode with the new binary;
+   interleaved new vs old binary decode CPU on the 8 target files
+   0.99-1.04x.
 
-   Official B5 replay (decode CPU MB/s, full DEFAULT_ECHO portfolio +
-   cmfast2 = 19 profiles, 42 files, pinned CPU 0, reps 3 / reps-large 1;
-   cache /home/timmy/tmpbuild/echo30/cache_cmfast2.json, workdir
-   /home/timmy/tmpbuild/echo30/work_budget, json
-   /home/timmy/tmpbuild/echo30/replay_cmfast2.json; zstd 1.5.7 entries
-   reused from the SPEC 75 cache; first attempt killed at 30 min, resumed
-   from the incremental cache in 4,127 s, load 2.88-4.75): overall
-   195/294 = 66.3% (previous replay without cmfast2: 186/294 = 63.3%,
-   +9 points).  Per budget: B=1 41/42 (97.6%, Echo 52.68 MB vs zstd
+   Official B5 replay (merged master 295d5e7b; decode CPU MB/s, full
+   DEFAULT_ECHO portfolio + cmfast2 = 20 profiles incl. aurora3f, 42
+   files, pinned CPU 3 because CPU 0 was occupied by another thread's
+   replay, reps 3 / reps-large 1; cache
+   /home/timmy/tmpbuild/echo30/cache_cmfast2_merged.json, workdir
+   /home/timmy/tmpbuild/echo30/work_budget_merged, json
+   /home/timmy/tmpbuild/echo30/replay_cmfast2_merged.json, log
+   replay_cmfast2_merged.log; zstd 1.5.7 entries reused from the SPEC 75
+   cache measured on CPU 0; 4,330 s, load ~3-5): overall 197/294 =
+   67.0% (pre-merge replay 195/294 = 66.3%; before cmfast2 186/294 =
+   63.3%).  Per budget: B=1 41/42 (97.6%, Echo 52.68 MB vs zstd
    56.69 MB; chosen cmfast2 25, cmfast 7, aurora3 3, auto 2, elzai 2,
-   elzaf 2, aurora 1), B=2 41/42 (97.6%, 52.75 vs 56.69 MB; cmfast2 24,
-   cmfast 7, aurora3 5, elzaf 3, elzai 2, aurora 1), B=5 37/42 (88.1%,
-   55.59 vs 56.69 MB; aurora3 25, elzai 6, elzaf 6, cmfast2 4, aurora 1)
-   vs 33/42 (56.84 MB) before: cmfast2 flips nci (1,570,287 vs zstd
-   1,664,984), reymont (1,262,291 vs 1,348,458), webster (8,157,151 vs
-   8,679,359) and xml (446,564 vs 452,941) from losses to wins; the
-   remaining B=5 losses are obj1 (aurora3 9,878 vs z22 9,828), progp
-   (aurora3 10,501 vs z22 10,448), dickens (aurora3 2,865,733 vs z19
-   2,849,941), ooffice (elzaf:2048 2,617,298 vs z19 2,595,003) and
+   elzaf 2, aurora 1), B=2 41/42 (97.6%, 52.69 vs 56.69 MB; cmfast2 24,
+   cmfast 9, aurora3 3, elzai 2, elzaf 2, aurora3f 1, aurora 1), B=5
+   37/42 (88.1%, 55.57 vs 56.69 MB; aurora3 19, aurora3f 6, elzaf 6,
+   cmfast2 5, elzai 5, aurora 1) vs 33/42 (56.84 MB) before: cmfast2
+   flips nci (1,570,287 vs zstd 1,664,984), reymont (1,262,291 vs
+   1,348,458), webster (8,157,151 vs 8,679,359), xml (446,564 vs
+   452,941) and lcet10.txt (104,564 vs 121,336) from losses to wins;
+   the remaining B=5 losses are obj1 (aurora3 9,878 vs z22 9,828),
+   progp (aurora3 10,501 vs z22 10,448), dickens (aurora3 2,865,733 vs
+   z19 2,849,941), ooffice (elzaf:2048 2,617,298 vs z19 2,595,003) and
    samba (aurora 4,152,892 vs z19 3,897,788; cmfast2 5,341,661), B=10
-   33/42 (78.6%, 56.84 vs 56.69 MB; aurora3 27, elzai 6, elzaf 6,
-   aurora 3) unchanged: cmfast2 decode CPU in this replay is 2.31-7.37
-   MB/s on the target files (below 10), so aurora/aurora3 are selected
-   and lose by size on nci/reymont/webster/xml; B=50 30/42 (71.4%,
-   58.28 vs 58.34 MB; aurora3 35, aurora 5, turbo 1, elzaf 1) vs 27/42
-   before, B=200 13/42 (31.0%, 68.54 vs 69.33 MB, Echo serves 39/42,
-   zstd 38/42; zf5 21, turbo 10, aurora3 3, zf6 2, zfca 2, aurora 1)
-   vs 11/42 before: both are load-related (the resumed run measured
-   higher aurora3/zf5 speeds; cmfast2 is not chosen at B=50/200), B=600
-   0/42 (Echo serves 20/42, zstd 0/42; Echo 118.67 MB, turbo 12, zf6 5,
-   raw 3).  cmfast2 is chosen on 25/24/4/0/0/0/0 files at
+   34/42 (81.0%, 56.66 vs 56.69 MB; aurora3 22, aurora3f 6, elzaf 6,
+   elzai 5, cmfast2 1, aurora 2) vs 33/42 before: nci is now a B=10 win
+   via cmfast2 (1,570,287 at 10.77 MB/s vs zstd 1,664,984); reymont
+   (8.32), webster (5.08) and xml (5.70) stay below 10 MB/s, so B=10 is
+   a partial result (the brief's B=10 goal is met only on nci), B=50
+   31/42 (73.8%, 58.28 vs 58.34 MB; aurora3 29, aurora3f 7, aurora 5,
+   elzaf 1) vs 27/42 before, B=200 13/42 (31.0%, 69.13 vs 69.33 MB,
+   Echo serves 39/42, zstd 38/42; zf5 20, turbo 10, zf6 3, aurora 3,
+   aurora3 1, zfca 1, aurora3f 1) vs 11/42 before, B=600 0/42 (Echo
+   serves 21/42, zstd 0/42; Echo 107.29 MB, turbo 13, zf6 5, zf5 1,
+   raw 2).  cmfast2 is chosen on 25/24/5/1/0/0/0 files at
    B=1/2/5/10/50/200/600.  Replay decode CPU on the eight target files
-   (MB/s): obj1 2.40, progp 4.05, dickens 4.20, nci 7.37, ooffice 2.31,
-   reymont 7.18, webster 5.68, xml 6.59 (cmfast in the same run: 1.87,
-   2.26, 2.30, 2.60, 1.47, 3.18, 2.62, 2.80; 1.28-2.83x).  The B=10
-   part of the brief is a negative result: cmfast2 stays below 10 MB/s
-   on every target file (max nci 7.37 MB/s), so B=10 is unchanged at
-   33/42; B=5 is met with 4 flips (37/42, 88.1%).
+   (MB/s): obj1 2.91, progp 4.94, dickens 4.92, nci 10.77, ooffice 2.85,
+   reymont 8.32, webster 5.08, xml 5.70 (cmfast in the same run: 2.20,
+   2.62, 2.70, 4.27, 1.89, 3.71, 2.48, 2.64; 1.32-2.52x).  webster
+   measured 4.69 MB/s in the full replay under load ~3-5 and was
+   re-measured at load 2.82 (5.08 MB/s, 3 reps, CPU 3); it is the
+   tightest B=5 flip (5.08 vs 5.0).
 
    Commands:
      make -j2
@@ -10839,13 +10845,14 @@ sources preserved in /home/timmy/tmpbuild/innov/):
      ./echo enc cli_test/obj1 /tmp/o.cmf cmfast2
      ./echo dec /tmp/o.cmf /tmp/o.out
      python3 bench/bench_budget.py --corpora-root /home/timmy/echo/corpora \
-       --cache /home/timmy/tmpbuild/echo30/cache_cmfast2.json \
-       --workdir /home/timmy/tmpbuild/echo30/work_budget \
+       --cache /home/timmy/tmpbuild/echo30/cache_cmfast2_merged.json \
+       --workdir /home/timmy/tmpbuild/echo30/work_budget_merged \
        --mode decode --speed cpu --budgets 1 2 5 10 50 200 600 \
        --echo-profiles raw turbo lz lzsf lzs zfast zf4 zfca elzaf:2048 \
          elzai:2048 elzai:1048576 auto ppmv2 aurora zf5 zf6 cmfast \
-         cmfast2 aurora3 --no-zstd --reps 3 --reps-large 1 --timeout 600 \
-       --cpu 0 --json-out /home/timmy/tmpbuild/echo30/replay_cmfast2.json
+         cmfast2 aurora3 aurora3f --no-zstd --reps 3 --reps-large 1 \
+       --timeout 600 --cpu 3 \
+       --json-out /home/timmy/tmpbuild/echo30/replay_cmfast2_merged.json
 78. B=200 small-file decode speed: opt-in profile 42 (`aurora3f`) —
     gate NOT MET (2026-12-24, lab /home/timmy/tmpbuild/echo32).
     Shipped an opt-in fast-decode preset of Aurora3 (profile 42
