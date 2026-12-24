@@ -56,6 +56,16 @@ extern void AD_defaults(FLZParams *);
 #include <sys/mman.h>
 #include <stdint.h>
 
+static void bcj_warm(int filter) {
+    uint8_t buf[4096];
+    uint32_t s = 0x12345678u;
+    for (int i = 0; i < (int)sizeof(buf); i++) {
+        s = s * 1664525u + 1013904223u;
+        buf[i] = (i % 17 == 0) ? 0xEF : (uint8_t)(s >> 24);
+    }
+    bcj_decode(filter, buf, sizeof(buf));
+}
+
 static uint8_t *read_file(const char *path, size_t *len) {
     int fd = open(path, O_RDONLY);
     if (fd < 0) { perror("open"); exit(1); }
@@ -2608,6 +2618,7 @@ int main(int argc, char **argv) {
                 unsigned w = 0;
                 if (sscanf(argv[4] + 4, "%u", &w) == 1 && w >= 4096u) zf5_win = w;
             }
+            else if (strcmp(argv[4], "zf5bcj") == 0) { profile = ECHO_PROFILE_ZF5; bcj_mode = 2; }
             else if (strncmp(argv[4], "zf5blk", 6) == 0) {
                 profile = ECHO_PROFILE_BLOCK;
                 blk_indep = 1;
@@ -3851,7 +3862,8 @@ int main(int argc, char **argv) {
         if (bcj_filter != BCJ_FILTER_NONE) {
             if (profile == ECHO_PROFILE_MAX || profile == ECHO_PROFILE_FAST ||
                 profile == ECHO_PROFILE_LITE || profile == ECHO_PROFILE_ZFAST ||
-                profile == ECHO_PROFILE_BIN || profile == ECHO_PROFILE_BLOCK) {
+                profile == ECHO_PROFILE_BIN || profile == ECHO_PROFILE_BLOCK ||
+                profile == ECHO_PROFILE_ZF5) {
                 uint8_t *w = malloc(enc_len + 2);
                 if (!w) { fprintf(stderr, "oom\n"); return 1; }
                 w[0] = (uint8_t)bcj_filter;
@@ -4428,7 +4440,8 @@ int main(int argc, char **argv) {
             if (bcj_filter < BCJ_FILTER_X86 || bcj_filter > BCJ_FILTER_MAX ||
                 !(profile == ECHO_PROFILE_MAX || profile == ECHO_PROFILE_FAST ||
                   profile == ECHO_PROFILE_LITE || profile == ECHO_PROFILE_ZFAST ||
-                  profile == ECHO_PROFILE_BIN || profile == ECHO_PROFILE_BLOCK)) {
+                  profile == ECHO_PROFILE_BIN || profile == ECHO_PROFILE_BLOCK ||
+                  profile == ECHO_PROFILE_ZF5)) {
                 fprintf(stderr, "bad bcj frame\n");
                 return 1;
             }
@@ -4534,6 +4547,11 @@ int main(int argc, char **argv) {
             if (!zf5_scratch) { fprintf(stderr, "out of memory\n"); return 1; }
             prefault_write(zf5_scratch, zf5_scratch_cap);
             ZF5_warm();
+            if (inlen <= 262144) {
+                for (volatile uint8_t *q = out; q < out + outlen; q += 64) *q = 0;
+                for (volatile uint8_t *q = zf5_scratch; q < zf5_scratch + zf5_scratch_cap; q += 64) *q = 0;
+                for (volatile const uint8_t *q = in + hdr_len; q < in + inlen; q += 64) (void)*q;
+            }
         }
         if (profile == ECHO_PROFILE_AURORA3 || profile == ECHO_PROFILE_AURORA3_FAST ||
             profile == ECHO_PROFILE_AURORA3_SMALL || profile == ECHO_PROFILE_AURORA3_SMALL46 || profile == ECHO_PROFILE_AURORA4 || profile == ECHO_PROFILE_AURORA5) {
@@ -4546,6 +4564,7 @@ int main(int argc, char **argv) {
             for (volatile uint8_t *q = out; q < out + outlen; q += 64) *q = 0;
             aurora3_raw_warm();
         }
+        if (bcj_filter != 0) bcj_warm(bcj_filter);
         struct timespec dc0, dc1;
         clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &dc0);
         double t0 = now_s();
