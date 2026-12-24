@@ -286,6 +286,23 @@ the owner's all-areas directive and is achieved (SPEC 52); B6 was closed
       13/42 (31.0%, 69.13 vs 69.33 MB) vs 27/42 and 11/42 before;
       B=600 0/42 (Echo serves 21/42, zstd 0/42).  B5 overall remains NOT MET (197/294 = 67.0% vs the
       90% gate; needs the selector tokens landed and a >=600 MB/s tier).
+      Aurora4 2026-12-24 (lab /home/timmy/tmpbuild/echo31, SPEC 77):
+      SHIPPED opt-in profile 45 (`aurora4`, variant 1 of aurora3.c;
+      profile 42 is aurora3f from SPEC 78, profile 43 is cmfast2 from
+      SPEC 76, profile 44 reserved for ECHO-33).  Closes the B=5/10/50 aurora3 ratio gaps on 8 of the 11
+      losing files (obj1, progp, dickens, reymont, mr, ooffice, nci,
+      webster); xml, samba and mozilla remain losses.  Official replay
+      (merged LTO binary = master bbe00ad8 + aurora4 as profile 44, 21
+      profiles incl. cmfast2, aurora3f and aurora4; final PR binary adds
+      master f34d3655 elza decode speedups and renumbers aurora4 44 ->
+      45, target sizes re-verified unchanged): 215/294 = 73.1% (B=1 41/42, B=2 41/42,
+      B=5 41/42, B=10 40/42, B=50 38/42, B=200 14/42, B=600
+      0/42); gate met (B=5 >=40/42, B=10 >=40/42, B=50 >=35/42),
+      all 8 target files decode >=58.93 MB/s; encode 1.5-2.4x
+      aurora3 on most files, ~12x webster and ~40x nci (absolute 163 s
+      and 121 s); profile 41 streams byte-identical; final merged LTO
+      binary 1,212,956 B (103,468 B below zstd).  B5 overall remains NOT MET (needs the selector
+      tokens landed and a >=600 MB/s tier).
 - [x] B0. Research infrastructure: core-pinned reproducible benchmark
       matrix, thermal logging, Tear PTB1 block-independence and structured
       corruption properties, and an experiment ledger entry for every
