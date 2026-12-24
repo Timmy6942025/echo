@@ -4,17 +4,19 @@ CC ?= gcc
 # coverage-mismatch is demoted to a warning (gcc's recommended flags).
 PGOFLAGS ?= $(shell ls *.gcda >/dev/null 2>&1 && echo "-fprofile-use -fprofile-correction -Wno-error=coverage-mismatch -Wno-missing-profile")
 # No unwind tables + gc-sections: C only, keeps the binary below zstd's size.
+# max-page-size=0x1000: the default 64 KiB segment alignment rounds the file
+# up to the next 64 KiB boundary; 4 KiB pages keep the binary below zstd.
 CFLAGS := -O3 -mcpu=native -funroll-loops -flto -std=c11 -fno-asynchronous-unwind-tables -fno-unwind-tables -ffunction-sections -fdata-sections $(PGOFLAGS) -Wall -Wextra -I$(SRC)
-LDFLAGS ?= -s -Wl,--gc-sections
+LDFLAGS ?= -s -Wl,--gc-sections -Wl,-z,max-page-size=0x1000
 
 all: echo echo_text
 
-echo: echo.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echonn.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o elza_fast.o elza64.o prism.o aurora2.o aurora3.o zf5.o zf6.o cmfast.o
+echo: echo.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echonn.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o elza_fast.o elza64.o prism.o aurora2.o aurora3.o zf5.o zf6.o cmfast.o cmfast2.o
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS) -lpthread -lm
 	-strip --strip-section-headers $@ 2>/dev/null
 
 # Text-tuned build: smaller mixer, slower counter decay, shorter match scan.
-echo_text: echo_text.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echonn.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o elza_fast.o elza64.o prism.o aurora2.o aurora3.o zf5.o zf6.o cmfast.o
+echo_text: echo_text.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echonn.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o elza_fast.o elza64.o prism.o aurora2.o aurora3.o zf5.o zf6.o cmfast.o cmfast2.o
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS) -lpthread -lm
 	-strip --strip-section-headers $@ 2>/dev/null
 
@@ -26,19 +28,19 @@ echo.o: $(SRC)/echo.c $(SRC)/echo.h $(SRC)/tables.h
 	$(CC) $(CFLAGS) -DECHO_MIX_LAYOUT=58 -DECHO_DROP=96 -c -o $@ $(SRC)/echo.c
 
 proto.o: $(SRC)/proto.c $(SRC)/proto.h $(SRC)/echo.h
-	$(CC) $(CFLAGS) -c -o $@ $(SRC)/proto.c
+	$(CC) $(CFLAGS) -Os -c -o $@ $(SRC)/proto.c
 
 session.o: $(SRC)/session.c $(SRC)/session.h $(SRC)/proto.h $(SRC)/echo.h $(SRC)/numeric.h
-	$(CC) $(CFLAGS) -c -o $@ $(SRC)/session.c
+	$(CC) $(CFLAGS) -Os -c -o $@ $(SRC)/session.c
 
 numeric.o: $(SRC)/numeric.c $(SRC)/numeric.h $(SRC)/echo.h
-	$(CC) $(CFLAGS) -c -o $@ $(SRC)/numeric.c
+	$(CC) $(CFLAGS) -Os -c -o $@ $(SRC)/numeric.c
 
 fb.o: $(SRC)/fb.c $(SRC)/fb.h
-	$(CC) $(CFLAGS) -DORDER=3 -DHASHBITS=12 -DSEED=2 -DMAXTOT=8192 -DRECIP=1 -DSCANV=1 -DLAST=1 -DCFG_ID=44 -c -o $@ $(SRC)/fb.c
+	$(CC) $(CFLAGS) -Os -DORDER=3 -DHASHBITS=12 -DSEED=2 -DMAXTOT=8192 -DRECIP=1 -DSCANV=1 -DLAST=1 -DCFG_ID=44 -c -o $@ $(SRC)/fb.c
 
 ranku.o: $(SRC)/ranku.c $(SRC)/ranku.h
-	$(CC) $(CFLAGS) -c -o $@ $(SRC)/ranku.c
+	$(CC) $(CFLAGS) -Os -c -o $@ $(SRC)/ranku.c
 
 ppm_lite.o: $(SRC)/ppm_lite.c $(SRC)/ppm_lite.h
 	$(CC) $(CFLAGS) -c -o $@ $(SRC)/ppm_lite.c
@@ -64,16 +66,16 @@ elza64.o: $(SRC)/elza64.c $(SRC)/elza.h
 	$(CC) $(CFLAGS) -Delza_dp_iters=elza64_dp_iters -Delza_compress_bound=elza64_compress_bound -Delza_encode=elza64_encode -Delza_decode=elza64_decode -c -o $@ $(SRC)/elza64.c
 
 fblocal.o: $(SRC)/fb.c $(SRC)/fb.h
-	$(CC) $(CFLAGS) -DORDER=0 -DBLOCK=96 -DMAXTOT=640 -DINITCOUNT=1 -DCFG_ID=91 -Dfb_encode=fb_encode_local -Dfb_decode=fb_decode_local -Dfb_config_name=fb_config_name_local -c -o $@ $(SRC)/fb.c
+	$(CC) $(CFLAGS) -Os -DORDER=0 -DBLOCK=96 -DMAXTOT=640 -DINITCOUNT=1 -DCFG_ID=91 -Dfb_encode=fb_encode_local -Dfb_decode=fb_decode_local -Dfb_config_name=fb_config_name_local -c -o $@ $(SRC)/fb.c
 
 fb5.o: $(SRC)/fb.c $(SRC)/fb.h
-	$(CC) $(CFLAGS) -DORDER=5 -DCTXCLASS=1 -DHASHBITS=14 -DSEED=2 -DMAXTOT=8192 -DRECIP=1 -DSCANV=1 -DLAST=1 -DCFG_ID=85 -Dfb_encode=fb_encode_o5 -Dfb_decode=fb_decode_o5 -Dfb_config_name=fb5_config_name -c -o $@ $(SRC)/fb.c
+	$(CC) $(CFLAGS) -Os -DORDER=5 -DCTXCLASS=1 -DHASHBITS=14 -DSEED=2 -DMAXTOT=8192 -DRECIP=1 -DSCANV=1 -DLAST=1 -DCFG_ID=85 -Dfb_encode=fb_encode_o5 -Dfb_decode=fb_decode_o5 -Dfb_config_name=fb5_config_name -c -o $@ $(SRC)/fb.c
 
 fastlz.o: $(SRC)/fastlz.c $(SRC)/fastlz.h
 	$(CC) $(CFLAGS) -c -o $@ $(SRC)/fastlz.c
 
 plz.o: $(SRC)/plz.c $(SRC)/plz.h $(SRC)/fastlz.h
-	$(CC) $(CFLAGS) -c -o $@ $(SRC)/plz.c
+	$(CC) $(CFLAGS) -Os -c -o $@ $(SRC)/plz.c
 
 turbo.o: $(SRC)/turbo.c $(SRC)/turbo.h
 	$(CC) $(CFLAGS) -c -o $@ $(SRC)/turbo.c
@@ -119,17 +121,22 @@ zf6.o: $(SRC)/zf6.c $(SRC)/zfast.h $(SRC)/zf6.h $(SRC)/zf6_rename.h
 cmfast.o: $(SRC)/cmfast.c $(SRC)/cmfast.h $(SRC)/bcj.h
 	$(CC) $(CFLAGS) -c -o $@ $(SRC)/cmfast.c
 
+# CMFAST2: faster CMFAST variant (profile 43).  The per-mode decoder loops
+# are specialized copies; -fno-unroll-loops keeps the object compact.
+cmfast2.o: $(SRC)/cmfast2.c $(SRC)/cmfast2.h $(SRC)/cmfast2_dec.inc $(SRC)/bcj.h
+	$(CC) $(CFLAGS) -fno-lto -fno-unroll-loops -c -o $@ $(SRC)/cmfast2.c
+
 pturbo.o: $(SRC)/pturbo.c $(SRC)/pturbo.h $(SRC)/turbo.h
-	$(CC) $(CFLAGS) -c -o $@ $(SRC)/pturbo.c
+	$(CC) $(CFLAGS) -Os -c -o $@ $(SRC)/pturbo.c
 
 pecho.o: $(SRC)/pecho.c $(SRC)/pecho.h $(SRC)/echo.h
-	$(CC) $(CFLAGS) -c -o $@ $(SRC)/pecho.c
+	$(CC) $(CFLAGS) -Os -c -o $@ $(SRC)/pecho.c
 
-cli.o: $(SRC)/cli.c $(SRC)/echo.h $(SRC)/proto.h $(SRC)/session.h $(SRC)/turbo.h $(SRC)/pturbo.h $(SRC)/bcj.h $(SRC)/ppm_lite.h $(SRC)/elza.h $(SRC)/prism.h $(SRC)/cmfast.h $(SRC)/aurora3.h
-	$(CC) $(CFLAGS) -c -o $@ $(SRC)/cli.c
+cli.o: $(SRC)/cli.c $(SRC)/echo.h $(SRC)/proto.h $(SRC)/session.h $(SRC)/turbo.h $(SRC)/pturbo.h $(SRC)/bcj.h $(SRC)/ppm_lite.h $(SRC)/elza.h $(SRC)/prism.h $(SRC)/cmfast.h $(SRC)/cmfast2.h $(SRC)/aurora3.h
+	$(CC) $(CFLAGS) -Os -c -o $@ $(SRC)/cli.c
 
 bcj.o: $(SRC)/bcj.c $(SRC)/bcj.h
-	$(CC) $(CFLAGS) -c -o $@ $(SRC)/bcj.c
+	$(CC) $(CFLAGS) -Os -c -o $@ $(SRC)/bcj.c
 
 # -Os: the prism transform is a small part of its decode time (the backend
 # dominates) and -O3 inlining bloats the binary by ~70 KB.
@@ -167,7 +174,10 @@ zf5test: tests/zf5test.c $(SRC)/zf5.c $(SRC)/zf5.h $(SRC)/zf5_rename.h $(SRC)/zf
 cmfasttest: tests/cmfasttest.c $(SRC)/cmfast.c $(SRC)/cmfast.h $(SRC)/bcj.c $(SRC)/bcj.h
 	$(CC) $(CFLAGS) -o $@ tests/cmfasttest.c $(SRC)/cmfast.c $(SRC)/bcj.c $(LDFLAGS)
 
-test: echo codertest prototest sessiontest bcjtest ppmtest prismtest zf5test cmfasttest
+cmfast2test: tests/cmfast2test.c $(SRC)/cmfast2.c $(SRC)/cmfast2.h $(SRC)/cmfast2_dec.inc $(SRC)/bcj.c $(SRC)/bcj.h
+	$(CC) $(CFLAGS) -fno-unroll-loops -o $@ tests/cmfast2test.c $(SRC)/cmfast2.c $(SRC)/bcj.c $(LDFLAGS)
+
+test: echo codertest prototest sessiontest bcjtest ppmtest prismtest zf5test cmfasttest cmfast2test
 	./codertest
 	./prototest
 	./sessiontest
@@ -176,6 +186,7 @@ test: echo codertest prototest sessiontest bcjtest ppmtest prismtest zf5test cmf
 	./prismtest
 	./zf5test
 	./cmfasttest
+	./cmfast2test
 	python3 tests/test.py
 	python3 tests/hdr_fuzz.py
 	python3 tests/numeric_test.py
@@ -202,7 +213,7 @@ stream-bench: echo
 	python3 bench/bench_stream.py
 
 clean:
-	rm -f echo echo_text codertest prototest sessiontest bcjtest ppmtest prismtest zf5test cmfasttest socks_cli *.o *.enc *.out
+	rm -f echo echo_text codertest prototest sessiontest bcjtest ppmtest prismtest zf5test cmfasttest cmfast2test socks_cli *.o *.enc *.out
 
 .PHONY: all clean test tables socks-test stress messages numeric stream-bench tear-test
 
@@ -264,4 +275,4 @@ fastlzh.o: $(SRC)/fastlz.c $(SRC)/fastlz.h $(SRC)/adlit.h
 	$(CC) $(CFLAGS) -DFLZ_ADLIT -DFLZ_compress=AD_compress -DFLZ_decompress=AD_decompress -DFLZ_compressBound=AD_compressBound -DFLZ_defaults=AD_defaults -DFLZ_error=AD_error -DFLZ_stats=AD_stats -c -o $@ $(SRC)/fastlz.c
 
 adlit.o: $(SRC)/adlit.c $(SRC)/adlit.h
-	$(CC) $(CFLAGS) -c -o $@ $(SRC)/adlit.c
+	$(CC) $(CFLAGS) -Os -c -o $@ $(SRC)/adlit.c

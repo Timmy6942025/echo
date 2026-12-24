@@ -12,6 +12,7 @@
 #include "zf5.h"
 #include "zf6.h"
 #include "cmfast.h"
+#include "cmfast2.h"
 #include "pturbo.h"
 #include "plz.h"
 #include "pecho.h"
@@ -2625,6 +2626,7 @@ int main(int argc, char **argv) {
                     blk_bsize = kb * 1024u;
             }
             else if (strcmp(argv[4], "cmfast") == 0) profile = ECHO_PROFILE_CMFAST;
+            else if (strcmp(argv[4], "cmfast2") == 0) profile = ECHO_PROFILE_CMFAST2;
             else if (strncmp(argv[4], "zf6blk", 6) == 0) {
                 profile = ECHO_PROFILE_BLOCK;
                 blk_indep = 1;
@@ -2811,6 +2813,7 @@ int main(int argc, char **argv) {
             profile == 16u || profile == ECHO_PROFILE_ZFAST || profile == ECHO_PROFILE_ZF4 ||
             profile == ECHO_PROFILE_ZFCA || profile == ECHO_PROFILE_ZF5 ||
             profile == ECHO_PROFILE_ZF6 || profile == ECHO_PROFILE_CMFAST ||
+            profile == ECHO_PROFILE_CMFAST2 ||
             profile == ECHO_PROFILE_AURORA3 || profile == ECHO_PROFILE_AURORA3_FAST ||
             profile == ECHO_PROFILE_O5 || profile == ECHO_PROFILE_AUTO ||
             profile == ECHO_PROFILE_SMALL || profile == ECHO_PROFILE_LONG ||
@@ -2841,6 +2844,7 @@ int main(int argc, char **argv) {
             profile != ECHO_PROFILE_ZFAST && profile != ECHO_PROFILE_ZF4 &&
             profile != ECHO_PROFILE_ZFCA && profile != ECHO_PROFILE_ZF5 &&
             profile != ECHO_PROFILE_ZF6 && profile != ECHO_PROFILE_CMFAST &&
+            profile != ECHO_PROFILE_CMFAST2 &&
             profile != ECHO_PROFILE_AURORA3 && profile != ECHO_PROFILE_AURORA3_FAST &&
             profile != ECHO_PROFILE_BLOCK && profile != ECHO_PROFILE_ZFBLK &&
             profile != ECHO_PROFILE_PPM && profile != ECHO_PROFILE_PPMV2 &&
@@ -2941,6 +2945,13 @@ int main(int argc, char **argv) {
             size_t bound = CMFAST_compressBound(inlen);
             uint8_t *dst = bound ? malloc(bound) : NULL;
             size_t dl = dst ? CMFAST_compress(in, inlen, dst, bound) : 0;
+            LZ_OR_RAW(dl, dst);
+        } else if (profile == ECHO_PROFILE_CMFAST2) {
+            /* CMFAST2: faster PPM variant with direct order-2 table,
+             * sorted bitmap lists and per-mode decoder loops (profile 43). */
+            size_t bound = CMFAST2_compressBound(inlen);
+            uint8_t *dst = bound ? malloc(bound) : NULL;
+            size_t dl = dst ? CMFAST2_compress(in, inlen, dst, bound) : 0;
             LZ_OR_RAW(dl, dst);
         } else if (profile == ECHO_PROFILE_ADLZ) {
             FLZParams prm;
@@ -4409,6 +4420,7 @@ int main(int argc, char **argv) {
             profile == ECHO_PROFILE_ZFAST || profile == ECHO_PROFILE_ZF4 ||
             profile == ECHO_PROFILE_ZFCA || profile == ECHO_PROFILE_ZF5 ||
             profile == ECHO_PROFILE_ZF6 || profile == ECHO_PROFILE_CMFAST ||
+            profile == ECHO_PROFILE_CMFAST2 ||
             profile == ECHO_PROFILE_AURORA3 || profile == ECHO_PROFILE_AURORA3_FAST ||
             profile == ECHO_PROFILE_BLOCK || profile == ECHO_PROFILE_ZFBLK ||
             profile == ECHO_PROFILE_PPM || profile == ECHO_PROFILE_PPMV2 ||
@@ -4436,6 +4448,7 @@ int main(int argc, char **argv) {
             profile != ECHO_PROFILE_ZFAST && profile != ECHO_PROFILE_ZF4 &&
             profile != ECHO_PROFILE_ZFCA && profile != ECHO_PROFILE_ZF5 &&
             profile != ECHO_PROFILE_ZF6 && profile != ECHO_PROFILE_CMFAST &&
+            profile != ECHO_PROFILE_CMFAST2 &&
             profile != ECHO_PROFILE_AURORA3 && profile != ECHO_PROFILE_AURORA3_FAST &&
             profile != ECHO_PROFILE_BLOCK && profile != ECHO_PROFILE_ZFBLK &&
             profile != ECHO_PROFILE_PPM && profile != ECHO_PROFILE_PPMV2 &&
@@ -4448,7 +4461,8 @@ int main(int argc, char **argv) {
                         profile == 16u || profile == ECHO_PROFILE_ZFAST ||
                         profile == ECHO_PROFILE_ZF4 || profile == ECHO_PROFILE_ZFCA ||
                         profile == ECHO_PROFILE_ZF5 || profile == ECHO_PROFILE_ZF6 ||
-                        profile == ECHO_PROFILE_CMFAST || profile == ECHO_PROFILE_AURORA3 || profile == ECHO_PROFILE_AURORA3_FAST ||
+                        profile == ECHO_PROFILE_CMFAST || profile == ECHO_PROFILE_CMFAST2 ||
+                        profile == ECHO_PROFILE_AURORA3 || profile == ECHO_PROFILE_AURORA3_FAST ||
                         profile == 14u || profile == 15u ||
                         profile == ECHO_PROFILE_LZ || profile == ECHO_PROFILE_LZS ||
                         profile == ECHO_PROFILE_LZSF || profile == ECHO_PROFILE_BYTE ||
@@ -4542,6 +4556,12 @@ int main(int argc, char **argv) {
             outlen = (size_t)orig;
             if (CMFAST_decompress(in + hdr_len, inlen - hdr_len, out, outlen) != outlen) {
                 fprintf(stderr, "cmfast decode failed: %s\n", CMFAST_error());
+                return 1;
+            }
+        } else if (profile == ECHO_PROFILE_CMFAST2) {
+            outlen = (size_t)orig;
+            if (CMFAST2_decompress(in + hdr_len, inlen - hdr_len, out, outlen) != outlen) {
+                fprintf(stderr, "cmfast2 decode failed: %s\n", CMFAST2_error());
                 return 1;
             }
         } else if (profile == 14u || profile == 15u || profile == ECHO_PROFILE_LZ || profile == ECHO_PROFILE_LZS ||

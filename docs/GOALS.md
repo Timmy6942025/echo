@@ -265,8 +265,27 @@ the owner's all-areas directive and is achieved (SPEC 52); B6 was closed
       be won under the both-serve-and-smaller rule.  The earlier
       raw-decode 353-472 MB/s figure was measured under load 4.6; the
       fresh idle-box memcpy numbers supersede the memory-bandwidth
-      explanation.  B5 overall remains NOT MET (needs the selector
-      tokens landed and a >=600 MB/s tier).
+      explanation.
+      Replay 2026-12-24 with faster CM profile 43 `cmfast2` (SPEC 76,
+      merged master 295d5e7b, lab /home/timmy/tmpbuild/echo30, cache
+      cache_cmfast2_merged.json, 20 profiles incl. aurora3f, 42 files,
+      pinned CPU 3, reps 3 / reps-large 1, 4,330 s, load ~3-5): 197/294
+      = 67.0% (pre-merge replay 195/294 = 66.3%; was 186/294 = 63.3%).
+      B=1 41/42 (97.6%, 52.68 vs 56.69 MB; cmfast2 25, cmfast 7), B=2
+      41/42 (97.6%, 52.69 vs 56.69 MB; cmfast2 24, cmfast 9), B=5 37/42
+      (88.1%, 55.57 vs 56.69 MB; aurora3 19, aurora3f 6, elzaf 6,
+      cmfast2 5, elzai 5, aurora 1) vs 33/42 (56.84 MB) before: cmfast2
+      flips nci (1,570,287 vs zstd 1,664,984), reymont (1,262,291 vs
+      1,348,458), webster (8,157,151 vs 8,679,359), xml (446,564 vs
+      452,941) and lcet10.txt (104,564 vs 121,336) from losses to wins;
+      remaining B=5 losses: obj1, progp, dickens, ooffice, samba.  B=10
+      34/42 (81.0%, 56.66 vs 56.69 MB) vs 33/42 before: nci is a B=10
+      win via cmfast2 (10.77 MB/s); reymont (8.32), webster (5.08) and
+      xml (5.70) stay below 10 MB/s, so the brief's B=10 goal is met
+      only on nci.  B=50 31/42 (73.8%, 58.28 vs 58.34 MB) and B=200
+      13/42 (31.0%, 69.13 vs 69.33 MB) vs 27/42 and 11/42 before;
+      B=600 0/42 (Echo serves 21/42, zstd 0/42).  B5 overall remains NOT MET (197/294 = 67.0% vs the
+      90% gate; needs the selector tokens landed and a >=600 MB/s tier).
 - [x] B0. Research infrastructure: core-pinned reproducible benchmark
       matrix, thermal logging, Tear PTB1 block-independence and structured
       corruption properties, and an experiment ledger entry for every
