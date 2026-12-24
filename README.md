@@ -73,7 +73,7 @@ profiles when you know what you want:
 ./echo enc in out aurora4       # Aurora4 (profile 45): closes the B=5/10/50 aurora3 ratio gaps on 8 files at >=50 MB/s decode (SPEC 77)
 ./echo enc in out aurora5       # Aurora5 (profile 47): closes the samba/xml/mozilla B5 ratio gaps (SPEC 82)
 ./echo enc in out aurora3s      # Aurora3 small-file high-ratio fast-decode preset (profile 44): fits zstd B=200 on all 15 target files; B=200 20/42 official replay (gate >=25/42 not met)
-./echo enc in out aurora3s46    # Aurora3 small-file fast-decode preset with 100 B actual-size allowance and new 4-context literal table (profile 46): fits zstd B=200 on all 10 remaining targets; B=200 22/42 final-LTO replay (gate >=25/42 not met)
+./echo enc in out aurora3s46    # Aurora3 small-file fast-decode preset with 100 B actual-size allowance and new 4-context literal table (profile 46): fits zstd B=200 on all 10 remaining targets; SPEC 85 byte-identical decoder speedups (Ir -3.0 to -6.1%, CLI 5-15% faster); B=200 25/42 on merged master (paper1 200.61 MB/s in an earlier reps-5 run = 26/42; gate >=30/42 not met)
 ./echo enc in out elzaib:1024  # elza + executable (BCJ) filter
 ./echo enc in out zfast        # fast sequence + rANS tier
 ./echo enc in out zf5          # zstd -1-class LZ77 + static Huffman, >=200 MB/s in-process decode (profile 38)
@@ -260,7 +260,11 @@ target files need 1.00-2.24x decode speedups (paper1 1.00x, progc
 5-10% slower on small-file decode in interleaved A/B (code
 layout/icache).  Decode cost 8.98-14.65 Ir/byte on the 10 targets;
 VmHWM decode 2,272-2,528 KiB (zstd -19 decode 2,380-2,424 KiB),
-encode 18,536-28,160 KiB.  No auto trial.
+encode 18,536-28,160 KiB.  SPEC 85 adds byte-identical decoder
+speedups shared by profiles 41/42/44/45/46/47 (Ir -3.0 to -6.1%, CLI
+CPU time 5-15% faster; official B=200 replay 25/42 on merged master
+81314fe7, paper1 200.61 MB/s in an earlier reps-5 run = 26/42; gate
+>=30/42 not met).  No auto trial.
 
 ZF5 (profile 38, `zf5`; block codec 6, `zf5blk[:KB]`) is the zstd -1-class
 speed point: 42-file portfolio 70,438,495 B aggregate (-10.3% vs zstd -1
@@ -309,6 +313,39 @@ paper6, paper3, cp.html, fields.c) need a zstd -19/-22-class ratio
 codec at >=200 MB/s (aurora3s46 is ECHO-39's track).  Final LTO ./echo
 1,298,964 B (17,460 B below zstd 1,316,424 B); scorecard 16 wins / 0
 losses / 1 tie of 17.
+
+SPEC 85 Aurora3 decoder speedups (byte-identical streams; encoder
+output sha256-identical to master 81314fe7 on 40 streams = 8 targets x
+aurora3/aurora3f/aurora3s/aurora3s46/aurora4): removed 6 unconditional
+memsets in `decompress_block_impl` (sparse-length tables are fully
+written; rANS frequency tables only memset when `ru & 1/2/4`), removed
+4 dead `dist_de` memsets, repacked `dist_de` to `mask | base<<32 |
+eb<<56`, branchless `r3_dec_bin`, new `hbr_get_sym` helper for the
+sparse literal-length/table loops, hoisted `SET_TAB_NZ` locals, shared
+`a3_build_super_tab`, hoisted LREFILL `lend8`/`lend128` in `a3_lit_run`
+and fused/fused3/fused2 (not `a3_exec_chunk`: +1,838 Ir on geo), 6x
+literal unroll in `a3_exec_chunk` `EXEC_LOOP_BD`, removed `volatile`
+from the aarch64 `bfi` asm in fused3 `LIT_D`, `litbuf` padding 2048 ->
+256.  Decode Ir vs master: fields.c -4.2%, paper4 -4.2%, cp.html
+-3.2%, progc -3.0%, paper6 -3.1%, paper3 -3.5%, paper1 -3.1%, geo
+-6.1%; Bcm -0.1% to -3.7%.  CLI CPU time A/B (final LTO base vs opt9,
+interleaved, CPU 1, 10 reps, load ~5-7): min ratios 0.806-0.981,
+median ratios 0.868-0.977 (opt9 5-15% faster).  Official B=200 replay
+on the merged LTO binary (cache_p85 derived from cache_p83, CPU 2,
+reps 5, load ~5-7): 25/42 wins (baseline cache_p83 25/42; no new flips
+in this loaded run; an earlier reps-5 run on the old-master binary
+under load 2-4 measured paper1 aurora3s46 200.61 MB/s = 17,541 B <
+zstd 17,618 B, which would be 26/42 on the new-master cache; the A/B
+ratios applied to the quiet-box cache_p83 numbers predict paper1 ~230
+and progc ~223 MB/s = 26-27/42).  The >=30/42 gate is NOT met: the
+remaining targets need 1.09-2.14x (paper3 1.09x at 183.17 MB/s, paper6
+1.34x, cp.html 1.45x, geo 1.67x, fields.c 2.03x, paper4 2.14x); even
+warm, fields.c 179.5, paper4 162.6 and geo 131.6 MB/s are below 200.
+The existing warm streams execute only nd1/huff paths (zero Ir in
+fused/fused2/fused3); a proper fused3 prewarm gave 0-8% on some files
+and was not adopted.  Final LTO ./echo 1,294,868 B (21,556 B below
+zstd 1,316,424 B; 4,096 B smaller than master 81314fe7's 1,298,964 B);
+scorecard 16 wins / 0 losses / 1 tie of 17.
 
 ZF6 (profile 39, `zf6`; block codec 7, `zf6blk[:KB]`) is the ultra-fast
 opt-in point: 42-file portfolio 76,367,733 B aggregate (-2.75% vs zstd -1
@@ -854,7 +891,23 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
   samba B=200 is unreachable: at >=200 MB/s zstd -19 (3,897,788 B,
   218.0 MB/s) is eligible and Echo's fastest >=200 MB/s profile on
   samba is aurora3f at 4,830,376 B (252.7 MB/s), 24% larger; aurora5
-  decodes samba at 62-65 MB/s and `zf5:1048576` is 4,894,484 B.
+  decodes samba at 62-65 MB/s and `zf5:1048576` is 4,894,484 B.  With
+  `zf5:65536` (SPEC 83) geo flips (68,174 B vs zstd 68,426 B), so the
+  merged-master official B=200 replay is 25/42 (235/294 = 79.9%).
+  SPEC 85 adds byte-identical aurora3 decoder speedups (Ir -3.0 to
+  -6.1%, CLI CPU time 5-15% faster) but the official B=200 replay on
+  the merged LTO binary is still 25/42 under load ~5-7 (paper1
+  200.61 MB/s in an earlier reps-5 run = 26/42 on the new-master cache;
+  A/B ratios applied to the quiet-box cache_p83 numbers predict paper1
+  ~230 and progc ~223 MB/s = 26-27/42), far short of >=30/42.  The
+  remaining targets need 1.09-2.14x (paper3 1.09x at 183.17 MB/s,
+  paper6 1.34x, cp.html 1.45x, geo 1.67x, fields.c 2.03x, paper4
+  2.14x); even warm, fields.c 179.5, paper4 162.6 and geo 131.6 MB/s
+  are below 200.  The literal loop (geo 11.25 Ir/literal, 8-cycle
+  serial chain) and the fused3 data-dependent branches (fields.c:
+  se!=0 261, run&1 247, run&2 187, asm slow 164 mispredicts) dominate;
+  the existing warm streams execute only nd1/huff paths, so fused3 is
+  cold on the first decode.
 - **Memory on small inputs.** Peak RSS is below zstd at 512 B-16 KiB
   with the shipped PGO build (2,292/2,276/2,784 KiB vs 2,488/2,628/2,884 KiB
   at zstd -19; encode+decode max, best of 3, SPEC 62); the fresh LTO

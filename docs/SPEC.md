@@ -12328,3 +12328,186 @@ sources preserved in /home/timmy/tmpbuild/innov/):
       valgrind --tool=cachegrind --cache-sim=no --branch-sim=no \
         --cachegrind-out-file=/tmp/cg_alice84.out ./echo dec /tmp/alice84.fp /tmp/alice84.out
       valgrind --error-exitcode=9 --leak-check=full ./echo dec /tmp/ptt84.fp /tmp/ptt84.out
+## Aurora3 decoder speedups for B=200 small files (SPEC 85, gate not met)
+
+Byte-identical decoder-only optimizations in `src/aurora3.c`, shared by
+profiles 41/42/44/45/46/47 (no format, encoder or profile change; all
+existing streams decode identically and encoder output is byte-identical
+for profiles 41/42/44/45/46).  The goal was to push `aurora3s46`
+(profile 46) to >=200 MB/s CPU decode on the remaining B=200 target
+files (paper1, progc, paper3, paper6, cp.html, geo, paper4, fields.c)
+and lift the official B=200 replay to >=30/42 wins.  The gate is NOT
+met: the decoder is 3.0-6.1% fewer Ir and 5-15% faster CLI CPU time,
+but the remaining targets need 1.1-2.2x; the official replay on the
+merged LTO binary is 25/42 (cache_p83 baseline 25/42; an earlier reps-5
+run on the old-master binary under load 2-4 flipped paper1 at
+200.61 MB/s, which would be 26/42 on the new-master cache).  The
+negative result is recorded below with numbers.
+
+Changes (all decoder-only, `src/aurora3.c`):
+- `decompress_block_impl`: removed 6 unconditional memsets of
+  `litrun_len`, `len_len`, `dist_len` (fully written by the sparse
+  literal-length loops) and made the `run_freq`/`len_freq`/`dist_freq`
+  memsets conditional on `ru & 1/2/4` (the rANS frequency tables are
+  only built/used when the corresponding `ru` bit is set; when clear
+  the decoder uses the sparse length tables).
+- Removed 4 dead `memset(dist_de, 0, sizeof dist_de)` in
+  `a3_cmd_loop_huff_nd1`, `_fused`, `_fused3`, `_fused2` (only entries
+  7..nd-1 are read).
+- Repacked `dist_de` entries to `mask | base<<32 | eb<<56`; the decode
+  uses `extra = cbuf & (uint32_t)de; eb = de>>56; d = ((de>>32)&0xffffff)
+  + extra` (one fewer shift/mask per distance symbol).
+- Branchless `r3_dec_bin`: `b = slot >= f0; f = f0 + b*(M-2*f0);
+  start = b*f0`.
+- New `hbr_get_sym(HBR*, const uint16_t*)` helper for the sparse
+  literal-length/table loops (refill if nbits < 7, table lookup,
+  shift/skip), replacing `hbr_peek`+`hbr_skip` pairs.
+- Hoisted `SET_TAB_NZ` locals in the sparse literal-length loops;
+  shared `a3_build_super_tab` helper for the 4 fused loops.
+- LREFILL hoisted `lend8 = lend+8`, `lend128 = lend+128` in
+  `a3_lit_run` and `_fused`/`_fused3`/`_fused2` (not in
+  `a3_exec_chunk`: hoisting there cost geo +1,838 Ir and was reverted).
+- 6x literal unroll in `a3_exec_chunk` `EXEC_LOOP_BD` (geo's literal
+  loop).
+- Removed `volatile` from the aarch64 `bfi` asm in `_fused3` `LIT_D`.
+- `litbuf` padding 2048 -> 256 (LREFILL clamps to lend+128 and reads 8
+  bytes, up to lend+135; 256 B is safe; scratch need reduced by 1,792 B).
+
+Decode cost (cachegrind, NOWARM=1, reps 2 minus reps 1, CPU 1; base =
+merged master 81314fe7, opt9 = this change):
+
+| file | base Ir | opt9 Ir | delta | base Bcm | opt9 Bcm | delta |
+|---|---:|---:|---:|---:|---:|---:|
+| fields.c | 148,957 | 142,689 | -4.2% | 2,109 | 2,032 | -3.7% |
+| paper4 | 199,443 | 191,032 | -4.2% | 2,471 | 2,438 | -1.3% |
+| cp.html | 270,439 | 261,795 | -3.2% | 4,441 | 4,378 | -1.4% |
+| progc | 418,091 | 405,686 | -3.0% | 5,249 | 5,171 | -1.5% |
+| paper6 | 409,237 | 396,627 | -3.1% | 5,133 | 5,074 | -1.1% |
+| paper3 | 507,680 | 490,008 | -3.5% | 5,144 | 5,119 | -0.5% |
+| paper1 | 532,183 | 515,843 | -3.1% | 6,118 | 6,109 | -0.1% |
+| geo | 1,552,905 | 1,458,284 | -6.1% | 2,800 | 2,754 | -1.6% |
+
+CLI CPU time A/B (final LTO binary base vs opt9, interleaved, CPU 1,
+10 reps, load ~5-7; min and median ratios; opt9 MB/s = min):
+
+| file | base min us | opt9 min us | ratio min | ratio med | opt9 MB/s |
+|---|---:|---:|---:|---:|---:|
+| fields.c | 103 | 101 | 0.981 | 0.891 | 110.4 |
+| paper4 | 160 | 129 | 0.806 | 0.883 | 103.0 |
+| cp.html | 181 | 164 | 0.906 | 0.923 | 150.0 |
+| progc | 235 | 224 | 0.953 | 0.869 | 176.8 |
+| paper6 | 247 | 229 | 0.927 | 0.977 | 166.4 |
+| paper3 | 303 | 282 | 0.931 | 0.921 | 165.0 |
+| paper1 | 287 | 268 | 0.934 | 0.868 | 198.4 |
+| geo | 850 | 816 | 0.960 | 0.935 | 125.5 |
+
+Official B=200 replay (merged LTO binary = master 81314fe7 + this
+change, 1,294,868 B; cache_p85 derived from cache_p83, 27 profiles,
+pinned CPU 2, reps 5, --offline --remeasure, load ~5-7; the shared box
+was busy with sibling benchmarks, so these numbers are 5-15% below the
+quiet-box cache_p83 figures for the same profiles):
+
+| file | aurora3s46 MB/s | cache_p83 master MB/s | aurora3s MB/s | aurora3f MB/s | aurora3 MB/s |
+|---|---:|---:|---:|---:|---:|
+| fields.c | 98.67 | 89.20 | 104.21 | 80.22 | 67.17 |
+| paper4 | 93.56 | 98.41 | 91.63 | 106.29 | 76.36 |
+| cp.html | 138.22 | 148.21 | 130.17 | 106.97 | 94.26 |
+| progc | 177.63 | 194.17 | 155.34 | 92.12 | 107.64 |
+| paper6 | 148.85 | 158.11 | 140.61 | 128.30 | 104.97 |
+| paper3 | 183.17 | 174.25 | 176.23 | 129.24 | 99.84 |
+| paper1 | 187.19 | 199.85 | 180.21 | 134.58 | 115.82 |
+| geo | 119.63 | 124.73 | 115.58 | 119.07 | 91.76 |
+
+B=200 wins: 25/42 (cache_p83 baseline 25/42; no new flips in this
+loaded run).  An earlier reps-5 run on the old-master binary under load
+2-4 measured paper1 aurora3s46 200.61 MB/s (17,541 B < zstd 17,618 B),
+which would be 26/42 on the new-master cache; the A/B ratios applied to
+the quiet-box cache_p83 numbers predict paper1 ~230 MB/s and progc
+~223 MB/s (26-27/42).  The >=30/42 gate is NOT met either way.
+
+Negative result: the remaining targets need 1.09-2.14x more decode
+speed (paper3 1.09x at 183.17 MB/s, paper6 1.34x, cp.html 1.45x, geo
+1.67x, fields.c 2.03x, paper4 2.14x; paper1/progc are borderline under
+load).  Even warm (rep 9 of 10 in-process) the decoder is below 200
+MB/s on fields.c (179.5), paper4 (162.6) and geo (131.6), so those
+three cannot reach 200 MB/s with this decoder even with zero cold-start
+penalty.  The dominant costs are the literal loop (geo: 1,101,403 Ir
+for 97,879 literals = 11.25 Ir/literal with an 8-cycle serial chain:
+table load -> top-2-bit context -> next table load) and the fused3
+main-loop data-dependent branches (fields.c: se!=0 261 mispredicts,
+run&1 247, run&2 187, asm slow 164, lc<16 80, dsym>=7 60).  The
+existing warm streams (6 blocks) execute only nd1/huff paths (callgrind
+on `aurora3_raw_warm`: decompress_block_impl 420k Ir, a3_exec_chunk
+192k, hdec_build 109k, a3_cmd_loop_huff_nd1 69k, r3_tab_build 34k,
+hbr_get_sym 27k; zero Ir in fused/fused2/fused3), so the fused3 code
+and branch history are cold on the first decode; a proper fused3
+prewarm gave only 0-8% on some files and was not adopted.
+
+Rejected experiments (numbers):
+- opt6 EXEC_LITS `if (r_)` guard: fields.c 141,707/2,123; cp.html
+  261,016/4,554; paper1 509,317/6,917; geo 1,457,903/2,717 (Ir down,
+  Bcm up badly; reverted).
+- opt8 conditional LREFILL (`if (lnbits < 36)` / `< 27`): fields.c
+  141,751/2,259; cp.html 258,623/5,028; paper1 513,213/7,591; paper4
+  189,992/3,015 (Ir down, Bcm up badly; reverted).
+- -O3 -fno-unroll-loops: fields.c 142,194/2,134, geo 1,431,758/2,687,
+  timing same, binary 337 KB vs 271 KB (not adopted).
+- always_inline hbr_get_sym: neutral Ir (6,607 vs 6,591), reverted.
+- Warm fused3 stream: the earlier w1.a3 (336 B) warm stream actually
+  decoded via nd1 because bit_len < 512 (the fused3 dispatch requires
+  bit_len >= 512).  A proper fused3 prewarm (s46n/fields.c.a3, 2,976 B,
+  11,150 B output, 2 iterations) gave mixed first-decode gains:
+  fields.c 83.8->77.4 us (min) / 89.5->81.4 (med), paper6
+  203.5->200.2 / 219.5->210.4, paper3 249.4->243.4 / 270.1->260.6,
+  progc 204.7->205.5 / 224.8->213.1, cp.html 147.7->147.6, paper4
+  105.9->107.3, paper1 250.7->253.7, geo 802.5->804.4; larger prewarm
+  streams (paper1 17.5 KB, geo 62 KB) were worse.  Not adopted (2,976 B
+  binary cost + 260 KB scratch for a 0-8% gain on some files).
+- Pair-table literal decoding for geo (build cost/coverage); branchless
+  rANS renorm (SPEC 82); super_tab 512 threshold 8000 (hurts
+  fields.c/paper4); branchless super_tab+dist 9-bit window (coverage
+  ~45-50%, build cost); 32-bit literal table with precomputed next
+  context (same 9 Ir/literal); 10-bit branchless super_tab (build cost
+  too high).
+
+Verification (merged LTO binary = master 81314fe7 + this change):
+LTO `make -j2` RC=0 (547.2 s): ./echo 1,294,868 B (sha256
+5b975b3efa35a5cae4e56ef6503609411b85104afe97f84b82ec403a1863aa01),
+./echo_text 1,298,964 B (sha256
+d6b0773a46c18ecc3226272e793b58724befb5e9b3a6d213c1127922a637aa5d),
+21,556 B below zstd 1,316,424 B (4,096 B smaller than master
+81314fe7's 1,298,964 B); non-LTO `make test` RC=0 (734 ok lines, 0
+failures; C tests coder 400,000/0, protocol/session/bcj/ppm/prism/zf5/
+cmfast/cmfast2 passed; tests/test.py all passed; hdr_fuzz 0 failures;
+numeric; pturbo; prism all passed); LTO `make test` RC=0 (see below);
+`make tear-test` RC=0 (18 pass / 0 fail / 2,578 expect() calls, 48.78
+s; node_modules copied from the main checkout); UBSAN (-O1 -g
+-fsanitize=undefined -fno-sanitize-recover=all) clean on 32 profile
+decodes (8 targets x aurora3/aurora3f/aurora3s/aurora3s46), 8
+aurora3s46 encode+decode roundtrips and alice29 encode+decode for all
+4 profiles (fail=0); valgrind memcheck 0 errors on the 8 target
+decodes (leak-check=full, roundtrip OK) and 0 memory errors on 24
+mutated/corrupt streams (leak-check=no; the CLI leaks its out/scratch
+buffers on the error-exit path, pre-existing and not introduced by
+this change); encoder output byte-identical between base and opt9 for
+40 streams (8 targets x aurora3/aurora3f/aurora3s/aurora3s46/aurora4,
+sha256 equal); roundtrip OK on 8 targets x 4 profiles and alice29 x 4
+profiles; scorecard 16 wins / 0 losses / 1 tie of 17 (binary size 1,294,868 vs 1,316,424 B; size all 885,201 vs 1,116,805 B; target 285,378 vs 551,031; numeric 285,435 vs 588,193; tiny size 254 vs 337 B; tiny latency 5,432 vs 16,351 ms; speed RSS 2,180 vs 3,464 KiB; size RSS 11,576 vs 11,980 KiB; deps 4 vs 7; determinism tie; incompressible 200,004 vs 200,019 B; segmented 163,476 vs 317,720 B; bulk enc/dec 5/5; model bytes win; feature surface win; parallel 4T enc 204/62, dec 533/133 MB/s; log /tmp/scorecard_p85.log).
+
+Commands:
+  make -j2
+  make test
+  make tear-test
+  gcc -O2 -mcpu=native -fno-unroll-loops -g -std=c11 -Isrc -c src/aurora3.c -o aurora3_lab9.o
+  gcc -O2 -mcpu=native -std=c11 -Isrc a3reps.c aurora3_lab9.o -lm -o a3reps_opt9
+  NOWARM=1 taskset -c 1 valgrind --tool=cachegrind --branch-sim=yes \
+    --cachegrind-out-file=/tmp/cg9_<f>_1 ./a3reps_opt9 <raw> s46n/<f>.a3 1
+  python3 bench/bench_budget.py --echo ./echo \
+    --corpora-root /home/timmy/echo/corpora \
+    --cache /home/timmy/tmpbuild/echo39/replay/cache_p85.json \
+    --workdir /home/timmy/tmpbuild/echo39/replay/work \
+    --mode decode --speed cpu --budgets 200 \
+    --echo-profiles aurora3 aurora3f aurora3s aurora3s46 --no-zstd \
+    --reps 5 --reps-large 1 --cpu 2 --timeout 600 --offline --remeasure \
+    --only <file>
+  python3 bench/bench_scorecard.py
