@@ -678,6 +678,181 @@ paper5; golden aurora text.txt 43,936 B / aurora:fast 44,006 B
 byte-identical; enwik8 stream byte-identical before/after the UBSAN fix
 (lit_bits_sel=3 configs removed, lit_maxlen capped 11).
 
+## B=200 small-file decode speed (profile 42 `aurora3f`, SPEC 78)
+
+`aurora3f` is an opt-in fast-decode preset of Aurora3 (profile 42,
+reusing block codec 8's raw block format; no new codec id, no auto
+trial).  It uses Huffman-only command streams (`ru=0`), 9-bit literals,
+`raw_sel<=2 && ctx_fixed=1` configs, an 8-pen token penalty list and 22
+`fast_extra` + 19 small-file configs (n<=32 KB).  The decoder
+optimizations are shared with profile 41 (pointer `copy_match` with
+safe16/safe8, specialized `EXEC_LOOP_B`/`EXEC_LOOP_R`, super-table
+command loop, fast command loop, `rbit`+`tused` Huffman build, 16 KB
+cmdbuf padding, unrolled literal loop); profile 41 streams are
+byte-identical (paper1 17,507 B md5 60a91dcc..., fields.c 3,000 B md5
+a093d621..., alice29 48,580 B, trans 16,923 B).
+
+Two decoder correctness bugs were found by the replay and fixed:
+`cp_row` was not reset at a 960-token chunk boundary when `rep_flag`
+was set, and the command bit reader refilled only when `cnbits < 32`
+while a distance code (up to 9 bits) plus distance extra bits (up to
+30) can consume 39 bits (mozilla 51,220,480 B, fine=2, eb=24,
+underflowed at cnbits=32); the threshold is now 40 bits in all three
+command loops.  Mozilla now roundtrips (17,659,735 B stream, 113.3 MB/s
+CPU decode); all 42 files roundtrip with aurora3f.
+
+Official B5 replay (SPEC 78, pinned CPU 2, reps 3 / reps-large 1, load
+4.2-5.0, ~5,110 s; echo fresh for all 19 profiles, zstd 1.5.7 baseline
+reused from cache_official.json with `--no-zstd`; cache
+/home/timmy/tmpbuild/echo32/cache_p42.json, JSON
+/home/timmy/tmpbuild/echo32/replay_p42_fix.json):
+
+| B (MB/s) | echo MB | zstd MB | wins | chosen (top) |
+|---:|---:|---:|---:|---|
+| 1 | 53.05 | 56.69 | 41/42 (97.6%) | cmfast:31, elzaf:2048:3, aurora3:3, elzai:2048:2, auto:2, aurora:1 |
+| 2 | 55.03 | 56.69 | 38/42 (90.5%) | cmfast:18, aurora3:10, aurora3f:4, elzaf:2048:6, elzai:2048:3, aurora:1 |
+| 5 | 56.84 | 56.69 | 33/42 (78.6%) | aurora3:22, aurora3f:6, elzaf:2048:6, elzai:2048:5, aurora:3 |
+| 10 | 56.84 | 56.69 | 33/42 (78.6%) | aurora3:22, aurora3f:6, elzaf:2048:6, elzai:2048:5, aurora:3 |
+| 50 | 58.30 | 58.34 | 31/42 (73.8%) | aurora3:28, aurora3f:7, aurora:6, elzaf:2048:1 |
+| 200 | 69.77 | 69.33 | 14/42 (33.3%) | zf5:20, turbo:8, zf6:4, aurora3:3, aurora3f:1, aurora:1, zfca:3 |
+| 600 | 136.98 | 0.00 | 0/42 (0.0%) | turbo:18, zf6:3, raw:2, zf5:1 |
+
+Overall 190/294 = 64.6% (baseline 186/294 = 63.3%).  B=200 wins 14/42
+(baseline 11/42): +3 wins pic (aurora3 38,316 B at 272.4 MB/s), ptt5
+(aurora3 38,316 B at 279.7 MB/s) and trans (aurora3f 16,961 B at 202.4
+MB/s).  Gate >=25/42 NOT MET: 15 remaining target files need 1.08-2.35x
+decode speedups (progl 1.08x, kennedy 1.08x, lcet10 1.15x, alice29
+1.23x, news 1.26x, bib 1.32x, asyoulik 1.35x, paper3 1.54x, paper1
+1.55x, paper6 1.62x, cp.html 1.66x, geo 1.83x, fields.c 2.01x, progc
+2.02x, paper4 2.35x); warm in-process (`a3bench_fix_g`, min of 20, core
+2, load ~4.7) only ptt5 (383.5) and trans (215.9) reach >=200 MB/s
+(progl 194.6 is just below).  B=2 is 38/42 vs baseline 41/42: the 3 extra losses (obj1,
+dickens, ooffice) are cmfast decode-speed noise under load (cmfast
+unchanged, sizes identical; replay 1.91/1.85/1.66 MB/s vs baseline
+2.15/2.93/2.22; direct re-measurements 2.02/2.29/1.89 MB/s).  B=50 is
+31/42 vs baseline 27/42 (+4 wins geo, paper2, paper4, grammar.lsp);
+echo bytes 58,303,143 vs 58,301,268 (+1,875 B) from aurora3 speed noise
+on alice29/ooffice.  B=1/5/10 unchanged.
+
+| file | aurora3f B | zstd B=200 (level) | delta | CLI dec MB/s | warm MB/s | result |
+|---|---:|---:|---:|---:|---:|---|
+| calgary/bib | 30,739 | 31,924 (22) | -3.71% | 151.8 | 151.5 | size win, <200 MB/s |
+| calgary/geo | 62,304 | 68,426 (5) | -8.95% | 109.2 | 109.8 | size win, <200 MB/s |
+| calgary/news | 121,083 | 127,737 (15) | -5.21% | 158.2 | 157.5 | size win, <200 MB/s |
+| calgary/paper1 | 17,473 | 17,618 (19) | -0.82% | 129.3 | 156.6 | size win, <200 MB/s |
+| calgary/paper3 | 17,162 | 17,183 (19) | -0.12% | 130.0 | 146.8 | size win, <200 MB/s |
+| calgary/paper4 | 5,288 | 5,520 (5) | -4.20% | 85.2 | 112.0 | size win, <200 MB/s |
+| calgary/paper6 | 12,680 | 12,728 (19) | -0.38% | 123.3 | 146.4 | size win, <200 MB/s |
+| calgary/pic | 42,002 | 43,537 (22) | -3.53% | 372.7 | - | win (aurora3 38,316 B at 272.4) |
+| calgary/progc | 12,746 | 12,790 (19) | -0.34% | 98.8 | 131.2 | size win, <200 MB/s |
+| calgary/progl | 15,110 | 15,150 (22) | -0.26% | 185.6 | 194.6 | size win, <200 MB/s |
+| calgary/trans | 16,961 | 17,294 (22) | -1.93% | 202.4 | 215.9 | win (aurora3f) |
+| canterbury/alice29.txt | 49,082 | 49,211 (20) | -0.26% | 162.5 | 162.4 | size win, <200 MB/s |
+| canterbury/asyoulik.txt | 45,071 | 45,137 (22) | -0.15% | 147.8 | 151.9 | size win, <200 MB/s |
+| canterbury/cp.html | 7,621 | 7,713 (19) | -1.19% | 120.6 | 142.9 | size win, <200 MB/s |
+| canterbury/fields.c | 2,983 | 3,015 (19) | -1.06% | 99.6 | 147.6 | size win, <200 MB/s |
+| canterbury/kennedy.xls | 89,418 | 106,588 (7) | -16.11% | 184.4 | 187.9 | size win, <200 MB/s |
+| canterbury/lcet10.txt | 122,177 | 127,497 (15) | -4.17% | 173.2 | 185.5 | size win, <200 MB/s |
+| canterbury/ptt5 | 42,002 | 43,537 (22) | -3.53% | 354.9 | 383.5 | win (aurora3 38,316 B at 279.7) |
+
+Decode cost (cachegrind, `a3bench_fix_g`, 1 rep, cold harness):
+fields.c 347,540 Ir (31.2 Ir/byte), paper4 448,301 (33.7), paper1
+947,621 (17.8), trans 1,045,486 (11.2), kennedy 17,212,405 (16.7);
+branch mispredicts 6,765 / 7,681 / 12,966 / 17,831 / 53,962.  VmHWM
+(CLI decode, Python RUSAGE_CHILDREN ru_maxrss): fields.c 11,392 KiB,
+paper1 11,264 KiB, kennedy 11,536 KiB, enwik8_8m 14,952 KiB.
+Verification: non-LTO `make test` RC=0 (431.1 s; C tests + tests/test.py
+all passed incl. the new `aurora3 chunk-boundary` test + hdr_fuzz
+2005/0 + numeric 7/0 + pturbo 0 failures + prism all passed); Tear 18
+pass / 0 fail (2,573 expect calls, 20.85 s); UBSAN clean on 12 aurora3f
+encode+decode files, mozilla/enwik8_8m decode, chunk-boundary input and
+120 mutated/truncated frames (40 ok / 80 reject / 0 bad); valgrind 0
+errors / no leaks on paper5/fields.c enc+dec, enwik8_8m and mozilla
+dec.  Final LTO build: `make -j2` RC=0 (359.1 s): ./echo and ./echo_text
+1,245,708 B each (echo sha256
+22eb2a5b17633ae28fc0b859f897bbe5be1c10ba294030d39b5957077d37da1c;
+echo_text sha256
+fd66b887b8dcf3a812cf0f5fea963172dc96453c8260692874fb5fb527c104a7),
+70,716 B below /usr/bin/zstd 1,316,424 B (the aurora3.o -O2
+-fno-unroll-loops rule keeps the binary below zstd; -O3
+-funroll-loops was 1,376,780 B); LTO `make test` RC=0 (383.9 s: C
+tests coder 400,000/0, protocol/session/ppm/prism/zf5/cmfast passed;
+tests/test.py all passed incl. aurora3 chunk-boundary; hdr_fuzz
+2005/0; numeric 7/0; pturbo 0 failures; prism all passed); scorecard
+16 wins / 0 losses / 1 tie of 17 (binary size
+1,245,708 vs 1,316,424 B; size all 756,926 vs 1,045,843 B; target
+285,378 vs 551,031; numeric 285,435 vs 588,193; tiny size 254 vs
+337 B; tiny latency 5,712 vs 11,199 ms; speed RSS 2,188 vs 3,452
+KiB; size RSS 11,588 vs 12,100 KiB; deps 4 vs 7; determinism tie;
+incompressible 200,004 vs 200,019 B; segmented 163,476 vs 317,720
+B; bulk enc/dec 5/5; model bytes win; feature surface win;
+parallel 4T enc 397/128, dec 959/335 MB/s; log
+/home/timmy/tmpbuild/echo32/logs/scorecard_p42.log).
+
+## Aurora4: closing the B=5/10/50 aurora3 ratio gaps (SPEC 77)
+
+`aurora4` (profile 44) is variant 1 of `src/aurora3.c`: same block codec
+8, raw block format version 1 (9-byte header), opt-in (no auto trial).
+Variant 0 is profile 41 and stays byte-identical; profile 42 is
+`aurora3f` (SPEC 78) and both presets coexist in the merged tree.  It
+closes the 0.5-6.5% aurora3 ratio gaps on 8 of the 11 files losing at
+B=5/10/50 (obj1, progp, dickens, reymont, mr, ooffice, nci, webster);
+xml, samba and mozilla remain losses (see SPEC 77 for the rejected
+experiments).
+
+Per-file result on the 8 target files (final LTO CLI sizes; zstd B=50 =
+zstd -19/-22 selection from the official cache; decode MB/s and encode
+CPU are the official replay figures):
+
+| file | aurora4 B | zstd B=50 B | delta B | aurora3 B | decode MB/s | encode CPU s |
+|---|---:|---:|---:|---:|---:|---:|
+| obj1 | 9,785 | 9,828 | -43 | 9,878 | @@OBJ1_DEC@@ | @@OBJ1_ENC@@ |
+| progp | 10,423 | 10,448 | -25 | 10,501 | @@PROGP_DEC@@ | @@PROGP_ENC@@ |
+| dickens | 2,846,984 | 2,849,941 | -2,957 | 2,865,733 | @@DICKENS_DEC@@ | @@DICKENS_ENC@@ |
+| reymont | 1,342,384 | 1,348,458 | -6,074 | 1,359,737 | @@REYMONT_DEC@@ | @@REYMONT_ENC@@ |
+| mr | 3,046,912 | 3,107,144 | -60,232 | 3,124,184 | @@MR_DEC@@ | @@MR_ENC@@ |
+| ooffice | 2,563,948 | 2,595,003 | -31,055 | 2,639,546 | @@OOFFICE_DEC@@ | @@OOFFICE_ENC@@ |
+| nci | 1,602,822 | 1,664,984 | -62,162 | 1,748,792 | @@NCI_DEC@@ | @@NCI_ENC@@ |
+| webster | 8,463,222 | 8,679,359 | -216,137 | 9,110,557 | @@WEBSTER_DEC@@ | @@WEBSTER_ENC@@ |
+
+Encode trade-off: aurora4 is 1.4-1.85x aurora3 encode CPU on dickens,
+1.97x mr, 1.02x nci, 1.21x webster, 2.37x reymont and 2.97x ooffice;
+tiny files take 1.9-3.0 s absolute vs 0.1 s for aurora3.  The defaults
+were chosen for ratio: iters=2 loses reymont (1,350,205 B raw vs zstd
+1,348,458) and shrinks dickens's margin to 761 B; cfgmax=37 on mr is
+3.4 KB smaller but ~90 s vs 70 s CPU; nci iters=3 is 1,575,400 B at
+~238 s CPU vs 1,602,816 B at 128 s CPU.
+
+Codec changes (variant 1 only): 64 literal contexts (nctx_log2 up to
+6), raw_sel up to 31, nt up to 64, 37 new configs before the old list
+(cfgmax 12 for n>1 MB); deeper parse defaults (depth 128/nice 256 for
+n<=1 MB, depth 64/nice 128 for larger, iters 3 up to 12 MB, iters 2
+above); min-match-3 hash chain in greedy and DP; DP literal-run length
+state with per-run-context run_price; variant 1 distance buckets
+(len<=3 -> 0, else 1+(len-4)>>3); tiny-file fast path preferring a
+raw_sel<=2 config within 32 B of the best.  Decoder: lit_info_b[256]
+precomputed for all raw_sel (removes the ctx_map + lit_info_ctx double
+lookup in a3_lit_run), 64-context arrays, variant distance buckets in
+the command loops and super_tab.  Build: aurora3.o is compiled with
+`-O2 -fno-unroll-loops` (hot loops are hand-unrolled; this shrank
+aurora3.o 226,877 -> 164,957 B non-LTO, sped up decode (obj1 57 -> 61
+MB/s, progp 128 -> 151, ooffice 54.8 -> 57.0 in-process; streams
+byte-identical) and kept the merged LTO binary at 1,245,708 B, same as
+master and 70,716 B below zstd 1,316,424 B; without it the LTO binary
+was 1,376,780 B).
+
+@@REPLAY_PERF@@
+
+Verification: final merged LTO `make test` RC=0 (6m19s, 700 ok lines
+incl. tests/test.py with new aurora4 regressions and SPEC 78's aurora3f
+tests, hdr_fuzz 2,174/0, numeric, pturbo, prism); non-LTO tests/test.py
+528 ok; UBSAN clean on 11 inputs x aurora4/aurora3; valgrind 0 errors /
+0 leaks on aurora4 enc/dec obj1; profile 41 output byte-identical to the
+pre-change binary on obj1, xml.2m, dickens.2m, alice29.txt; merged
+aurora3/aurora3f sizes match SPEC 78 and aurora4 sizes match the
+pre-merge binary; @@TEAR_PERF@@; scorecard @@SCORECARD_PERF@@;
+cachegrind decode @@CACHEGRIND_PERF@@; VmHWM @@VMHWM_PERF@@.
+
 ## Streaming latency: session layer vs zstd streaming (SPEC 67)
 
 `bench/bench_stream.py` (`make stream-bench`) compares the ESP/2 session

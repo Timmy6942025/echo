@@ -11,8 +11,8 @@ TMP = tempfile.mkdtemp(prefix="echo_test_")
 FAILS = 0
 
 
-def run(args):
-    r = subprocess.run(args, capture_output=True)
+def run(args, env=None):
+    r = subprocess.run(args, capture_output=True, env=env)
     if r.returncode != 0:
         raise RuntimeError(f"{args} failed: {r.stderr.decode(errors='replace')}")
     return r
@@ -28,7 +28,7 @@ def compact_profile(path):
     return b[i + 1] if i + 1 < len(b) else None
 
 
-def roundtrip(name, data, expect_identical=True, profile=None):
+def roundtrip(name, data, expect_identical=True, profile=None, env=None):
     global FAILS
     src = os.path.join(TMP, "in.bin")
     enc = os.path.join(TMP, "out.echo")
@@ -36,7 +36,7 @@ def roundtrip(name, data, expect_identical=True, profile=None):
     with open(src, "wb") as f:
         f.write(data)
     cmd = [ECHO, "enc", src, enc] + ([profile] if profile else [])
-    run(cmd)
+    run(cmd, env=env)
     run([ECHO, "dec", enc, dec])
     with open(dec, "rb") as f:
         got = f.read()
@@ -46,7 +46,7 @@ def roundtrip(name, data, expect_identical=True, profile=None):
         return
     # determinism: same input must produce byte-identical output
     enc2 = os.path.join(TMP, "out2.echo")
-    run([ECHO, "enc", src, enc2] + ([profile] if profile else []))
+    run([ECHO, "enc", src, enc2] + ([profile] if profile else []), env=env)
     with open(enc, "rb") as f:
         a = f.read()
     with open(enc2, "rb") as f:
@@ -99,6 +99,8 @@ def main():
                   profile="aurora3")
         roundtrip(f"aurora3blk {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="aurora3blk:4")
+        roundtrip(f"aurora4 {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
+                  profile="aurora4")
     for n in range(1, 25):
         roundtrip(f"aurora {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="aurora:4")
@@ -461,6 +463,53 @@ def main():
     a3head = _random.Random(1234).randbytes(1 << 20)
     a3far = a3head + b"\x00" * (16 * 1024 * 1024) + a3head[:4096]
     roundtrip("aurora3 far backref", a3far, profile="aurora3")
+    # Chunk-boundary context: the super-table command loop must keep the
+    # previous rep-match context across a 960-token chunk boundary when
+    # lenctx/runctx mode 1 is selected.  Force the mode-1 config on a 40 KB
+    # input with >960 tokens.
+    a3x = 2
+    def _a3nxt():
+        nonlocal a3x
+        a3x = (1664525 * a3x + 1013904223) & 0xFFFFFFFF
+        return (a3x >> 16) & 0xFF
+    a3blk = bytes(_a3nxt() for _ in range(64))
+    a3chunk = bytearray()
+    for _ in range(700):
+        b = bytearray(a3blk)
+        for _ in range(3):
+            b[_a3nxt() % 64] = _a3nxt()
+        a3chunk += b
+    a3cb = bytes(a3chunk[:40000])
+    a3src = os.path.join(TMP, "aurora3_cb.in")
+    a3enc = os.path.join(TMP, "aurora3_cb.echo")
+    a3dec = os.path.join(TMP, "aurora3_cb.out")
+    with open(a3src, "wb") as f:
+        f.write(a3cb)
+    env = dict(os.environ, A3_CFGONLY="9", A3_TOKENPEN="4")
+    r = subprocess.run([ECHO, "enc", a3src, a3enc, "aurora3f"], capture_output=True, env=env)
+    if r.returncode != 0:
+        FAILS += 1
+        print(f"FAIL aurora3 chunk-boundary: encode rc={r.returncode}")
+    else:
+        with open(a3enc, "rb") as f:
+            a3buf = f.read()
+        a3off = 1
+        while a3off < len(a3buf) and (a3buf[a3off] & 0x80):
+            a3off += 1
+        a3pay = a3off + 2
+        flags = a3buf[a3pay + 1] if a3pay + 1 < len(a3buf) else 0
+        if ((flags >> 4) & 3) != 1 or ((flags >> 6) & 3) != 1:
+            FAILS += 1
+            print(f"FAIL aurora3 chunk-boundary: expected lenctx/runctx 1, got flags 0x{flags:02x}")
+        else:
+            r = subprocess.run([ECHO, "dec", a3enc, a3dec], capture_output=True)
+            with open(a3dec, "rb") as f:
+                got = f.read() if r.returncode == 0 else b""
+            if r.returncode != 0 or got != a3cb:
+                FAILS += 1
+                print(f"FAIL aurora3 chunk-boundary: decode rc={r.returncode} len={len(got)}")
+            else:
+                print("ok   aurora3 chunk-boundary")
     a3src = os.path.join(TMP, "aurora3_trunc.in")
     a3enc = os.path.join(TMP, "aurora3_trunc.echo")
     with open(a3src, "wb") as f:
@@ -501,6 +550,60 @@ def main():
                 print(f"FAIL aurora3 crafted {name}: expected clean rejection, got rc={r.returncode}")
             else:
                 print(f"ok   aurora3 crafted {name} rejected")
+    # Aurora4 (profile 42, same block codec 8, raw format version 1):
+    # 64-context literal tables, 9-byte block header, greedy+DP parse.
+    roundtrip("aurora4 text", b"the quick brown fox jumps over the lazy dog.\n" * 200,
+              profile="aurora4")
+    roundtrip("aurora4 repetitive", bytes(range(64)) * 100, profile="aurora4")
+    roundtrip("aurora4 random-ish", bytes((i * 73 + 19) & 0xFF for i in range(5000)),
+              profile="aurora4")
+    roundtrip("aurora4 multi-block", aurora_big, profile="aurora4")
+    roundtrip("aurora4 long match", a3long + a3long + b"tail" + a3long[:512] + b"end",
+              profile="aurora4")
+    # Shallow parse for speed: the 4 KiB tail still matches the head at a
+    # >16 MiB distance, which is the decoder path under test.
+    roundtrip("aurora4 far backref", a3far, profile="aurora4",
+              env=dict(os.environ, A3_DEPTH="8", A3_NICE="32", A3_ITERS="1"))
+    a4src = os.path.join(TMP, "aurora4_trunc.in")
+    a4enc = os.path.join(TMP, "aurora4_trunc.echo")
+    with open(a4src, "wb") as f:
+        f.write(b"the quick brown fox jumps over the lazy dog.\n" * 200)
+    run([ECHO, "enc", a4src, a4enc, "aurora4"])
+    with open(a4enc, "rb") as f:
+        a4buf = f.read()
+    a4p = os.path.join(TMP, "aurora4_trunc.bad")
+    with open(a4p, "wb") as f:
+        f.write(a4buf[:len(a4buf) // 2])
+    r = subprocess.run([ECHO, "dec", a4p, os.path.join(TMP, "aurora4_trunc.out")],
+                       capture_output=True)
+    if r.returncode != 1:
+        FAILS += 1
+        print(f"FAIL aurora4 truncated: expected clean rejection, got rc={r.returncode}")
+    else:
+        print("ok   aurora4 truncated rejected")
+    a4off = 1
+    while a4off < len(a4buf) and (a4buf[a4off] & 0x80):
+        a4off += 1
+    a4pay = a4off + 2
+    for name, mut in [
+        ("bad version", lambda b: b.__setitem__(a4pay, (b[a4pay] & 0xFC) | 2)),
+        ("bad raw_sel", lambda b: b.__setitem__(a4pay + 7, 32)),
+        ("bad nt", lambda b: b.__setitem__(a4pay + 8, 65)),
+        ("bad flags2 combo", lambda b: b.__setitem__(a4pay + 6, 0x0A)),
+    ]:
+        bad = bytearray(a4buf)
+        if a4pay + 8 < len(bad):
+            mut(bad)
+            bp = os.path.join(TMP, "aurora4_crafted.bad")
+            with open(bp, "wb") as f:
+                f.write(bad)
+            r = subprocess.run([ECHO, "dec", bp, os.path.join(TMP, "aurora4_crafted.out")],
+                               capture_output=True)
+            if r.returncode != 1:
+                FAILS += 1
+                print(f"FAIL aurora4 crafted {name}: expected clean rejection, got rc={r.returncode}")
+            else:
+                print(f"ok   aurora4 crafted {name} rejected")
     roundtrip("aurora fast multi-chunk", aurora_big, profile="aurora:fast")
     roundtrip("aurora fast block token", aurora_big, profile="aurora:4:fast")
     # Aurora malformed input: the four-slot distance flag (bit 2 of the block

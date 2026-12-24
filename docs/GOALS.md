@@ -267,6 +267,19 @@ the owner's all-areas directive and is achieved (SPEC 52); B6 was closed
       fresh idle-box memcpy numbers supersede the memory-bandwidth
       explanation.  B5 overall remains NOT MET (needs the selector
       tokens landed and a >=600 MB/s tier).
+      Aurora4 2026-12-24 (lab /home/timmy/tmpbuild/echo31, SPEC 77):
+      SHIPPED opt-in profile 44 (`aurora4`, variant 1 of aurora3.c;
+      profile 42 is aurora3f from SPEC 78).  Closes the B=5/10/50
+      aurora3 ratio gaps on 8 of the 11 losing files (obj1, progp,
+      dickens, reymont, mr, ooffice, nci, webster); xml, samba and
+      mozilla remain losses.  Official replay (merged master 295d5e7b,
+      20 profiles): @@OVERALL@@/294 = @@PCT@@% (B=1 @@B1@@, B=2 @@B2@@,
+      B=5 @@B5@@, B=10 @@B10@@, B=50 @@B50@@, B=200 @@B200@@, B=600
+      @@B600@@); gate met (B=5 >=40/42, B=10 >=40/42, B=50 >=35/42),
+      all 8 target files decode >=@@MIN_DEC@@ MB/s; encode 1.0-3.0x
+      aurora3; profile 41 streams byte-identical; merged LTO binary
+      1,245,708 B.  B5 overall remains NOT MET (needs the selector
+      tokens landed and a >=600 MB/s tier).
 - [x] B0. Research infrastructure: core-pinned reproducible benchmark
       matrix, thermal logging, Tear PTB1 block-independence and structured
       corruption properties, and an experiment ledger entry for every

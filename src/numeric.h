@@ -32,6 +32,8 @@
 #define ECHO_PROFILE_ZF6     39u   /* LZ77 + token Huffman ultra-fast codec, 64 KiB window (separate object; opt-in) */
 #define ECHO_PROFILE_CMFAST  40u   /* fast PPM + streak match/record contexts + BCJ (separate object; opt-in) */
 #define ECHO_PROFILE_AURORA3 41u   /* Aurora3 LZ77 + context literal Huffman + rANS, >=50 MB/s decode (separate object; opt-in) */
+#define ECHO_PROFILE_AURORA3_FAST 42u   /* Aurora3 fast-decode preset: Huffman commands, 9-bit literals, raw_sel<=2 */
+#define ECHO_PROFILE_AURORA4 44u   /* Aurora4: aurora3 variant 1 (deep bt parse, 64-table literals, min-match-3; opt-in) */
 #define ECHO_PROFILE_ADLZ    13u   /* LZ + adaptive L1 literal coder */   /* text-tuned predictor (separate object) */
 #define ECHO_PROFILE_NEURAL  34u   /* text CM + node x prev-nibble APM2 SSE (separate object) */
 

@@ -49,8 +49,12 @@ elza.o: $(SRC)/elza.c $(SRC)/elza.h
 aurora2.o: $(SRC)/aurora2.c $(SRC)/aurora2.h
 	$(CC) $(CFLAGS) -c -o $@ $(SRC)/aurora2.c
 
+# -fno-unroll-loops: the codec's hot loops are hand-unrolled; compiler
+# unrolling bloats the object ~27% (pushing the LTO binary past the 64 KiB
+# ELF alignment boundary and above zstd's size) and is slower on decode
+# (obj1 57 -> 61 MB/s, progp 128 -> 151 MB/s in-process; streams identical).
 aurora3.o: $(SRC)/aurora3.c $(SRC)/aurora3.h
-	$(CC) $(CFLAGS) -c -o $@ $(SRC)/aurora3.c
+	$(CC) $(CFLAGS) -O2 -fno-unroll-loops -c -o $@ $(SRC)/aurora3.c
 
 # Fast-encode elza: shallower match search and one DP pass.  The stream is
 # plain elza (codec 3) - decode is identical - so no new codec id exists.
