@@ -22,11 +22,18 @@ ooffice 15.2 vs 11.4, webster 52.0 vs 50.8, nci 72.9 vs 100.4
 (cmfast2 record mode is 27 MiB leaner).  Existing profiles and streams
 are byte-identical (cmfast, auto, max, text verified against the
 master binary; old cmfast streams decode with the new binary); profile
-40 is unchanged.  LTO `make -j2` RC=0: echo/echo_text 1,376,780 B
-(+65,536 B vs master 1,311,244 B; +60,356 B over zstd 1,316,424 B, so
-the scorecard binary-size dimension flips win -> loss; cmfast2.o is
-50,546 B text vs cmfast.o 47,787 B; -Os is 18,656 B but ~20% slower
-and still over zstd).  LTO `make test` RC=0 (all C tests incl.
+40 is unchanged.  LTO `make -j2` RC=0: echo/echo_text 1,286,684 B
+(29,740 B below zstd 1,316,424 B, 24,560 B below master 1,311,244 B;
+the first build was 1,376,780 B because the linker's default 64 KiB
+max-page-size rounded the file up to the next 64 KiB boundary; fixed
+with `-Wl,-z,max-page-size=0x1000` in LDFLAGS plus `-Os` on 13 non-hot
+objects (cli.o, session.o, proto.o, numeric.o, fb.o, fb5.o, fblocal.o,
+adlit.o, ranku.o, pecho.o, plz.o, pturbo.o, bcj.o), saving ~69.6 KB;
+cmfast2.o stays at -O3, 50,546 B text vs cmfast.o 47,787 B, so decode
+speed is unchanged: interleaved new vs old binary on the 8 target files
+0.99-1.04x).  Scorecard on the final LTO build: 16 wins / 0 losses / 1
+tie (binary size 1,286,684 vs 1,316,424 B win; tiny latency 6,136 vs
+8,964 ms win; all size dimensions byte-identical).  LTO `make test` RC=0 (all C tests incl.
 cmfasttest and new cmfast2test + tests/test.py 690 ok + hdr_fuzz
 2174/0 + numeric + pturbo + prism); valgrind --leak-check=full clean
 (0 errors, 0 leaks) on cmfast2 CLI encode/decode of obj1.  Official B5 replay with cmfast2

@@ -756,13 +756,25 @@ record mode is 27 MiB leaner (hb17/pool2M vs cmfast's hb20/pool8M).
 
 ### Binary size
 
-`cmfast2.o` is 50,546 B of text (cmfast.o 47,787 B); the LTO echo binary
-is 1,376,780 B vs master 1,311,244 B (+65,536 B) and zstd 1,316,424 B
-(+60,356 B), so the scorecard's binary-size dimension flips win -> loss.
-The codec is compiled with `-fno-lto -fno-unroll-loops` (the per-mode
-loops use `#pragma GCC unroll 8` on the context lists); `-Os` shrinks
-the object to 18,656 B but costs ~20% decode speed and still leaves the
-binary over zstd, and `-O2` (34,058 B) costs +5.8% Ir on ooffice and
+`cmfast2.o` is 50,546 B of text (cmfast.o 47,787 B).  The first build
+was 1,376,780 B (+65,536 B vs master 1,311,244 B, +60,356 B over zstd
+1,316,424 B) because the linker's default 64 KiB max-page-size rounded
+the file up to the next 64 KiB boundary (code segment 0x14ac48, RW
+segment at 0x14fd60).  Fixed in the Makefile without touching
+cmfast2.o's -O3 code: `-Wl,-z,max-page-size=0x1000` in LDFLAGS removes
+the 64 KiB staircase (1,376,780 -> 1,356,300 B), and `-Os` on 13
+non-hot objects (cli.o, session.o, proto.o, numeric.o, fb.o, fb5.o,
+fblocal.o, adlit.o, ranku.o, pecho.o, plz.o, pturbo.o, bcj.o) saves a
+further ~69.6 KB.  Final LTO echo/echo_text: 1,286,684 B (code segment
+0x139078 = 1,280,120 B), 29,740 B below zstd 1,316,424 B and 24,560 B
+below master 1,311,244 B; scorecard 16 wins / 0 losses / 1 tie (binary
+size 1,286,684 vs 1,316,424 B win; tiny latency 6,136 vs 8,964 ms win;
+all size dimensions byte-identical).  cmfast2.o stays at -O3 with
+`-fno-lto -fno-unroll-loops` (the per-mode loops use `#pragma GCC
+unroll 8` on the context lists) so decode speed is unchanged
+(interleaved new vs old binary on the 8 target files: 0.99-1.04x);
+`-Os` on cmfast2.o (18,656 B) costs ~20% decode speed and would drop
+webster below 5 MB/s; `-O2` (34,058 B) costs +5.8% Ir on ooffice and
 +10.7% on dickens.
 
 ### Official B5 replay (SPEC 76)
