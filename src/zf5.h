@@ -8,6 +8,9 @@
  * ZF5_* namespace via zf5_rename.h. */
 size_t ZF5_compressBound(size_t n);
 size_t ZF5_compress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap);
+/* Encoder-only match-window override (bytes); the stream format is
+ * unchanged, so any ZF5 decoder reads the result. */
+size_t ZF5_compress_win(const uint8_t *src, size_t n, uint8_t *dst, size_t cap, uint32_t win);
 size_t ZF5_decompress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap);
 /* Workspace variant: `scratch` (capacity `scratch_cap`) replaces the
  * internal literal-buffer and decoder-table allocations when scratch_cap >=

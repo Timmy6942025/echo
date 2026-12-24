@@ -36,6 +36,7 @@
 #define ECHO_PROFILE_CMFAST2 43u   /* faster CMFAST PPM variant (separate object; opt-in) */
 #define ECHO_PROFILE_AURORA3_SMALL 44u   /* Aurora3 small-file high-ratio fast-decode preset (opt-in) */
 #define ECHO_PROFILE_AURORA4 45u   /* Aurora4: aurora3 variant 1 (deep bt parse, 64-table literals, min-match-3; opt-in) */
+#define ECHO_PROFILE_AURORA5 47u   /* Aurora5: aurora3 variant 2 (16-bit literal contexts, prev-len/run contexts, 64 dist contexts; opt-in) */
 #define ECHO_PROFILE_ADLZ    13u   /* LZ + adaptive L1 literal coder */   /* text-tuned predictor (separate object) */
 #define ECHO_PROFILE_NEURAL  34u   /* text CM + node x prev-nibble APM2 SSE (separate object) */
 
