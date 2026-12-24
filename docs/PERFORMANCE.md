@@ -1323,6 +1323,82 @@ borderline B=50 vs Huffman 14,761,272 B at 0.678-0.711 s = 72.0-75.5
 MB/s); block splitting, hash-chain + BT combined finder, cmap_cond
 (single global delta distribution) rejected earlier in the lab.
 
+## FPPM: fast PPM / LZ77+matched-literal codec (profile 49 `fppm`, codec 9, SPEC 84)
+
+`fppm` is an opt-in codec (profile 49, block codec 9 `fppmblk[:KB]`,
+separate object `src/fppm.c` / `src/fppm.h`, no auto trial).  It has two
+block modes chosen by the encoder: mode 0 is a pure order-4/2 PPM with
+order-1/0 fallback, update exclusion, 2-way order-4 hash table (2^14
+buckets), direct order-2 table (2^13), 4 inline symbols per 12-byte
+slot, pool blocks 8/16/32/64 with group sums, adaptive escape table
+esc_p[4*13] indexed (k, totb), rescale at count 255 or tot 4095; mode 1
+is LZ77 (hash4 20-bit head, ring prev up to 8 MB, depth 32, nice 64,
+maxlen 4096, minmatch 4, 4 rep distances, lazy) with an LZMA-style
+matched-literal binary tree coder (8 contexts x 0x300 probs) and an
+adaptive bit-tree command coder.  BCJ filter detection, CRC32 payload,
+payload [flags][crc32 LE][range stream], flags bits 0-1 mode, bits 3-5
+filter.  Mode trial: n <= 1 MiB encodes both modes in full and keeps the
+smaller; n > 1 MiB trials both modes on a 1 MiB middle sample.
+
+Gate NOT met (negative result in SPEC 84).  42-file portfolio (official
+replay cache, pinned CPU 1, load 8-11): aggregate 58,483,420 B vs
+zstd -19 56,694,745 B = +1,788,675 B (+3.15%); smaller than zstd -19 on
+24/42 files, larger on 18/42.  Decode CPU median 3.91 MB/s, min 1.40
+(grammar.lsp), max 61.98 (nci); >=20 MB/s on 6/42 (samba 21.88, kennedy
+31.77, xml 41.47, ptt5 44.03, pic 44.58, nci 61.98); >=50 MB/s on 1/42
+(nci).  Mode 0 files (33/42) decode at 1.40-6.50 MB/s; mode 1 files
+(9/42: sum, obj2, mozilla, samba, kennedy, xml, ptt5, pic, nci) at
+12.14-61.98 MB/s.  Encode CPU 0.22-3.46 MB/s, median 1.15.  Official
+replay 235/294 = 79.9% (unchanged from master 81314fe7; B=1/2/5/10/50
+42/42, B=200 25/42, B=600 0/42); fppm chosen 0 times at every budget,
+0 cells flipped vs master or vs the pre-aurora5 baseline e0206897.
+
+| file | fppm B | zstd -19 B | delta B | decode MB/s | mode |
+|---|---:|---:|---:|---:|---|
+| samba | 4,497,634 | 3,897,788 | +599,846 (+15.4%) | 21.88 | 1 |
+| xml | 557,705 | 452,941 | +104,764 (+23.1%) | 41.47 | 1 |
+| mozilla | 16,564,611 | 15,065,760 | +1,498,851 (+9.95%) | 14.66 | 1 |
+| nci | 2,180,884 | 1,664,984 | +515,900 (+31.0%) | 61.98 | 1 |
+| kennedy.xls | 70,160 | 64,825 | +5,335 (+8.2%) | 31.77 | 1 |
+| ptt5 | 48,959 | 43,640 | +5,319 (+12.2%) | 44.03 | 1 |
+| ooffice | 2,764,600 | 2,595,003 | +169,597 (+6.5%) | 2.59 | 0 |
+| sao | 5,159,844 | 5,000,572 | +159,272 (+3.2%) | 1.82 | 0 |
+| enwik8_8m | 2,439,457 | 2,365,441 | +74,016 (+3.1%) | 4.17 | 0 |
+| obj2 | 80,682 | 70,224 | +10,458 (+14.9%) | 13.84 | 1 |
+| pic | 48,959 | 43,640 | +5,319 (+12.2%) | 44.58 | 1 |
+| dickens | 2,672,230 | 2,849,941 | -177,711 (-6.2%) | 2.81 | 0 |
+| mr | 2,649,849 | 3,107,144 | -457,295 (-14.7%) | 3.90 | 0 |
+| osdb | 2,899,770 | 3,100,173 | -200,403 (-6.5%) | 2.63 | 0 |
+| x-ray | 4,799,753 | 5,129,823 | -330,070 (-6.4%) | 2.39 | 0 |
+| webster | 8,619,831 | 8,679,359 | -59,528 (-0.7%) | 3.98 | 0 |
+| reymont | 1,295,169 | 1,348,458 | -53,289 (-4.0%) | 6.50 | 0 |
+| alice29 | 44,477 | 49,211 | -4,734 (-9.6%) | 4.22 | 0 |
+| asyoulik | 40,982 | 45,137 | -4,155 (-9.2%) | 3.50 | 0 |
+| lcet10 | 111,744 | 121,336 | -9,592 (-7.9%) | 3.60 | 0 |
+| plrabn12 | 147,256 | 167,438 | -20,182 (-12.1%) | 3.08 | 0 |
+| book1 | 236,167 | 264,765 | -28,598 (-10.8%) | 3.09 | 0 |
+| book2 | 165,158 | 173,849 | -8,691 (-5.0%) | 3.83 | 0 |
+
+Decode Ir/byte (cachegrind, LTO binary, incl. 161,510 Ir startup):
+alice29 mode 0 43,209,811 Ir = 284.1 Ir/byte (283.0 excl. startup);
+ptt5 mode 1 30,528,837 Ir = 59.5 Ir/byte (59.2 excl. startup).
+VmHWM decode alice29 7,900 KiB, ptt5 7,912 KiB (CLI baseline 7,888
+KiB); encode alice29 7,912 KiB, ptt5 8,324 KiB.
+
+Rejected experiments (numbers in SPEC 84): full exclusion (-2.9% ratio,
+~+50 Ir/byte); match model; MTF and count-bubble list ordering; group
+sums on d128k (22.32M vs 22.10M Ir); saturated counts (286,332 B on d1m
+vs 282,664 B with rescale at 255/tot 4095); LZP order-4/6 + order-2 PPM
+(d1m ~434 KB vs 282 KB); static hashed order-2 class entropy K=4096
+(2.746 bpc on d1m); escape model variants on d1m: (k,nsb,totb) 279,637,
+(k,totb) 282,064, fixed table 289,781, formula nsym/(tot+nsym) 285,054;
+32 MB window on samba only 0.3% better than 8 MB; deeper parse only 0.5%
+better on s1m; 64/256-context literal trees (s1m 315,552/311,939 vs
+316,999); heavy PPM-literal mode 1 (samba 4,108,750, xml 488,452, nci
+2,097,394, kennedy 100,524, ptt5 46,029 — still loses to zstd -19 on
+every binary target); 256 KiB mode-trial sample (picked mode 0 on
+samba/mozilla and lost 6-23%).
+
 ## B=200 small-file decode speed follow-up (profile 44 `aurora3s`, SPEC 79)
 
 `aurora3s` is an opt-in small-file high-ratio fast-decode preset of

@@ -12161,3 +12161,170 @@ sources preserved in /home/timmy/tmpbuild/innov/):
      python3 bench/bench_scorecard.py
      taskset -c 0 valgrind --tool=cachegrind --cache-sim=no --branch-sim=no \
        ./lab/zf5bench_new work2/<f>.zf5 <raw> 2 0 1
+
+84. FPPM: fast PPM / LZ77+matched-literal codec at >=20-50 MB/s (2026-12-24,
+    INTEGRATED, gate NOT met — negative result).  Brief: new codec 9 /
+    profile 49 `fppm`, decode >=20-50 MB/s with ratio <= zstd -19 on the
+    42-file portfolio (or >=50 MB/s with ratio <= zstd -22 on target
+    files), flipping >=4 budget cells, exact roundtrip, make test + Tear
+    + UBSAN/valgrind clean, scorecard 16/0/1, LTO binary < 1,316,424 B;
+    if the gate is not met, record the negative result with numbers.
+    Result: gate NOT met on both ratio and speed.  Shipped as opt-in
+    profile 49 (`fppm`, `src/numeric.h`), separate object `src/fppm.c` /
+    `src/fppm.h`, block codec 9 (`fppmblk[:KB]`), no auto trial; existing
+    profiles and streams untouched.  Merged with master 81314fe7 (zf5
+    small-file decode speedups, SPEC 83); profile 49 is this codec
+    (profile 48 is unused).
+
+    Codec: two block modes chosen by the encoder.
+    - Mode 0 (pure PPM): orders 4 and 2 with order-1/order-0 fallback
+      and update exclusion; 2-way order-4 hash table (2^14 buckets,
+      tag (v>>16)|1), direct-mapped order-2 table (2^13 buckets),
+      4 inline symbols per 12-byte slot, symbol pool with 8/16/32/64
+      u16 blocks and group sums (cap/8 u16 per block); adaptive escape
+      table esc_p[4*13] indexed by (order class, log2 tot); counts
+      rescale at 255 or tot 4095; no full exclusion, no match model.
+    - Mode 1 (LZ77 + matched-literal): hash4 20-bit head, ring prev
+      next_pow2 up to 8 MB, depth 32, nice 64, maxlen 4096, minmatch 4,
+      4 rep distances, lazy check, fixed cost model; LZMA-style
+      matched-literal binary tree coder (8 contexts x 0x300 probs) and
+      adaptive bit-tree command coder (cr[4][64], cl[8][32], cd[4][64],
+      crep[4], cridx[4][4]) with lit/match/rep state machine.
+    - BCJ filter detection (bcj_detect/bcj_encode/bcj_decode), CRC32
+      payload (hardware __ARM_FEATURE_CRC32 with table fallback), payload
+      [flags][crc32 LE][range-coded stream], flags bits 0-1 mode, bits
+      3-5 filter.  FPPM_compressBound = n + n/2 + 65536.
+    - Mode trial: n <= 1 MiB encodes both modes in full and keeps the
+      smaller; n > 1 MiB trials both modes on a 1 MiB middle sample
+      (a 256 KiB sample picked mode 0 on samba/mozilla and lost 6-23%).
+
+    Measured (42-file portfolio, official replay cache
+    /home/timmy/tmpbuild/echo38/replay/cache_p84.json = ECHO-37's
+    cache_p83.json + fresh fppm measurements, pinned CPU 1, load 8-11):
+    - Aggregate 58,483,420 B vs zstd -19 56,694,745 B = +1,788,675 B
+      (+3.15%); smaller than zstd -19 on 24/42 files, larger on 18/42.
+    - Decode CPU speed: median 3.91 MB/s, min 1.40 (grammar.lsp), max
+      61.98 (nci); >=20 MB/s on 6/42 (samba 21.88, kennedy 31.77, xml
+      41.47, ptt5 44.03, pic 44.58, nci 61.98); >=50 MB/s on 1/42 (nci).
+      Mode 0 files (33/42) decode at 1.40-6.50 MB/s; mode 1 files (9/42:
+      sum, obj2, mozilla, samba, kennedy, xml, ptt5, pic, nci) at
+      12.14-61.98 MB/s.  Encode CPU 0.22-3.46 MB/s, median 1.15.
+    - Target files (fppm vs zstd -19, decode MB/s CPU):
+      samba 4,497,634 vs 3,897,788 (+599,846, +15.4%) @21.88;
+      xml 557,705 vs 452,941 (+104,764, +23.1%) @41.47;
+      mozilla 16,564,611 vs 15,065,760 (+1,498,851, +9.95%) @14.66;
+      nci 2,180,884 vs 1,664,984 (+515,900, +31.0%) @61.98;
+      kennedy.xls 70,160 vs 64,825 (+5,335, +8.2%) @31.77;
+      ptt5 48,959 vs 43,640 (+5,319, +12.2%) @44.03;
+      ooffice 2,764,600 vs 2,595,003 (+169,597, +6.5%) @2.59;
+      sao 5,159,844 vs 5,000,572 (+159,272, +3.2%) @1.82;
+      enwik8_8m 2,439,457 vs 2,365,441 (+74,016, +3.1%) @4.17;
+      obj2 80,682 vs 70,224 (+10,458, +14.9%) @13.84;
+      pic 48,959 vs 43,640 (+5,319, +12.2%) @44.58.
+    - Text wins (mode 0, 2.4-6.5 MB/s decode): dickens 2,672,230 vs
+      2,849,941 (-177,711, -6.2%) @2.81; mr 2,649,849 vs 3,107,144
+      (-457,295, -14.7%) @3.90; osdb 2,899,770 vs 3,100,173 (-200,403,
+      -6.5%) @2.63; x-ray 4,799,753 vs 5,129,823 (-330,070, -6.4%)
+      @2.39; webster 8,619,831 vs 8,679,359 (-59,528, -0.7%) @3.98;
+      reymont 1,295,169 vs 1,348,458 (-53,289, -4.0%) @6.50; alice29
+      44,477 vs 49,211 (-4,734, -9.6%) @4.22; asyoulik 40,982 vs 45,137
+      (-4,155, -9.2%) @3.50; lcet10 111,744 vs 121,336 (-9,592, -7.9%)
+      @3.60; plrabn12 147,256 vs 167,438 (-20,182, -12.1%) @3.08;
+      book1 236,167 vs 264,765 (-28,598, -10.8%) @3.09; book2 165,158
+      vs 173,849 (-8,691, -5.0%) @3.83.
+
+    Negative result: the gate is not met.  Ratio: the 42-file aggregate
+    is +3.15% larger than zstd -19 (mode 1 loses 8-31% on the binary
+    targets samba/xml/mozilla/nci/kennedy/ptt5/ooffice/sao/obj2/pic;
+    mode 0 wins 5-15% on text but decodes at 1.4-6.5 MB/s).  Speed:
+    only 6/42 files decode at >=20 MB/s and 1/42 at >=50 MB/s; mode 0
+    (the only mode that beats zstd -19 on text) is ~283 Ir/byte on
+    alice29 and cannot reach 20 MB/s on the 1.5 GHz A72.  Budget cells:
+    fppm is chosen 0 times at every budget in the official replay
+    (235/294 = 79.9%, unchanged from master 81314fe7; B=1/2/5/10/50
+    42/42, B=200 25/42, B=600 0/42), so 0 cells flip vs master and vs
+    the pre-aurora5 baseline e0206897.  The codec is shipped opt-in as
+    a measured negative result and a base for future work (the LZ77+
+    matched-literal mode 1 decoder is 12-62 MB/s; the PPM mode 0 ratio
+    is 5-15% better than zstd -19 on text).
+
+    Verification (merged LTO binary): LTO `make -j2` RC=0 (9m59s under
+    load 11): ./echo 1,315,348 B (sha256
+    f8532d8dc905d7fb700c7820bf4d004b5038b957b95fb1a88b5dc1990246695f),
+    ./echo_text 1,311,252 B (sha256
+    3b9b7f0f49bc2f4d5f563bb6cb07d3465453ea91790991b8764bba911e35febb),
+    1,076 B below /usr/bin/zstd 1,316,424 B (tight: fppm.o adds 16 KiB
+    of pages; master 81314fe7 was 1,298,964 B); scorecard 16 wins / 0
+    losses / 1 tie of 17 (binary size 1,315,348 vs 1,316,424 B; size
+    all 774,237 vs 1,045,843 B; target 285,378 vs 551,031; numeric
+    285,435 vs 588,193; tiny size 254 vs 337 B; tiny latency 15,074 vs
+    27,638 ms; speed RSS 2,092 vs 3,464 KiB; size RSS 11,408 vs 12,108
+    KiB; deps 4 vs 7; determinism tie; incompressible 200,004 vs
+    200,019 B; segmented 163,476 vs 317,720 B; bulk enc/dec 5/5; model
+    bytes win; feature surface win; parallel 4T enc 205/71, dec
+    551/135 MB/s; log /tmp/scorecard_p84.log); cachegrind decode Ir/byte
+    (LTO binary, incl. 161,510 Ir startup): alice29 mode 0 43,209,811
+    Ir = 284.1 Ir/byte (283.0 excl. startup), ptt5 mode 1 30,528,837 Ir
+    = 59.5 Ir/byte (59.2 excl. startup); VmHWM decode alice29 7,900 KiB,
+    ptt5 7,912 KiB (CLI baseline 7,888 KiB), encode alice29 7,912 KiB,
+    ptt5 8,324 KiB; UBSAN (-O1 -g -fsanitize=undefined
+    -fno-sanitize-recover=all) clean on fppmtest (all sizes, text/rand/
+    rep/record/PE/match 1MB/text 1.2MB, truncation, corrupt flags/CRC,
+    mutations); valgrind memcheck 0 errors / 0 leaks on alice29 (mode 0)
+    and ptt5 (mode 1) decode; roundtrip OK on alice29, obj1, ptt5,
+    kennedy.xls, ooffice, samba, xml, mozilla, nci, enwik8_8m (42/42
+    replay ok); LTO `make test` RC=0 (9m10s; 759 ok lines, 0 fail;
+    fppmtest passed; hdr_fuzz 2,512/0; all C and Python suites passed);
+    `make tear-test` RC=0 (18 pass / 0 fail / 2,576 expect() calls,
+    42.6 s); non-LTO `make test` RC=0 (10m32s; 759 ok lines, 0 fail;
+    fppmtest passed; hdr_fuzz 2,512/0).
+
+    Rejected experiments (numbers, lab /home/timmy/tmpbuild/echo38):
+    full exclusion (-2.9% ratio, ~+50 Ir/byte); match model (worse with
+    2-way tables); MTF and count-bubble list ordering (bubble +8 Ir/byte,
+    saved less); group sums on d128k (22.32M vs 22.10M Ir, kept for large
+    pools); saturated counts (286,332 B on d1m vs 282,664 B with rescale
+    at 255/tot 4095, reverted); LZP order-4/6 + order-2 PPM (d1m ~434 KB
+    vs 282 KB); static hashed order-2 class entropy K=4096 (2.746 bpc on
+    d1m, worse than zstd -19); escape model variants on d1m: (k,nsb,totb)
+    279,637, (k,totb) 282,064 (+0.9%), fixed table 289,781 (+3.6%),
+    formula nsym/(tot+nsym) 285,054 (+1.9%); 32 MB window on samba only
+    0.3% better than 8 MB; deeper parse (depth 128/nice 256) only 0.5%
+    better on s1m; 64/256-context literal trees (s1m 315,552/311,939 vs
+    316,999 with 8 contexts); heavy PPM-literal mode 1 (samba 4,108,750,
+    xml 488,452, nci 2,097,394, kennedy 100,524, ptt5 46,029 — still
+    loses to zstd -19 on every binary target and decodes at 1.6-27 MB/s);
+    mode trial on a 256 KiB middle sample (picked mode 0 on samba/mozilla
+    and lost 6-23%; replaced by 1 MiB sample / whole-file trial).
+
+    Commands:
+      make -j2
+      make test
+      make tear-test
+      ./echo enc /home/timmy/echo/corpora/canterbury/alice29.txt /tmp/alice84.fp fppm
+      ./echo enc /home/timmy/echo/corpora/canterbury/ptt5 /tmp/ptt84.fp fppm
+      ./echo enc /home/timmy/echo/corpora/calgary/obj1 /tmp/obj1_84.fp fppm
+      ./echo enc /home/timmy/echo/corpora/canterbury/obj1 /tmp/o.fp fppmblk:4096
+      ECHO_CPU_TIME=1 taskset -c 0 ./echo dec /tmp/alice84.fp /tmp/alice84.out
+      python3 bench/bench_budget.py --corpora-root /home/timmy/echo/corpora \
+        --mode decode --speed cpu --budgets 1 2 5 10 50 200 600 \
+        --reps 3 --reps-large 1 --cpu 1 --echo-profiles fppm --no-zstd \
+        --cache /home/timmy/tmpbuild/echo38/replay/cache_fppm.json \
+        --workdir /tmp/echo_budget_work --skip-slow-over 1000 --timeout 300
+      python3 /home/timmy/tmpbuild/echo38/replay/merge_cache.py \
+        /home/timmy/tmpbuild/echo37/replay/cache_p83.json \
+        /home/timmy/tmpbuild/echo38/replay/cache_fppm.json \
+        /home/timmy/tmpbuild/echo38/replay/cache_p84.json
+      python3 bench/bench_budget.py --corpora-root /home/timmy/echo/corpora \
+        --cache /home/timmy/tmpbuild/echo38/replay/cache_p84.json \
+        --workdir /tmp/echo_budget_work --mode decode --speed cpu \
+        --budgets 1 2 5 10 50 200 600 --echo-profiles raw turbo lz lzsf \
+          lzs zfast zf4 zfca elzaf:2048 elzai:2048 elzai:1048576 auto \
+          ppmv2 aurora zf5 zf6 cmfast cmfast2 aurora3 aurora3f aurora3s \
+          aurora3s46 aurora4 aurora5 zf5:1048576 zf5:65536 zf5bcj fppm \
+        --no-zstd --reps 3 --reps-large 1 --cpu 0 --timeout 1200 \
+        --offline --json-out /home/timmy/tmpbuild/echo38/replay/replay_p84.json
+      python3 bench/bench_scorecard.py
+      valgrind --tool=cachegrind --cache-sim=no --branch-sim=no \
+        --cachegrind-out-file=/tmp/cg_alice84.out ./echo dec /tmp/alice84.fp /tmp/alice84.out
+      valgrind --error-exitcode=9 --leak-check=full ./echo dec /tmp/ptt84.fp /tmp/ptt84.out

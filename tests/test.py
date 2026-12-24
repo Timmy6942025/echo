@@ -96,6 +96,8 @@ def main():
                   profile="cmfast")
         roundtrip(f"cmfast2 {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="cmfast2")
+        roundtrip(f"fppm {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
+                  profile="fppm")
     for n in range(1, 25):
         roundtrip(f"aurora3 {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="aurora3")
@@ -224,6 +226,13 @@ def main():
     roundtrip("cmfast2 empty", b"", profile="cmfast2")
     roundtrip("cmfast2 text", (b"the quick brown fox jumps over the lazy dog. " * 400),
               profile="cmfast2")
+    roundtrip("fppm empty", b"", profile="fppm")
+    roundtrip("fppm text", (b"the quick brown fox jumps over the lazy dog. " * 400),
+              profile="fppm")
+    roundtrip("fppm repetitive", bytes(range(64)) * 100, profile="fppm")
+    roundtrip("fppm random-ish", bytes((i * 73 + 19) & 0xFF for i in range(5000)),
+              profile="fppm")
+    roundtrip("fppm multi-block", aurora_big, profile="fppmblk:4")
     # ZF5 (profile 38 / block codec 6): text, repetitive, random-ish, and a
     # multi-block payload that crosses the 4 KiB block boundary.
     roundtrip("zf5 text", b"the quick brown fox jumps over the lazy dog.\n" * 200,

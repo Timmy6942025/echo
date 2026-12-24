@@ -83,6 +83,7 @@ profiles when you know what you want:
 ./echo enc in out zf6          # ultra-fast LZ77 + token Huffman, 451-487 MB/s in-process decode (profile 39)
 ./echo enc in out cmfast       # fast PPM + streak match/record/BCJ, 1.6-4.4 MB/s decode at zstd -19/-22-class size (profile 40)
 ./echo enc in out cmfast2      # faster CMFAST variant: 2.3-2.8x fewer decode Ir, 1.2-2.6x faster decode, same zstd-beating ratio (profile 43)
+./echo enc in out fppm         # FPPM (profile 49, codec 9): fast PPM / LZ77+matched-literal codec; 5-15% better than zstd -19 on text at 1.4-6.5 MB/s, 12-62 MB/s on binary but +8-31% larger (SPEC 84, gate not met)
 ./echo enc in out prism        # structured records: CSV / key=value log / JSONL transform
 ./echo enc in out helix:1024   # v5 block container: ZF4 sub-blocks, parallel decode
 ```
@@ -524,6 +525,7 @@ regresses. Explicit profiles when you know the data or the trade-off:
 | `aurora3f` (42) | Aurora3 fast-decode preset: Huffman-only command streams (`ru=0`), 9-bit literals, `raw_sel<=2 && ctx_fixed=1` configs, 8-pen list, 22 `fast_extra` + 19 small-file configs; reuses block codec 8's raw block format; separate object (`src/aurora3.c`) | B=200 small-file opt-in: SPEC 78 official replay 14/42 wins (baseline 11/42; +pic/ptt5 via aurora3 38,316 B at 272.4/279.7 MB/s and trans via aurora3f 16,961 B at 202.4 MB/s; gate >=25/42 not met); 42/42 roundtrip, 47.49-372.71 MB/s CPU decode (median 128.97); ratio fits zstd B=200 on all 18 target files; no auto trial |
 | `aurora4` (45) | Aurora4: aurora3 variant 1 (64 literal contexts, raw_sel<=31, nt<=64, 37 new configs, deeper bt parse, min-match-3 hash chain, DP literal-run length pricing, variant distance buckets, tiny-file fast path); separate object (`src/aurora3.c`); raw block format ver 1, 8 MB blocks, raw fallback | >=50 MB/s ratio opt-in: SPEC 77 closes the B=5/10/50 gaps on 8 of 11 losing files (obj1, progp, dickens, reymont, mr, ooffice, nci, webster); official replay B=5 41/42, B=10 40/42, B=50 38/42; all 8 target files decode >=58.93 MB/s; encode 1.5-40x aurora3 (absolute 1.7-163 s); no auto trial |
 | `aurora5` (47) | Aurora5: aurora3 variant 2 (adaptive matched-literal range coder for raw_sel=33 at 8-32 MB, 128 distance contexts with pdb4, lenctx_mode=5, 24-config list incl. nd=128/len=5; ru=0 static Huffman for n>32 MB); separate object (`src/aurora3.c`); raw block format ver 2 (4 extra header bytes), 8 MB blocks, raw fallback | B5 ratio opt-in: SPEC 82 closes the samba/xml/mozilla gaps (samba 3,888,948 B vs zstd -19 3,897,788 at 62.01 MB/s; xml 452,617 vs 452,941 at 253.74 MB/s; mozilla 14,761,272 vs 15,065,760 at 75.66 MB/s; mozilla B=200 via `zf5:1048576` 17,986,491 vs zstd -3 18,227,296 at 286.71 MB/s); official replay 234/294 = 79.6% (B=1/2/5/10/50 42/42, B=200 24/42); samba B=200 unreachable (negative result); no auto trial |
+| `fppm` (49) | FPPM: two block modes chosen by the encoder — mode 0 pure PPM (orders 4/2 + o1/o0 fallback, update exclusion, 2-way order-4 hash table 2^14 buckets, direct order-2 table 2^13, 4 inline symbols per 12-byte slot, pool blocks 8/16/32/64 with group sums, adaptive escape table esc_p[4*13] indexed (k, totb), rescale at count 255 or tot 4095); mode 1 LZ77 (hash4 20-bit head, ring prev up to 8 MB, depth 32, nice 64, maxlen 4096, minmatch 4, 4 rep distances, lazy) + LZMA-style matched-literal binary tree coder (8 contexts x 0x300 probs) + adaptive bit-tree command coder; BCJ filter detection, CRC32 payload, flags bits 0-1 mode / bits 3-5 filter; separate object (`src/fppm.c`); block codec 9 (`fppmblk[:KB]`); mode trial: n <= 1 MiB encodes both modes in full, larger files trial both on a 1 MiB middle sample | fast CM/PPM opt-in, gate NOT met (SPEC 84): 42-file aggregate 58,483,420 B vs zstd -19 56,694,745 B (+3.15%; smaller on 24/42 files); decode CPU median 3.91 MB/s, >=20 MB/s on 6/42 (samba 21.88, kennedy 31.77, xml 41.47, ptt5 44.03, pic 44.58, nci 61.98), >=50 MB/s on 1/42; mode 0 text wins 5-15% vs zstd -19 (dickens -6.2%, mr -14.7%, osdb -6.5%, x-ray -6.4%, alice29 -9.6%, book1 -10.8%) at 1.4-6.5 MB/s; mode 1 binary losses (samba +15.4% @21.88, xml +23.1% @41.47, mozilla +9.95% @14.66, nci +31.0% @61.98); official replay 235/294 = 79.9% (unchanged; fppm chosen 0 times, 0 cells flipped); 284.1 Ir/byte alice29 mode 0, 59.5 Ir/byte ptt5 mode 1; no auto trial |
 | `aurora3s` (44) | Aurora3 small-file high-ratio fast-decode preset: 20 speed-first configs (`a3_small_cfgs`: nctx_log2 4/3/2, raw_sel 2/1, ntables 16/8/4/2/1, ndctx=1, ctx_fixed=1, shared_bm=1, lit_bits_sel=0, lenctx=0, runctx=0, fine=0), 32 B allowance (<64 KiB) / 64 + min_est/50 (2%), single candidate with rank check, reparse rpens {8,16,24}; reuses block codec 8 raw block format; separate object (`src/aurora3.c`) | B=200 small-file opt-in: SPEC 79 official replay 20/42 wins (baseline 14/42; +bib/news/progl/kennedy/lcet10 via aurora3s, +nci via aurora4; gate >=25/42 not met); 42/42 roundtrip, 55.54-524.51 MB/s CPU decode (median 177.11); ratio fits zstd B=200 on all 15 target files; no auto trial |
 | `ppm` (29) | original PPM (no update exclusion) | compatibility / comparison |
 | `long` (30) | long-range CM racing PPM (128 MB history, 2^21 match tables, 128 MiB PPM pool) | very large text / long-range duplicates: enwik9 202,611,221 B (-5.2% vs zstd -22); up to ~220 MB more table memory |
@@ -809,6 +811,20 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
   at +1.4% size). CM decode 10 MB/s at zstd -22-class size is proven
   unreachable (structural per-byte cost); 3x CM decode at <=1% size loss
   is a boundary result (2.55x at +0.57%).
+- **Fast CM/PPM at >=20-50 MB/s (`fppm`, profile 49, SPEC 84).**
+  The new codec 9 / profile 49 `fppm` does not meet its gate: the
+  42-file aggregate is 58,483,420 B vs zstd -19 56,694,745 B (+3.15%,
+  smaller on 24/42 files), and only 6/42 files decode at >=20 MB/s
+  (1/42 at >=50 MB/s).  Mode 0 (pure PPM) beats zstd -19 by 5-15% on
+  text (dickens -6.2%, mr -14.7%, osdb -6.5%, x-ray -6.4%, alice29
+  -9.6%, book1 -10.8%) but decodes at 1.4-6.5 MB/s (284.1 Ir/byte on
+  alice29); mode 1 (LZ77 + matched-literal) decodes at 12-62 MB/s but
+  loses 8-31% on the binary targets (samba +15.4% @21.88, xml +23.1%
+  @41.47, mozilla +9.95% @14.66, nci +31.0% @61.98, kennedy +8.2%,
+  ptt5 +12.2%).  Official replay 235/294 = 79.9% (unchanged from
+  master 81314fe7; fppm chosen 0 times at every budget, 0 cells
+  flipped).  Shipped opt-in as a measured negative result and a base
+  for future work.
 - **B=200 small-file decode speed.** `aurora3f` (profile 42, SPEC 78)
   meets the ratio gate on all 18 target files (smaller than zstd's
   B=200 selection) but not the speed gate: official B=200 replay 14/42
