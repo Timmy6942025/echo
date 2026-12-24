@@ -72,6 +72,7 @@ profiles when you know what you want:
 ./echo enc in out aurora3f      # Aurora3 fast-decode preset (profile 42): B=200 14/42 official replay (pic/ptt5/trans >=200 MB/s); gate not met
 ./echo enc in out aurora4       # Aurora4 (profile 45): closes the B=5/10/50 aurora3 ratio gaps on 8 files at >=50 MB/s decode (SPEC 77)
 ./echo enc in out aurora3s      # Aurora3 small-file high-ratio fast-decode preset (profile 44): fits zstd B=200 on all 15 target files; B=200 20/42 official replay (gate >=25/42 not met)
+./echo enc in out aurora3s46    # Aurora3 small-file fast-decode preset with 100 B actual-size allowance and new 4-context literal table (profile 46): fits zstd B=200 on all 10 remaining targets; B=200 22/42 final-LTO replay (gate >=25/42 not met)
 ./echo enc in out elzaib:1024  # elza + executable (BCJ) filter
 ./echo enc in out zfast        # fast sequence + rANS tier
 ./echo enc in out zf5          # zstd -1-class LZ77 + static Huffman, >=200 MB/s in-process decode (profile 38)
@@ -224,6 +225,37 @@ geo 1.56x, fields.c 1.72x, paper4 2.00x).  All 42 files roundtrip
 0.02-15.01 MB/s, median 0.11).  Overall replay 222/294 = 75.5%
 (baseline 190/294 = 64.6%; B=50 39/42, B=1/2/5 41/42, B=10 40/42,
 B=600 0/42).  No auto trial.
+
+Aurora3s46 (profile 46, `aurora3s46`) is the B=200 small-file
+follow-up (SPEC 81): same block codec 8 raw block format, 21 configs =
+the 20 profile-44 configs plus a new config 20 with raw_sel=22, a new
+4-context literal table `(prev >> 5) & 3` (lit_mode=3), iters=5 for
+n <= 1 MB, and actual-size selection with a 100 B allowance over
+min_act in speed order `a3_small46_order` (reparse rpens {8,16,24}).
+The decoder adds `a3_cmd_loop_huff_nd1_fused3` (256/512-entry super
+table, aarch64 `bfi` literal index, COPY16 ldp/stp, 4-literal
+EXEC_LITS) and `a3_cmd_loop_huff_nd1_fused2` for the other nd1
+streams (15-28% faster than the old nd1 loop on text files in
+interleaved A/B).  Profile 44/41/42 encoder output is byte-identical
+(all 29 calgary+canterbury profile 44 sizes match the baseline cache,
+0 diffs).  Profile 46 fits zstd's B=200 selection on all 10 remaining
+target files (paper3 17,173 vs 17,183; paper6 12,704 vs 12,728; progc
+12,737 vs 12,790; paper1 17,541 vs 17,618; cp.html 7,621 vs 7,713;
+fields.c 2,980 vs 3,015; paper4 5,285 vs 5,520; alice29 49,057 vs
+49,211; asyoulik 44,908 vs 45,137; geo 62,304 vs 68,426).  On the
+final LTO binary the official B=200 replay is 22/42 wins (baseline
+20/42; +2 flips: alice29 49,057 B at 220.10 MB/s via aurora3s46 and
+asyoulik 45,009 B at 208.28 MB/s via aurora3s; paper1 17,541 B at
+199.85 MB/s is 0.075% below the gate and measured 210.12 MB/s with
+the non-LTO binary).  The >=25/42 gate is NOT met: the 8 remaining
+target files need 1.00-2.24x decode speedups (paper1 1.00x, progc
+1.03x, paper3 1.15x, paper6 1.26x, cp.html 1.35x, geo 1.60x, paper4
+2.03x, fields.c 2.24x).  The non-LTO binary (983,604 B) measured
+23/42 at B=200; the LTO binary (1,249,820 B, 66,604 B below zstd) is
+5-10% slower on small-file decode in interleaved A/B (code
+layout/icache).  Decode cost 8.98-14.65 Ir/byte on the 10 targets;
+VmHWM decode 2,272-2,528 KiB (zstd -19 decode 2,380-2,424 KiB),
+encode 18,536-28,160 KiB.  No auto trial.
 
 ZF5 (profile 38, `zf5`; block codec 6, `zf5blk[:KB]`) is the zstd -1-class
 speed point: 42-file portfolio 70,438,495 B aggregate (-10.3% vs zstd -1
@@ -746,13 +778,23 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
   B=200 selection) but not the speed gate: official B=200 replay 14/42
   wins (baseline 11/42; +pic/ptt5 via aurora3 38,316 B at 272.4/279.7
   MB/s and trans via aurora3f 16,961 B at 202.4 MB/s), far short of
-  >=25/42.  The 15 remaining target files need 1.08-2.35x decode
-  speedups (progl/kennedy 1.08x .. paper4 2.35x); warm in-process only
-  ptt5 (383.5) and trans (215.9) reach >=200 MB/s (progl 194.6 is just below).  The
-  small-file cost is dominated by table build and cold-cache/process
-  overhead (fields.c 99.6 CLI vs 147.6 warm MB/s; 31.2 Ir/byte).
-  B=50 is 31/42 (baseline 27/42), B=1/5/10 unchanged, B=2 38/42 vs
-  baseline 41/42 (cmfast speed noise under load, unchanged profile).
+  >=25/42.  `aurora3s` (profile 44, SPEC 79) and `aurora3s46`
+  (profile 46, SPEC 81) fit zstd's B=200 selection on all 15 / 10
+  remaining target files, and the new nd1 decoder loops (`fused2` /
+  `fused3`) plus the 4-context literal table lift the final-LTO
+  official B=200 replay to 22/42 wins (baseline 20/42; +2 flips:
+  alice29 49,057 B at 220.10 MB/s via aurora3s46 and asyoulik 45,009 B
+  at 208.28 MB/s via aurora3s), still short of >=25/42.  The 8
+  remaining target files need 1.00-2.24x decode speedups (paper1
+  1.00x at 199.85 MB/s, progc 1.03x, paper3 1.15x, paper6 1.26x,
+  cp.html 1.35x, geo 1.60x, paper4 2.03x, fields.c 2.24x).  The
+  non-LTO binary (983,604 B) measured 23/42 at B=200 (paper1 210.12
+  MB/s); the LTO binary (1,249,820 B) is 5-10% slower on small-file
+  decode in interleaved A/B (code layout/icache).  The small-file cost
+  is dominated by table build and cold-cache/process overhead (decode
+  8.98-14.65 Ir/byte on the 10 targets; VmHWM decode 2,272-2,528 KiB
+  vs zstd -19 decode 2,380-2,424 KiB).  B=50 is 39/42, B=1/2/5 41/42,
+  B=10 40/42, B=600 0/42 (overall 224/294 = 76.2%).
 - **Memory on small inputs.** Peak RSS is below zstd at 512 B-16 KiB
   with the shipped PGO build (2,292/2,276/2,784 KiB vs 2,488/2,628/2,884 KiB
   at zstd -19; encode+decode max, best of 3, SPEC 62); the fresh LTO
