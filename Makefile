@@ -50,7 +50,7 @@ aurora2.o: $(SRC)/aurora2.c $(SRC)/aurora2.h
 	$(CC) $(CFLAGS) -c -o $@ $(SRC)/aurora2.c
 
 aurora3.o: $(SRC)/aurora3.c $(SRC)/aurora3.h
-	$(CC) $(CFLAGS) -c -o $@ $(SRC)/aurora3.c
+	$(CC) $(CFLAGS) -O2 -fno-unroll-loops -c -o $@ $(SRC)/aurora3.c
 
 # Fast-encode elza: shallower match search and one DP pass.  The stream is
 # plain elza (codec 3) - decode is identical - so no new codec id exists.
