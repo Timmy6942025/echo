@@ -4535,7 +4535,7 @@ static __attribute__((noinline)) size_t a3_cmd_loop_huff_nd1_fused(const A3CmdCt
                 reps[rhead] = d;
                 if (d == 0) goto fail_loop;
             }
-           
+
             EXEC_LITS(run);
             if (len) {
                 const uint8_t *s = (const uint8_t *)((uintptr_t)op - d);
@@ -4638,7 +4638,7 @@ static __attribute__((noinline)) size_t a3_cmd_loop_huff_nd1_fused(const A3CmdCt
                 reps[rhead] = d;
                 if (d == 0) goto fail_loop;
             }
-           
+
             EXEC_LITS(run);
             if (len) {
                 const uint8_t *s = (const uint8_t *)((uintptr_t)op - d);
@@ -4835,7 +4835,7 @@ static __attribute__((noinline)) size_t a3_cmd_loop_huff_nd1_fused3(const A3CmdC
                 reps[rhead] = d;
                 if (d == 0) goto fail_loop;
             }
-           
+
             EXEC_LITS(run);
             if (len) {
                 const uint8_t *s = (const uint8_t *)((uintptr_t)op - d);
@@ -4938,7 +4938,7 @@ static __attribute__((noinline)) size_t a3_cmd_loop_huff_nd1_fused3(const A3CmdC
                 reps[rhead] = d;
                 if (d == 0) goto fail_loop;
             }
-           
+
             EXEC_LITS(run);
             if (len) {
                 const uint8_t *s = (const uint8_t *)((uintptr_t)op - d);
@@ -5120,7 +5120,7 @@ static __attribute__((noinline)) size_t a3_cmd_loop_huff_nd1_fused2(const A3CmdC
                 reps[rhead] = d;
                 if (d == 0) goto fail_loop;
             }
-           
+
             EXEC_LITS(run);
             if (len) {
                 const uint8_t *s = (const uint8_t *)((uintptr_t)op - d);
@@ -5223,7 +5223,7 @@ static __attribute__((noinline)) size_t a3_cmd_loop_huff_nd1_fused2(const A3CmdC
                 reps[rhead] = d;
                 if (d == 0) goto fail_loop;
             }
-           
+
             EXEC_LITS(run);
             if (len) {
                 const uint8_t *s = (const uint8_t *)((uintptr_t)op - d);
