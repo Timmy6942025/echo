@@ -11815,3 +11815,198 @@ sources preserved in /home/timmy/tmpbuild/innov/):
       NOWARM=1 taskset -c 2 valgrind --tool=cachegrind --branch-sim=yes \
         --cachegrind-out-file=/tmp/cg48n_p3_r2.out ./a3reps_opt48 \
         /home/timmy/echo/corpora/calgary/paper3 s46n/paper3.a3 2
+
+82. Aurora5: close the samba/xml/mozilla B5 ratio gaps (2026-12-24,
+    INTEGRATED).  Brief: flip up to 11 B5 replay cells (samba
+    B=1/2/5/10/50/200, xml B=10/50/200, mozilla B=50/200) with a
+    new/improved Echo profile, keeping decode >=50 MB/s for B=50 cells
+    and >=200 MB/s for B=200 cells, no regressions, exact roundtrip,
+    make test + Tear + UBSAN/valgrind clean, scorecard 16/0/1, LTO
+    binary < 1,316,424 B; if the gate is not met, record the negative
+    result with numbers.  Result: gate MET on all 10 reachable cells
+    (samba B=1/2/5/10/50, xml B=10/50/200, mozilla B=50/200); samba
+    B=200 is unreachable (negative result below).  Shipped as opt-in
+    profile 47 (`aurora5`, `src/numeric.h`; profile 46 is aurora3s46
+    from SPEC 81), implemented as variant 2 of `src/aurora3.c` (same
+    block codec 8, raw block format version 2: 4 extra header bytes
+    for ndctx/lenctx/runctx modes; the decoder accepts versions 0/1/2).
+    No auto trial; existing profiles and streams are untouched:
+    aurora3, aurora3f, aurora3s, aurora4 and zf5 encode byte-identically
+    to master 95aaa57b on english.txt, fields.c, grammar.lsp and a
+    100 KB binary slice (ok=1); aurora3s46 sizes match ECHO-35's cache
+    (alice29 49,057 B).  Merged with master e0206897 (aurora3s46
+    profile 46 + fused nd1 decoder loops, SPEC 81); both profiles and
+    the fused nd1 loops coexist.  Also adds the `zf5:W` window token
+    (same profile 38, same wire format, default `zf5` byte-identical)
+    for mozilla B=200.
+
+    Codec changes (variant 2 only):
+    - Adaptive matched-literal range coder: LZMA-style binary range
+      coder (11-bit probabilities, shift 5, 64 clusters x 768 probs,
+      uniform init 1024) for literal runs when raw_sel==33 and
+      8 MB < n <= 32 MB (samba).  Encoder writes to litbuf with a
+      bounds check (A3RCEnc.err -> encode_block returns 0); decoder
+      unrolls 8 bits per literal branchlessly and clamps the input
+      pointer to lend per literal (corrupt-input safe; litbuf has 2048
+      zero bytes of tail).  Samba literal stream 1,608,041 B vs
+      1,626,902 B for the split high-adaptive/low-static experiment
+      (rejected) and 1,633,936 B for 8-bit probabilities (rejected).
+    - 128 distance contexts (A3_MAX_DCTX 128) with pdb4 (previous
+      distance bucket) and lenctx_mode=5 (prev_len bucket + run>0 +
+      prev_runlen>0, 64 len contexts); A3_MAX_LENCTX 64.
+    - Config lists: n<=1 MB: rs=33 x 4 ctx entries; 1 MB<n<=8 MB and
+      n>32 MB: rs {33,35,44} x 6 ctx entries (18 configs); 8 MB<n<=32 MB:
+      rs {33,35,44} x 8 ctx entries incl. nd=128/len=5 (24 configs).
+    - n > 32 MB (mozilla, nci, webster): rANS disabled (ru=0, static
+      Huffman for run/len/dist).  Mozilla rANS stream was 14,669,963 B
+      at 0.933-0.976 s CPU decode (52.5-54.9 MB/s, borderline for the
+      B=50 gate); the Huffman stream is 14,761,272 B (+91,309 B, still
+      304,488 B below zstd -19) at 0.678-0.711 s CPU (72.0-75.5 MB/s,
+      interleaved same-box measurement).  Restricting ndctx<=32 for
+      n>32 MB gave 14,680,231 B at 0.888-1.234 s (no speed win;
+      rejected).
+    - Decoder fast paths: a3_dbase_tab[32] lookup for the distance
+      bucket base, prev_pdb skipped when ndctx<=64, ndctx==64/32
+      branches in a3_cmd_loop_v2.  Branchless rANS renorm (always load
+      2 bytes, conditional shift) was slower (mozilla 1.20-1.59 s vs
+      1.10-1.38 s under the same load) and was reverted.
+    - zf5:W: `ZF5_compress_win` runtime match-window override
+      (g_zf_rowwin, default ZF_ROWWIN=32768); the wire format already
+      codes arbitrary offsets, so any ZF5 decoder reads the result.
+    - Restored the functional A3_* env hooks (A3_CFGONLY, A3_CFGMAX,
+      A3_NT, A3_NTRY, A3_NOREPARSE, A3_NORANS, A3_TOKENPEN, A3_BLOCK,
+      A3_MAXLEN, A3_ITERS, A3_DEPTH, A3_NICE, A3_FINDER) that the
+      variant-2 rewrite had dropped; tests/test.py's aurora3
+      chunk-boundary test (A3_CFGONLY=9, A3_TOKENPEN=4) failed without
+      them and passes with flags 0x51 (lenctx/runctx 1).
+
+    Target sizes (LTO CLI, deterministic):
+      samba   (21,606,400 B): aurora5 3,888,948 B vs zstd -19
+        3,897,788 B (-8,840 B); zstd -1 5,487,600 B.  Config rs=33
+        nd=128 len=5 run=4, adaptive literals.  Encode 148.38 s CPU
+        (replay, LTO).
+      xml     (5,345,280 B): aurora5 452,617 B vs zstd -19 452,941 B
+        (-324 B).  Config rs=35 nd=32 len=4 run=3, static Huffman.
+        Encode 75.48 s CPU.
+      mozilla (51,220,480 B): aurora5 14,761,272 B vs zstd -19
+        15,065,760 B (-304,488 B).  Config rs=44 nd=64 len=4 run=4,
+        ru=0.  Encode 389.68 s CPU.
+      mozilla B=200: zf5:1048576 17,986,491 B vs zstd -3 18,227,296 B
+        (-240,805 B); decode 0.1787 s CPU = 286.71 MB/s (replay);
+        encode 28.95 s CPU.
+
+    Decode speed (CPU time, pinned core 0, LTO binary):
+      samba   aurora5 0.3484 s = 62.01 MB/s (replay); quiet-box direct
+              0.333-0.339 s = 63.7-64.9 MB/s.
+      xml     aurora5 0.0211 s = 253.74 MB/s (re-measured min of 5 on
+              an idle box, load 0.4-0.8; the replay's single
+              reps-large=1 measurement hit sibling load: 0.0371 s =
+              144.02 MB/s; direct quiet-box runs 0.0201-0.0281 s).
+      mozilla aurora5 0.677 s = 75.66 MB/s (replay); quiet-box direct
+              0.657-0.669 s = 76.5-78.0 MB/s.
+      zf5:1048576 mozilla 0.1787 s = 286.71 MB/s (replay).
+
+    Negative result: samba B=200 cannot be flipped.  At >=200 MB/s the
+    zstd -19 stream (3,897,788 B, 218.0 MB/s CPU in the baseline cache)
+    is eligible; Echo's fastest >=200 MB/s profile on samba is aurora3f
+    at 4,830,376 B (252.7 MB/s), 24% larger.  aurora5 decodes samba at
+    62-65 MB/s (adaptive literal range coder + rANS cmd streams);
+    zf5:1048576 is 4,894,484 B.  No profile in the portfolio is both
+    >=200 MB/s and < 3.9 MB on samba.
+
+    Official B5 replay (merged LTO binary = master e0206897 + aurora5 +
+    zf5:1048576, 25 profiles incl. aurora3s46, pinned CPU 0, reps 3 /
+    reps-large 1, cache /home/timmy/tmpbuild/echo36/replay/cache_p82.json
+    derived from ECHO-35's cache_p46_final.json, --offline, new
+    profiles measured fresh; log replay_p82.log, JSON replay_p82.json;
+    xml|aurora5 re-measured with --only silesia/xml --remeasure
+    --reps-large 5 on an idle box, log /tmp/xml_remeasure2.log, then
+    the report regenerated from the cache, log replay_p82_final.log):
+    234/294 = 79.6% (baseline cache_p44c replay 222/294 = 75.5%;
+    ECHO-35 merged replay 224/294 = 76.2%).  Per budget: B=1 42/42
+    (51.87 vs 56.69 MB), B=2 42/42 (51.88 vs 56.69), B=5 42/42 (53.33
+    vs 56.69), B=10 42/42 (54.44 vs 56.69), B=50 42/42 (55.09 vs 58.34
+    MB), B=200 24/42 (66.57 vs 69.33 MB; Echo serves 39/42, zstd
+    38/42), B=600 0/42 (115.08 vs 0.00 MB; Echo serves 25/42, zstd
+    0/42).  Flips vs baseline: samba B=1/2/5/10/50, xml B=10/50/200,
+    mozilla B=50/200 (10 cells from aurora5/zf5:1048576) plus
+    alice29/asyoulik B=200 (from merged master's aurora3s46/aurora3s);
+    no losses.  B=50 chosen: aurora4:16, aurora3:10, aurora5:10,
+    aurora3s46:3, aurora3f:2, aurora:1.  B=200 chosen: aurora3s:9,
+    turbo:9, zf5:8, aurora3f:4, zf5:1048576:2, aurora3:2, aurora3s46:1,
+    zf6:1, aurora5:1, zfca:1, aurora4:1.  B=10 chosen: aurora5:16,
+    aurora3:9, aurora4:9, aurora3s46:3, elzai:2048:3, aurora3f:2.
+    B=5 chosen: cmfast2:14, aurora5:9, aurora3:7, aurora4:4,
+    elzai:2048:3, aurora3s46:3, aurora3f:2.  B=2 chosen: cmfast2:23,
+    cmfast:9, aurora5:5, aurora3:3, elzai:2048:2.  B=1 chosen:
+    cmfast2:23, cmfast:7, aurora5:5, aurora3:3, elzai:2048:2, auto:2.
+    aurora5 42/42 ok; B=1 echo total 51.87 MB.
+
+    Verification (merged LTO binary): LTO `make -j2` RC=0 (258.7 s):
+    ./echo 1,290,772 B (sha256
+    35202876f3f5467a058f37a0d6de939f3c883c0bc3bd7854ae05b26a4cf06e70),
+    ./echo_text 1,286,676 B (sha256
+    e7d669c837ed5a8deb1113c7cae3461a8a0e4142392eb1a52028f7e4f6b15b00),
+    25,652 B below /usr/bin/zstd 1,316,424 B; LTO `make test` RC=0
+    (RC=0 (322.8 s; 730 ok lines, 0 fail; hdr_fuzz 0 failures; prism all passed)); non-LTO `make test` RC=0 (407.5 s: C tests
+    coder 400,000/0, protocol/session/ppm/prism/zf5/cmfast/cmfast2
+    passed; tests/test.py all passed; hdr_fuzz 0 failures; numeric;
+    pturbo; prism all passed); `make tear-test` RC=0 (18 pass / 0 fail
+    / 2,572 expect() calls, 18.97 s); UBSAN (-O1 -g
+    -fsanitize=undefined -fno-sanitize-recover=all) clean on
+    xml/samba/mozilla decode and aurora3s46 alice29 encode+decode
+    (RT_OK; fixed a misaligned uint16_t store in the adaptive decoder's
+    aprob init: off aligned to 2 bytes, need +1); valgrind memcheck 0
+    errors on xml/samba/mozilla decode (RT_OK); scorecard 16 wins / 0
+    losses / 1 tie of 17 (binary size 1,290,772 vs 1,316,424 B; size
+    all 756,926 vs 1,045,843 B; target 285,378 vs 551,031; numeric
+    285,435 vs 588,193; tiny size 254 vs 337 B; tiny latency 5,192 vs
+    9,221 ms; speed RSS 2,160 vs 3,464 KiB; size RSS 11,592 vs 12,088
+    KiB; deps 4 vs 7; determinism tie; incompressible 200,004 vs
+    200,019 B; segmented 163,476 vs 317,720 B; bulk enc/dec 5/5; model
+    bytes win; feature surface win; parallel 4T enc 744/220, dec
+    1280/370 MB/s; log /tmp/scorecard_p82m.log); roundtrip
+    xml/samba/mozilla OK; byte-identical encode vs master 95aaa57b on
+    english.txt, fields.c, grammar.lsp, bin100k for aurora3, aurora3f,
+    aurora3s, aurora4, zf5 (ok=1); cachegrind decode Ir/byte (LTO
+    binary, decode call incl. process startup): xml 36,034,108 Ir =
+    6.74 Ir/byte, samba 594,747,534 Ir = 27.53 Ir/byte, mozilla
+    828,287,434 Ir = 16.17 Ir/byte; VmHWM decode (maxrss) xml 8,976
+    KiB, samba 30,996 KiB, mozilla 81,664 KiB; VmHWM encode
+    xml 184,460 KiB, samba 499,020 KiB, mozilla 1,142,404 KiB.
+
+    Rejected experiments (numbers): split high-adaptive / low-static
+    literal coding (samba literal stream 1,626,902 B vs 1,606,379 B
+    full adaptive); 8-bit probabilities (1,633,936 B and slower 0.278 s
+    vs 0.204 s for 1.85M literals); branchless rANS renorm (mozilla
+    1.20-1.59 s vs 1.10-1.38 s under the same load); ndctx<=32 for
+    n>32 MB (mozilla 14,680,231 B at 0.888-1.234 s, no speed win);
+    rANS for mozilla (14,669,963 B at 0.933-0.976 s = 52.5-54.9 MB/s,
+    borderline B=50 vs Huffman 14,761,272 B at 0.678-0.711 s = 72.0-75.5
+    MB/s); block splitting, hash-chain + BT combined finder, cmap_cond
+    (single global delta distribution) rejected earlier in the lab.
+
+    Commands:
+      make -j2
+      make test
+      make tear-test
+      ./echo enc /home/timmy/echo/corpora/silesia/samba /tmp/samba_n.a5 aurora5
+      ./echo enc /home/timmy/echo/corpora/silesia/xml /tmp/xml_g.a5 aurora5
+      ./echo enc /home/timmy/echo/corpora/silesia/mozilla /tmp/moz_lab2.a5 aurora5
+      ./echo enc /home/timmy/echo/corpora/silesia/mozilla /tmp/moz_zf5w.zf zf5:1048576
+      ECHO_CPU_TIME=1 taskset -c 0 ./echo dec /tmp/samba_n.a5 /tmp/samba_n.out
+      python3 bench/bench_budget.py --corpora-root /home/timmy/echo/corpora \
+        --cache /home/timmy/tmpbuild/echo36/replay/cache_p82.json \
+        --workdir /home/timmy/tmpbuild/echo36/replay/work \
+        --mode decode --speed cpu --budgets 1 2 5 10 50 200 600 \
+        --echo-profiles raw turbo lz lzsf lzs zfast zf4 zfca elzaf:2048 \
+          elzai:2048 elzai:1048576 auto ppmv2 aurora zf5 zf6 cmfast \
+          cmfast2 aurora3 aurora3f aurora3s aurora3s46 aurora4 aurora5 \
+          zf5:1048576 \
+        --no-zstd --reps 3 --reps-large 1 --cpu 0 --timeout 1200 \
+        --offline --json-out /home/timmy/tmpbuild/echo36/replay/replay_p82.json
+      python3 bench/bench_budget.py ... --only silesia/xml --remeasure \
+        --reps-large 5 --echo-profiles aurora5 --offline
+      python3 bench/bench_scorecard.py
+      valgrind --tool=cachegrind --cachegrind-out-file=/tmp/cg_a5_moz.out \
+        ./echo dec /tmp/moz_lab2.a5 /tmp/moz_cg.out

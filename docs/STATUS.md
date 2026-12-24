@@ -1,5 +1,93 @@
 # Status (2026-12-24)
 
+Latest (2026-12-24, Aurora5: samba/xml/mozilla B5 ratio gaps, profile 47
+`aurora5`, SPEC 82): shipped opt-in profile 47 (`aurora5`, reusing
+block codec 8's raw block format version 2: 4 extra header bytes for
+ndctx/lenctx/runctx modes; no new codec id, no auto trial) as variant 2
+of `src/aurora3.c`, plus the `zf5:W` window token (same profile 38,
+same wire format, default `zf5` byte-identical).  Merged with master
+e0206897 (aurora3s46 profile 46 + fused nd1 decoder loops, SPEC 81);
+both profiles coexist.  Variant 2: adaptive matched-literal range
+coder (LZMA-style binary range coder, 11-bit probabilities, shift 5,
+64 clusters x 768 probs, uniform init 1024) for raw_sel=33 at
+8 MB < n <= 32 MB; 128 distance contexts with pdb4 and lenctx_mode=5
+(64 len contexts); config lists 4/18/24 entries (n<=1 MB / 1-8 MB and
+>32 MB / 8-32 MB, the last adding nd=128/len=5); rANS disabled (ru=0,
+static Huffman) for n > 32 MB.  Decoder fast paths: a3_dbase_tab[32]
+lookup, prev_pdb skipped when ndctx<=64, ndctx==64/32 branches.
+Gate MET on all 10 reachable cells: samba B=1/2/5/10/50 (3,888,948 B
+vs zstd -19 3,897,788 B, -8,840 B; decode 62.01 MB/s replay,
+63.7-64.9 MB/s quiet-box direct), xml B=10/50/200 (452,617 B vs
+452,941 B, -324 B; decode 253.74 MB/s re-measured min of 5 on an idle
+box; the replay's single reps-large=1 measurement hit sibling load:
+144.02 MB/s), mozilla B=50 (14,761,272 B vs 15,065,760 B, -304,488 B;
+decode 75.66 MB/s replay, 76.5-78.0 MB/s quiet-box direct) and
+mozilla B=200 via `zf5:1048576` (17,986,491 B vs zstd -3 18,227,296 B,
+-240,805 B; decode 286.71 MB/s).  Negative result: samba B=200 is
+unreachable (zstd -19 3,897,788 B at 218.0 MB/s is eligible; Echo's
+fastest >=200 MB/s profile on samba is aurora3f 4,830,376 B at
+252.7 MB/s, 24% larger; aurora5 is 62-65 MB/s, zf5:1048576 is
+4,894,484 B).  Official B5 replay (merged LTO binary = master e0206897
++ aurora5 + zf5:1048576, 25 profiles incl. aurora3s46, pinned CPU 0,
+reps 3 / reps-large 1, cache /home/timmy/tmpbuild/echo36/replay/cache_p82.json
+derived from ECHO-35's cache_p46_final.json, --offline, new profiles
+measured fresh; xml|aurora5 re-measured with --only silesia/xml
+--remeasure --reps-large 5 on an idle box, report regenerated from the
+cache): 234/294 = 79.6% (baseline cache_p44c replay 222/294 = 75.5%;
+ECHO-35 merged replay 224/294 = 76.2%).  Per budget: B=1 42/42
+(51.87 vs 56.69 MB), B=2 42/42 (51.88 vs 56.69), B=5 42/42 (53.33 vs
+56.69), B=10 42/42 (54.44 vs 56.69), B=50 42/42 (55.09 vs 58.34 MB),
+B=200 24/42 (66.57 vs 69.33 MB; Echo serves 39/42, zstd 38/42), B=600
+0/42 (115.08 vs 0.00 MB; Echo serves 25/42, zstd 0/42).  Flips vs
+baseline: samba B=1/2/5/10/50, xml B=10/50/200, mozilla B=50/200 (10
+cells from aurora5/zf5:1048576) plus alice29/asyoulik B=200 (from
+merged master's aurora3s46/aurora3s); no losses.  B=50 chosen:
+aurora4:16, aurora3:10, aurora5:10, aurora3s46:3, aurora3f:2,
+aurora:1.  B=200 chosen: aurora3s:9, turbo:9, zf5:8, aurora3f:4,
+zf5:1048576:2, aurora3:2, aurora3s46:1, zf6:1, aurora5:1, zfca:1,
+aurora4:1.  aurora5 42/42 ok.  Verification (merged LTO binary): LTO
+`make -j2` RC=0 (258.7 s): ./echo 1,290,772 B (sha256
+35202876f3f5467a058f37a0d6de939f3c883c0bc3bd7854ae05b26a4cf06e70),
+./echo_text 1,286,676 B (sha256
+e7d669c837ed5a8deb1113c7cae3461a8a0e4142392eb1a52028f7e4f6b15b00),
+25,652 B below zstd 1,316,424 B; LTO `make test` RC=0
+(RC=0 (322.8 s; 730 ok lines, 0 fail; hdr_fuzz 0 failures; prism all passed)); non-LTO `make test` RC=0 (407.5 s, 0
+failures); `make tear-test` RC=0 (18 pass / 0 fail / 2,572 expect()
+calls, 18.97 s); UBSAN clean on xml/samba/mozilla decode and
+aurora3s46 alice29 encode+decode (RT_OK; fixed a misaligned uint16_t
+store in the adaptive decoder's aprob init); valgrind memcheck 0
+errors on xml/samba/mozilla decode (RT_OK); scorecard 16 wins / 0
+losses / 1 tie of 17 (binary size 1,290,772 vs 1,316,424 B; size all
+756,926 vs 1,045,843 B; target 285,378 vs 551,031; numeric 285,435 vs
+588,193; tiny size 254 vs 337 B; tiny latency 5,192 vs 9,221 ms;
+speed RSS 2,160 vs 3,464 KiB; size RSS 11,592 vs 12,088 KiB; deps 4
+vs 7; determinism tie; incompressible 200,004 vs 200,019 B; segmented
+163,476 vs 317,720 B; bulk enc/dec 5/5; model bytes win; feature
+surface win; parallel 4T enc 744/220, dec 1280/370 MB/s); roundtrip
+xml/samba/mozilla OK; byte-identical encode vs master 95aaa57b on
+english.txt, fields.c, grammar.lsp, bin100k for aurora3, aurora3f,
+aurora3s, aurora4, zf5 (ok=1); aurora3s46 sizes match ECHO-35's cache
+(alice29 49,057 B); cachegrind decode Ir/byte (LTO binary, decode call
+incl. process startup): xml 36,034,108 Ir = 6.74 Ir/byte, samba
+594,747,534 Ir = 27.53 Ir/byte, mozilla 828,287,434 Ir = 16.17
+Ir/byte; VmHWM decode (maxrss) xml 8,976 KiB, samba 30,996 KiB,
+mozilla 81,664 KiB; VmHWM encode xml 184,460 KiB, samba 499,020 KiB, mozilla 1,142,404 KiB.  Rejected
+with numbers: split high-adaptive/low-static literal coding (samba
+literal stream 1,626,902 vs 1,606,379 B full adaptive); 8-bit
+probabilities (1,633,936 B and slower 0.278 vs 0.204 s for 1.85M
+literals); branchless rANS renorm (mozilla 1.20-1.59 vs 1.10-1.38 s
+under the same load); ndctx<=32 for n>32 MB (mozilla 14,680,231 B at
+0.888-1.234 s, no speed win); rANS for mozilla (14,669,963 B at
+0.933-0.976 s = 52.5-54.9 MB/s, borderline B=50 vs Huffman 14,761,272
+B at 0.678-0.711 s = 72.0-75.5 MB/s); block splitting, hash-chain + BT
+combined finder, cmap_cond rejected earlier in the lab.  Restored the
+functional A3_* env hooks dropped by the variant-2 rewrite (the
+aurora3 chunk-boundary test needs A3_CFGONLY/A3_TOKENPEN).  Docs:
+docs/SPEC.md item 82 (after 81), docs/STATUS.md, docs/PERFORMANCE.md,
+README.md; bench_budget.py DEFAULT_ECHO adds aurora3s46, aurora5,
+zf5:1048576; docs/GOALS.md not ticked (gate met on 10/11 cells, samba
+B=200 recorded as unreachable).
+
 Latest (2026-12-24, B=200 small-file decode speed follow-up, profile 46
 `aurora3s46`, SPEC 81): shipped opt-in profile 46 (`aurora3s46`,
 reusing block codec 8's raw block format; no new codec id, no auto

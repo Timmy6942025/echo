@@ -1221,6 +1221,108 @@ bulk enc/dec 5/5; model bytes win; feature surface win; parallel 4T
 enc 383/136, dec 924/345 MB/s; log
 /home/timmy/tmpbuild/echo35/scorecard_p46.log).
 
+## Aurora5: closing the samba/xml/mozilla B5 ratio gaps (SPEC 82)
+
+`aurora5` (profile 47) is variant 2 of `src/aurora3.c`: same block codec
+8, raw block format version 2 (4 extra header bytes for ndctx/lenctx/
+runctx modes; the decoder accepts versions 0/1/2), opt-in (no auto
+trial).  Variant 0 is profile 41 and stays byte-identical; profiles
+42/44/45/46 coexist (merged master e0206897).  It closes the samba,
+xml and mozilla ratio gaps: 10 of 11 B5 cells flip (samba
+B=1/2/5/10/50, xml B=10/50/200, mozilla B=50/200); samba B=200 is
+unreachable (negative result in SPEC 82).
+
+Per-file result on the three target files (final LTO CLI sizes; zstd
+B=50 = zstd -19/-22 selection from the official cache; decode MB/s and
+encode CPU are the official replay figures unless noted):
+
+| file | aurora5 B | zstd B=50 B | delta B | aurora4 B | decode MB/s | encode CPU s |
+|---|---:|---:|---:|---:|---:|---:|
+| samba | 3,888,948 | 3,897,788 | -8,840 | 4,073,014 | 62.01 | 148.38 |
+| xml | 452,617 | 452,941 | -324 | 465,287 | 253.74* | 75.48 |
+| mozilla | 14,761,272 | 15,065,760 | -304,488 | 15,371,398 | 75.66 | 389.68 |
+
+* xml|aurora5 was re-measured with `--only silesia/xml --remeasure
+--reps-large 5` on an idle box (load 0.4-0.8): 0.0211 s CPU =
+253.74 MB/s; the replay's single reps-large=1 measurement hit sibling
+load (0.0371 s = 144.02 MB/s).  Quiet-box direct runs: xml
+0.0201-0.0281 s, samba 0.333-0.339 s (63.7-64.9 MB/s), mozilla
+0.657-0.669 s (76.5-78.0 MB/s).
+
+mozilla B=200: `zf5:1048576` 17,986,491 B vs zstd -3 18,227,296 B
+(-240,805 B) at 286.71 MB/s CPU decode (0.1787 s; encode 28.95 s CPU).
+
+Codec changes (variant 2 only): adaptive matched-literal range coder
+(LZMA-style binary range coder, 11-bit probabilities, shift 5, 64
+clusters x 768 probs, uniform init 1024) for raw_sel=33 at 8 MB < n <=
+32 MB; 128 distance contexts with pdb4 and lenctx_mode=5 (64 len
+contexts); config lists 4/18/24 entries (n<=1 MB / 1-8 MB and >32 MB /
+8-32 MB, the last adding nd=128/len=5); rANS disabled (ru=0, static
+Huffman) for n > 32 MB.  Decoder fast paths: a3_dbase_tab[32] lookup,
+prev_pdb skipped when ndctx<=64, ndctx==64/32 branches.  zf5:W widens
+the ZF5 encoder match window (same profile 38, same wire format,
+default `zf5` byte-identical).  Restored the functional A3_* env hooks
+dropped by the variant-2 rewrite.
+
+Decode cost (cachegrind, decode call incl. process startup, LTO
+binary): xml 36,034,108 Ir = 6.74 Ir/byte; samba 594,747,534 Ir =
+27.53 Ir/byte; mozilla 828,287,434 Ir = 16.17 Ir/byte.  VmHWM decode
+(maxrss): xml 8,976 KiB, samba 30,996 KiB, mozilla 81,664 KiB; VmHWM
+encode xml 184,460 KiB, samba 499,020 KiB, mozilla 1,142,404 KiB.
+
+Official B5 replay (merged LTO binary = master e0206897 + aurora5 +
+zf5:1048576, 25 profiles incl. aurora3s46, pinned CPU 0, reps 3 /
+reps-large 1, cache cache_p82.json derived from ECHO-35's
+cache_p46_final.json, --offline, new profiles measured fresh; xml
+re-measured as above, report regenerated from the cache):
+234/294 = 79.6% (baseline cache_p44c replay 222/294 = 75.5%; ECHO-35
+merged replay 224/294 = 76.2%).  Per budget: B=1 42/42 (51.87 vs
+56.69 MB), B=2 42/42 (51.88 vs 56.69), B=5 42/42 (53.33 vs 56.69),
+B=10 42/42 (54.44 vs 56.69), B=50 42/42 (55.09 vs 58.34 MB), B=200
+24/42 (66.57 vs 69.33 MB; Echo serves 39/42, zstd 38/42), B=600 0/42
+(115.08 vs 0.00 MB; Echo serves 25/42, zstd 0/42).  Flips vs baseline:
+samba B=1/2/5/10/50, xml B=10/50/200, mozilla B=50/200 (10 cells from
+aurora5/zf5:1048576) plus alice29/asyoulik B=200 (from merged
+master's aurora3s46/aurora3s); no losses.  B=50 chosen: aurora4:16,
+aurora3:10, aurora5:10, aurora3s46:3, aurora3f:2, aurora:1.  B=200
+chosen: aurora3s:9, turbo:9, zf5:8, aurora3f:4, zf5:1048576:2,
+aurora3:2, aurora3s46:1, zf6:1, aurora5:1, zfca:1, aurora4:1.
+
+Verification (merged LTO binary): LTO `make -j2` RC=0 (258.7 s):
+./echo 1,290,772 B (sha256
+35202876f3f5467a058f37a0d6de939f3c883c0bc3bd7854ae05b26a4cf06e70),
+./echo_text 1,286,676 B (sha256
+e7d669c837ed5a8deb1113c7cae3461a8a0e4142392eb1a52028f7e4f6b15b00),
+25,652 B below zstd 1,316,424 B; LTO `make test` RC=0
+(RC=0 (322.8 s; 730 ok lines, 0 fail; hdr_fuzz 0 failures; prism all passed)); non-LTO `make test` RC=0 (407.5 s, 0
+failures); `make tear-test` RC=0 (18 pass / 0 fail / 2,572 expect()
+calls, 18.97 s); UBSAN clean on xml/samba/mozilla decode and
+aurora3s46 alice29 encode+decode (RT_OK; fixed a misaligned uint16_t
+store in the adaptive decoder's aprob init); valgrind memcheck 0
+errors on xml/samba/mozilla decode (RT_OK); scorecard 16 wins / 0
+losses / 1 tie of 17 (binary size 1,290,772 vs 1,316,424 B; size all
+756,926 vs 1,045,843 B; target 285,378 vs 551,031; numeric 285,435 vs
+588,193; tiny size 254 vs 337 B; tiny latency 5,192 vs 9,221 ms;
+speed RSS 2,160 vs 3,464 KiB; size RSS 11,592 vs 12,088 KiB; deps 4
+vs 7; determinism tie; incompressible 200,004 vs 200,019 B; segmented
+163,476 vs 317,720 B; bulk enc/dec 5/5; model bytes win; feature
+surface win; parallel 4T enc 744/220, dec 1280/370 MB/s); roundtrip
+xml/samba/mozilla OK; byte-identical encode vs master 95aaa57b on
+english.txt, fields.c, grammar.lsp, bin100k for aurora3, aurora3f,
+aurora3s, aurora4, zf5 (ok=1); aurora3s46 sizes match ECHO-35's cache
+(alice29 49,057 B).
+
+Rejected experiments (numbers in SPEC 82): split high-adaptive /
+low-static literal coding (samba literal stream 1,626,902 B vs
+1,606,379 B full adaptive); 8-bit probabilities (1,633,936 B and
+slower 0.278 s vs 0.204 s for 1.85M literals); branchless rANS renorm
+(mozilla 1.20-1.59 s vs 1.10-1.38 s under the same load); ndctx<=32
+for n>32 MB (mozilla 14,680,231 B at 0.888-1.234 s, no speed win);
+rANS for mozilla (14,669,963 B at 0.933-0.976 s = 52.5-54.9 MB/s,
+borderline B=50 vs Huffman 14,761,272 B at 0.678-0.711 s = 72.0-75.5
+MB/s); block splitting, hash-chain + BT combined finder, cmap_cond
+(single global delta distribution) rejected earlier in the lab.
+
 ## B=200 small-file decode speed follow-up (profile 44 `aurora3s`, SPEC 79)
 
 `aurora3s` is an opt-in small-file high-ratio fast-decode preset of

@@ -1241,6 +1241,10 @@ static size_t zf5_encode_literals(const uint8_t *litRaw, size_t totlit,
 #ifndef ZF_ROWWIN
 #define ZF_ROWWIN 0
 #endif
+/* Runtime match-window override for ZF_compress_win (0 = use ZF_ROWWIN).
+ * The wire format already codes arbitrary offsets, so only the encoder's
+ * search window changes; the default path stays byte-identical. */
+static uint32_t g_zf_rowwin = ZF_ROWWIN;
 #ifndef ZF_ROWWIN2
 #define ZF_ROWWIN2 0
 #endif
@@ -1562,7 +1566,7 @@ static size_t zf_compress_impl(const uint8_t *src, size_t n, uint8_t *dst, size_
                 while (cand != ZF_INVALID && steps < ZF_ROWSTEPS) {
                     if (cand >= ip || (size_t)cand + ringMask + 1 <= ip) break;
 #if ZF_ROWWIN
-                    if ((size_t)(ip - cand) > (size_t)ZF_ROWWIN) {
+                    if ((size_t)(ip - cand) > (size_t)g_zf_rowwin) {
 #if ZF_FARMIN
                         /* keep walking for long far matches, but bound
                          * the far region too */
@@ -1705,7 +1709,7 @@ static size_t zf_compress_impl(const uint8_t *src, size_t n, uint8_t *dst, size_
         /* Cache-aware acceptance: past the near window a match must be
          * long enough to amortize the cold source line it will touch at
          * decode time; otherwise drop it and emit literals. */
-        if (best >= ZF_MINMATCH && ZF_ROWWIN && (size_t)bestOff > (size_t)ZF_ROWWIN &&
+        if (best >= ZF_MINMATCH && ZF_ROWWIN && (size_t)bestOff > (size_t)g_zf_rowwin &&
             best < ZF_FARMIN) {
             best = 0; bestRep = -1; bestOff = 0;
         }
@@ -3986,4 +3990,11 @@ size_t ZF_compress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
 }
 size_t ZF_compress_fmt(const uint8_t *src, size_t n, uint8_t *dst, size_t cap, int fmt) {
     return zf_compress_impl(src, n, dst, cap, fmt);
+}
+size_t ZF_compress_win(const uint8_t *src, size_t n, uint8_t *dst, size_t cap, uint32_t win) {
+    uint32_t saved = g_zf_rowwin;
+    if (win) g_zf_rowwin = win;
+    size_t r = zf_compress_impl(src, n, dst, cap, 5);
+    g_zf_rowwin = saved;
+    return r;
 }
