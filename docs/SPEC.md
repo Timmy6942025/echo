@@ -10640,3 +10640,233 @@ sources preserved in /home/timmy/tmpbuild/innov/):
      taskset -c 0 /home/timmy/tmpbuild/echo29/memcpy_bench \
        /home/timmy/echo/corpora/silesia/mozilla 7
      (full logs under /home/timmy/tmpbuild/echo29/logs/)
+
+78. B=200 small-file decode speed: opt-in profile 42 (`aurora3f`) —
+    gate NOT MET (2026-12-24, lab /home/timmy/tmpbuild/echo32).
+    Shipped an opt-in fast-decode preset of Aurora3 (profile 42
+    `aurora3f`, reusing block codec 8's raw block format; no new codec
+    id) plus non-model decoder optimizations shared with profile 41
+    (pointer `copy_match` with safe16/safe8, len<=16/len<=8 fast paths,
+    `A3Tok.dist`, specialized `EXEC_LOOP_B` for raw_sel 0/1/2 and
+    `EXEC_LOOP_R` for raw_sel 8/11/17/18/24/27, super-table command
+    loop, fast command loop, `rbit`+`tused` `huff_codes_counts`, cmdbuf
+    padding 16384, tick chunk check, `rhead` uint64_t, unrolled-by-4
+    literal loop with unconditional `LREFILL`).  Profile 42 encoder
+    preset: Huffman-only command streams (`ru=0`, no rANS), 9-bit
+    literals (`lit_bits_sel=0`), `raw_sel<=2 && ctx_fixed==1` configs,
+    8-pen token penalty list `{4,8,16,24,192,32,64,96}`, 22 `fast_extra`
+    configs plus 19 small-file configs (n<=32 KB) covering nctx_log2
+    2/3, ndctx 1/2, ntables 1/2/4/8.  Encoder output for profile 41 is
+    byte-identical (verified paper1 17,507 B md5 60a91dcc..., fields.c
+    3,000 B md5 a093d621..., alice29 48,580 B, trans 16,923 B against
+    the pre-change binary).
+
+    Two decoder correctness bugs found by the replay and fixed:
+    (a) the super-table command loop did not reset `cp_row` to the
+    non-rep row at a 960-token chunk boundary when `rep_flag` was set
+    (`cp_row = rep_flag ? ctx_pair + 64 : ctx_pair`); (b) the command
+    bit reader refilled only when `cnbits < 32`, but a distance code
+    (up to 9 bits) plus distance extra bits (up to 30 bits for fine=1,
+    29 for fine=2) can consume 39 bits, so a token with a large
+    distance could underflow `cnbits` (mozilla 51,220,480 B, fine=2,
+    eb=24, underflowed at cnbits=32); the threshold is now 40 bits in
+    all three command loops.  Mozilla now roundtrips (51,220,480 B at
+    113.3 MB/s CPU decode, 17,659,735 B stream) and all 42 files
+    roundtrip with aurora3f (42/42 ok).  New tests/test.py regression
+    `aurora3 chunk-boundary` (LCG seed 2, 40 KB, A3_CFGONLY=9
+    A3_TOKENPEN=4, checks lenctx/runctx=1 and roundtrip) passes.
+
+    Result: the ratio gate is met on all 18 target files (profile 42 is
+    smaller than zstd's B=200 selection on every one), but the decode
+    speed gate is not: in the official replay only pic/ptt5 (via
+    aurora3 38,316 B at 272.4/279.7 MB/s CPU) and trans (via aurora3f
+    16,961 B at 202.4 MB/s CPU) reach >=200 MB/s, so B=200 wins go from
+    11/42 to 14/42 (26.2% -> 33.3%), far short of the >=25/42 gate.
+    Even warm in-process decode (`a3bench_fix_g`, min of 20, core 2,
+    load ~4.7) reaches >=200 MB/s on only ptt5 (383.5) and trans (215.9);
+    progl (194.6) is just below; the other target files are 109.8-
+    187.9 MB/s warm and 85.2-185.6 MB/s CLI cold.  To reach 25/42, 11
+    more target files would need to cross 200 MB/s, i.e. 1.08-2.35x
+    speedups (progl 1.08x, kennedy 1.08x, lcet10 1.15x, alice29 1.23x,
+    news 1.26x, bib 1.32x, asyoulik 1.35x, paper3 1.54x, paper1 1.55x,
+    paper6 1.62x, cp.html 1.66x, geo 1.83x, fields.c 2.01x, progc
+    2.02x, paper4 2.35x).  The gate is therefore NOT MET; the profile
+    is shipped as opt-in (no auto trial) with the negative result
+    recorded.
+
+    Official B5 replay (bench/bench_budget.py --mode decode --speed cpu,
+    pinned CPU 2 to avoid the sibling ECHO-30 replay on CPU 0, reps 3 /
+    reps-large 1, timeout 600 s, cache
+    /home/timmy/tmpbuild/echo32/cache_p42.json; echo measurements fresh
+    for all 19 profiles, zstd 1.5.7 baseline reused from the official
+    cache /home/timmy/tmpbuild/echo29/cache_official.json with --no-zstd;
+    load 4.2-5.0; 1,800 s first part + 3,309.8 s resumed = ~5,110 s;
+    log /home/timmy/tmpbuild/echo32/logs/replay_p42_fix.log, JSON
+    /home/timmy/tmpbuild/echo32/replay_p42_fix.json).  Note: the replay
+    ran with --cpu 2 while the cache meta had cpu=0, so bench_budget.py
+    cleared the cached zstd entries at start; the zstd baseline entries
+    were restored from cache_official.json (same zstd 1.5.7, same
+    inputs) and the JSON was regenerated with --offline.  The echo
+    measurements are the replay's.  Result: 190/294 = 64.6% (baseline
+    186/294 = 63.3%).  Per budget (echo MB vs zstd MB, wins, chosen
+    top):
+    - B=1: 53.05 vs 56.69 MB, 41/42 (97.6%), cmfast:31, elzaf:2048:3,
+      aurora3:3, elzai:2048:2, auto:2, aurora:1; loss samba.
+    - B=2: 55.03 vs 56.69 MB, 38/42 (90.5%), cmfast:18, aurora3:10,
+      aurora3f:4, elzaf:2048:6, elzai:2048:3, aurora:1; losses samba,
+      obj1, dickens, ooffice.  The 3 extra losses vs baseline 41/42 are
+      cmfast decode-speed noise under load (cmfast is unchanged, sizes
+      identical: obj1 8,758 B, dickens 2,548,228 B, ooffice 2,468,696 B;
+      replay 1.91/1.85/1.66 MB/s vs baseline 2.15/2.93/2.22; direct
+      re-measurements 2.02/2.29/1.89 MB/s).  With the baseline cmfast
+      speeds B=2 is 41/42; the regression is measurement noise, not a
+      code regression.
+    - B=5: 56.84 vs 56.69 MB, 33/42 (78.6%), aurora3:22, aurora3f:6,
+      elzaf:2048:6, elzai:2048:5, aurora:3; 9 losses (obj1, progp,
+      dickens, nci, ooffice, reymont, samba, webster, xml).
+    - B=10: same 33/42 (78.6%), 56.84 vs 56.69 MB.
+    - B=50: 58.30 vs 58.34 MB, 31/42 (73.8%), aurora3:28, aurora3f:7,
+      aurora:6, elzaf:2048:1; 11 losses (obj1, progp, dickens, mozilla,
+      mr, nci, ooffice, reymont, samba, webster, xml).  Baseline 27/42;
+      +4 wins (geo, paper2, paper4, grammar.lsp).  Echo bytes 58,303,143
+      vs baseline 58,301,268 (+1,875 B) due to aurora3 decode-speed
+      noise on alice29 (46.06 vs 91.79 MB/s -> aurora3f 49,082 chosen
+      instead of aurora3 48,580, +502 B) and ooffice (48.19 vs 60.21 ->
+      aurora 2,658,915 instead of aurora3 2,639,546, +19,369 B),
+      offset by -17,996 B elsewhere; wins improved 27 -> 31.
+    - B=200: 69.77 vs 69.33 MB, 14/42 (33.3%), zf5:20, turbo:8, zf6:4,
+      aurora3:3, aurora3f:1, aurora:1, zfca:3; Echo serves 40/42, zstd
+      38/42.  Baseline 11/42; +3 wins: pic (aurora3 38,316 B at 272.4
+      MB/s), ptt5 (aurora3 38,316 B at 279.7 MB/s), trans (aurora3f
+      16,961 B at 202.4 MB/s).
+    - B=600: 136.98 vs 0.00 MB, 0/42 (0.0%), turbo:18, zf6:3, raw:2,
+      zf5:1; Echo serves 24/42, zstd 0/42 (a win requires both tools to
+      serve the cell and Echo to be smaller, so no B=600 cell can be
+      won).
+    Profile coverage: all 19 profiles ok on all 42 files except the
+    SLOW_ECHO profiles (auto, ppmv2, elzai:2048, elzai:1048576) which
+    are skipped on the 13 files >2 MB (746 ok lines = 42*19 - 13*4);
+    aurora3f is 42/42 ok, size sum 64,619,940 B, decode 47.49-372.71
+    MB/s CPU (median 128.97), encode 0.02-6.89 MB/s (median 0.09);
+    aurora3 is 42/42 ok, size sum 63,315,934 B (byte-identical to
+    baseline), decode 38.91-279.68 MB/s CPU (median 98.83), encode
+    0.00-6.30 MB/s (median 0.07).
+
+    Target files (profile 42 vs zstd B=200 selection; CLI dec CPU MB/s
+    from the official replay; warm in-process MB/s from a3bench_fix_g
+    min of 20, core 2, load ~4.7):
+
+    | file | aurora3f B | zstd B=200 (level) | delta | CLI dec MB/s | warm MB/s | result |
+    |---|---:|---:|---:|---:|---:|---|
+    | calgary/bib | 30,739 | 31,924 (22) | -3.71% | 151.8 | 151.5 | size win, <200 MB/s |
+    | calgary/geo | 62,304 | 68,426 (5) | -8.95% | 109.2 | 109.8 | size win, <200 MB/s |
+    | calgary/news | 121,083 | 127,737 (15) | -5.21% | 158.2 | 157.5 | size win, <200 MB/s |
+    | calgary/paper1 | 17,473 | 17,618 (19) | -0.82% | 129.3 | 156.6 | size win, <200 MB/s |
+    | calgary/paper3 | 17,162 | 17,183 (19) | -0.12% | 130.0 | 146.8 | size win, <200 MB/s |
+    | calgary/paper4 | 5,288 | 5,520 (5) | -4.20% | 85.2 | 112.0 | size win, <200 MB/s |
+    | calgary/paper6 | 12,680 | 12,728 (19) | -0.38% | 123.3 | 146.4 | size win, <200 MB/s |
+    | calgary/pic | 42,002 | 43,537 (22) | -3.53% | 372.7 | - | win (aurora3 38,316 B at 272.4) |
+    | calgary/progc | 12,746 | 12,790 (19) | -0.34% | 98.8 | 131.2 | size win, <200 MB/s |
+    | calgary/progl | 15,110 | 15,150 (22) | -0.26% | 185.6 | 194.6 | size win, <200 MB/s |
+    | calgary/trans | 16,961 | 17,294 (22) | -1.93% | 202.4 | 215.9 | win (aurora3f) |
+    | canterbury/alice29.txt | 49,082 | 49,211 (20) | -0.26% | 162.5 | 162.4 | size win, <200 MB/s |
+    | canterbury/asyoulik.txt | 45,071 | 45,137 (22) | -0.15% | 147.8 | 151.9 | size win, <200 MB/s |
+    | canterbury/cp.html | 7,621 | 7,713 (19) | -1.19% | 120.6 | 142.9 | size win, <200 MB/s |
+    | canterbury/fields.c | 2,983 | 3,015 (19) | -1.06% | 99.6 | 147.6 | size win, <200 MB/s |
+    | canterbury/kennedy.xls | 89,418 | 106,588 (7) | -16.11% | 184.4 | 187.9 | size win, <200 MB/s |
+    | canterbury/lcet10.txt | 122,177 | 127,497 (15) | -4.17% | 173.2 | 185.5 | size win, <200 MB/s |
+    | canterbury/ptt5 | 42,002 | 43,537 (22) | -3.53% | 354.9 | 383.5 | win (aurora3 38,316 B at 279.7) |
+
+    Ratio: profile 42 fits zstd's B=200 selection on all 18 target
+    files (fields.c 2,983 vs 3,015; paper3 17,162 vs 17,183; paper6
+    12,680 vs 12,728; progc 12,746 vs 12,790; alice29 49,082 vs 49,211;
+    asyoulik 45,071 vs 45,137; paper1 17,473 vs 17,618; progl 15,110 vs
+    15,150; cp.html 7,621 vs 7,713; trans 16,961 vs 17,294; bib 30,739
+    vs 31,924; geo 62,304 vs 68,426; news 121,083 vs 127,737; lcet10
+    122,177 vs 127,497; kennedy 89,418 vs 106,588; ptt5/pic 42,002 vs
+    43,537; paper4 5,288 vs 5,520).  It also fits plrabn12 (169,267 vs
+    zstd B=200 217,841, already a baseline win via zf5 190,565) and
+    loses by size on sum (11,222 vs 11,101; raw_sel=8 would be needed,
+    outside the fast-path set) and obj2 (profile 42 71,841 vs 70,213).
+
+    Decode cost (cachegrind, a3bench_fix_g, 1 rep, cold harness):
+    fields.c 347,540 Ir (31.2 Ir/byte), paper4 448,301 (33.7), paper1
+    947,621 (17.8), trans 1,045,486 (11.2), kennedy 17,212,405 (16.7);
+    branch mispredicts 6,765 / 7,681 / 12,966 / 17,831 / 53,962.  The
+    small-file cost is dominated by table build and cold-cache/process
+    overhead: the CLI single-shot CPU time is 1.0-1.5x slower than the
+    warm in-process min-of-20 (e.g. fields.c 99.6 CLI vs 147.6 warm;
+    cp.html 120.6 vs 142.9; paper1 129.3 vs 156.6; kennedy 184.4 vs
+    187.9).  VmHWM (CLI decode, Python RUSAGE_CHILDREN ru_maxrss):
+    fields.c 11,392 KiB, paper1 11,264 KiB, kennedy 11,536 KiB,
+    enwik8_8m 14,952 KiB.
+
+    Rejected with numbers:
+    - prev_lit literal context: ratio loss 100-250 B on paper1,
+      paper6, progc, progl, sum, cp.html; breaks the ratio gate.
+    - opt17 32-bit super-table with pi_new/pi_rep: cmd loop 409,791 Ir
+      vs opt16 403,122 on paper1 (slower); chunking by 4096 bytes added
+      16.6K exec Ir.
+    - opt20 no-secondary literal check: only +1-2% speed, code size
+      risk.
+    - ntables=1 for tight files: loses size (e.g. fields.c 3,012 vs
+      2,983; paper1 17,496 vs 17,473).
+    - raw_sel=2 for alice29/asyoulik/paper3 without the 8-pen list:
+      loses by 158/88/38 B; with the 8-pen list fits 48,999/45,101/
+      17,110.
+    - obj2 raw_sel=2 loses by 887 B; sum raw_sel=2 loses by 193 B.
+    - The gate itself: 14/42 vs >=25/42; the remaining 15 target files
+      need 1.08-2.35x decode speedups, and even warm in-process only
+      trans (215.9) and ptt5 (383.5) cross 200 MB/s among them.
+
+    Verification: non-LTO `make CFLAGS="-O2 -mcpu=native -std=c11
+    -Isrc" -j2 test` RC=0 (431.1 s: C tests coder 400,000 cases/0
+    failures, protocol/session/ppm/prism/zf5/cmfast passed;
+    tests/test.py all passed incl. the new `aurora3 chunk-boundary`
+    test; hdr_fuzz 2005/0; numeric 7/0; pturbo 0 failures; prism all
+    passed); `make tear-test` RC=0 (18 pass / 0 fail / 2,573 expect()
+    calls, 20.85 s); UBSAN (lab build, -O1 -g -fsanitize=undefined
+    -fno-sanitize-recover=all) clean on aurora3f encode+decode
+    grammar.lsp/paper5/geo/book1/obj2/fields.c/paper4/trans/pic/ptt5/
+    kennedy.xls/alice29.txt (rc=0, cmp=0, 0 runtime errors), decode
+    mozilla 51,220,480 B and enwik8_8m 8,388,608 B, the chunk-boundary
+    test input (A3_CFGONLY=9 A3_TOKENPEN=4), and 120 mutated/truncated
+    paper5 frames (40 clean_ok, 80 clean_reject, 0 bad); valgrind 0
+    errors / no leaks on aurora3f paper5 enc/dec, fields.c enc/dec,
+    enwik8_8m dec and mozilla dec.  Final LTO build: `make -j2` RC=0 (359.1 s): ./echo and ./echo_text
+    1,245,708 B each (echo sha256
+    22eb2a5b17633ae28fc0b859f897bbe5be1c10ba294030d39b5957077d37da1c;
+    echo_text sha256
+    fd66b887b8dcf3a812cf0f5fea963172dc96453c8260692874fb5fb527c104a7),
+    70,716 B below /usr/bin/zstd 1,316,424 B (the aurora3.o -O2
+    -fno-unroll-loops rule keeps the binary below zstd; -O3
+    -funroll-loops was 1,376,780 B); LTO `make test` RC=0 (383.9 s: C
+    tests coder 400,000/0, protocol/session/ppm/prism/zf5/cmfast passed;
+    tests/test.py all passed incl. aurora3 chunk-boundary; hdr_fuzz
+    2005/0; numeric 7/0; pturbo 0 failures; prism all passed); scorecard
+    16 wins / 0 losses / 1 tie of 17 (binary size
+    1,245,708 vs 1,316,424 B; size all 756,926 vs 1,045,843 B; target
+    285,378 vs 551,031; numeric 285,435 vs 588,193; tiny size 254 vs
+    337 B; tiny latency 5,712 vs 11,199 ms; speed RSS 2,188 vs 3,452
+    KiB; size RSS 11,588 vs 12,100 KiB; deps 4 vs 7; determinism tie;
+    incompressible 200,004 vs 200,019 B; segmented 163,476 vs 317,720
+    B; bulk enc/dec 5/5; model bytes win; feature surface win;
+    parallel 4T enc 397/128, dec 959/335 MB/s; log
+    /home/timmy/tmpbuild/echo32/logs/scorecard_p42.log).
+
+    Commands:
+      make CFLAGS="-O2 -mcpu=native -std=c11 -Isrc -Wall -Wextra" LDFLAGS="-s" echo
+      ./echo enc <raw> <out> aurora3f
+      ECHO_CPU_TIME=1 taskset -c 2 ./echo dec <out> <dec>
+      python3 bench/bench_budget.py --corpora-root /home/timmy/echo/corpora \
+        --cache /home/timmy/tmpbuild/echo32/cache_p42.json \
+        --workdir /home/timmy/tmpbuild/echo32/work_p42 \
+        --mode decode --speed cpu --budgets 1 2 5 10 50 200 600 \
+        --echo-profiles raw turbo lz lzsf lzs zfast zf4 zfca elzaf:2048 \
+          elzai:2048 elzai:1048576 auto ppmv2 aurora zf5 zf6 cmfast \
+          aurora3 aurora3f \
+        --no-zstd --reps 3 --reps-large 1 --timeout 600 --cpu 2 \
+        --json-out /home/timmy/tmpbuild/echo32/replay_p42_fix.json
+      taskset -c 2 ./a3bench_fix_g <raw> <wrapped> 20 1
+      NOWARM=1 taskset -c 2 valgrind --tool=cachegrind --branch-sim=yes \
+        --cachegrind-out-file=cg_p42b_<file>.out ./a3bench_fix_g <raw> <wrapped> 1 1
