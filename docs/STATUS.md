@@ -1,51 +1,56 @@
 # Status (2026-12-24)
 
-Latest (2026-12-24, Aurora4 profile 44, SPEC 77): shipped opt-in profile
-44 (`aurora4`, variant 1 of `src/aurora3.c`; profile 42 is `aurora3f`
-from SPEC 78, profile 43 is cmfast2 from SPEC 76) closing the 0.5-6.5%
-aurora3 ratio gaps on 8 of the 11 files losing at B=5/10/50 (obj1,
-progp, dickens, reymont, mr, ooffice, nci, webster); xml, samba and
-mozilla remain losses.  Same block codec 8, raw block format version 1
-(9-byte header; decoder accepts ver 3 and ver 1); 64 literal contexts,
-raw_sel<=31, nt<=64, 37 new configs, deeper bt parse, min-match-3 hash
-chain, DP literal-run length pricing, variant distance buckets,
-tiny-file fast path; decoder precomputes lit_info_b[256] and uses
-variant distance buckets in the command loops/super_tab.  Merged with
-master 295d5e7b (aurora3f): both presets coexist; profile 41 streams
-byte-identical (paper1 17,507 B, fields.c 3,000 B, alice29 48,580 B,
-trans 16,923 B), aurora3f matches SPEC 78 (17,473 / 2,983 / 49,082 /
-16,961 B), aurora4 sizes match the pre-merge binary.  Final LTO
-`make -j2` RC=0: ./echo and ./echo_text 1,245,708 B each (same as
-master, 70,716 B below zstd 1,316,424 B; echo sha256
-fae91e41630ba876329888bcb7eaa2f656a3ec042d40475b9bbbd3edef40d522,
+Latest (2026-12-24, Aurora4 profile 45, SPEC 77): shipped opt-in profile
+45 (`aurora4`, variant 1 of `src/aurora3.c`; profile 42 is `aurora3f`
+from SPEC 78, profile 43 is cmfast2 from SPEC 76, profile 44 reserved
+for ECHO-33) closing the 0.5-6.5% aurora3 ratio gaps on 8 of the 11
+files losing at B=5/10/50 (obj1, progp, dickens, reymont, mr, ooffice,
+nci, webster); xml, samba and mozilla remain losses.  Same block codec
+8, raw block format version 1 (9-byte header; decoder accepts ver 3 and
+ver 1); 64 literal contexts, raw_sel<=31, nt<=64, 37 new configs,
+deeper bt parse, min-match-3 hash chain, DP literal-run length pricing,
+variant distance buckets, tiny-file fast path; decoder precomputes
+lit_info_b[256] and uses variant distance buckets in the command
+loops/super_tab.  Merged with master bbe00ad8 (cmfast2, SPEC 76) and
+f34d3655 (elza decoder speedups, SPEC 80; codec 3, byte-identical, not
+used by aurora4); profile id renumbered 44 -> 45 after ECHO-33 claimed
+44.  Profile 41 streams byte-identical (paper1 17,507 B, fields.c 3,000
+B, alice29 48,580 B, trans 16,923 B), aurora3f matches SPEC 78 (17,473
+/ 2,983 / 49,082 / 16,961 B), aurora4 sizes match the pre-merge binary
+(obj1 9,785, progp 10,423, paper1 17,495, fields.c 3,011, alice29
+48,666, trans 16,813 B).  Final LTO `make -j2` RC=0 on merged master
+f34d3655: ./echo and ./echo_text 1,212,956 B each (103,468 B below zstd
+1,316,424 B; echo sha256
+3e6a877fdd26782a3b1c1cd70a137f0751feac4450fe21909e3aad7a6fa196ef,
 echo_text sha256
-074a6273cb454b3d2ba2cd2bdf69f05e76038535e9642b3b5eef8a790d5132cf);
-LTO `make test` RC=0 (6m19s, 700 ok lines incl. tests/test.py with new
-aurora4 regressions and SPEC 78's aurora3f tests, hdr_fuzz 2,174/0,
-numeric, pturbo, prism).  Official B5 replay (merged binary, 20
-profiles incl. aurora3f + aurora4, pinned CPU 0, reps 3 / reps-large 1,
-cache cache_official_final.json, log replay_official_final.log):
-@@OVERALL@@/294 = @@PCT@@% (baseline 186/294 = 63.3%; SPEC 78 replay
-190/294 = 64.6%).  Per budget: B=1 @@B1@@, B=2 @@B2@@, B=5 @@B5@@,
-B=10 @@B10@@, B=50 @@B50@@, B=200 @@B200@@, B=600 @@B600@@.  Target
-files (aurora4 CLI B vs zstd B=50, decode MB/s CPU): obj1 9,785 vs
-9,828 (-43) @@OBJ1_DEC@@; progp 10,423 vs 10,448 (-25) @@PROGP_DEC@@;
-dickens 2,846,984 vs 2,849,941 (-2,957) @@DICKENS_DEC@@; reymont
-1,342,384 vs 1,348,458 (-6,074) @@REYMONT_DEC@@; mr 3,046,912 vs
-3,107,144 (-60,232) @@MR_DEC@@; ooffice 2,563,948 vs 2,595,003
-(-31,055) @@OOFFICE_DEC@@; nci 1,602,822 vs 1,664,984 (-62,162)
-@@NCI_DEC@@; webster 8,463,222 vs 8,679,359 (-216,137) @@WEBSTER_DEC@@.
+871daccd4989c8635905adf0b3111b65e1ff1987c3a3224fb823a333f0943115);
+LTO `make test` RC=0 (7m18s, 726 ok lines incl. cmfasttest/cmfast2test,
+tests/test.py with new aurora4 regressions and SPEC 78's aurora3f tests,
+hdr_fuzz 2,512/0, numeric, pturbo, prism).  Official B5 replay (merged
+LTO binary = master bbe00ad8 + aurora4 as profile 44, 21 profiles incl.
+cmfast2, aurora3f and aurora4, pinned CPU 0, reps 3 / reps-large 1,
+cache cache_official_final2.json, log replay_official_final2.log):
+215/294 = 73.1% (baseline 186/294 = 63.3%; SPEC 78 replay 190/294 =
+64.6%; SPEC 76 replay 197/294 = 67.0%).  Per budget: B=1 41/42, B=2
+41/42, B=5 41/42, B=10 40/42, B=50 38/42, B=200 14/42, B=600 0/42.
+Target files (aurora4 CLI B vs zstd B=50, decode MB/s CPU): obj1 9,785
+vs 9,828 (-43) 69.14; progp 10,423 vs 10,448 (-25) 158.77; dickens
+2,846,984 vs 2,849,941 (-2,957) 83.88; reymont 1,342,384 vs 1,348,458
+(-6,074) 120.84; mr 3,046,912 vs 3,107,144 (-60,232) 63.14; ooffice
+2,563,948 vs 2,595,003 (-31,055) 58.93; nci 1,602,822 vs 1,664,984
+(-62,162) 273.74; webster 8,463,222 vs 8,679,359 (-216,137) 110.80.
 Encode is slower than aurora3 (1.46x obj1, 1.56x progp, 2.29x dickens,
 2.33x reymont, 2.43x mr, 1.89x ooffice, ~12x webster 163 s vs 13 s, ~40x
 nci 121 s vs 3 s; tiny files 1.9-3.0 s vs 0.1 s).  `make tear-test`:
-RC=0 (18 pass / 0 fail / 2,588 expect() calls, 17.37 s).  Scorecard:
-16 wins / 0 losses / 1 tie of 17 (binary size 1,221,148 vs 1,316,424 B
-win; tiny latency 5,467 vs 8,772 ms; speed RSS 2,180 vs 3,568 KiB; size
-RSS 11,460 vs 12,092 KiB; parallel 4T enc 451/171, dec 1,038/354 MB/s).
-Cachegrind decode aurora3.c Ir/byte: obj1 24.90, progp 11.87, ooffice
-29.98, dickens 16.91 (totals incl. harness 32.23/15.10/30.05/16.94).
-VmHWM encode/decode KiB: obj1 22,996/11,520, progp 24,796/11,392,
-ooffice 158,992/13,196, nci 592,656/38,132, webster 776,680/59,136.
+RC=0 (18 pass / 0 fail / 2,588 expect() calls, 17.37 s).  Scorecard
+(final LTO build): 16 wins / 0 losses / 1 tie of 17 (binary size
+1,212,956 vs 1,316,424 B win; tiny latency 3,921 vs 7,187 ms; speed RSS
+2,160 vs 3,456 KiB; size RSS 11,448 vs 12,084 KiB; parallel 4T enc
+464/178, dec 1,048/369 MB/s).  Cachegrind decode aurora3.c Ir/byte:
+obj1 24.90, progp 11.87, ooffice 29.98, dickens 16.91 (totals incl.
+harness 32.23/15.10/30.05/16.94).  VmHWM encode/decode KiB: obj1
+22,996/11,520, progp 24,796/11,392, ooffice 158,992/13,196, nci
+592,656/38,132, webster 776,680/59,136.
 
 Latest (2026-12-24, elza fast decode, SPEC 80): shipped byte-identical
 decoder optimizations in src/elza.c (codec 3, encoder untouched:
