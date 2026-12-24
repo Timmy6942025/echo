@@ -135,33 +135,32 @@ static inline void enc_flush(ElzEnc *e) {
 
 typedef struct {
     uint32_t range, code;
-    const uint8_t *in, *end;
+    const uint8_t *in;
 } ElzDec;
 
-static inline void dec_init(ElzDec *d, const uint8_t *in, const uint8_t *end) {
-    d->in = in; d->end = end;
+static inline void dec_init(ElzDec *d, const uint8_t *in) {
+    d->in = in;
     d->range = 0xFFFFFFFFu; d->code = 0;
     for (int i = 0; i < 5; i++)
-        d->code = (d->code << 8) | (d->in < d->end ? *d->in++ : 0);
+        d->code = (d->code << 8) | *d->in++;
 }
 
-static __attribute__((always_inline)) inline int dec_bit(ElzDec *d, uint16_t *prob,
-                                                          uint16_t *nxt0, uint16_t *nxt1) {
+static __attribute__((always_inline)) inline int dec_bit(ElzDec *d, uint16_t *prob) {
     uint32_t range = d->range, code = d->code;
-    uint32_t bound = (range >> 11) * *prob;
+    uint32_t p = *prob;
+    uint32_t bound = (range >> 11) * p;
     uint32_t bit = (uint32_t)(code >= bound);
     uint32_t mask = 0u - bit;
     code -= bound & mask;
     range = bound + ((range - bound - bound) & mask);
-    *prob = (bit ? nxt1 : nxt0)[*prob];
-    if (__builtin_expect((range & 0xFF000000u) == 0, 0)) {
-        const uint8_t *in = d->in, *end = d->end;
+    *prob = g_nxt[p + (bit << 11)];
+    if (__builtin_expect((range >> 24) == 0, 0)) {
+        const uint8_t *in = d->in;
         range <<= 8;
-        code = (code << 8) | (in < end ? *in++ : 0);
-#pragma GCC unroll 1
-        while ((range & 0xFF000000u) == 0) {
+        code = (code << 8) | *in++;
+        if ((range >> 24) == 0) {
             range <<= 8;
-            code = (code << 8) | (in < end ? *in++ : 0);
+            code = (code << 8) | *in++;
         }
         d->in = in;
     }
@@ -177,15 +176,10 @@ static __attribute__((always_inline)) inline uint32_t dec_direct(ElzDec *d, int 
         uint32_t bit = (uint32_t)(code >= range);
         code -= range & (0u - bit);
         res = (res << 1) | bit;
-        if (__builtin_expect((range & 0xFF000000u) == 0, 0)) {
-            const uint8_t *in = d->in, *end = d->end;
+        if (__builtin_expect((range >> 24) == 0, 0)) {
+            const uint8_t *in = d->in;
             range <<= 8;
-            code = (code << 8) | (in < end ? *in++ : 0);
-#pragma GCC unroll 1
-            while ((range & 0xFF000000u) == 0) {
-                range <<= 8;
-                code = (code << 8) | (in < end ? *in++ : 0);
-            }
+            code = (code << 8) | *in++;
             d->in = in;
         }
     }
@@ -203,10 +197,9 @@ static inline void enc_tree(ElzEnc *e, uint16_t *probs, int bits, uint32_t sym) 
     }
 }
 
-static __attribute__((always_inline)) inline uint32_t dec_tree(ElzDec *d, uint16_t *probs, int bits,
-                                                                uint16_t *nxt0, uint16_t *nxt1) {
+static __attribute__((always_inline)) inline uint32_t dec_tree(ElzDec *d, uint16_t *probs, int bits) {
     uint32_t m = 1;
-    for (int i = 0; i < bits; i++) m = (m << 1) | (uint32_t)dec_bit(d, &probs[m], nxt0, nxt1);
+    for (int i = 0; i < bits; i++) m = (m << 1) | (uint32_t)dec_bit(d, &probs[m]);
     return m - (1u << bits);
 }
 
@@ -220,55 +213,97 @@ static inline void enc_rtree(ElzEnc *e, uint16_t *probs, int bits, uint32_t sym)
     }
 }
 
-static __attribute__((always_inline)) inline uint32_t dec_rtree(ElzDec *d, uint16_t *probs, int bits,
-                                                                uint16_t *nxt0, uint16_t *nxt1) {
+static __attribute__((always_inline)) inline uint32_t dec_rtree(ElzDec *d, uint16_t *probs, int bits) {
     uint32_t m = 1, sym = 0;
     for (int i = 0; i < bits; i++) {
-        int b = dec_bit(d, &probs[m], nxt0, nxt1);
+        int b = dec_bit(d, &probs[m]);
         m = (m << 1) | (uint32_t)b;
         sym |= (uint32_t)b << i;
     }
     return sym;
 }
 
-#define DBIT(d, p) ((uint32_t)dec_bit((d), (p), nxt0, nxt1))
-static __attribute__((always_inline)) inline uint32_t dec_tree3(ElzDec *d, uint16_t *p, uint16_t *nxt0, uint16_t *nxt1) {
+/* Speculative bit-tree decoders: the pair (p[2m], p[2m+1]) is loaded
+ * one step ahead so the next probability is a select, not a dependent
+ * load.  `bits` is a compile-time constant at every call site. */
+static __attribute__((always_inline)) inline uint32_t dec_tree_spec(ElzDec *d, uint16_t *p, int bits) {
+    uint32_t range = d->range, code = d->code;
+    const uint8_t *in = d->in;
     uint32_t m = 1;
-    m = (m << 1) | DBIT(d, &p[m]);
-    m = (m << 1) | DBIT(d, &p[m]);
-    m = (m << 1) | DBIT(d, &p[m]);
-    return m - 8;
+    uint32_t prob = p[1];
+    uint32_t pair;
+    memcpy(&pair, p + 2, 4);
+#pragma GCC unroll 8
+    for (int i = 0; i < bits; i++) {
+        uint32_t bound = (range >> 11) * prob;
+        uint32_t bit = (uint32_t)(code >= bound);
+        uint32_t mask = 0u - bit;
+        code -= bound & mask;
+        range = bound + ((range - bound - bound) & mask);
+        uint32_t p_next = bit ? (pair >> 16) : (pair & 0xFFFFu);
+        uint32_t m_next = (m << 1) | bit;
+        if (i + 2 < bits) memcpy(&pair, p + (m_next << 1), 4);
+        p[m] = g_nxt[prob + (bit << 11)];
+        m = m_next;
+        prob = p_next;
+        if (__builtin_expect((range >> 24) == 0, 0)) {
+            range <<= 8;
+            code = (code << 8) | *in++;
+            if ((range >> 24) == 0) {
+                range <<= 8;
+                code = (code << 8) | *in++;
+            }
+        }
+    }
+    d->range = range; d->code = code; d->in = in;
+    return m - (1u << bits);
 }
-static __attribute__((always_inline)) inline uint32_t dec_tree6(ElzDec *d, uint16_t *p, uint16_t *nxt0, uint16_t *nxt1) {
-    uint32_t m = 1;
-    m = (m << 1) | DBIT(d, &p[m]);
-    m = (m << 1) | DBIT(d, &p[m]);
-    m = (m << 1) | DBIT(d, &p[m]);
-    m = (m << 1) | DBIT(d, &p[m]);
-    m = (m << 1) | DBIT(d, &p[m]);
-    m = (m << 1) | DBIT(d, &p[m]);
-    return m - 64;
-}
-static __attribute__((always_inline)) inline uint32_t dec_tree8(ElzDec *d, uint16_t *p, uint16_t *nxt0, uint16_t *nxt1) {
-    uint32_t m = 1;
-    m = (m << 1) | DBIT(d, &p[m]);
-    m = (m << 1) | DBIT(d, &p[m]);
-    m = (m << 1) | DBIT(d, &p[m]);
-    m = (m << 1) | DBIT(d, &p[m]);
-    m = (m << 1) | DBIT(d, &p[m]);
-    m = (m << 1) | DBIT(d, &p[m]);
-    m = (m << 1) | DBIT(d, &p[m]);
-    m = (m << 1) | DBIT(d, &p[m]);
-    return m - 256;
-}
-static __attribute__((always_inline)) inline uint32_t dec_rtree4(ElzDec *d, uint16_t *p, uint16_t *nxt0, uint16_t *nxt1) {
+
+static __attribute__((always_inline)) inline uint32_t dec_rtree_spec(ElzDec *d, uint16_t *p, int bits) {
+    uint32_t range = d->range, code = d->code;
+    const uint8_t *in = d->in;
     uint32_t m = 1, sym = 0;
-    uint32_t b;
-    b = DBIT(d, &p[m]); m = (m << 1) | b; sym |= b;
-    b = DBIT(d, &p[m]); m = (m << 1) | b; sym |= b << 1;
-    b = DBIT(d, &p[m]); m = (m << 1) | b; sym |= b << 2;
-    b = DBIT(d, &p[m]); sym |= b << 3;
+    uint32_t prob = p[1];
+    uint32_t pair;
+    memcpy(&pair, p + 2, 4);
+#pragma GCC unroll 5
+    for (int i = 0; i < bits; i++) {
+        uint32_t bound = (range >> 11) * prob;
+        uint32_t bit = (uint32_t)(code >= bound);
+        uint32_t mask = 0u - bit;
+        code -= bound & mask;
+        range = bound + ((range - bound - bound) & mask);
+        uint32_t p_next = bit ? (pair >> 16) : (pair & 0xFFFFu);
+        uint32_t m_next = (m << 1) | bit;
+        if (i + 2 < bits) memcpy(&pair, p + (m_next << 1), 4);
+        p[m] = g_nxt[prob + (bit << 11)];
+        m = m_next;
+        prob = p_next;
+        sym |= bit << i;
+        if (__builtin_expect((range >> 24) == 0, 0)) {
+            range <<= 8;
+            code = (code << 8) | *in++;
+            if ((range >> 24) == 0) {
+                range <<= 8;
+                code = (code << 8) | *in++;
+            }
+        }
+    }
+    d->range = range; d->code = code; d->in = in;
     return sym;
+}
+
+static __attribute__((always_inline)) inline uint32_t dec_tree3(ElzDec *d, uint16_t *p) {
+    return dec_tree_spec(d, p, 3);
+}
+static __attribute__((always_inline)) inline uint32_t dec_tree6(ElzDec *d, uint16_t *p) {
+    return dec_tree_spec(d, p, 6);
+}
+static __attribute__((always_inline)) inline uint32_t dec_tree8(ElzDec *d, uint16_t *p) {
+    return dec_tree_spec(d, p, 8);
+}
+static __attribute__((always_inline)) inline uint32_t dec_rtree4(ElzDec *d, uint16_t *p) {
+    return dec_rtree_spec(d, p, 4);
 }
 
 /* ------------------------------------------------------------------ */
@@ -285,13 +320,15 @@ static __attribute__((always_inline)) inline uint32_t dec_rtree4(ElzDec *d, uint
 #define ELZA_ALIGN_SIZE (1u << ELZA_ALIGN_BITS)
 
 typedef struct {
+    /* Literal contexts first, padded to a 2 KiB stride so the context
+     * pointer is m + (prev_byte & 0xF8) << 8. */
+    uint16_t lit[ELZA_LIT_CTX][1024];
     uint16_t is_match[ELZA_STATES][ELZA_POS_STATES];
     uint16_t is_rep[ELZA_STATES];
     uint16_t is_rep_g0[ELZA_STATES];
     uint16_t is_rep_g1[ELZA_STATES];
     uint16_t is_rep_g2[ELZA_STATES];
     uint16_t is_rep0_long[ELZA_STATES][ELZA_POS_STATES];
-    uint16_t lit[ELZA_LIT_CTX][ELZA_LIT_PROBS];
     uint16_t len_choice[2];
     uint16_t len_low[ELZA_POS_STATES][ELZA_LEN_LOW];
     uint16_t len_mid[ELZA_POS_STATES][ELZA_LEN_MID];
@@ -447,13 +484,12 @@ static void encode_len(ElzEnc *e, ElzModel *m, uint32_t len, uint32_t ps) {
     }
 }
 
-static __attribute__((always_inline)) inline uint32_t decode_len(ElzDec *d, ElzModel *m, uint32_t ps,
-                                                                  uint16_t *nxt0, uint16_t *nxt1) {
-    if (!dec_bit(d, &m->len_choice[0], nxt0, nxt1))
-        return 2 + dec_tree3(d, m->len_low[ps], nxt0, nxt1);
-    if (!dec_bit(d, &m->len_choice[1], nxt0, nxt1))
-        return 2 + ELZA_LEN_LOW + dec_tree3(d, m->len_mid[ps], nxt0, nxt1);
-    return 2 + ELZA_LEN_LOW + ELZA_LEN_MID + dec_tree8(d, m->len_high, nxt0, nxt1);
+static __attribute__((always_inline)) inline uint32_t decode_len(ElzDec *d, ElzModel *m, uint32_t ps) {
+    if (!dec_bit(d, &m->len_choice[0]))
+        return 2 + dec_tree3(d, m->len_low[ps]);
+    if (!dec_bit(d, &m->len_choice[1]))
+        return 2 + ELZA_LEN_LOW + dec_tree3(d, m->len_mid[ps]);
+    return 2 + ELZA_LEN_LOW + ELZA_LEN_MID + dec_tree8(d, m->len_high);
 }
 
 static void encode_dist(ElzEnc *e, ElzModel *m, uint32_t d, uint32_t len) {
@@ -473,19 +509,18 @@ static void encode_dist(ElzEnc *e, ElzModel *m, uint32_t d, uint32_t len) {
     }
 }
 
-static __attribute__((always_inline)) inline uint32_t decode_dist(ElzDec *d, ElzModel *m, uint32_t len,
-                                                                   uint16_t *nxt0, uint16_t *nxt1) {
+static __attribute__((always_inline)) inline uint32_t decode_dist(ElzDec *d, ElzModel *m, uint32_t len) {
     uint32_t ds = (len - 2) < ELZA_DIST_STATES ? (len - 2) : ELZA_DIST_STATES - 1;
-    uint32_t slot = dec_tree6(d, m->dist_slot[ds], nxt0, nxt1);
+    uint32_t slot = dec_tree6(d, m->dist_slot[ds]);
     if (slot < 4) return slot;
     int bits = (int)(slot >> 1) - 1;
     uint32_t base = (2 | (slot & 1)) << bits;
     uint32_t rem;
     if (slot < 14) {
-        rem = dec_rtree(d, m->dist_special + 114 + base - slot - 1, bits, nxt0, nxt1);
+        rem = dec_rtree(d, m->dist_special + 114 + base - slot - 1, bits);
     } else {
         rem = dec_direct(d, bits - ELZA_ALIGN_BITS) << ELZA_ALIGN_BITS;
-        rem |= dec_rtree4(d, m->align, nxt0, nxt1);
+        rem |= dec_rtree4(d, m->align);
     }
     return base + rem;
 }
@@ -997,58 +1032,134 @@ static inline void lz_copy(uint8_t *base, uint32_t pos, uint32_t dist, uint32_t 
 /* Decoder                                                             */
 /* ------------------------------------------------------------------ */
 
+/* Plain 8-bit literal tree with pipelined speculative child loads: the
+ * pair (p[2m], p[2m+1]) is loaded one step ahead so the next probability
+ * is a select instead of a dependent load. */
+static __attribute__((always_inline)) inline uint32_t dec_lit8(ElzDec *d, uint16_t *probs) {
+    uint32_t range = d->range, code = d->code;
+    const uint8_t *in = d->in;
+    uint32_t m = 1;
+    uint32_t prob = probs[1];
+    uint32_t pair;
+    memcpy(&pair, (const uint8_t *)probs + 4, 4);
+#define LIT8_STEP() do { \
+        uint32_t bound = (range >> 11) * prob; \
+        uint32_t bit = (uint32_t)(code >= bound); \
+        uint32_t mask = 0u - bit; \
+        code -= bound & mask; \
+        range = bound + ((range - bound - bound) & mask); \
+        uint32_t p_next = bit ? (pair >> 16) : (pair & 0xFFFFu); \
+        uint32_t m_next = (m << 1) | bit; \
+        memcpy(&pair, (const uint8_t *)probs + ((size_t)m_next << 2), 4); \
+        probs[m] = g_nxt[prob + (bit << 11)]; \
+        m = m_next; \
+        prob = p_next; \
+        if (__builtin_expect((range >> 24) == 0, 0)) { \
+            range <<= 8; \
+            code = (code << 8) | *in++; \
+            if ((range >> 24) == 0) { \
+                range <<= 8; \
+                code = (code << 8) | *in++; \
+            } \
+        } \
+    } while (0)
+    LIT8_STEP(); LIT8_STEP(); LIT8_STEP(); LIT8_STEP();
+    LIT8_STEP(); LIT8_STEP(); LIT8_STEP(); LIT8_STEP();
+#undef LIT8_STEP
+    d->range = range; d->code = code; d->in = in;
+    return m - 256;
+}
+
+/* Matched-literal tree: the per-step probability base is determined by
+ * the match byte alone (0x100 while its leading bits are zero, 0x200 on
+ * the first one bit, 0 afterwards), so the child pair can be loaded one
+ * step ahead exactly as in the plain literal tree. */
+static const uint16_t litm_base[9][8] = {
+    {0x200, 0, 0, 0, 0, 0, 0, 0},
+    {0x100, 0x200, 0, 0, 0, 0, 0, 0},
+    {0x100, 0x100, 0x200, 0, 0, 0, 0, 0},
+    {0x100, 0x100, 0x100, 0x200, 0, 0, 0, 0},
+    {0x100, 0x100, 0x100, 0x100, 0x200, 0, 0, 0},
+    {0x100, 0x100, 0x100, 0x100, 0x100, 0x200, 0, 0},
+    {0x100, 0x100, 0x100, 0x100, 0x100, 0x100, 0x200, 0},
+    {0x100, 0x100, 0x100, 0x100, 0x100, 0x100, 0x100, 0x200},
+    {0x100, 0x100, 0x100, 0x100, 0x100, 0x100, 0x100, 0x100},
+};
+static __attribute__((always_inline)) inline uint32_t dec_lit8_m(ElzDec *d, uint16_t *probs, uint32_t k) {
+    uint32_t range = d->range, code = d->code;
+    const uint8_t *in = d->in;
+    const uint16_t *b = litm_base[k];
+    uint32_t m = 1;
+    uint32_t prob = probs[b[0] + 1];
+    uint32_t pair;
+    memcpy(&pair, probs + b[1] + 2, 4);
+#define LITM_STEP(i, LOAD) do { \
+        uint32_t bound = (range >> 11) * prob; \
+        uint32_t bit = (uint32_t)(code >= bound); \
+        uint32_t mask = 0u - bit; \
+        code -= bound & mask; \
+        range = bound + ((range - bound - bound) & mask); \
+        uint32_t p_next = bit ? (pair >> 16) : (pair & 0xFFFFu); \
+        uint32_t m_next = (m << 1) | bit; \
+        if (LOAD) memcpy(&pair, probs + b[(i) + 2] + (m_next << 1), 4); \
+        probs[b[i] + m] = g_nxt[prob + (bit << 11)]; \
+        m = m_next; \
+        prob = p_next; \
+        if (__builtin_expect((range >> 24) == 0, 0)) { \
+            range <<= 8; \
+            code = (code << 8) | *in++; \
+            if ((range >> 24) == 0) { \
+                range <<= 8; \
+                code = (code << 8) | *in++; \
+            } \
+        } \
+    } while (0)
+    LITM_STEP(0, 1); LITM_STEP(1, 1); LITM_STEP(2, 1); LITM_STEP(3, 1);
+    LITM_STEP(4, 1); LITM_STEP(5, 1); LITM_STEP(6, 0); LITM_STEP(7, 0);
+#undef LITM_STEP
+    d->range = range; d->code = code; d->in = in;
+    return m - 256;
+}
+
 size_t elza_decode(const uint8_t *src, size_t srclen, uint8_t *dst, size_t n) {
     if (!n) return 0;
+    uint8_t *pin = malloc(srclen + 16);
+    if (!pin) abort();
+    if (srclen) memcpy(pin, src, srclen);
+    memset(pin + srclen, 0, 16);
     ElzModel *m = malloc(sizeof *m);
     if (!m) abort();
     model_init(m);
     ElzDec d;
-    dec_init(&d, src, src + srclen);
-    uint16_t *const nxt0 = g_nxt, *const nxt1 = g_nxt + 2048;
+    dec_init(&d, pin);
     uint32_t rep[4] = {0, 0, 0, 0};
     int state = 0;
     uint32_t pos = 0;
     uint8_t prev_byte = 0;
     while (pos < n) {
         uint32_t ps = pos & (ELZA_POS_STATES - 1);
-        if (!dec_bit(&d, &m->is_match[state][ps], nxt0, nxt1)) {
-            uint16_t *probs = m->lit[prev_byte >> (8 - ELZA_LC)];
-            uint32_t mnode = 1;
+        if (!dec_bit(&d, &m->is_match[state][ps])) {
+            uint16_t *probs = (uint16_t *)((uint8_t *)m + ((size_t)(prev_byte & 0xF8) << 8));
+            uint32_t mo;
             if (state >= 7 && rep[0] < pos) {
                 uint32_t match_byte = dst[pos - rep[0] - 1];
-                uint32_t offs = 0x100;
-#define LITM_STEP() do { \
-                    match_byte <<= 1; \
-                    uint32_t mb = match_byte & offs; \
-                    uint32_t bit = (uint32_t)dec_bit(&d, &probs[offs + mb + mnode], nxt0, nxt1); \
-                    mnode = (mnode << 1) | bit; \
-                    offs &= ~(match_byte ^ mnode); \
-                } while (0)
-                LITM_STEP(); LITM_STEP(); LITM_STEP(); LITM_STEP();
-                LITM_STEP(); LITM_STEP(); LITM_STEP(); LITM_STEP();
-#undef LITM_STEP
+                uint32_t k = match_byte ? (uint32_t)__builtin_clz(match_byte) - 24 : 8;
+                mo = (dec_lit8_m(&d, probs, k) + 256) << 1;
             } else {
-                mnode = (mnode << 1) | DBIT(&d, &probs[mnode]);
-                mnode = (mnode << 1) | DBIT(&d, &probs[mnode]);
-                mnode = (mnode << 1) | DBIT(&d, &probs[mnode]);
-                mnode = (mnode << 1) | DBIT(&d, &probs[mnode]);
-                mnode = (mnode << 1) | DBIT(&d, &probs[mnode]);
-                mnode = (mnode << 1) | DBIT(&d, &probs[mnode]);
-                mnode = (mnode << 1) | DBIT(&d, &probs[mnode]);
-                mnode = (mnode << 1) | DBIT(&d, &probs[mnode]);
+                mo = (dec_lit8(&d, probs) + 256) << 1;
             }
-            uint8_t b = (uint8_t)(mnode - 256);
+            uint8_t b = (uint8_t)((mo >> 1) - 256);
             dst[pos++] = b;
             prev_byte = b;
             state = st_literal(state);
             continue;
         }
-        if (dec_bit(&d, &m->is_rep[state], nxt0, nxt1)) {
+        if (dec_bit(&d, &m->is_rep[state])) {
             uint32_t idx;
-            if (!dec_bit(&d, &m->is_rep_g0[state], nxt0, nxt1)) {
+            if (!dec_bit(&d, &m->is_rep_g0[state])) {
                 idx = 0;
-                if (!dec_bit(&d, &m->is_rep0_long[state][ps], nxt0, nxt1)) {
-                    if (rep[0] + 1 > pos) return (size_t)-1;
+                if (!dec_bit(&d, &m->is_rep0_long[state][ps])) {
+                    if (rep[0] + 1 > pos) { free(pin); free(m); return (size_t)-1; }
                     dst[pos] = dst[pos - rep[0] - 1];
                     pos++;
                     prev_byte = dst[pos - 1];
@@ -1056,23 +1167,23 @@ size_t elza_decode(const uint8_t *src, size_t srclen, uint8_t *dst, size_t n) {
                     continue;
                 }
             } else {
-                if (!dec_bit(&d, &m->is_rep_g1[state], nxt0, nxt1)) idx = 1;
-                else if (!dec_bit(&d, &m->is_rep_g2[state], nxt0, nxt1)) idx = 2;
+                if (!dec_bit(&d, &m->is_rep_g1[state])) idx = 1;
+                else if (!dec_bit(&d, &m->is_rep_g2[state])) idx = 2;
                 else idx = 3;
             }
-            uint32_t len = decode_len(&d, m, ps, nxt0, nxt1);
+            uint32_t len = decode_len(&d, m, ps);
             uint32_t tmp = rep[idx];
             for (uint32_t r = idx; r > 0; r--) rep[r] = rep[r - 1];
             rep[0] = tmp;
-            if (rep[0] + 1 > pos || pos + len > n) return (size_t)-1;
+            if (rep[0] + 1 > pos || pos + len > n) { free(pin); free(m); return (size_t)-1; }
             lz_copy(dst, pos, rep[0] + 1, len, (uint32_t)n);
             pos += len;
             prev_byte = dst[pos - 1];
             state = st_rep(state);
         } else {
-            uint32_t len = decode_len(&d, m, ps, nxt0, nxt1);
-            uint32_t dist = decode_dist(&d, m, len, nxt0, nxt1) + 1;
-            if (dist > pos || pos + len > n) return (size_t)-1;
+            uint32_t len = decode_len(&d, m, ps);
+            uint32_t dist = decode_dist(&d, m, len) + 1;
+            if (dist > pos || pos + len > n) { free(pin); free(m); return (size_t)-1; }
             lz_copy(dst, pos, dist, len, (uint32_t)n);
             pos += len;
             prev_byte = dst[pos - 1];
@@ -1082,6 +1193,7 @@ size_t elza_decode(const uint8_t *src, size_t srclen, uint8_t *dst, size_t n) {
         }
     }
     free(m);
+    free(pin);
     return n;
 }
 
@@ -1093,56 +1205,43 @@ size_t elza_decode_dict(const uint8_t *src, size_t srclen, const uint8_t *dict,
     uint8_t *buf = malloc(total ? total : 1);
     if (!buf) abort();
     memcpy(buf, dict, dictlen);
+    uint8_t *pin = malloc(srclen + 16);
+    if (!pin) abort();
+    if (srclen) memcpy(pin, src, srclen);
+    memset(pin + srclen, 0, 16);
     ElzModel *m = malloc(sizeof *m);
     if (!m) abort();
     model_init(m);
     ElzDec d;
-    dec_init(&d, src, src + srclen);
-    uint16_t *const nxt0 = g_nxt, *const nxt1 = g_nxt + 2048;
+    dec_init(&d, pin);
     uint32_t rep[4] = {0, 0, 0, 0};
     int state = 0;
     uint32_t pos = (uint32_t)dictlen;
     uint8_t prev_byte = buf[dictlen - 1];
     while (pos < total) {
         uint32_t ps = pos & (ELZA_POS_STATES - 1);
-        if (!dec_bit(&d, &m->is_match[state][ps], nxt0, nxt1)) {
-            uint16_t *probs = m->lit[prev_byte >> (8 - ELZA_LC)];
-            uint32_t mnode = 1;
+        if (!dec_bit(&d, &m->is_match[state][ps])) {
+            uint16_t *probs = (uint16_t *)((uint8_t *)m + ((size_t)(prev_byte & 0xF8) << 8));
+            uint32_t mo;
             if (state >= 7 && rep[0] < pos) {
                 uint32_t match_byte = buf[pos - rep[0] - 1];
-                uint32_t offs = 0x100;
-#define LITM_STEP() do { \
-                    match_byte <<= 1; \
-                    uint32_t mb = match_byte & offs; \
-                    uint32_t bit = (uint32_t)dec_bit(&d, &probs[offs + mb + mnode], nxt0, nxt1); \
-                    mnode = (mnode << 1) | bit; \
-                    offs &= ~(match_byte ^ mnode); \
-                } while (0)
-                LITM_STEP(); LITM_STEP(); LITM_STEP(); LITM_STEP();
-                LITM_STEP(); LITM_STEP(); LITM_STEP(); LITM_STEP();
-#undef LITM_STEP
+                uint32_t k = match_byte ? (uint32_t)__builtin_clz(match_byte) - 24 : 8;
+                mo = (dec_lit8_m(&d, probs, k) + 256) << 1;
             } else {
-                mnode = (mnode << 1) | DBIT(&d, &probs[mnode]);
-                mnode = (mnode << 1) | DBIT(&d, &probs[mnode]);
-                mnode = (mnode << 1) | DBIT(&d, &probs[mnode]);
-                mnode = (mnode << 1) | DBIT(&d, &probs[mnode]);
-                mnode = (mnode << 1) | DBIT(&d, &probs[mnode]);
-                mnode = (mnode << 1) | DBIT(&d, &probs[mnode]);
-                mnode = (mnode << 1) | DBIT(&d, &probs[mnode]);
-                mnode = (mnode << 1) | DBIT(&d, &probs[mnode]);
+                mo = (dec_lit8(&d, probs) + 256) << 1;
             }
-            uint8_t b = (uint8_t)(mnode - 256);
+            uint8_t b = (uint8_t)((mo >> 1) - 256);
             buf[pos++] = b;
             prev_byte = b;
             state = st_literal(state);
             continue;
         }
-        if (dec_bit(&d, &m->is_rep[state], nxt0, nxt1)) {
+        if (dec_bit(&d, &m->is_rep[state])) {
             uint32_t idx;
-            if (!dec_bit(&d, &m->is_rep_g0[state], nxt0, nxt1)) {
+            if (!dec_bit(&d, &m->is_rep_g0[state])) {
                 idx = 0;
-                if (!dec_bit(&d, &m->is_rep0_long[state][ps], nxt0, nxt1)) {
-                    if (rep[0] + 1 > pos) { free(buf); free(m); return (size_t)-1; }
+                if (!dec_bit(&d, &m->is_rep0_long[state][ps])) {
+                    if (rep[0] + 1 > pos) { free(pin); free(buf); free(m); return (size_t)-1; }
                     buf[pos] = buf[pos - rep[0] - 1];
                     pos++;
                     prev_byte = buf[pos - 1];
@@ -1150,23 +1249,23 @@ size_t elza_decode_dict(const uint8_t *src, size_t srclen, const uint8_t *dict,
                     continue;
                 }
             } else {
-                if (!dec_bit(&d, &m->is_rep_g1[state], nxt0, nxt1)) idx = 1;
-                else if (!dec_bit(&d, &m->is_rep_g2[state], nxt0, nxt1)) idx = 2;
+                if (!dec_bit(&d, &m->is_rep_g1[state])) idx = 1;
+                else if (!dec_bit(&d, &m->is_rep_g2[state])) idx = 2;
                 else idx = 3;
             }
-            uint32_t len = decode_len(&d, m, ps, nxt0, nxt1);
+            uint32_t len = decode_len(&d, m, ps);
             uint32_t tmp = rep[idx];
             for (uint32_t r = idx; r > 0; r--) rep[r] = rep[r - 1];
             rep[0] = tmp;
-            if (rep[0] + 1 > pos || pos + len > total) { free(buf); free(m); return (size_t)-1; }
+            if (rep[0] + 1 > pos || pos + len > total) { free(pin); free(buf); free(m); return (size_t)-1; }
             lz_copy(buf, pos, rep[0] + 1, len, (uint32_t)total);
             pos += len;
             prev_byte = buf[pos - 1];
             state = st_rep(state);
         } else {
-            uint32_t len = decode_len(&d, m, ps, nxt0, nxt1);
-            uint32_t dist = decode_dist(&d, m, len, nxt0, nxt1) + 1;
-            if (dist > pos || pos + len > total) { free(buf); free(m); return (size_t)-1; }
+            uint32_t len = decode_len(&d, m, ps);
+            uint32_t dist = decode_dist(&d, m, len) + 1;
+            if (dist > pos || pos + len > total) { free(pin); free(buf); free(m); return (size_t)-1; }
             lz_copy(buf, pos, dist, len, (uint32_t)total);
             pos += len;
             prev_byte = buf[pos - 1];
@@ -1177,6 +1276,7 @@ size_t elza_decode_dict(const uint8_t *src, size_t srclen, const uint8_t *dict,
     }
     memcpy(dst, buf + dictlen, n);
     free(buf);
+    free(pin);
     free(m);
     return n;
 }

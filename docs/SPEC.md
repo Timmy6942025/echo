@@ -11082,3 +11082,134 @@ sources preserved in /home/timmy/tmpbuild/innov/):
       taskset -c 2 ./a3bench_fix_g <raw> <wrapped> 20 1
       NOWARM=1 taskset -c 2 valgrind --tool=cachegrind --branch-sim=yes \
         --cachegrind-out-file=cg_p42b_<file>.out ./a3bench_fix_g <raw> <wrapped> 1 1
+80. elza fast decode (`elzaf:2048`) 1.5-1.6x for B=50 mozilla/mr —
+    gate NOT MET (2026-12-24, lab /home/timmy/tmpbuild/echo34).
+    Shipped byte-identical decoder optimizations in src/elza.c (codec 3,
+    encoder untouched): literal contexts moved to the front of ElzModel
+    with a 2 KiB stride (`lit[ELZA_LIT_CTX][1024]`, context pointer =
+    m + (prev_byte & 0xF8) << 8), `g_nxt[4096]` table replacing the
+    nxt0/nxt1 pair, renorm check `(range >> 24) == 0` with explicit
+    2-step renorm, padded input copy (malloc srclen+16, memcpy, zero
+    pad) removing per-byte bounds checks, speculative pair-load tree
+    decoders dec_tree_spec (3/6/8 bits) and dec_rtree_spec (4 bits)
+    that load the child pair one step ahead (guarded `i + 2 < bits`),
+    unrolled 8-step speculative literal tree dec_lit8, and matched-
+    literal speculative tree dec_lit8_m using a static litm_base[9][8]
+    table (base 0x100 while match_byte leading bits are 0, 0x200 on
+    the first 1 bit, 0 after; k = match_byte ? clz(match_byte)-24 : 8).
+    Both elza_decode and elza_decode_dict updated.  Encoder output is
+    byte-identical (verified alice29.txt 49,169 B, fields.c 3,057 B,
+    xml 482,829 B against the master binary; lab also verified book1,
+    obj1, geo, mr, ooffice, ptt5, alice29, fields.c, xml).
+
+    UBSAN caught one out-of-bounds pair load in the first speculative
+    tree version: the guard `i + 1 < bits` still loaded the child pair
+    at the second-to-last level (m_next up to 2^bits-1, reading p[2^bits
+    .. 2^(bits+1)-1]); for `align` (the last ElzModel field) that read
+    past the malloc'd model into adjacent heap memory.  The loaded pair
+    only feeds a dead p_next at the last level, so the guard is now
+    `i + 2 < bits`; UBSAN and valgrind are clean after the fix.
+
+    Result: the gate is NOT MET.  Official bench_budget.py decode CPU
+    (LTO build, pinned CPU 0, reps 3 / reps-large 1, load ~3):
+    elzaf:2048 mozilla 35.57 MB/s (dec 1.4400 s, 14,985,297 B; baseline
+    32.14 MB/s, dec 1.5935 s) and mr 33.80 MB/s (dec 0.2950 s,
+    2,993,866 B; baseline 32.98 MB/s, dec 0.3023 s) — 1.11x / 1.02x
+    against the cached baseline (the mr baseline was measured under
+    different load; interleaved A/B below is 1.10x on both).  CPU 2
+    runs under sibling load measured mozilla 34.34 MB/s (dec 1.4914 s)
+    and mr 31.72 MB/s (dec 0.3143 s).  Interleaved CLI A/B (non-LTO
+    -O3 echo_base vs echo_opt6, core 2, load ~4.5): mr 0.297-0.305 s
+    (32.7-33.5 MB/s) -> 0.270-0.272 s (36.7-36.9 MB/s), 1.10x;
+    mozilla 1.567-1.639 s (31.3-32.7 MB/s) -> 1.448-1.455 s
+    (35.2-35.4 MB/s), 1.10x.  In-process decode-only A/B (elzabench,
+    core 2, interleaved): mr 31.0-32.4 -> 35.2-36.0 MB/s (1.09-1.13x;
+    earlier lower-load run 32.8-34.9 -> 38.9-39.3, 1.15x), mozilla
+    30.7-31.9 -> 34.3-34.5 MB/s (1.08-1.12x; earlier 33.2 -> 37.2,
+    1.12x), xml 110.8 -> 122-124 MB/s (~1.1x).  Both B=50 replay cells
+    stay lost (mozilla, mr; B=50 remains 31/42): 50 MB/s is ~1.4-1.5x
+    above the measured 35.6/33.8 MB/s.
+
+    Cachegrind (decode call only, branch sim): mr baseline 684,757,557
+    Ir / 6,104,374 mispredicts -> opt6 678,338,495 Ir / 5,758,004
+    mispredicts (-0.9% Ir, -5.7% mispredicts); mozilla baseline
+    3,533,213,631 Ir / 29,572,784 mispredicts -> opt6 3,472,901,253 Ir /
+    28,847,327 mispredicts (-1.7% Ir, -2.5% mispredicts); xml opt6
+    114,121,397 Ir / 1,088,959 mispredicts.  The speedup comes from
+    better ILP (speculative child-pair loads turn dependent loads into
+    selects) rather than fewer instructions.
+
+    Why 50 MB/s is out of reach for codec 3 (lab measurements):
+    - Bit-cost profile (mr 23.95M bits: plain literals 8.8%, matched
+      literals 7.0%, token bits 6.3%, len/dist trees 39.4%, direct bits
+      38.1%; mozilla 119.9M bits: plain literals 37.8%, matched
+      literals 15.4%, token bits 14.8%, trees 19.4%, direct 12.3%).
+    - The 32-bit range coder's serial bit chain is ~6.8 cycles/bit
+      floor; renorm branch mispredicts are 16.5M of 29M on mozilla
+      (57%); dec_bit token bits + matched literals are 24.5% of Ir,
+      literal tree 28%, len/dist trees 22%, dec_direct 5%.
+    - 2-bit speculative tree with deferred renorm (elza64-style) is
+      invalid for codec 3 (the encoder renorms every bit).
+    - 64-bit range coder with umull bound: 11.56 vs 12.07 cycles/bit
+      (1-bit tree) and 11.94 vs 10.88 (2-bit tree) — no win.
+    - Branchless renorm worse (15.0-15.6 vs 12.56 cycles/bit).
+    - 2-bit tree on the 32-bit coder with deferred renorm: 10.88
+      cycles/bit but only valid for a new codec 9.
+    - dec_direct clz chunking worse in the full decoder (682.0M Ir,
+      5.775M mispredicts vs opt4 674.1M, 5.769M; inner loop 1.95M
+      mispredicts); unroll-by-4 668.5M Ir but 5.965M mispredicts (net
+      ~0); g_nxt pointer alias / local pointer / page alignment did not
+      remove the `add x18,x21,#0x100` rematerialization (682.5M Ir
+      unchanged or worse 699.9M/704.0M); literal context prefetch
+      before is_match worse on mozilla (35.8-36.2 vs 37.0 MB/s).
+    - Static literal entropy: mr plain lit adaptive 4.87 b/lit, static
+      32-ctx 4.90, static 256-ctx 4.81; mozilla plain lit adaptive 7.71,
+      static 32-ctx 7.84 (+0.13 b/lit = +95 KB, exceeds the 80 KB
+      headroom vs zstd -19), static 256-ctx 7.77 (+0.06 b/lit = +44 KB,
+      fits headroom but 128 KB table); matched literals mozilla adaptive
+      7.07 vs static given match_byte 6.69 (a proper match-byte model
+      would save ~125 KB).  A new codec 9 with byte-level tANS/rANS
+      literals + len/dist symbols could plausibly reach 50+ MB/s and
+      flip B=50, but it is a new-codec project (encoder DP prices,
+      format, profile 44/codec 9, binary size, tests) not started here;
+      profile 44+ may be claimed by ECHO-31 (SPEC 77).
+
+    Verification: UBSAN (-O1 -g -fsanitize=undefined
+    -fno-sanitize-recover=all) clean on xml/mr/mozilla decode (RT_OK);
+    valgrind memcheck 0 errors on xml/mr/mozilla decode (harness-only
+    leaks); LTO `make -j2` RC=0: ./echo 1,208,860 B (sha256
+    27c418dbfe59938f7bf182580481d5622b5d7d274b0163cc1660a3ceb48fb79f),
+    ./echo_text 1,196,572 B (sha256
+    e716bcbf65f51ccc5ca439bfa28a98961660cfe25686817f3dbf015a9949ae45),
+    107,564 B below zstd 1,316,424 B; LTO `make test` RC=0 (297.9 s: C
+    tests coder 400,000/0, protocol/session/ppm/prism/zf5/cmfast/cmfast2
+    passed; tests/test.py all passed (520 ok); hdr_fuzz 2174/0; numeric
+    7/0; pturbo; prism all passed); scorecard 16 wins / 0 losses / 1 tie of 17 (binary size
+    1,208,860 vs 1,316,424 B; size all 756,926 vs 1,045,843 B; target
+    285,378 vs 551,031; numeric 285,435 vs 588,193; tiny size 254 vs
+    337 B; tiny latency 5,050 vs 8,532 ms; speed RSS 2,164 vs 3,576
+    KiB; size RSS 11,472 vs 12,100 KiB; deps 4 vs 7; determinism tie;
+    incompressible 200,004 vs 200,019 B; segmented 163,476 vs 317,720
+    B; bulk enc/dec 5/5; model bytes win; feature surface win;
+    parallel 4T enc 476/174, dec 1042/376 MB/s; log
+    /home/timmy/tmpbuild/echo34/scorecard_opt6fix.log); roundtrip
+    xml/mr/mozilla OK; byte-identical encode vs master on alice29.txt,
+    fields.c, xml.
+
+    Commands:
+      make -j2
+      make test
+      ECHO_CPU_TIME=1 taskset -c 2 ./echo dec work/mr.elzaf /tmp/mr.out
+      python3 bench/bench_budget.py --corpora-root /home/timmy/echo/corpora \
+        --cache /home/timmy/tmpbuild/echo34/replay/cache_moz_0.json \
+        --workdir /home/timmy/tmpbuild/echo34/replay/work_moz_0 \
+        --mode decode --speed cpu --budgets 50 --echo-profiles elzaf:2048 \
+        --no-zstd --reps 3 --reps-large 1 --timeout 600 --cpu 0 \
+        --corpora silesia --only mozilla \
+        --json-out /home/timmy/tmpbuild/echo34/replay/moz_0.json
+      taskset -c 2 ./elzabench_opt6 work/mr.elzaf work/mr.out 3 0 0
+      taskset -c 2 valgrind --tool=cachegrind --branch-sim=yes \
+        --cachegrind-out-file=cg_opt6fix_mr.out ./elzabench_opt6_g \
+        work/mr.elzaf work/mr.out 1 0 0
+      gcc -O1 -g -fsanitize=undefined -fno-sanitize-recover=all -std=c11 \
+        -Isrc elzabench.c src/elza.c -lm -o elzabench_opt6_ubsan
