@@ -1,4 +1,57 @@
-# Status (2026-12-23)
+# Status (2026-12-24)
+
+Latest (2026-12-24, faster CM profile 42 `cmfast2`, SPEC 76): shipped
+opt-in profile 42 (`cmfast2`), a faster variant of cmfast (profile 40)
+with the same range coder and payload layout but a lighter model
+(sorted bitmap symbol lists with O(1) popcount rank, 4 inline symbols
+per 16-byte slot, direct-mapped order-2 table, update exclusion,
+fixed-shift escape adaptation, deferred exclusion accumulators,
+per-mode decoder loops with compile-time context lists and a shared
+o1/o0/fallback path, 4-wide NEON scan).  Decode Ir falls 2.27-2.81x
+(obj1 943 -> 416, progp 720 -> 274, enwik8_1m 663 -> 251, dickens 634
+-> 225, ooffice 971 -> 419 Ir/byte) and CLI decode CPU is 1.21-2.61x
+faster than cmfast on the eight B=5/B=10 target files (obj1 1.21x,
+progp 1.88x, dickens 1.56x, nci 2.61x, ooffice 1.45x, reymont 1.96x,
+webster 1.75x, xml 2.08x; interleaved, pinned core 0, load ~7-10).
+All eight target files beat zstd -19/-22 by size (full CLI sizes: obj1
+8,544 vs 9,829 B, progp 10,074 vs 10,450, dickens 2,558,689 vs
+2,849,941, nci 1,570,287 vs 1,664,984, ooffice 2,385,710 vs 2,595,003,
+reymont 1,262,291 vs 1,348,458, webster 8,157,151 vs 8,679,359, xml
+446,564 vs 452,941); samba remains a loss (5,341,661 vs 3,897,788).  VmHWM decode: obj1 3.0 vs 1.8 MiB,
+ooffice 15.2 vs 11.4, webster 52.0 vs 50.8, nci 72.9 vs 100.4
+(cmfast2 record mode is 27 MiB leaner).  Existing profiles and streams
+are byte-identical (cmfast, auto, max, text verified against the
+master binary; old cmfast streams decode with the new binary); profile
+40 is unchanged.  LTO `make -j2` RC=0: echo/echo_text 1,376,780 B
+(+65,536 B vs master 1,311,244 B; +60,356 B over zstd 1,316,424 B, so
+the scorecard binary-size dimension flips win -> loss; cmfast2.o is
+50,546 B text vs cmfast.o 47,787 B; -Os is 18,656 B but ~20% slower
+and still over zstd).  LTO `make test` RC=0 (all C tests incl.
+cmfasttest and new cmfast2test + tests/test.py 690 ok + hdr_fuzz
+2174/0 + numeric + pturbo + prism); valgrind --leak-check=full clean
+(0 errors, 0 leaks) on cmfast2 CLI encode/decode of obj1.  Official B5 replay with cmfast2
+added (decode CPU, 19 profiles, 42 files, pinned CPU 0, reps 3 /
+reps-large 1, cache /home/timmy/tmpbuild/echo30/cache_cmfast2.json,
+json /home/timmy/tmpbuild/echo30/replay_cmfast2.json, resumed run
+4,127 s, load 2.88-4.75): overall 195/294 = 66.3% (previous replay
+without cmfast2: 186/294 = 63.3%, +9 points).  Per budget: B=1 41/42
+(97.6%, Echo 52.68 MB vs zstd 56.69 MB; cmfast2 chosen 25, cmfast 7),
+B=2 41/42 (97.6%, 52.75 vs 56.69 MB; cmfast2 24, cmfast 7), B=5 37/42
+(88.1%, 55.59 vs 56.69 MB; cmfast2 4, aurora3 25, elzai 6, elzaf 6,
+aurora 1) vs 33/42 (56.84 MB) before: cmfast2 flips nci (1,570,287 vs
+zstd 1,664,984), reymont (1,262,291 vs 1,348,458), webster (8,157,151
+vs 8,679,359) and xml (446,564 vs 452,941) from losses to wins; the
+remaining B=5 losses are obj1, progp, dickens, ooffice, samba, B=10
+33/42 (78.6%, 56.84 vs 56.69 MB) unchanged: cmfast2 decode CPU in the
+replay is 2.31-7.37 MB/s on the target files (below 10), so B=10 is a
+negative result; B=50 30/42 (71.4%, 58.28 vs 58.34 MB) and B=200 13/42
+(31.0%, 68.54 vs 69.33 MB, Echo serves 39/42, zstd 38/42) vs 27/42 and
+11/42 before are load-related gains (cmfast2 is not chosen at
+B=50/200); B=600 0/42 (Echo serves 20/42, zstd 0/42).  Replay decode
+CPU on the eight target files: obj1 2.40, progp 4.05, dickens 4.20,
+nci 7.37, ooffice 2.31, reymont 7.18, webster 5.68, xml 6.59 MB/s
+(cmfast in the same run 1.87/2.26/2.30/2.60/1.47/3.18/2.62/2.80;
+1.28-2.83x).
 
 Latest (2026-12-23, integration verification at merged master 1f0d0ad2,
 SPEC 75): verified the merged tree end-to-end on the Pi 4B and fixed a

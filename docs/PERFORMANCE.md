@@ -678,6 +678,163 @@ paper5; golden aurora text.txt 43,936 B / aurora:fast 44,006 B
 byte-identical; enwik8 stream byte-identical before/after the UBSAN fix
 (lit_bits_sel=3 configs removed, lit_maxlen capped 11).
 
+## Faster CM at >=5 MB/s decode (profile 42 `cmfast2`, SPEC 76)
+
+`cmfast2` is an opt-in faster variant of `cmfast` (profile 40, separate
+object `src/cmfast2.c` + `src/cmfast2_dec.inc`; no auto trial; existing
+profiles and streams byte-identical, cmfast unchanged).  Same LZMA-style
+range coder and payload layout ([flags][crc32][range-coded stream]) with
+a lighter model: sorted symbol lists with a 256-bit bitmap header and
+O(1) popcount rank, 4 inline symbols per 16-byte context slot,
+direct-mapped order-2 table (65536 slots), update exclusion at every
+order, fixed-shift escape adaptation, deferred exclusion accumulators,
+per-mode decoder loops with compile-time context lists (base4 {4,2},
+base6 {6,3,2}, match6 {6,4,3,2}, record4 {4,2}), a shared noinline
+order-1/order-0/fallback path, and a 4-wide NEON symbol scan on aarch64
+with a scalar fallback.
+
+### Sizes on the eight B=5/B=10 target files (full CLI file sizes, as measured by bench_budget; cmfast2 payload is 5-6 B smaller)
+
+| file | raw | cmfast (40) | cmfast2 (42) | zstd -19/-22 | cmfast2 vs zstd |
+|---|---|---|---|---|---|
+| obj1 | 21,504 | 8,758 | 8,544 | 9,829 (z22) | -13.1% |
+| progp | 49,379 | 10,313 | 10,074 | 10,450 (z22) | -3.6% |
+| dickens | 10,192,446 | 2,548,228 | 2,558,689 | 2,849,941 (z19) | -10.2% |
+| nci | 33,553,445 | 1,572,049 | 1,570,287 | 1,664,984 (z19) | -5.7% |
+| ooffice | 6,152,192 | 2,468,696 | 2,385,710 | 2,595,003 (z19) | -8.1% |
+| reymont | 6,627,202 | 1,265,296 | 1,262,291 | 1,348,458 (z19) | -6.4% |
+| webster | 41,458,703 | 8,110,921 | 8,157,151 | 8,679,359 (z19) | -6.0% |
+| xml | 5,345,280 | 434,176 | 446,564 | 452,941 (z19) | -1.4% |
+
+cmfast2 vs cmfast: obj1 -2.4%, progp -2.3%, dickens +0.4%, nci -0.1%,
+ooffice -3.4%, reymont -0.2%, webster +0.6%, xml +2.9%.  All eight beat
+zstd; samba remains a loss (cmfast2 5,341,661 vs zstd 3,897,788 B, see
+the replay below).
+
+### Decode Ir (cachegrind, decode call only, lab harness)
+
+| file | cmfast Ir | cmfast2 Ir | ratio | cmfast2 Ir/byte | mispredicts cmfast -> cmfast2 |
+|---|---|---|---|---|---|
+| obj1 (21,504 B) | 20.27M | 8.94M | 2.27x | 416 | 209.8K -> 104.9K |
+| progp (49,379 B) | 35.57M | 13.51M | 2.63x | 274 | 460.7K -> 196.4K |
+| enwik8_1m | 695.53M | 263.08M | 2.64x | 251 | 7.47M -> 4.01M |
+| dickens.1m | 664.44M | 236.43M | 2.81x | 225 | 6.26M -> 3.47M |
+| ooffice.1m | 1017.87M | 439.41M | 2.32x | 419 | 10.79M -> 5.77M |
+
+### CLI decode CPU (pinned core 0, interleaved with cmfast, load ~7-10)
+
+| file | cmfast2 MB/s | cmfast MB/s | ratio |
+|---|---|---|---|
+| obj1 | 2.27 | 1.87 | 1.21x |
+| progp | 3.98 | 2.11 | 1.88x |
+| dickens | 2.79 | 1.79 | 1.56x |
+| nci | 7.47 | 2.86 | 2.61x |
+| ooffice | 2.19 | 1.51 | 1.45x |
+| reymont | 5.43 | 2.76 | 1.96x |
+| webster | 3.71 | 2.12 | 1.75x |
+| xml | 4.74 | 2.29 | 2.08x |
+
+The wall/CPU gain is smaller than the Ir gain because the model is now
+memory-latency and branch-mispredict bound: on ooffice.1m cmfast2 has
+1.82M LLd misses vs cmfast 2.44M and 5.77M mispredicts vs 10.79M, but
+its IPC is ~0.66 vs cmfast ~1.0 (477M Ir in 403 ms vs 1018M Ir in
+558 ms under load).  The 1 MiB slice Ir is measured with the lab harness
+(`cg2v27`); the CLI numbers are `ECHO_CPU_TIME=1` decode-call CPU.
+
+### Memory (decode VmHWM, CLI, includes output buffer)
+
+| file | cmfast2 MiB | cmfast MiB | delta |
+|---|---|---|---|
+| obj1 | 3.0 | 1.8 | +1.2 |
+| ooffice | 15.2 | 11.4 | +3.9 |
+| webster | 52.0 | 50.8 | +1.2 |
+| nci | 72.9 | 100.4 | -27.4 |
+
+The +1.2 MiB on text is the direct-mapped order-2 table (1 MiB);
+ooffice also moves from hb14/pool1M to hb15/pool2M (-1.8% size); nci's
+record mode is 27 MiB leaner (hb17/pool2M vs cmfast's hb20/pool8M).
+
+### Binary size
+
+`cmfast2.o` is 50,546 B of text (cmfast.o 47,787 B); the LTO echo binary
+is 1,376,780 B vs master 1,311,244 B (+65,536 B) and zstd 1,316,424 B
+(+60,356 B), so the scorecard's binary-size dimension flips win -> loss.
+The codec is compiled with `-fno-lto -fno-unroll-loops` (the per-mode
+loops use `#pragma GCC unroll 8` on the context lists); `-Os` shrinks
+the object to 18,656 B but costs ~20% decode speed and still leaves the
+binary over zstd, and `-O2` (34,058 B) costs +5.8% Ir on ooffice and
++10.7% on dickens.
+
+### Official B5 replay (SPEC 76)
+
+Decode CPU MB/s, full DEFAULT_ECHO portfolio + cmfast2 = 19 profiles,
+42 files, pinned CPU 0, reps 3 / reps-large 1; cache
+`/home/timmy/tmpbuild/echo30/cache_cmfast2.json`, json
+`/home/timmy/tmpbuild/echo30/replay_cmfast2.json`; zstd 1.5.7 entries
+reused from the SPEC 75 cache; first attempt killed at 30 min, resumed
+from the incremental cache in 4,127 s, load 2.88-4.75.
+
+| budget | wins | Echo MB | zstd MB | chosen (top) | previous replay |
+|---|---|---|---|---|---|
+| B=1 | 41/42 (97.6%) | 52.68 | 56.69 | cmfast2 25, cmfast 7, aurora3 3, auto 2, elzai 2, elzaf 2, aurora 1 | 41/42, 53.05 MB |
+| B=2 | 41/42 (97.6%) | 52.75 | 56.69 | cmfast2 24, cmfast 7, aurora3 5, elzaf 3, elzai 2, aurora 1 | 41/42, 53.94 MB |
+| B=5 | 37/42 (88.1%) | 55.59 | 56.69 | aurora3 25, elzai 6, elzaf 6, cmfast2 4, aurora 1 | 33/42, 56.84 MB |
+| B=10 | 33/42 (78.6%) | 56.84 | 56.69 | aurora3 27, elzai 6, elzaf 6, aurora 3 | 33/42, 56.84 MB |
+| B=50 | 30/42 (71.4%) | 58.28 | 58.34 | aurora3 35, aurora 5, turbo 1, elzaf 1 | 27/42, 58.30 MB |
+| B=200 | 13/42 (31.0%) | 68.54 | 69.33 | zf5 21, turbo 10, aurora3 3, zf6 2, zfca 2, aurora 1 | 11/42, 70.13 MB |
+| B=600 | 0/42 (0.0%) | 118.67 | 0.00 | turbo 12, zf6 5, raw 3 (Echo serves 20/42, zstd 0/42) | 0/42, 109.42 MB |
+| overall | 195/294 (66.3%) | | | | 186/294 (63.3%) |
+
+B=5 gains +4 wins: cmfast2 flips nci (1,570,287 vs zstd 1,664,984),
+reymont (1,262,291 vs 1,348,458), webster (8,157,151 vs 8,679,359) and
+xml (446,564 vs 452,941) from losses to wins; the remaining B=5 losses
+are obj1 (aurora3 9,878 vs z22 9,828), progp (aurora3 10,501 vs z22
+10,448), dickens (aurora3 2,865,733 vs z19 2,849,941), ooffice
+(elzaf:2048 2,617,298 vs z19 2,595,003) and samba (aurora 4,152,892 vs
+z19 3,897,788; cmfast2 5,341,661).  B=10 is unchanged: cmfast2 decode
+CPU in this replay is 2.31-7.37 MB/s on the target files (below 10),
+so aurora/aurora3 are selected and lose by size on nci/reymont/webster/
+xml.  B=50 and B=200 gains (27 -> 30, 11 -> 13) are load-related: the
+resumed run measured higher aurora3/zf5 speeds, and cmfast2 is not
+chosen at B=50/200.  cmfast2 is chosen on 25/24/4/0/0/0/0 files at
+B=1/2/5/10/50/200/600.
+
+Replay decode CPU on the eight target files (MB/s):
+
+| file | cmfast2 | cmfast | ratio |
+|---|---|---|---|
+| obj1 | 2.40 | 1.87 | 1.28x |
+| progp | 4.05 | 2.26 | 1.79x |
+| dickens | 4.20 | 2.30 | 1.83x |
+| nci | 7.37 | 2.60 | 2.83x |
+| ooffice | 2.31 | 1.47 | 1.57x |
+| reymont | 7.18 | 3.18 | 2.26x |
+| webster | 5.68 | 2.62 | 2.17x |
+| xml | 6.59 | 2.80 | 2.35x |
+
+### Rejected experiments (numbers)
+
+- 1-way hash table: ratio +7.1% ooffice, +4.4% dickens, +3.7% webster,
+  progp 10,286 B (too close to zstd 10,450 B).
+- Match mode for all large files: slower (dickens 2.1 vs 3.6 MB/s,
+  ooffice 1.6 vs 2.3 MB/s) despite better ratio on some files.
+- 8-wide NEON scan: more Ir and mispredicts than 4-wide; reverted.
+- Chunked generation reset: loop spill overhead made it slower;
+  restored the `if (!g)` wrap check.
+- Cap context n at 32: ooffice +1.8% ratio, saves ~4% scan cost; not
+  adopted.
+- Disable order-0 exclusion: obj1 +2.0%, progp +1.2%, ooffice +0.76%,
+  dickens +0.07% ratio; not adopted.
+- Disable order-1 exclusion: obj1 +2.9%, progp +3.0%, ooffice +2.1%,
+  dickens +0.5% ratio; not adopted.
+- Order-4 base for small non-BCJ files (progp): 10,490 B vs 10,069 B
+  (+4.2%), too close to zstd 10,450 B; kept order 6 for small non-BCJ
+  and order 4 for small BCJ (obj1 8,539 vs 8,455 B, +1.0%, 20% faster).
+- Padded input buffer without the `rc_in` bounds check: corrupt-stream
+  mutation test segfaulted (a corrupted range coder can consume input
+  past the end); restored the bounds check.
+- `-Os` / `-O2` on cmfast2.o: see binary size above.
+
 ## Streaming latency: session layer vs zstd streaming (SPEC 67)
 
 `bench/bench_stream.py` (`make stream-bench`) compares the ESP/2 session

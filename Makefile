@@ -9,12 +9,12 @@ LDFLAGS ?= -s -Wl,--gc-sections
 
 all: echo echo_text
 
-echo: echo.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echonn.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o elza_fast.o elza64.o prism.o aurora2.o aurora3.o zf5.o zf6.o cmfast.o
+echo: echo.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echonn.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o elza_fast.o elza64.o prism.o aurora2.o aurora3.o zf5.o zf6.o cmfast.o cmfast2.o
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS) -lpthread -lm
 	-strip --strip-section-headers $@ 2>/dev/null
 
 # Text-tuned build: smaller mixer, slower counter decay, shorter match scan.
-echo_text: echo_text.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echonn.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o elza_fast.o elza64.o prism.o aurora2.o aurora3.o zf5.o zf6.o cmfast.o
+echo_text: echo_text.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echonn.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o elza_fast.o elza64.o prism.o aurora2.o aurora3.o zf5.o zf6.o cmfast.o cmfast2.o
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS) -lpthread -lm
 	-strip --strip-section-headers $@ 2>/dev/null
 
@@ -119,13 +119,18 @@ zf6.o: $(SRC)/zf6.c $(SRC)/zfast.h $(SRC)/zf6.h $(SRC)/zf6_rename.h
 cmfast.o: $(SRC)/cmfast.c $(SRC)/cmfast.h $(SRC)/bcj.h
 	$(CC) $(CFLAGS) -c -o $@ $(SRC)/cmfast.c
 
+# CMFAST2: faster CMFAST variant (profile 42).  The per-mode decoder loops
+# are specialized copies; -fno-unroll-loops keeps the object compact.
+cmfast2.o: $(SRC)/cmfast2.c $(SRC)/cmfast2.h $(SRC)/cmfast2_dec.inc $(SRC)/bcj.h
+	$(CC) $(CFLAGS) -fno-lto -fno-unroll-loops -c -o $@ $(SRC)/cmfast2.c
+
 pturbo.o: $(SRC)/pturbo.c $(SRC)/pturbo.h $(SRC)/turbo.h
 	$(CC) $(CFLAGS) -c -o $@ $(SRC)/pturbo.c
 
 pecho.o: $(SRC)/pecho.c $(SRC)/pecho.h $(SRC)/echo.h
 	$(CC) $(CFLAGS) -c -o $@ $(SRC)/pecho.c
 
-cli.o: $(SRC)/cli.c $(SRC)/echo.h $(SRC)/proto.h $(SRC)/session.h $(SRC)/turbo.h $(SRC)/pturbo.h $(SRC)/bcj.h $(SRC)/ppm_lite.h $(SRC)/elza.h $(SRC)/prism.h $(SRC)/cmfast.h $(SRC)/aurora3.h
+cli.o: $(SRC)/cli.c $(SRC)/echo.h $(SRC)/proto.h $(SRC)/session.h $(SRC)/turbo.h $(SRC)/pturbo.h $(SRC)/bcj.h $(SRC)/ppm_lite.h $(SRC)/elza.h $(SRC)/prism.h $(SRC)/cmfast.h $(SRC)/cmfast2.h $(SRC)/aurora3.h
 	$(CC) $(CFLAGS) -c -o $@ $(SRC)/cli.c
 
 bcj.o: $(SRC)/bcj.c $(SRC)/bcj.h
@@ -167,7 +172,10 @@ zf5test: tests/zf5test.c $(SRC)/zf5.c $(SRC)/zf5.h $(SRC)/zf5_rename.h $(SRC)/zf
 cmfasttest: tests/cmfasttest.c $(SRC)/cmfast.c $(SRC)/cmfast.h $(SRC)/bcj.c $(SRC)/bcj.h
 	$(CC) $(CFLAGS) -o $@ tests/cmfasttest.c $(SRC)/cmfast.c $(SRC)/bcj.c $(LDFLAGS)
 
-test: echo codertest prototest sessiontest bcjtest ppmtest prismtest zf5test cmfasttest
+cmfast2test: tests/cmfast2test.c $(SRC)/cmfast2.c $(SRC)/cmfast2.h $(SRC)/cmfast2_dec.inc $(SRC)/bcj.c $(SRC)/bcj.h
+	$(CC) $(CFLAGS) -fno-unroll-loops -o $@ tests/cmfast2test.c $(SRC)/cmfast2.c $(SRC)/bcj.c $(LDFLAGS)
+
+test: echo codertest prototest sessiontest bcjtest ppmtest prismtest zf5test cmfasttest cmfast2test
 	./codertest
 	./prototest
 	./sessiontest
@@ -176,6 +184,7 @@ test: echo codertest prototest sessiontest bcjtest ppmtest prismtest zf5test cmf
 	./prismtest
 	./zf5test
 	./cmfasttest
+	./cmfast2test
 	python3 tests/test.py
 	python3 tests/hdr_fuzz.py
 	python3 tests/numeric_test.py
@@ -202,7 +211,7 @@ stream-bench: echo
 	python3 bench/bench_stream.py
 
 clean:
-	rm -f echo echo_text codertest prototest sessiontest bcjtest ppmtest prismtest zf5test cmfasttest socks_cli *.o *.enc *.out
+	rm -f echo echo_text codertest prototest sessiontest bcjtest ppmtest prismtest zf5test cmfasttest cmfast2test socks_cli *.o *.enc *.out
 
 .PHONY: all clean test tables socks-test stress messages numeric stream-bench tear-test
 

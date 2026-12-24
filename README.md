@@ -74,6 +74,7 @@ profiles when you know what you want:
 ./echo enc in out zf5          # zstd -1-class LZ77 + static Huffman, >=200 MB/s in-process decode (profile 38)
 ./echo enc in out zf6          # ultra-fast LZ77 + token Huffman, 451-487 MB/s in-process decode (profile 39)
 ./echo enc in out cmfast       # fast PPM + streak match/record/BCJ, 1.6-4.4 MB/s decode at zstd -19/-22-class size (profile 40)
+./echo enc in out cmfast2      # faster CMFAST variant: 2.3-2.8x fewer decode Ir, 1.2-2.6x faster decode, same zstd-beating ratio (profile 42)
 ./echo enc in out prism        # structured records: CSV / key=value log / JSONL transform
 ./echo enc in out helix:1024   # v5 block container: ZF4 sub-blocks, parallel decode
 ```
@@ -200,6 +201,32 @@ measured on 7 target files: cmfast beats all 7 (dickens -10.56%, mr
 xml -3.87%).  VmHWM enwik8_8m 19,784/13,928 KiB enc/dec, nci
 102,760/102,744; 654 Ir/byte decode on a 1 MiB enwik8 slice (SPEC 72).
 
+CMFAST2 (profile 42, `cmfast2`) is the faster CMFAST variant: same
+LZMA-style range coder and payload layout, but a lighter model (sorted
+symbol lists with a 256-bit bitmap header and O(1) popcount rank, 4
+inline symbols per 16-byte slot, direct-mapped order-2 table, update
+exclusion at every order, fixed-shift escape adaptation, deferred
+exclusion accumulators, per-mode decoder loops with compile-time context
+lists and a shared order-1/order-0/fallback path, 4-wide NEON scan on
+aarch64).  Decode Ir falls 2.27-2.81x (obj1 943 -> 416, progp 720 ->
+274, enwik8_1m 663 -> 251, dickens 634 -> 225, ooffice 971 -> 419
+Ir/byte) and CLI decode CPU is 1.21-2.61x faster than cmfast on the
+eight B=5/B=10 target files (obj1 1.21x, progp 1.88x, dickens 1.56x,
+nci 2.61x, ooffice 1.45x, reymont 1.96x, webster 1.75x, xml 2.08x;
+interleaved, pinned core 0, load ~7-10).  All eight target files beat
+zstd -19/-22 by size (full CLI sizes: obj1 8,544 vs 9,829 B, progp
+10,074 vs 10,450, dickens 2,558,689 vs 2,849,941, nci 1,570,287 vs
+1,664,984, ooffice 2,385,710 vs 2,595,003, reymont 1,262,291 vs
+1,348,458, webster 8,157,151 vs 8,679,359, xml 446,564 vs 452,941).
+Official B5 replay with cmfast2 added: 195/294 = 66.3% (was 186/294 =
+63.3%); B=5 37/42 (88.1%, was 33/42: cmfast2 flips nci, reymont,
+webster, xml), B=10 33/42 unchanged (cmfast2 2.31-7.37 MB/s in the
+replay, below 10).  VmHWM decode: obj1 3.0 vs 1.8 MiB, ooffice 15.2 vs
+11.4, webster 52.0 vs 50.8, nci 72.9 vs 100.4 (cmfast2 record mode is
+27 MiB leaner).  Existing profiles and streams are byte-identical;
+cmfast (profile 40) is unchanged.  Binary cost: +50.5 KiB of code
+(echo 1,376,780 B vs zstd 1,316,424 B; SPEC 76).
+
 ### Speed
 
 | dimension | Echo | zstd 1.5.7 |
@@ -216,6 +243,7 @@ xml -3.87%).  VmHWM enwik8_8m 19,784/13,928 KiB enc/dec, nci
 | aurora3 encode (profile 41, 8 MB enwik8) | 25.0-27.2 s wall/CPU at 2,358,898 B; slower than `aurora:fast` (12.83 s, 2,380,221 B) and much slower on small files (paper5 0.593 s vs 0.0137 s); encode gate not met (SPEC 73) | 1.3 MB/s (zstd -19) |
 | zf5 decode (profile 38, 42-file portfolio) | **256.2 MB/s aggregate in-process (shipped decoder, SPEC 69: min of 3 reps per file, pinned core 3, load 13.06; 30/42 files >=200 MB/s; SPEC 66 233.9 MB/s at load ~7), 30/42 files >=200 MB/s at 70,438,495 B aggregate** (-10.3% vs zstd -1); enwik8 223.7, x-ray 183.6, sao 188.5, webster 206.4, mozilla 282.0, nci 383.6, samba 331.3, xml 542.2 MB/s; 10.09 Ir/byte enwik8; official CLI replay 92-94/294 (5-7/42 B=200 wins, was 87/294 0/42) | zstd -1 78,523,202 B |
 | zf6 decode (profile 39, 42-file portfolio) | **451.3 MB/s aggregate in-process (shipped decoder, min of 5-7 reps per file, pinned core 2/3, load 7.8-10.6; four runs 435.3/486.8/399.6/467.3, 2-5/42 files >=600 MB/s, 41/42 >=200), 76,367,733 B aggregate** (-2.75% vs zstd -1); enwik8 3,297,343 B at 452-467 MB/s; 4.61 Ir/byte enwik8_8m | zstd -1 78,523,202 B at 257.9-342.4 MB/s same-method (median 271.5; B5 cache 264.4 MB/s) |
+| cmfast2 decode (profile 42, 8 B=5/B=10 target files) | **1.21-2.61x faster than cmfast (CLI decode CPU, interleaved, pinned core 0, load ~7-10): obj1 2.27, progp 3.98, dickens 2.79, nci 7.47, ooffice 2.19, reymont 5.43, webster 3.71, xml 4.74 MB/s**; 2.27-2.81x fewer decode Ir (225-419 Ir/byte); all 8 beat zstd -19/-22 by size (3.6-13.1%); official B5 replay 195/294 = 66.3% (B=5 37/42, was 33/42; B=10 33/42 unchanged); VmHWM +1.2 MiB on text, -27.4 MiB on nci | zstd -19/-22 sizes 9,829-8,679,359 B |
 | cmfast decode (profile 40, 42-file portfolio) | **1.22-4.04 MB/s CPU on the 20 counted losing files (median 2.19; CLI decode-CPU, final LTO, full-run load ~4), 57,073,555 B aggregate** (+0.67% vs zstd B=1 selection 56,694,479 B; beats zstd on 20/22 baseline losing files by size and 20/22 at >=1 MB/s); enwik8_8m 2,303,010 B at 2.30 MB/s; 654 Ir/byte decode on 1 MiB enwik8; B=1 40/42, B=2 32/42 wins (35/42 quiet) | zstd B=1 selection 56,694,479 B (levels 19/22) |
 | elza encode | `elzai` 0.037 MB/s (4T, 2 MB blocks); `elzaf` 0.215 MB/s at +1.4% size | 1.3 MB/s (-19) |
 | parallel decode (4 threads, `pturbo`) | **1,005 MB/s** | 344 MB/s (single-threaded decoder) |
@@ -336,6 +364,7 @@ regresses. Explicit profiles when you know the data or the trade-off:
 | `zf5` (38) | LZ77 + 4-stream static Huffman, joint (LL,ML) sequence table, 32 KiB match window; separate object (`src/zf5.c`); SPEC 69 decoder overhead reductions (const ztab, Kraft-complete table skip, workspace scratch, split stack frames, no-tree-coalesce-vars, CLI prefault + warmup; no format/encoder change) | zstd -1-class speed point: 42-file portfolio 70,438,495 B (-10.3% vs zstd -1) at 256.2 MB/s aggregate in-process decode (SPEC 69, load 13.06; 30/42 files >=200 MB/s); enwik8 2,992,862 B at 223.7 MB/s; 10.09 Ir/byte; official CLI replay 92-94/294 (5-7/42 B=200 wins, was 87/294 0/42); `auto` runs a bounded strict-< trial only when the current best is a fast LZ/raw/block candidate with enc_len > inlen/4 in [64 KiB, 16 MiB] |
 | `zf6` (39) | LZ77 + 4-stream token Huffman, 64 KiB window, full ntok candidate search {32..2048}, dual-width decoder; separate object (`src/zf6.c`) | ultra-fast opt-in: 42-file portfolio 76,367,733 B (-2.75% vs zstd -1) at 451.3 MB/s aggregate in-process decode (four runs 435.3/486.8/399.6/467.3; 41/42 files >=200 MB/s, 2-5/42 >=600); enwik8 3,297,343 B at 452-467 MB/s; 1.27-1.80x zstd -1 decode on the same box; no auto trial |
 | `cmfast` (40) | fast PPM coder: range coder, 2-way inline-pair hashed contexts, update exclusion, dense order-0/1, streak match model, record/column contexts, BCJ filter, CRC32 payload; separate object (`src/cmfast.c`); geometry derived from original length + mode/filter flags | fast CM/PPM opt-in: 1.22-4.04 MB/s CPU decode (median 2.19) on the 20 counted losing files; beats zstd B=1..10 selection on 20/22 baseline losing files by size and 20/22 at >=1 MB/s (all except mozilla/samba); B=1 40/42, B=2 32/42 (35/42 quiet), overall 124/294 = 42.2% vs baseline 92/294; 57,073,555 B aggregate (+0.67% vs zstd B=1); no auto trial |
+| `cmfast2` (42) | faster CMFAST variant: sorted bitmap symbol lists with O(1) popcount rank, 4 inline symbols per slot, direct-mapped order-2 table, update exclusion, fixed-shift escape adaptation, deferred exclusion accumulators, per-mode decoder loops with compile-time context lists + shared o1/o0/fallback path, 4-wide NEON scan; separate object (`src/cmfast2.c` + `src/cmfast2_dec.inc`); geometry derived from original length + mode/filter flags | fast CM/PPM opt-in: 2.27-2.81x fewer decode Ir than cmfast (225-419 Ir/byte on dickens/ooffice/enwik8/obj1/progp), 1.21-2.61x faster CLI decode CPU; beats zstd -19/-22 on all 8 B=5/B=10 target files (obj1 -13.1%, progp -3.6%, dickens -10.2%, nci -5.7%, ooffice -8.1%, reymont -6.4%, webster -6.0%, xml -1.4%); official B5 replay 195/294 = 66.3% (B=5 37/42, was 33/42; B=10 33/42 unchanged, cmfast2 2.31-7.37 MB/s); no auto trial; +50.5 KiB code (binary size over zstd, SPEC 76) |
 | `aurora3` (41) | LZ77 + context-modeled static Huffman literals + rANS/Huffman command streams; compact header, sparse literal header, two-level literal tables P=9, warm-up streams; separate object (`src/aurora3.c`); AUR3 container, 8 MB blocks, raw fallback | >=50 MB/s ratio opt-in: SPEC 75 official B=50 replay 27/42 wins (baseline 7/42; Echo 58.30 MB vs zstd 58.34 MB; 26 aurora3 wins + x-ray via aurora; 31/42 at idle-box speeds for four noisy small files); all 42 files measured (42/42 ok, 33.49-305.88 MB/s CPU, median 89.49); enwik8_8m 2,358,898 B (-0.28% vs zstd B=50) at 88.80 MB/s; text.txt 43,237 B at 218-232 MB/s; encode slower than `aurora:fast` (25.0-27.2 s vs 12.83 s enwik8; encode gate not met); no auto trial |
 | `ppm` (29) | original PPM (no update exclusion) | compatibility / comparison |
 | `long` (30) | long-range CM racing PPM (128 MB history, 2^21 match tables, 128 MiB PPM pool) | very large text / long-range duplicates: enwik9 202,611,221 B (-5.2% vs zstd -22); up to ~220 MB more table memory |

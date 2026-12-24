@@ -265,8 +265,26 @@ the owner's all-areas directive and is achieved (SPEC 52); B6 was closed
       be won under the both-serve-and-smaller rule.  The earlier
       raw-decode 353-472 MB/s figure was measured under load 4.6; the
       fresh idle-box memcpy numbers supersede the memory-bandwidth
-      explanation.  B5 overall remains NOT MET (needs the selector
-      tokens landed and a >=600 MB/s tier).
+      explanation.
+      Replay 2026-12-24 with faster CM profile 42 `cmfast2` (SPEC 76,
+      lab /home/timmy/tmpbuild/echo30, cache cache_cmfast2.json, 19
+      profiles, 42 files, pinned CPU 0, reps 3 / reps-large 1, resumed
+      run 4,127 s, load 2.88-4.75): 195/294 = 66.3% (was 186/294 =
+      63.3%, +9 points).  B=1 41/42 (97.6%, 52.68 vs 56.69 MB; cmfast2
+      25, cmfast 7), B=2 41/42 (97.6%, 52.75 vs 56.69 MB; cmfast2 24,
+      cmfast 7), B=5 37/42 (88.1%, 55.59 vs 56.69 MB; aurora3 25, elzai
+      6, elzaf 6, cmfast2 4, aurora 1) vs 33/42 (56.84 MB) before:
+      cmfast2 flips nci (1,570,287 vs zstd 1,664,984), reymont
+      (1,262,291 vs 1,348,458), webster (8,157,151 vs 8,679,359) and xml
+      (446,564 vs 452,941) from losses to wins; remaining B=5 losses:
+      obj1, progp, dickens, ooffice, samba.  B=10 33/42 (78.6%, 56.84
+      vs 56.69 MB) unchanged: cmfast2 decodes at 2.31-7.37 MB/s on the
+      target files in the replay (below 10), so B=10 stays a negative
+      result.  B=50 30/42 (71.4%, 58.28 vs 58.34 MB) and B=200 13/42
+      (31.0%, 68.54 vs 69.33 MB) vs 27/42 and 11/42 before are
+      load-related (cmfast2 not chosen); B=600 0/42 (Echo serves 20/42,
+      zstd 0/42).  B5 overall remains NOT MET (195/294 = 66.3% vs the
+      90% gate; needs the selector tokens landed and a >=600 MB/s tier).
 - [x] B0. Research infrastructure: core-pinned reproducible benchmark
       matrix, thermal logging, Tear PTB1 block-independence and structured
       corruption properties, and an experiment ledger entry for every
