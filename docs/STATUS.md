@@ -1,5 +1,48 @@
 # Status (2026-12-24)
 
+Latest (2026-12-24, elza fast decode, SPEC 80): shipped byte-identical
+decoder optimizations in src/elza.c (codec 3, encoder untouched:
+literal contexts first with 2 KiB stride, g_nxt[4096] table, padded
+input copy, speculative pair-load tree/literal decoders, matched-
+literal speculative tree).  Gate NOT MET: official bench_budget.py
+decode CPU (LTO build, pinned CPU 0, reps 3 / reps-large 1, load ~3)
+elzaf:2048 mozilla 35.57 MB/s (dec 1.4400 s, 14,985,297 B; baseline
+32.14 MB/s) and mr 33.80 MB/s (dec 0.2950 s, 2,993,866 B; baseline
+32.98 MB/s) — 1.11x / 1.02x vs the cached baseline, 1.10x on both in
+interleaved CLI A/B (non-LTO -O3, core 2, load ~4.5: mr 0.297-0.305 ->
+0.270-0.272 s, mozilla 1.567-1.639 -> 1.448-1.455 s); in-process
+decode-only A/B 1.08-1.15x (mr 31.0-32.4 -> 35.2-36.0 MB/s, mozilla
+30.7-31.9 -> 34.3-34.5 MB/s; earlier lower-load run mr 32.8-34.9 ->
+38.9-39.3, mozilla 33.2 -> 37.2).  Both B=50 replay cells stay lost
+(mozilla, mr; B=50 remains 31/42); 50 MB/s is ~1.4-1.5x above the
+measured numbers.  Cachegrind decode: mr 684,757,557 -> 678,338,495 Ir
+(-0.9%), 6,104,374 -> 5,758,004 mispredicts (-5.7%); mozilla
+3,533,213,631 -> 3,472,901,253 Ir (-1.7%), 29,572,784 -> 28,847,327
+mispredicts (-2.5%).  UBSAN caught an out-of-bounds pair load at the
+second-to-last tree level (guard i+1<bits -> i+2<bits; align is the
+last ElzModel field); UBSAN and valgrind clean after the fix.  LTO
+`make -j2` RC=0: ./echo 1,208,860 B (sha256 27c418db...), ./echo_text
+1,196,572 B (sha256 e716bcbf...), 107,564 B below zstd 1,316,424 B;
+LTO `make test` RC=0 (297.9 s, test.py 520 ok, hdr_fuzz 2174/0); scorecard 16 wins / 0 losses / 1 tie (binary size
+1,208,860 vs 1,316,424 B; size all 756,926 vs 1,045,843 B; target
+285,378 vs 551,031; numeric 285,435 vs 588,193; tiny size 254 vs
+337 B; tiny latency 5,050 vs 8,532 ms; speed RSS 2,164 vs 3,576 KiB;
+size RSS 11,472 vs 12,100 KiB; deps 4 vs 7; determinism tie;
+incompressible 200,004 vs 200,019 B; segmented 163,476 vs 317,720 B;
+bulk enc/dec 5/5; model bytes win; feature surface win; parallel 4T
+enc 476/174, dec 1042/376 MB/s; log
+/home/timmy/tmpbuild/echo34/scorecard_opt6fix.log);
+existing streams byte-identical (alice29.txt 49,169 B, fields.c 3,057 B,
+xml 482,829 B vs master; lab also book1, obj1, geo, mr, ooffice, ptt5).
+Why the gate is out of reach for codec 3: the 32-bit range coder's
+serial bit chain (~6.8 cycles/bit floor) and renorm mispredicts (57% of
+mispredicts on mozilla) dominate; 64-bit coder, branchless renorm,
+2-bit deferred-renorm trees (invalid for codec 3), dec_direct chunking
+and pointer/alignment tweaks all measured no win (numbers in SPEC 80).
+A new codec 9 with byte-level tANS/rANS literals + len/dist symbols
+could plausibly reach 50+ MB/s and flip B=50, but is a new-codec
+project not started here (profile 44+ may be claimed by ECHO-31).
+
 Latest (2026-12-24, faster CM profile 43 `cmfast2`, SPEC 76): shipped
 opt-in profile 43 (`cmfast2`), a faster variant of cmfast (profile 40)
 with the same range coder and payload layout but a lighter model
