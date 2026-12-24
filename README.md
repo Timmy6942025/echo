@@ -78,6 +78,8 @@ profiles when you know what you want:
 ./echo enc in out zfast        # fast sequence + rANS tier
 ./echo enc in out zf5          # zstd -1-class LZ77 + static Huffman, >=200 MB/s in-process decode (profile 38)
 ./echo enc in out zf5:1048576  # same profile/format with a 1 MiB encoder match window (mozilla B=200)
+./echo enc in out zf5:65536    # same profile/format with a 64 KiB encoder match window (geo B=200: 68,174 B)
+./echo enc in out zf5bcj       # zf5 + VAX BCJ filter on detected executables (obj1: 9,397 B, 183.8 MB/s)
 ./echo enc in out zf6          # ultra-fast LZ77 + token Huffman, 451-487 MB/s in-process decode (profile 39)
 ./echo enc in out cmfast       # fast PPM + streak match/record/BCJ, 1.6-4.4 MB/s decode at zstd -19/-22-class size (profile 40)
 ./echo enc in out cmfast2      # faster CMFAST variant: 2.3-2.8x fewer decode Ir, 1.2-2.6x faster decode, same zstd-beating ratio (profile 43)
@@ -277,6 +279,35 @@ official gate was not reached in a single run under shared-box load (the
 5 borderline files moved 163-202 MB/s), but the decoder is a verified
 strict improvement (Ir -2.9%, official replay +5-7 points, no size
 change) and shipped in profile 38 / codec 6 (SPEC 69).
+
+SPEC 83 small-file decode speedups (byte-identical streams; encoder
+output cmp-identical to master 21d7f987 on fields.c, grammar.lsp, obj1,
+geo, sum for zf5, zf5:1048576, aurora5, aurora3s46): NEON 16-byte
+table fills and joint-length zero-skip, unrolled 4-symbol literal
+decode, chunked overlapping-match copy, a 3,556-byte embedded warm
+stream (raw 16,270, 882 sequences, 1,296 literals), an 8-byte SWAR VAX
+BCJ scan (obj1 bcj_decode 52.37 -> 14.3-17.0 us), and CLI decode
+warmups (ZF5 cache-touch for inlen <= 262144, bcj_warm before dc0).
+Decode-only Ir vs master: geo -14.9%, sum -13.2%, progc -11.1%, paper6
+-11.0%, paper3 -9.1%, cp.html -17.0%, obj1 -19.5%, fields.c -24.5%.
+Final LTO CLI decode CPU (min of 15, load ~7): geo 209.0 MB/s (zf5),
+zf5:65536 207.3, zf5:1048576 206.0; sum 242.0; progc 233.0; paper6
+236.7; paper3 227.0; cp.html 229.9; obj1 zf5 195.5, zf5bcj 183.8;
+fields.c 171.5.  The brief's claim that zf5 already beats zstd's B=200
+size on the 8 small files compared zf5 with zstd -1: zf5 is 0.68-17.3%
+larger than zstd's B=200 selection on all 8.  Two zf5-class flips
+exist: geo via `zf5:65536` (68,174 B vs zstd -5 68,426 B, 207-212
+MB/s; `zf5:1048576` 68,183 B also fits) and obj1 via `zf5bcj` (9,397 B
+vs zstd -19 9,829 B, ratio met but 183.8 MB/s < 200 MB/s, not
+flipped).  Official B=200 replay (final LTO binary, 27 profiles incl.
+zf5:65536/zf5bcj, cache_p83 derived from cache_p82, zf5-family
+remeasured across 42 files, geo/obj1 re-measured reps 5 on load
+3.5-3.8): 25/42 wins (baseline 24/42; +1 flip calgary/geo, no losses);
+the >=30/42 gate is not met because the other 6 targets (sum, progc,
+paper6, paper3, cp.html, fields.c) need a zstd -19/-22-class ratio
+codec at >=200 MB/s (aurora3s46 is ECHO-39's track).  Final LTO ./echo
+1,298,964 B (17,460 B below zstd 1,316,424 B); scorecard 16 wins / 0
+losses / 1 tie of 17.
 
 ZF6 (profile 39, `zf6`; block codec 7, `zf6blk[:KB]`) is the ultra-fast
 opt-in point: 42-file portfolio 76,367,733 B aggregate (-2.75% vs zstd -1

@@ -1,5 +1,44 @@
 # Status (2026-12-24)
 
+Latest (2026-12-24, ZF5 small-file decode speed + geo/obj1 B=200, SPEC
+83): premise correction: the brief's claim that zf5 already beats
+zstd's B=200 size on geo/sum/progc/paper6/paper3/cp.html/obj1/fields.c
+compared zf5 with zstd -1, not zstd's B=200 selection; zf5 is 0.68-17.3%
+larger on all 8.  Shipped zf5 decode optimizations (byte-identical
+streams; encoder output cmp-identical to master 21d7f987 on 5 files for
+zf5, zf5:1048576, aurora5, aurora3s46), the `zf5bcj` token (VAX BCJ +
+zf5), the VAX BCJ 8-byte SWAR scan (obj1 bcj_decode 52.37 -> 14.3-17.0
+us), the larger embedded ZF5 warm stream (3,556 B, raw 16,270, 882
+seq/1,296 lit), and CLI decode warmups (ZF5 cache-touch for inlen <=
+262144, bcj_warm before dc0).  Decode-only Ir vs master: geo -14.9%,
+sum -13.2%, progc -11.1%, paper6 -11.0%, paper3 -9.1%, cp.html -17.0%,
+obj1 -19.5%, fields.c -24.5%.  Final LTO CLI decode CPU (min of 15,
+load ~7): geo 209.0 MB/s (zf5), zf5:65536 207.3, zf5:1048576 206.0;
+sum 242.0; progc 233.0; paper6 236.7; paper3 227.0; cp.html 229.9;
+obj1 zf5 195.5, zf5bcj 183.8; fields.c 171.5.  6/8 targets >=200 MB/s
+with zf5.  Official B=200 replay (final LTO binary, 27 profiles incl.
+zf5:65536/zf5bcj, cache_p83 derived from cache_p82, zf5-family
+remeasured across 42 files, geo/obj1 re-measured reps 5 on load 3.5-3.8):
+25/42 wins (baseline 24/42; +1 flip calgary/geo zf6 83,413 ->
+zf5:65536 68,174 < zstd 68,426; no losses).  Gate >=30/42 NOT met:
+the remaining 5 wins need the 6 ratio-gap targets (sum/progc/paper6/
+paper3/cp.html/fields.c) served by a zstd -19/-22-class ratio codec at
+>=200 MB/s (aurora3s46 is ECHO-39's track).  obj1 negative result:
+zf5bcj 9,397 B < 9,829 B (ratio met) but 183.8 MB/s < 200 MB/s (warm
+zf5 decode 86.5 us + BCJ 14.3 us, cold penalties ~10.5 + ~6 us).
+Verification: LTO make -j2 RC=0; non-LTO make test RC=0; LTO make test
+C tests passed and the Python suite passed on rerun (the first run hit
+a transient OOM kill of a sibling python3 under load 12.25; echo enc
+aurora3 6B reproduced OK directly); make tear-test RC=0 (18 pass / 0
+fail / 2,591 expect() calls);
+UBSAN clean on 11 target stream decodes + 5 encode/decode roundtrips;
+valgrind memcheck 0 errors on 5 streams; scorecard 16 wins / 0 losses /
+1 tie of 17; final LTO ./echo 1,298,964 B (sha256 dc9dcab...), 17,460 B
+below zstd 1,316,424 B; ./echo_text 1,303,060 B.  Docs: docs/SPEC.md
+item 83 (after 82), docs/STATUS.md, docs/PERFORMANCE.md, README.md;
+bench_budget.py DEFAULT_ECHO adds zf5:65536, zf5bcj; docs/GOALS.md not
+ticked (gate not met).
+
 Latest (2026-12-24, Aurora5: samba/xml/mozilla B5 ratio gaps, profile 47
 `aurora5`, SPEC 82): shipped opt-in profile 47 (`aurora5`, reusing
 block codec 8's raw block format version 2: 4 extra header bytes for

@@ -236,12 +236,28 @@ static size_t vax_code(uint32_t now_pos, int is_encoder,
                        uint8_t *buffer, size_t size)
 {
     size_t i = 0;
-    while (i + 4 < size) {
-        if (buffer[i] != 0xEF) { i++; continue; }
-        uint32_t src = rd32le(buffer + i + 1);
+    while (i + 8 <= size) {
+        uint64_t v;
+        memcpy(&v, buffer + i, 8);
+        uint64_t x = v ^ 0xEFEFEFEFEFEFEFEFull;
+        uint64_t m = (x - 0x0101010101010101ull) & ~x & 0x8080808080808080ull;
+        if (!m) { i += 8; continue; }
+        i += (size_t)(__builtin_ctzll(m) >> 3);
+        if (i + 4 >= size) break;
+        uint32_t src;
+        memcpy(&src, buffer + i + 1, 4);
         uint32_t pc = now_pos + (uint32_t)i + 5;
         uint32_t dest = is_encoder ? src + pc : src - pc;
-        wr32le(buffer + i + 1, dest);
+        memcpy(buffer + i + 1, &dest, 4);
+        i += 5;
+    }
+    while (i + 4 < size) {
+        if (buffer[i] != 0xEF) { i++; continue; }
+        uint32_t src;
+        memcpy(&src, buffer + i + 1, 4);
+        uint32_t pc = now_pos + (uint32_t)i + 5;
+        uint32_t dest = is_encoder ? src + pc : src - pc;
+        memcpy(buffer + i + 1, &dest, 4);
         i += 5;
     }
     return i;
