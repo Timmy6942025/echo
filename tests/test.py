@@ -105,6 +105,8 @@ def main():
     for n in range(1, 25):
         roundtrip(f"aurora6 {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="aurora6")
+        roundtrip(f"aurora6x {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
+                  profile="aurora6x")
         roundtrip(f"aurora6blk {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="aurora6blk:4")
     for n in range(1, 25):
@@ -277,6 +279,12 @@ def main():
     roundtrip("aurora6 random-ish", bytes((i * 73 + 19) & 0xFF for i in range(5000)),
               profile="aurora6")
     roundtrip("aurora6 multi-block", aurora_big, profile="aurora6")
+    roundtrip("aurora6x text", b"the quick brown fox jumps over the lazy dog.\n" * 200,
+              profile="aurora6x")
+    roundtrip("aurora6x repetitive", bytes(range(64)) * 100, profile="aurora6x")
+    roundtrip("aurora6x random-ish", bytes((i * 73 + 19) & 0xFF for i in range(5000)),
+              profile="aurora6x")
+    roundtrip("aurora6x multi-block", aurora_big, profile="aurora6x")
     roundtrip("aurora6blk multi-block", aurora_big, profile="aurora6blk:4")
     # Aurora6 block codec 11: parallel decode of independent blocks
     # (threads 4) exercises the shared init tables from blk_worker.
