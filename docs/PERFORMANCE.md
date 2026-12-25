@@ -487,6 +487,11 @@ trial, existing profiles/streams byte-identical); cmfast.o is compiled
 -Os (codegen only, streams unchanged) to keep the LTO binary at
 1,311,252 B (5,172 B below zstd 1,316,424 B; same size as master
 6b175c1f after merging SPEC 84 fppm and SPEC 85 aurora3 speedups).
+Hardening: tokMode=1 Huffman stream readers are bounded per stream
+(lim[k] = ss[k] + hlen[k] + 8, upfront hlen[k] >= ceil(rem_k*minLen/8),
+checked tail decoder, post-decode bit position <= 8*hlen[k]); the fast
+path is unchanged (portfolio A/B 754.5 vs 641.6 MB/s at load 2.5, min
+ratio 0.8504, median 0.8465).
 
 ## Fast CM at >=1 MB/s decode (profile 40 `cmfast`, SPEC 72)
 

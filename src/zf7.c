@@ -1389,7 +1389,10 @@ out:
     st->extp = extp;
 }
 /* ---- ZF7 chunked interleaved token decode ---- */
-typedef struct { const uint8_t *p; uint64_t b; uint32_t c; size_t rem; } ZF7HS;
+typedef struct { const uint8_t *p; uint64_t b; uint32_t c; size_t rem; const uint8_t *lim; } ZF7HS;
+/* Fast unchecked chunk decoder: the caller guarantees hs[k].p + need <=
+ * hs[k].lim for every stream, so no refill can read past the stream's
+ * lookahead limit. */
 static __attribute__((noinline)) void zf7_huff_chunk4(ZF7HS *hs, const uint32_t *tab, uint32_t *out, size_t m) {
     const uint8_t *p0 = hs[0].p, *p1 = hs[1].p, *p2 = hs[2].p, *p3 = hs[3].p;
     uint64_t b0 = hs[0].b, b1 = hs[1].b, b2 = hs[2].b, b3 = hs[3].b;
@@ -1437,13 +1440,42 @@ static __attribute__((noinline)) void zf7_huff_chunk4(ZF7HS *hs, const uint32_t 
     hs[2].p = p2; hs[2].b = b2; hs[2].c = c2;
     hs[3].p = p3; hs[3].b = b3; hs[3].c = c3;
 }
-static __attribute__((noinline)) void zf7_huff_chunk1(ZF7HS *h, const uint32_t *tab, uint32_t *out, size_t stride, size_t m) {
-    const uint8_t *p = h->p; uint64_t b = h->b; uint32_t c = h->c;
+/* Checked tail decoder: one token per stream per iteration (4-way ILP),
+ * every refill bounded by the stream's lookahead limit (ss[k] + hlen[k] +
+ * 8); a refill past it means the stream is malformed and the decode
+ * fails cleanly.  Used only for the last chunks of each stream. */
+static __attribute__((noinline)) int zf7_huff_tail4(ZF7HS *hs, const uint32_t *tab, uint32_t *out, size_t m) {
+    const uint8_t *p0 = hs[0].p, *p1 = hs[1].p, *p2 = hs[2].p, *p3 = hs[3].p;
+    const uint8_t *l0 = hs[0].lim, *l1 = hs[1].lim, *l2 = hs[2].lim, *l3 = hs[3].lim;
+    uint64_t b0 = hs[0].b, b1 = hs[1].b, b2 = hs[2].b, b3 = hs[3].b;
+    uint32_t c0 = hs[0].c, c1 = hs[1].c, c2 = hs[2].c, c3 = hs[3].c;
+    uint32_t *o0 = out, *o1 = out + 1, *o2 = out + 2, *o3 = out + 3;
+    for (size_t i = 0; i < m; i++) {
+        uint32_t e;
+        e = tab[b0 >> 53]; o0[0] = e; b0 <<= (e & 63); c0 += e;
+        e = tab[b1 >> 53]; o1[0] = e; b1 <<= (e & 63); c1 += e;
+        e = tab[b2 >> 53]; o2[0] = e; b2 <<= (e & 63); c2 += e;
+        e = tab[b3 >> 53]; o3[0] = e; b3 <<= (e & 63); c3 += e;
+        o0 += 4; o1 += 4; o2 += 4; o3 += 4;
+        if ((c0 & 255) >= 32) { uint32_t adv = (c0 & 255) >> 3; p0 += adv; c0 &= 7; if (p0 > l0) return 0; b0 = ld64be(p0 - 8) << c0; }
+        if ((c1 & 255) >= 32) { uint32_t adv = (c1 & 255) >> 3; p1 += adv; c1 &= 7; if (p1 > l1) return 0; b1 = ld64be(p1 - 8) << c1; }
+        if ((c2 & 255) >= 32) { uint32_t adv = (c2 & 255) >> 3; p2 += adv; c2 &= 7; if (p2 > l2) return 0; b2 = ld64be(p2 - 8) << c2; }
+        if ((c3 & 255) >= 32) { uint32_t adv = (c3 & 255) >> 3; p3 += adv; c3 &= 7; if (p3 > l3) return 0; b3 = ld64be(p3 - 8) << c3; }
+    }
+    hs[0].p = p0; hs[0].b = b0; hs[0].c = c0;
+    hs[1].p = p1; hs[1].b = b1; hs[1].c = c1;
+    hs[2].p = p2; hs[2].b = b2; hs[2].c = c2;
+    hs[3].p = p3; hs[3].b = b3; hs[3].c = c3;
+    return 1;
+}
+static __attribute__((noinline)) int zf7_huff_chunk1(ZF7HS *h, const uint32_t *tab, uint32_t *out, size_t stride, size_t m) {
+    const uint8_t *p = h->p, *lim = h->lim; uint64_t b = h->b; uint32_t c = h->c;
     for (size_t k = 0; k < m; k++) {
         uint32_t e = tab[b >> 53]; out[k * stride] = e; b <<= (e & 63); c += e;
-        if ((c & 255) >= 32) { uint32_t adv = (c & 255) >> 3; p += adv; c &= 7; b = ld64be(p - 8) << c; }
+        if ((c & 255) >= 32) { uint32_t adv = (c & 255) >> 3; p += adv; c &= 7; if (p > lim) return 0; b = ld64be(p - 8) << c; }
     }
     h->p = p; h->b = b; h->c = c;
+    return 1;
 }
 size_t ZF_decompress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
     g_zf_error = "ok";
@@ -1516,12 +1548,14 @@ size_t ZF_decompress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
     const uint8_t *tail_start = ext_end;
     uint32_t tab[2048];
     ZF7HS hs[4];
+    const uint8_t *ss[4] = {NULL, NULL, NULL, NULL};
     if (tokMode == 1) {
         memset(tab, 0, sizeof(tab));
-        int nsym1 = 0, single = -1;
-        for (uint32_t s = 0; s < ntok; s++) if (lens[s]) { nsym1++; single = (int)s; }
+        int nsym1 = 0, single = -1, minLen = 12;
+        for (uint32_t s = 0; s < ntok; s++) if (lens[s]) { nsym1++; single = (int)s; if (lens[s] < minLen) minLen = lens[s]; }
         if (nsym1 == 0) { g_zf_error = "bad huffman"; return 0; }
         if (nsym1 == 1) {
+            minLen = 1;
             uint32_t tv = ttab[single];
             uint32_t e = (tv << 8) | 1u;
             if (tv == 0xFFFFFu || (rk3fast && ((tv >> 18) & 3) != 3)) e |= 0x80000000u;
@@ -1543,12 +1577,16 @@ size_t ZF_decompress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
             for (uint32_t i = 0; i < 2048; i++) if (!tab[i]) { g_zf_error = "bad huffman"; return 0; }
         }
         const uint8_t *s0 = tokstream, *s1 = s0 + hlen[0], *s2 = s1 + hlen[1], *s3 = s2 + hlen[2];
-        const uint8_t *ss[4] = {s0, s1, s2, s3};
+        ss[0] = s0; ss[1] = s1; ss[2] = s2; ss[3] = s3;
         for (int k = 0; k < 4; k++) {
+            uint64_t remk = seqCount > (uint64_t)k ? ((uint64_t)seqCount + 3 - (uint64_t)k) / 4 : 0;
+            uint64_t need = (remk * (uint64_t)minLen + 7) / 8;
+            if (hlen[k] < need) { g_zf_error = "bad huffman stream"; return 0; }
             hs[k].p = ss[k] + 8;
             hs[k].b = ld64be(ss[k]);
             hs[k].c = 0;
-            hs[k].rem = seqCount > (size_t)k ? (seqCount + 3 - (size_t)k) / 4 : 0;
+            hs[k].rem = (size_t)remk;
+            hs[k].lim = ss[k] + hlen[k] + 8;
         }
     }
     ZF8St st;
@@ -1569,11 +1607,15 @@ size_t ZF_decompress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
         size_t m = chunk_n / 4, r = chunk_n % 4;
         if (tokMode == 1) {
             if (m) {
-                zf7_huff_chunk4(hs, tab, cbuf, m);
+                size_t need = (m / 4) * 6 + 16;
+                int fast = 1;
+                for (int k = 0; k < 4; k++) if ((size_t)(hs[k].lim - hs[k].p) < need) fast = 0;
+                if (fast) zf7_huff_chunk4(hs, tab, cbuf, m);
+                else if (!zf7_huff_tail4(hs, tab, cbuf, m)) { g_zf_error = "bad huffman stream"; return 0; }
                 for (int k = 0; k < 4; k++) hs[k].rem -= m;
             }
             for (size_t k = 0; k < r; k++) {
-                zf7_huff_chunk1(&hs[k], tab, cbuf + 4 * m + k, 1, 1);
+                if (!zf7_huff_chunk1(&hs[k], tab, cbuf + 4 * m + k, 1, 1)) { g_zf_error = "bad huffman stream"; return 0; }
                 hs[k].rem -= 1;
             }
         } else {
@@ -1596,6 +1638,12 @@ size_t ZF_decompress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
             if (zf6_slow(&st)) return 0;
         }
         done += chunk_n;
+    }
+    if (tokMode == 1) {
+        for (int k = 0; k < 4; k++) {
+            uint64_t bits = (uint64_t)(hs[k].p - ss[k] - 8) * 8 + (hs[k].c & 255);
+            if (bits > hlen[k] * 8) { g_zf_error = "bad huffman stream"; return 0; }
+        }
     }
     if ((size_t)(st.op_end - st.op) != tailLen) { g_zf_error = "bad tail"; return 0; }
     if (st.recp != rec_end) { g_zf_error = "bad records"; return 0; }

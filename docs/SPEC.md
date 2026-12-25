@@ -12609,6 +12609,24 @@ Commands:
    LLd 446,912 (zf6 476,434); the chunked cbuf trades +118K L1 misses
    for -30K L2 misses vs the baseline's full token buffer.
 
+   Hardening (review fix): the tokMode=1 Huffman stream readers are
+   bounded by each stream's lookahead limit lim[k] = ss[k] + hlen[k] + 8
+   (valid streams read at most 8 bytes past the stream end; lim[k] <=
+   src + n - 24 because the format keeps 32 bytes of slack).  Upfront
+   validation requires hlen[k] >= ceil(rem_k * minLen / 8) (rem_k =
+   tokens in stream k, minLen = shortest code length); the fast chunk
+   loop runs only when every stream has enough headroom for the chunk
+   (need = (m/4)*6 + 16 bytes); the tail chunks use a checked 4-stream
+   decoder that fails cleanly ("bad huffman stream") on a refill past
+   lim[k]; after decoding, each stream's final bit position must be
+   <= 8*hlen[k] (catches lookahead bits consumed from a short stream).
+   The fast path is unchanged (no per-refill checks in the hot loop):
+   portfolio A/B 754.5 vs 641.6 MB/s at load 2.5 (min ratio 0.8504,
+   median 0.8465).  Crafted regression tests: hlen 0 with seqCount
+   100000 (the OOB repro), hlen short, 15-token lookahead, and 9-bit
+   codes consuming 9 bits from an 8-bit stream; valgrind clean on all
+   four.
+
    Rejected experiments (numbers): v4 (direct token values in the
    32-bit table, 3 hlen varints, inline 1-byte escapes) 76,367,639 B,
    enwik8 Ir 36.76M vs baseline 38.64M; v5 (interleaved 4-stream huff
@@ -12647,25 +12665,27 @@ Commands:
    literal store for ll==0 (much slower), 32-byte ldp/stp literal copy
    (slower), branchless rep decode (slightly slower), ZF_SLOT2 broken.
 
-   Verification (merged master 6b175c1f: SPEC 84 fppm + SPEC 85 aurora3
-   speedups; SPEC items 84/85/86 in numeric order): LTO make -j2 RC=0;
-   LTO ./echo 1,311,252 B (sha256 34efa307..., 5,172 B below zstd
-   1,316,424 B; same size as master 6b175c1f, cmfast.o -Os offsets
-   zf7.o's +20 KB; ./echo_text 1,307,156 B); make test (C tests + Python
-   suites incl. zf7 roundtrips 1..24 B, zf7blk, truncated, 11 crafted
-   malformed streams, Huffman token mode seq1/seq5, hdr_fuzz zf7) RC=0;
+   Verification (merged master 3341f036: SPEC 84 fppm, SPEC 85 aurora3
+   speedups, SPEC 87 ESP32-S3; SPEC items 84/85/86/87 in numeric order;
+   includes the tokMode=1 Huffman bounds fix): LTO make -j2 RC=0; LTO
+   ./echo 1,311,252 B (sha256 d35ddfb0..., 5,172 B below zstd 1,316,424
+   B; cmfast.o -Os offsets zf7.o's +20 KB; ./echo_text 1,315,348 B);
+   make test (C tests + Python suites incl. zf7 roundtrips 1..24 B,
+   zf7blk, truncated, 11 crafted malformed streams, 4 crafted Huffman
+   bounds streams, Huffman token mode seq1/seq5, hdr_fuzz zf7) RC=0;
    make tear-test RC=0; UBSAN clean on 5 target stream decodes + 5
    encode/decode roundtrips (fixed a shift-by-e UB in the shift-8
    Huffman decode: `b <<= (e & 63)` compiles to the same `lsl` on
-   AArch64); valgrind memcheck 0 errors on 5 stream decodes + 1 encode;
-   scorecard 16 wins / 0 losses / 1 tie of 17 (binary size 1,311,252 vs
-   1,316,424 B; size all 756,926 vs 1,045,843 B; target 285,378 vs
-   551,031; numeric 285,435 vs 588,193; tiny size 254 vs 337 B; tiny
-   latency 5,639 vs 9,316 ms; speed RSS 2,184 vs 3,584 KiB; size RSS
-   11,632 vs 12,088 KiB; deps 4 vs 7; determinism tie; incompressible
-   200,004 vs 200,019 B; segmented 163,476 vs 317,720 B; bulk enc/dec
-   5/5; model bytes win; feature surface win; parallel 4T enc 407/135,
-   dec 956/343 MB/s; log /home/timmy/tmpbuild/echo40/scorecard_zf7_final.log); VmHWM decode
+   AArch64); valgrind memcheck 0 errors on 5 stream decodes + 1 encode
+   and on the 4 crafted Huffman bounds streams; scorecard 16 wins / 0
+   losses / 1 tie of 17 (binary size 1,311,252 vs 1,316,424 B; size all
+   756,926 vs 1,045,843 B; target 285,378 vs 551,031; numeric 285,435
+   vs 588,193; tiny size 254 vs 337 B; tiny latency 4,976 vs 8,638 ms;
+   speed RSS 2,180 vs 3,464 KiB; size RSS 11,632 vs 12,092 KiB; deps 4
+   vs 7; determinism tie; incompressible 200,004 vs 200,019 B; segmented
+   163,476 vs 317,720 B; bulk enc/dec 5/5; model bytes win; feature
+   surface win; parallel 4T enc 435/191, dec 1082/375 MB/s; log
+   /home/timmy/tmpbuild/echo40/scorecard_zf7_final.log); VmHWM decode
    enwik8_8m 13,084 KiB, webster 54,848, mozilla 71,324; VmHWM encode
    enwik8_8m 68,084, mozilla 210,672; existing profiles/streams
    byte-identical (no edits to zf5.c/zf6.c; aurora3.c changes come from

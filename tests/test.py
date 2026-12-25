@@ -536,6 +536,12 @@ def main():
 
     esc = 0xFFFFF
     normal = 0xC0400  # ll=0, ml=4, rk=3
+    # Complete 258-symbol Huffman table: symbol 0 has a 1-bit code, symbols
+    # 1..256 have 9-bit codes (Kraft 1/2 + 256/512 = 1), escape unused.
+    lens258_arr = [1] + [9] * 256 + [0]
+    lens258 = bytes(lens258_arr[i] | ((lens258_arr[i + 1] if i + 1 < len(lens258_arr) else 0) << 4)
+                    for i in range(0, len(lens258_arr), 2))
+    tab258 = zf7_table([0x401] * 257 + [esc])
     crafted = [
         ("bad magic", b"ZF6\0" + b"\x00" * 40),
         ("short header", b"ZF7\0" + zf7_varint(100) + b"\x00" * 40),
@@ -573,6 +579,41 @@ def main():
             print(f"FAIL zf7 crafted {name}: expected clean rejection, got rc={r.returncode}")
         else:
             print(f"ok   zf7 crafted {name} rejected")
+    # Huffman token mode (tokMode=1) stream bounds: hlen 0 with a large
+    # seqCount used to read past the input buffer in the chunk readers.
+    crafted_huff = [
+        ("huffman hlen zero", 1000000,
+         zf7_stream(1000000, 100000, 0, 0, 0, 2, 1,
+                    zf7_varint(0) * 3 + bytes([0x11]),
+                    zf7_table([normal, esc]), b"", b"", b"", b"")),
+        ("huffman hlen short", 1000000,
+         zf7_stream(1000000, 100000, 0, 0, 0, 2, 1,
+                    zf7_varint(1) + zf7_varint(0) * 2 + bytes([0x11]),
+                    zf7_table([normal, esc]), b"\x00", b"", b"", b"")),
+        # 15 tokens with 1-bit codes consume 15 bits < 32 (no refill), so
+        # the refill bound alone would not catch an empty stream.
+        ("huffman lookahead", 1000,
+         zf7_stream(1000, 15, 0, 0, 0, 2, 1,
+                    zf7_varint(0) * 3 + bytes([0x11]),
+                    zf7_table([normal, esc]), b"", b"", b"", b"")),
+        # 1-byte streams whose 0xFF bytes decode to 9-bit codes: 9 bits
+        # consumed from an 8-bit stream must be rejected after decoding.
+        ("huffman bits past stream", 20,
+         zf7_stream(20, 4, 4, 0, 0, 258, 1,
+                    zf7_varint(1) * 3 + lens258,
+                    tab258, b"\xff\xff\xff\xff", b"AAAA", b"", b"")),
+    ]
+    for name, raw_len, payload in crafted_huff:
+        zp = os.path.join(TMP, "zf7_crafted.bad")
+        with open(zp, "wb") as f:
+            f.write(zf7_cli_frame(raw_len, payload))
+        r = subprocess.run([ECHO, "dec", zp, os.path.join(TMP, "zf7_crafted.out")],
+                           capture_output=True)
+        if r.returncode != 1:
+            FAILS += 1
+            print(f"FAIL zf7 crafted {name}: expected clean rejection, got rc={r.returncode}")
+        else:
+            print(f"ok   zf7 crafted {name} rejected")
     # ZF7 Huffman token mode with seqCount 1 and 5: the four token streams
     # are split ceil(n/4) each, so the tail streams are empty; the decoder
     # must not underflow their lengths (regression: n3 = n - 3*seg).
@@ -580,7 +621,7 @@ def main():
     tab1 = zf7_table([0x401, esc])  # ll=1, ml=4, rk=0 (rep offset 1)
     for name, raw_len, seq_count, hlen, tokstream, rec, want in [
         ("tokmode1 seq1", 5, 1, [1, 0, 0], b"\x00", b"A", b"AAAAA"),
-        ("tokmode1 seq5", 25, 5, [1, 1, 1], b"\x00\x00\x00", b"ABCDE",
+        ("tokmode1 seq5", 25, 5, [1, 1, 1], b"\x00\x00\x00\x00", b"ABCDE",
          b"AAAAABBBBBCCCCCDDDDDEEEEE"),
     ]:
         lens_bytes = b"".join(zf7_varint(h) for h in hlen) + lens1
