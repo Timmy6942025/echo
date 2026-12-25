@@ -96,9 +96,8 @@ truncated-stream and parallel fppmblk regression tests): LTO
 867a0c93...), ./echo_text 1,307,156 B (sha256 83c72966...), 5,172 B
 below zstd 1,316,424 B (master 95e11ef9 1,294,868 B + fppm 16,384 B of
 pages); scorecard 16 wins / 0 losses / 1 tie of 17 (binary size
-1,311,252 vs 1,316,424 B; size all 756,926 vs 1,045,843 B recomputed
-per file — the scorecard's own total read a stale /tmp/e.bin under
-load); cachegrind decode Ir/byte alice29 mode 0 284.1 Ir/byte
+1,311,252 vs 1,316,424 B; size all 756,926 vs 1,045,843 B; log
+/tmp/scorecard_p84c.log); cachegrind decode Ir/byte alice29 mode 0 284.1 Ir/byte
 (283.0 excl. startup), ptt5 mode 1 59.5 Ir/byte (59.2 excl. startup);
 VmHWM decode alice29 7,900 KiB, ptt5 7,912 KiB (CLI baseline 7,888
 KiB), encode alice29 7,912 KiB, ptt5 8,324 KiB; UBSAN clean on

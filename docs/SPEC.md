@@ -12257,14 +12257,13 @@ sources preserved in /home/timmy/tmpbuild/innov/):
     5,172 B below /usr/bin/zstd 1,316,424 B (master 95e11ef9 1,294,868 B
     + fppm 16,384 B of pages); scorecard 16 wins / 0 losses / 1 tie of
     17 (binary size 1,311,252 vs 1,316,424 B; size all 756,926 vs
-    1,045,843 B — recomputed per file, the scorecard's own total read a
-    stale /tmp/e.bin under load; target 285,378 vs 551,031; numeric
-    285,435 vs 588,193; tiny size 254 vs 337 B; tiny latency 19,599 vs
-    39,336 ms; speed RSS 2,112 vs 3,388 KiB; size RSS 11,400 vs 11,840
-    KiB; deps 4 vs 7; determinism tie; incompressible 200,004 vs
-    200,019 B; segmented 163,476 vs 317,720 B; bulk enc/dec 5/5; model
-    bytes win; feature surface win; parallel 4T enc 146/48, dec
-    418/100 MB/s; log /tmp/scorecard_p84b.log); cachegrind decode Ir/byte
+    1,045,843 B; target 285,378 vs 551,031; numeric 285,435 vs 588,193;
+    tiny size 254 vs 337 B; tiny latency 11,372 vs 29,864 ms; speed RSS
+    2,188 vs 3,464 KiB; size RSS 11,680 vs 11,980 KiB; deps 4 vs 7;
+    determinism tie; incompressible 200,004 vs 200,019 B; segmented
+    163,476 vs 317,720 B; bulk enc/dec 5/5; model bytes win; feature
+    surface win; parallel 4T enc 283/91, dec 720/162 MB/s; log
+    /tmp/scorecard_p84c.log); cachegrind decode Ir/byte
     (LTO binary, incl. 161,510 Ir startup): alice29 mode 0 43,209,811
     Ir = 284.1 Ir/byte (283.0 excl. startup), ptt5 mode 1 30,528,837 Ir
     = 59.5 Ir/byte (59.2 excl. startup); VmHWM decode alice29 7,900 KiB,
