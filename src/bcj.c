@@ -263,6 +263,22 @@ static size_t vax_code(uint32_t now_pos, int is_encoder,
     return i;
 }
 
+/* VAX2: same transform restricted to the a.out text segment.  The header
+ * (magic, a_text, a_data) is unchanged by the filter, so the decoder can
+ * recover the text range from the stream bytes.  Only the new filter id
+ * uses this; the original VAX filter keeps scanning the whole image. */
+static size_t vax2_code(uint32_t now_pos, int is_encoder,
+                        uint8_t *buffer, size_t size)
+{
+    if (size < 32) return 0;
+    uint32_t magic = rd32le(buffer);
+    if (magic != 0x107 && magic != 0x108 && magic != 0x10b) return 0;
+    uint32_t text = rd32le(buffer + 4);
+    size_t hdr = (magic == 0x10b) ? 1024 : 32;
+    if (text < 64 || hdr > size || (size_t)text > size - hdr) return 0;
+    return vax_code(now_pos + (uint32_t)hdr, is_encoder, buffer + hdr, text);
+}
+
 /* ------------------------------------------------------------------ */
 /* Public API                                                          */
 /* ------------------------------------------------------------------ */
@@ -355,6 +371,7 @@ static size_t bcj_code(int filter, uint32_t now_pos, int is_encoder,
     case BCJ_FILTER_ARMT:  return armthumb_code(now_pos, is_encoder, buf, n);
     case BCJ_FILTER_ARM64: return arm64_code(now_pos, is_encoder, buf, n);
     case BCJ_FILTER_VAX:   return vax_code(now_pos, is_encoder, buf, n);
+    case BCJ_FILTER_VAX2:  return vax2_code(now_pos, is_encoder, buf, n);
     default:              return (size_t)-1;
     }
 }
@@ -381,6 +398,7 @@ const char *bcj_name(int filter)
     case BCJ_FILTER_ARMT:  return "armt";
     case BCJ_FILTER_ARM64: return "arm64";
     case BCJ_FILTER_VAX:   return "vax";
+    case BCJ_FILTER_VAX2:  return "vax2";
     default:              return "none";
     }
 }

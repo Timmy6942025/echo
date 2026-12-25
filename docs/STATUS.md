@@ -1,4 +1,64 @@
-# Status (2026-12-24)
+# Status (2026-12-25)
+
+Latest (2026-12-25, B=200 near-miss flips: aurora3s16, zf5bcj2, zf5 table
+build, SPEC 89): opt-in presets/tokens + byte-identical decoder speedups
+for the 7 B=200 near-miss targets (obj1, sum, paper1, progc, obj2,
+paper2, progp); existing profiles/tokens keep byte-identical streams
+(42 streams = 6 targets x 7 profiles: aurora3s, aurora3s46, aurora3,
+aurora4, zf5, zf5bcj, zf5:65536; IDENT_FAIL=0).  Changes: `aurora3s16`
+token (profile 44, encoder preset only, master binary decodes the
+streams; forces small config 16 = 4 literal contexts, raw_sel 2, 4
+tables; new `aurora3_raw_compress_small_cfg` + `g_small_force` in
+src/aurora3.c, token in src/cli.c); `zf5bcj2` token + BCJ filter id 6
+(`BCJ_FILTER_VAX2`, src/bcj.c/bcj.h/cli.c: VAX a.out filter restricted
+to the text segment, magic 0x107/0x108/0x10b, a_text at offset 4, header
+1024 for 0x10b else 32; obj1 9,397 B byte-identical to zf5bcj, all 737
+0xEF operands in text; old filter 5 streams unchanged; new filter id 6
+needs the new binary; tests/cmfasttest.c and tests/cmfast2test.c
+bad-filter id updated 6 -> 7); zf5 table build (src/zf5.c:
+`zf5_fill_u16` do-while, all call sites start = c*n with n a power of 2;
+new `zf5_nz16` NEON nonzero mask helper in `huff_dec_init_rev`/
+`huff_dec_init_joint`; byte-identical; cachegrind obj1 zf5-only decode
+548,728 Ir / 7,612 Bcm -> 540,237 Ir / 7,021 Bcm, -8,491 Ir (-1.55%) /
+-591 Bcm (-7.8%)); super_tab threshold 16384 -> 4096 in the four nd1
+loops (byte-identical; cachegrind CLI decode paper1 Bcm 18,992 vs
+19,231, progc 18,387 vs 18,647); bench/bench_budget.py DEFAULT_ECHO
+adds aurora3s16 and zf5bcj2 (zf5bcj2 before zf5bcj).  Gate NOT met:
+official B=200 replay on the merged LTO binary 25/42 (baseline cache_p85
+25/42; no new flips in the loaded run; paper1 aurora3s16 17,608 B at
+196.89 MB/s = 1.6% short of 200; interleaved 15-rep A/B min 256 us =
+207.7 MB/s vs aurora3s46 min 274 us = 193.3 MB/s, 6.6% faster min,
+predicts a flip on a quiet box = 26/42; progc aurora3s16 12,789 B at
+134.73 MB/s on a load spike, interleaved min 182.5 MB/s vs s46 174.5
+MB/s; a second replay run under load 6 measured paper1 aurora3s16
+163.57 MB/s on a load spike).  Remaining targets: progc needs 1.10x;
+obj1 1.14x (zf5bcj 9,397 B @174.83); paper2 needs -152 B and 1.01x
+(aurora3s 27,709 @198.07 vs zstd 27,557); progp needs -48 B (aurora3s46
+10,496 @209.23 vs zstd 10,448); obj2 needs -2,719 B or 1.83x (aurora3
+70,171 @109.26 ratio met); sum needs -1,920 B or 1.74x (aurora3 11,015
+@~115 ratio met).  Rejected: split literal tables (paper2 1.064x, progp
+1.085x slower); byte-split literal tables (cachegrind paper1 cfg16 total
+697,608 Ir / 9,669 Bcm vs pre-split 661,649 / 9,860; fused 458,170 /
+4,970 vs 442,455 / 5,176 -> +36k Ir, -191 Bcm, net loss); new
+small-profile configs 40-49 (paper2 best 27,694 = 137 B over zstd
+@179.6 MB/s; progp best 10,497 = 49 B over @212.8/196.7 MB/s); parse
+sweeps (paper2 cfg1 best 27,671 = 114 B over; progp cfg1 best 10,460 =
+12 B over); -O3 -fno-unroll-loops for aurora3.c (paper1 cfg16 657,974
+Ir / 9,736 Bcm vs -O2 662,368 / 9,687, speed 252.9 vs 256.9 us, object
+327,384 vs 236,784 B).  Verification: LTO make test RC=0 (730 ok lines;
+C tests coder 400,000/0, protocol/session/bcj/ppm/prism/zf5/cmfast/
+cmfast2 passed; tests/test.py all passed; hdr_fuzz 0 failures; numeric;
+pturbo; prism all passed); non-LTO make test RC=0 (730 ok lines);
+make tear-test RC=0 (18 pass / 0 fail / 2,550 expect() calls, 24.2 s);
+scorecard 16 wins / 0 losses / 1 tie of 17 (binary size 1,298,972 vs
+1,316,424 B); UBSAN clean (8 targets x aurora3/aurora3f/aurora3s/
+aurora3s46/aurora3s16 roundtrips + obj1 zf5bcj2/zf5bcj + alice29 x 4
+profiles, fail=0); valgrind memcheck 0 errors (8 targets x
+aurora3s46/aurora3s16 + obj1 zf5bcj2 leak-check=full, 24 mutated streams
+leak-check=no); aurora3s16 streams decode with the master binary;
+zf5bcj2 obj1 stream byte-identical to zf5bcj.  Docs: docs/SPEC.md item
+89 (after 85), docs/STATUS.md, docs/PERFORMANCE.md, README.md;
+docs/GOALS.md not ticked (gate not met).
 
 Latest (2026-12-24, Aurora3 decoder speedups for B=200 small files, SPEC
 85): byte-identical decoder-only optimizations in src/aurora3.c shared

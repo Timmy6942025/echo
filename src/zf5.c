@@ -365,16 +365,32 @@ static inline void zf5_fill_u16(uint16_t *tab, uint32_t start, uint32_t n, uint1
 #if defined(__aarch64__)
     if (n >= 8) {
         uint16x8_t v = vdupq_n_u16(e);
-        while ((start & 7u) && n) { tab[start++] = e; n--; }
-        while (n >= 8) { vst1q_u16(tab + start, v); start += 8; n -= 8; }
+        do { vst1q_u16(tab + start, v); start += 8; n -= 8; } while (n);
+        return;
     }
 #endif
     if (n >= 4) {
         uint64_t v = (uint64_t)e * 0x0001000100010001ull;
-        while ((start & 3u) && n) { tab[start++] = e; n--; }
-        while (n >= 4) { memcpy(tab + start, &v, 8); start += 4; n -= 4; }
+        do { memcpy(tab + start, &v, 8); start += 4; n -= 4; } while (n);
+        return;
     }
-    while (n) { tab[start++] = e; n--; }
+    if (n == 2) { tab[start] = e; tab[start + 1] = e; return; }
+    tab[start] = e;
+}
+static inline uint32_t zf5_nz16(const uint8_t *p) {
+#if defined(__aarch64__)
+    uint8x16_t v = vld1q_u8(p);
+    uint8x16_t z = vceqzq_u8(v);
+    uint64_t lo = vgetq_lane_u64(vreinterpretq_u64_u8(z), 0);
+    uint64_t hi = vgetq_lane_u64(vreinterpretq_u64_u8(z), 1);
+    uint32_t m0 = (uint32_t)((((lo >> 7) & 0x0101010101010101ull) * 0x0102040810204080ull) >> 56);
+    uint32_t m1 = (uint32_t)((((hi >> 7) & 0x0101010101010101ull) * 0x0102040810204080ull) >> 56);
+    return (~(m0 | (m1 << 8))) & 0xFFFFu;
+#else
+    uint32_t m = 0;
+    for (int k = 0; k < 16; k++) if (p[k]) m |= 1u << k;
+    return m;
+#endif
 }
 /* ZF5 backward-stream Huffman table: the decoder reads the code bits from
  * the top of the 11-bit index, so each code fills a contiguous block. */
@@ -451,16 +467,15 @@ static int huff_dec_init_joint(uint16_t *tab, const uint8_t *len, int nsym, int 
     for (int i = 0; i < nsym; ) {
 #if defined(__aarch64__)
         if (i + 16 <= nsym) {
-            uint8x16_t v = vld1q_u8(len + i);
-            if (vmaxvq_u8(v) == 0) { i += 16; continue; }
-            for (int k = 0; k < 16; k++) {
+            uint32_t mask = zf5_nz16(len + i);
+            while (mask) {
+                int k = __builtin_ctz(mask);
+                mask &= mask - 1;
                 uint8_t l = len[i + k];
-                if (l) {
-                    if (l > bits) return -1;
-                    count[l]++;
-                    if (l > maxb) maxb = l;
-                    kraft += 1ull << (bits - l);
-                }
+                if (l > bits) return -1;
+                count[l]++;
+                if (l > maxb) maxb = l;
+                kraft += 1ull << (bits - l);
             }
             i += 16;
             continue;
@@ -487,19 +502,18 @@ static int huff_dec_init_joint(uint16_t *tab, const uint8_t *len, int nsym, int 
     for (int s = 0; s < nsym; ) {
 #if defined(__aarch64__)
         if (s + 16 <= nsym) {
-            uint8x16_t v = vld1q_u8(len + s);
-            if (vmaxvq_u8(v) == 0) { s += 16; continue; }
-            for (int k = 0; k < 16; k++) {
+            uint32_t mask = zf5_nz16(len + s);
+            while (mask) {
+                int k = __builtin_ctz(mask);
+                mask &= mask - 1;
                 uint8_t l = len[s + k];
-                if (l) {
-                    uint16_t c = next[l]++;
-                    uint32_t start = (uint32_t)c << (bits - l);
-                    uint32_t n = 1u << (bits - l);
-                    uint32_t idx = (uint32_t)(s + k);
-                    uint32_t ll = idx / ZNML, ml = idx % ZNML;
-                    uint16_t e = (uint16_t)((ml << 10) | (ll << 4) | l);
-                    zf5_fill_u16(tab, start, n, e);
-                }
+                uint16_t c = next[l]++;
+                uint32_t start = (uint32_t)c << (bits - l);
+                uint32_t n = 1u << (bits - l);
+                uint32_t idx = (uint32_t)(s + k);
+                uint32_t ll = idx / ZNML, ml = idx % ZNML;
+                uint16_t e = (uint16_t)((ml << 10) | (ll << 4) | l);
+                zf5_fill_u16(tab, start, n, e);
             }
             s += 16;
             continue;

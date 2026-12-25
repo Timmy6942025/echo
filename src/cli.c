@@ -2586,6 +2586,8 @@ int main(int argc, char **argv) {
          * base profile (`maxbcj` / `zfastbcj`).  The filter itself is
          * always gated by bcj_detect(), so non-executables are untouched. */
         int bcj_mode = 0;
+        int bcj_vax2 = 0;
+        int a3_cfg = -1;
         if (argc == 5) {
             if (strcmp(argv[4], "fast") == 0) profile = ECHO_PROFILE_FAST;
             else if (strcmp(argv[4], "lite") == 0) profile = ECHO_PROFILE_LITE;
@@ -2619,6 +2621,7 @@ int main(int argc, char **argv) {
                 if (sscanf(argv[4] + 4, "%u", &w) == 1 && w >= 4096u) zf5_win = w;
             }
             else if (strcmp(argv[4], "zf5bcj") == 0) { profile = ECHO_PROFILE_ZF5; bcj_mode = 2; }
+            else if (strcmp(argv[4], "zf5bcj2") == 0) { profile = ECHO_PROFILE_ZF5; bcj_mode = 2; bcj_vax2 = 1; }
             else if (strncmp(argv[4], "zf5blk", 6) == 0) {
                 profile = ECHO_PROFILE_BLOCK;
                 blk_indep = 1;
@@ -2634,6 +2637,7 @@ int main(int argc, char **argv) {
             else if (strcmp(argv[4], "aurora3f") == 0) profile = ECHO_PROFILE_AURORA3_FAST;
             else if (strcmp(argv[4], "aurora3s") == 0) profile = ECHO_PROFILE_AURORA3_SMALL;
             else if (strcmp(argv[4], "aurora3s46") == 0) profile = ECHO_PROFILE_AURORA3_SMALL46;
+            else if (strcmp(argv[4], "aurora3s16") == 0) { profile = ECHO_PROFILE_AURORA3_SMALL; a3_cfg = 16; }
             else if (strcmp(argv[4], "aurora4") == 0) profile = ECHO_PROFILE_AURORA4;
             else if (strcmp(argv[4], "aurora5") == 0) profile = ECHO_PROFILE_AURORA5;
             else if (strncmp(argv[4], "aurora3blk", 10) == 0) {
@@ -2808,6 +2812,7 @@ int main(int argc, char **argv) {
         int bcj_auto = (bcj_mode == 0 && profile == ECHO_PROFILE_AUTO);
         if (bcj_mode || bcj_auto) {
             bcj_filter = bcj_detect(in, inlen);
+            if (bcj_vax2 && bcj_filter == BCJ_FILTER_VAX) bcj_filter = BCJ_FILTER_VAX2;
             if (bcj_filter != BCJ_FILTER_NONE) {
                 /* auto picks the binary-tuned context set on executables:
                  * same model set as MAX, but alignment-aware M_WORD/
@@ -2970,7 +2975,8 @@ int main(int argc, char **argv) {
             size_t cap = aurora3_raw_bound(inlen);
             uint8_t *dst = malloc(cap ? cap : 1);
             if (!dst) abort();
-            size_t dl = aurora3_raw_compress_small(in, inlen, dst, cap);
+            size_t dl = a3_cfg >= 0 ? aurora3_raw_compress_small_cfg(in, inlen, dst, cap, a3_cfg)
+                                    : aurora3_raw_compress_small(in, inlen, dst, cap);
             LZ_OR_RAW(dl, dst);
         } else if (profile == ECHO_PROFILE_AURORA3_SMALL46) {
             size_t cap = aurora3_raw_bound(inlen);
