@@ -879,6 +879,23 @@ def main():
     for n in (200, 300):
         for prof in ("aurora3s", "aurora3s46", "aurora3s27"):
             roundtrip(f"aurora3s small cmd sum {n} {prof}", sumpre[:n], profile=prof)
+    # SPARC BCJ wrapper (aurora6bcj): filters SPARC ELF inputs only; on
+    # other inputs it must match aurora6 byte for byte.
+    roundtrip("aurora6bcj sum prefix", sumpre[:300], profile="aurora6bcj")
+    roundtrip("aurora6bcj text", b"the quick brown fox jumps over the lazy dog.\n" * 200,
+              profile="aurora6bcj")
+    for prof in ("aurora6", "aurora6bcj"):
+        src = os.path.join(TMP, "in.bin")
+        enc = os.path.join(TMP, f"bcj_{prof}.echo")
+        with open(src, "wb") as f:
+            f.write(b"the quick brown fox jumps over the lazy dog.\n" * 200)
+        run([ECHO, "enc", src, enc, prof])
+    if open(os.path.join(TMP, "bcj_aurora6.echo"), "rb").read() != \
+       open(os.path.join(TMP, "bcj_aurora6bcj.echo"), "rb").read():
+        FAILS += 1
+        print("FAIL aurora6bcj non-SPARC differs from aurora6")
+    else:
+        print("ok   aurora6bcj non-SPARC identical to aurora6")
     # Aurora4 (profile 42, same block codec 8, raw format version 1):
     # 64-context literal tables, 9-byte block header, greedy+DP parse.
     roundtrip("aurora4 text", b"the quick brown fox jumps over the lazy dog.\n" * 200,

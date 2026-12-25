@@ -1126,7 +1126,7 @@ size_t CMFAST_decompress(const u8 *src, size_t clen, u8 *dst, size_t cap) {
     unsigned mode = flags & 3u;
     unsigned filter = (flags >> 2) & 7u;
     if (mode > CF_MODE_RECORD) { g_cm_error = "bad mode"; return 0; }
-    if (filter > BCJ_FILTER_MAX) { g_cm_error = "bad filter"; return 0; }
+    if (filter > BCJ_FILTER_FLAG_MAX) { g_cm_error = "bad filter"; return 0; }
     if (cap > 0xFFFFFFFEu) { g_cm_error = "too large"; return 0; }
     u32 want = (u32)src[1] | ((u32)src[2] << 8) |
                ((u32)src[3] << 16) | ((u32)src[4] << 24);

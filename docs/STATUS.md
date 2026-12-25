@@ -38,6 +38,31 @@ grammar.lsp, xargs.1, dickens, samba (winnable ceiling 248/294 = 84.4%).
 SLOW_ECHO).  Docs: docs/SPEC.md item 96, docs/STATUS.md,
 docs/PERFORMANCE.md, README.md.
 
+Latest (2026-12-25, obj2/sum final B=200 push: aurora6bcj SPARC BCJ
+filter, SPEC 97, gate met on sum; obj2 negative): new opt-in token
+`aurora6bcj` (aurora6 profile 52 + SPARC BCJ filter id 7 in the
+existing BCJ wrapper container) flips canterbury/sum: 11,074 B (zstd
+B=200 11,101, -27 B) at 227.62 MB/s CPU on the official B=200 replay
+(LTO binary, CPU 2, reps 25, load ~6; 216.05 MB/s at load 9.2).  The
+SPARC filter (xz sparc.c, 0BSD) converts CALL disp30 words in ELF
+executable sections only (SWAR skip, 11.8 us / 3,252 MB/s on sum);
+bcj_detect_sparc is separate from bcj_detect so existing profiles and
+auto stay byte-identical (244 comparisons: sum/obj2 full x 26 profiles
++ 6 tests/data 16 KiB slices x 32 profiles, 0 diffs).  obj2 is a recorded negative result: aurora6bcj 73,222 B
+(+3,009 B vs zstd 70,213) at 312-328 MB/s; best fast profile
+aurora3s27 71,598 B (+1,385 B) at 179.8-195.9 MB/s; full aurora3
+70,171 B at ~113 MB/s; aurora4 69,033 B at ~100 MB/s; 68k BCJ
+prototype, byte-plane split, CODE/rest and CODE0/CODE1-14 splits,
+raw_sel config sweep (best 70,171-70,738 B at ~100-113 MB/s) and
+parse sweeps all fail the >=200 MB/s + <=70,213 B gate; xz -9e
+reference 61,464 B (best lc=1,lp=1,pb=1 61,148 B) shows the gap is the
+entropy coder.  LTO ./echo 1,204,772 B (111,652 B below zstd
+1,316,424 B); make test RC=0 (954 ok lines, 0 failures); Tear 18/18
+(2,586 expect); UBSAN clean; valgrind clean on success paths (corrupt
+frames: no invalid accesses; pre-existing CLI error-exit leaks);
+scorecard 16/0/1.  SPEC 97 sits
+after SPEC 96 (in flight).
+
 Latest (2026-12-25, B=200 ratio gaps closed: aurora3s27, SPEC 90, gate
 met): new opt-in profile 48 `aurora3s27` (raw_sel 27 learned-cmap
 literals, 16/8 tables, fused27 decoder) closes the B=200 ratio gaps on

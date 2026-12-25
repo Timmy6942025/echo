@@ -280,6 +280,149 @@ static size_t vax2_code(uint32_t now_pos, int is_encoder,
 }
 
 /* ------------------------------------------------------------------ */
+/* SPARC: CALL disp30 (op=01)                                           */
+/* ------------------------------------------------------------------ */
+
+/* Adapted from xz's src/liblzma/simple/sparc.c (0BSD, authors Igor
+ * Pavlov and Lasse Collin).  Only CALL instructions whose 30-bit word
+ * displacement fits in +/-16 MiB are converted, so data words that
+ * happen to start with 0x40/0x7F are left alone.  The filter is
+ * reversible for targets in the low 32 MiB or the top 32 MiB of the
+ * address space, which covers normal ELF text/PLT addresses. */
+static inline int sparc_word_candidate(uint64_t v)
+{
+    uint64_t x = v ^ 0x4040404040404040ull;
+    uint64_t y = v ^ 0x7F7F7F7F7F7F7F7Full;
+    uint64_t m = (((x - 0x0101010101010101ull) & ~x)
+                | ((y - 0x0101010101010101ull) & ~y))
+               & 0x0000008000000080ull;
+    return m != 0;
+}
+
+static inline void sparc_word(uint32_t now_pos, int is_encoder,
+                              uint8_t *buffer, size_t j)
+{
+    if ((buffer[j] == 0x40 && (buffer[j + 1] & 0xC0) == 0x00)
+            || (buffer[j] == 0x7F && (buffer[j + 1] & 0xC0) == 0xC0)) {
+        uint32_t src = ((uint32_t)buffer[j + 0] << 24)
+                     | ((uint32_t)buffer[j + 1] << 16)
+                     | ((uint32_t)buffer[j + 2] << 8)
+                     | (uint32_t)buffer[j + 3];
+        src <<= 2;
+        uint32_t dest;
+        if (is_encoder)
+            dest = now_pos + (uint32_t)j + src;
+        else
+            dest = src - (now_pos + (uint32_t)j);
+        dest >>= 2;
+        dest = (((0 - ((dest >> 22) & 1)) << 22) & 0x3FFFFFFF)
+             | (dest & 0x3FFFFF)
+             | 0x40000000;
+        buffer[j + 0] = (uint8_t)(dest >> 24);
+        buffer[j + 1] = (uint8_t)(dest >> 16);
+        buffer[j + 2] = (uint8_t)(dest >> 8);
+        buffer[j + 3] = (uint8_t)dest;
+    }
+}
+
+static inline uint64_t rd64be(const uint8_t *p)
+{
+    return ((uint64_t)rd32be(p) << 32) | (uint64_t)rd32be(p + 4);
+}
+
+static void sparc_range(uint32_t now_pos, int is_encoder,
+                        uint8_t *buffer, size_t size)
+{
+    size &= ~(size_t)3;
+    size_t i = 0;
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    /* Fast skip: only the high byte of each 4-byte word can start a
+     * matching CALL, so check four words at a time with a SWAR zero-byte
+     * test before touching the individual words. */
+    while (i + 32 <= size) {
+        uint64_t v0, v1, v2, v3;
+        memcpy(&v0, buffer + i, 8);
+        memcpy(&v1, buffer + i + 8, 8);
+        memcpy(&v2, buffer + i + 16, 8);
+        memcpy(&v3, buffer + i + 24, 8);
+        if (!(sparc_word_candidate(v0) | sparc_word_candidate(v1)
+                | sparc_word_candidate(v2) | sparc_word_candidate(v3))) {
+            i += 32;
+            continue;
+        }
+        for (int k = 0; k < 8; k++)
+            sparc_word(now_pos, is_encoder, buffer, i + (size_t)k * 4);
+        i += 32;
+    }
+    while (i + 8 <= size) {
+        uint64_t v;
+        memcpy(&v, buffer + i, 8);
+        if (!sparc_word_candidate(v)) { i += 8; continue; }
+        sparc_word(now_pos, is_encoder, buffer, i);
+        sparc_word(now_pos, is_encoder, buffer, i + 4);
+        i += 8;
+    }
+#endif
+    for (; i < size; i += 4)
+        sparc_word(now_pos, is_encoder, buffer, i);
+}
+
+/* Apply the SPARC filter to the ELF executable sections only.  The ELF
+ * header and section header table are never inside an executable
+ * section, so the encoder and decoder derive the same ranges from the
+ * unmodified headers.  ELF files with missing or invalid section
+ * headers are left untouched; non-ELF buffers use the whole range. */
+static size_t sparc_code(uint32_t now_pos, int is_encoder,
+                         uint8_t *buffer, size_t size)
+{
+    if (size >= 20 && buffer[0] == 0x7F && buffer[1] == 'E'
+            && buffer[2] == 'L' && buffer[3] == 'F' && buffer[5] == 2) {
+        int cls = buffer[4];
+        uint64_t shoff, shentsize, shnum;
+        if (cls == 1 && size >= 52) {
+            shoff = rd32be(buffer + 32);
+            shentsize = rd16be(buffer + 46);
+            shnum = rd16be(buffer + 48);
+        } else if (cls == 2 && size >= 64) {
+            shoff = rd64be(buffer + 40);
+            shentsize = rd16be(buffer + 58);
+            shnum = rd16be(buffer + 60);
+        } else {
+            return 0;
+        }
+        uint64_t ehsize = cls == 1 ? 52 : 64;
+        if (!(shoff && shentsize >= (cls == 1 ? 40u : 64u) && shnum &&
+                shnum < 65536 && shoff <= size &&
+                shnum <= (size - shoff) / shentsize))
+            return 0;
+        uint64_t sh_end = shoff + shnum * shentsize;
+        for (uint64_t s = 0; s < shnum; s++) {
+            const uint8_t *sh = buffer + shoff + s * shentsize;
+            uint32_t type = rd32be(sh + 4);
+            uint64_t flags, off, sz;
+            if (cls == 1) {
+                flags = rd32be(sh + 8);
+                off = rd32be(sh + 16);
+                sz = rd32be(sh + 20);
+            } else {
+                flags = rd64be(sh + 8);
+                off = rd64be(sh + 24);
+                sz = rd64be(sh + 32);
+            }
+            if (!(flags & 0x4) || type == 8 || sz == 0) continue;
+            if (off > size || sz > size - off || (off & 3)) continue;
+            if (off < ehsize || (off < sh_end && off + sz > shoff))
+                continue;
+            sparc_range(now_pos + (uint32_t)off, is_encoder,
+                        buffer + off, (size_t)sz);
+        }
+        return 0;
+    }
+    sparc_range(now_pos, is_encoder, buffer, size);
+    return 0;
+}
+
+/* ------------------------------------------------------------------ */
 /* Public API                                                          */
 /* ------------------------------------------------------------------ */
 
@@ -362,6 +505,17 @@ int bcj_detect(const uint8_t *in, size_t n)
     return BCJ_FILTER_NONE;
 }
 
+int bcj_detect_sparc(const uint8_t *in, size_t n)
+{
+    if (n >= 20 && in[0] == 0x7F && in[1] == 'E'
+            && in[2] == 'L' && in[3] == 'F' && in[5] == 2) {
+        uint16_t machine = rd16be(in + 18);
+        if (machine == 2 || machine == 18 || machine == 43)
+            return BCJ_FILTER_SPARC;
+    }
+    return BCJ_FILTER_NONE;
+}
+
 static size_t bcj_code(int filter, uint32_t now_pos, int is_encoder,
                        uint8_t *buf, size_t n)
 {
@@ -372,6 +526,7 @@ static size_t bcj_code(int filter, uint32_t now_pos, int is_encoder,
     case BCJ_FILTER_ARM64: return arm64_code(now_pos, is_encoder, buf, n);
     case BCJ_FILTER_VAX:   return vax_code(now_pos, is_encoder, buf, n);
     case BCJ_FILTER_VAX2:  return vax2_code(now_pos, is_encoder, buf, n);
+    case BCJ_FILTER_SPARC: return sparc_code(now_pos, is_encoder, buf, n);
     default:              return (size_t)-1;
     }
 }
@@ -399,6 +554,7 @@ const char *bcj_name(int filter)
     case BCJ_FILTER_ARM64: return "arm64";
     case BCJ_FILTER_VAX:   return "vax";
     case BCJ_FILTER_VAX2:  return "vax2";
+    case BCJ_FILTER_SPARC: return "sparc";
     default:              return "none";
     }
 }
