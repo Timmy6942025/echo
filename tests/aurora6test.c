@@ -24,14 +24,19 @@ static void fill_rand(uint8_t *b, size_t n) {
     for (size_t i = 0; i < n; i++) { x = x * 1103515245u + 12345u; b[i] = (uint8_t)(x >> 16); }
 }
 
-static void one(const uint8_t *src, size_t n, const char *name) {
+static size_t a6_varint_skip(const uint8_t *c, size_t n, size_t pos) {
+    while (pos < n && (c[pos] & 0x80)) pos++;
+    return pos + 1;
+}
+static void one_fn(const uint8_t *src, size_t n, const char *name, int ext) {
     size_t bound = aurora6_compressBound(n);
     uint8_t *comp = (uint8_t *)malloc(bound);
     uint8_t *out = (uint8_t *)malloc(n ? n : 1);
     uint8_t *scratch = (uint8_t *)malloc(AURORA6_SCRATCH_TABLES + n + 64);
     check(comp && out && scratch, name, "alloc");
     if (!comp || !out || !scratch) { free(comp); free(out); free(scratch); return; }
-    size_t cl = aurora6_compress(src, n, comp, bound);
+    size_t cl = ext ? aurora6_compress_x(src, n, comp, bound)
+                    : aurora6_compress(src, n, comp, bound);
     if (n == 0) {
         check(cl == 0, name, "empty compress returns 0");
         free(comp); free(out); free(scratch); return;
@@ -42,6 +47,8 @@ static void one(const uint8_t *src, size_t n, const char *name) {
     check(tl <= n, name, "totlit <= n");
     size_t scap = tl + 32 + AURORA6_SCRATCH_TABLES;
     check(scap <= AURORA6_SCRATCH_TABLES + n + 64, name, "scratch fits");
+    size_t sn = aurora6_scratch_need(comp, cl);
+    check(sn > 0 && sn <= scap, name, "scratch_need fits");
     size_t r;
     memset(out, 0xAA, n ? n : 1);
     r = aurora6_decompress_scratch(comp, cl, out, n, scratch, scap);
@@ -71,6 +78,26 @@ static void one(const uint8_t *src, size_t n, const char *name) {
     r = aurora6_decompress_scratch(comp, cl, out, n, scratch, scap);
     check(r == 0 && strcmp(aurora6_error(), "ok") != 0, name, "bad flags rejected");
     comp[0] ^= 0xFF;
+    if (ext) {
+        check((comp[0] & 0x80) != 0, name, "ext flag set");
+        size_t lp = 1;
+        for (int k = 0; k < 3; k++) lp = a6_varint_skip(comp, cl, lp);
+        check(lp < cl, name, "litflags present");
+        if (lp < cl) {
+            uint8_t lf = comp[lp];
+            check((lf & 0xF0) == 0 && (lf & 3) != 3 && ((lf >> 2) & 3) != 3, name, "litflags valid");
+            comp[lp] = (uint8_t)(lf | 0x10);
+            r = aurora6_decompress_scratch(comp, cl, out, n, scratch, scap);
+            check(r == 0 && strcmp(aurora6_error(), "ok") != 0, name, "3-stream flag rejected");
+            comp[lp] = (uint8_t)((lf & 0xFC) | 3);
+            r = aurora6_decompress_scratch(comp, cl, out, n, scratch, scap);
+            check(r == 0 && strcmp(aurora6_error(), "ok") != 0, name, "bad bm_mode rejected");
+            comp[lp] = (uint8_t)((lf & 0xF3) | 0x0C);
+            r = aurora6_decompress_scratch(comp, cl, out, n, scratch, scap);
+            check(r == 0 && strcmp(aurora6_error(), "ok") != 0, name, "bad pair_var rejected");
+            comp[lp] = lf;
+        }
+    }
     /* Mutation fuzz: single-byte flips must never crash or write past the
      * output; a successful decode must return exactly n bytes. */
     uint32_t x = 987654321u;
@@ -85,6 +112,8 @@ static void one(const uint8_t *src, size_t n, const char *name) {
     }
     free(comp); free(out); free(scratch);
 }
+static void one(const uint8_t *src, size_t n, const char *name) { one_fn(src, n, name, 0); }
+static void one_x(const uint8_t *src, size_t n, const char *name) { one_fn(src, n, name, 1); }
 
 typedef struct {
     const uint8_t *comp;
@@ -155,6 +184,19 @@ int main(void) {
     fill_rand(buf, 20000); one(buf, 20000, "20KB rand");
     for (size_t i = 0; i < 4000; i++) buf[i] = (uint8_t)((i * 37 + (i >> 5)) & 0xFF);
     one(buf, 4000, "4KB mixed");
+    fill_text(buf, 1); one_x(buf, 1, "x 1B");
+    fill_text(buf, 5); one_x(buf, 5, "x 5B");
+    fill_text(buf, 6); one_x(buf, 6, "x 6B");
+    fill_text(buf, 16); one_x(buf, 16, "x 16B");
+    fill_text(buf, 64); one_x(buf, 64, "x 64B");
+    fill_text(buf, 1000); one_x(buf, 1000, "x 1KB text");
+    fill_text(buf, 10000); one_x(buf, 10000, "x 10KB text");
+    fill_rep(buf, 1000); one_x(buf, 1000, "x 1KB rep");
+    fill_rep(buf, 50000); one_x(buf, 50000, "x 50KB rep");
+    fill_rand(buf, 1000); one_x(buf, 1000, "x 1KB rand");
+    fill_rand(buf, 20000); one_x(buf, 20000, "x 20KB rand");
+    for (size_t i = 0; i < 4000; i++) buf[i] = (uint8_t)((i * 37 + (i >> 5)) & 0xFF);
+    one_x(buf, 4000, "x 4KB mixed");
     free(buf);
     if (fails) { printf("aurora6test: %d failures\n", fails); return 1; }
     printf("aurora6test: ok\n");

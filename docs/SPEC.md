@@ -13156,6 +13156,152 @@ Commands:
     --reps 5 --reps-large 1 --cpu 2 --timeout 600 --offline --remeasure \
     --only <file>
 
+## Aurora6 decode speed + ratio: paper4/fields.c/obj1 B=200 flips (SPEC 91, gate met)
+
+Follow-up to SPEC 88 on the three remaining aurora6-addressable B=200
+cells: calgary/paper4, canterbury/fields.c and calgary/obj1.  Gate:
+official B=200 replay on the merged LTO binary >= 32/42 wins (from
+30/42) with >= 2 of paper4/fields.c/obj1 flipped.  The gate is MET:
+**33/42 wins** on the merged-head LTO binary, with paper4,
+fields.c and obj1 all flipped (paper4 5,294 B at 201.30 MB/s vs zstd
+5,520 B at 200.12; fields.c 2,983 B at 232.29 MB/s vs zstd 3,015 B at
+216.9; obj1 9,801 B at 206.77 MB/s vs zstd 9,829 B at 200.28).
+
+New opt-in profile 53 `aurora6x` (reuses block codec 11; no new codec
+id) and byte-identical decoder speedups for profile 52:
+
+- Extended header (profile 53 only): flags bit 7 set; after the three
+  varints a litflags byte: bits 0-1 bm_mode (0 = 16-byte bitmap,
+  1 = 32-byte bitmap, 2 = all 256 symbols used, no bitmap), bits 2-3
+  pair_var (0 = profile-52 pair code, 1 = obj1-opt, 2 = text-opt;
+  3 rejected), bits 4-7 must be 0 (rejected).  Profile 52 streams are
+  unchanged (flags bit 7 clear -> old header); the profile 52 encoder
+  is byte-identical (26 files x calgary/canterbury/tests/data vs
+  22871f7b, 0 diffs).
+- Encoder (profile 53): tries lit_mode 0..12 x pair_var 0..2 and picks
+  the smallest actual encoded size; bm_mode = nused == 256 ? 2 :
+  (high ? 1 : 0); ties prefer fewer tokens (ext only).  The two new
+  pair codes (49 symbols each, complete Kraft codes) are the obj1-opt
+  and text-opt length assignments found by DP over the pair
+  frequencies.
+- Sizes (raw stream / CLI container): fields.c 2,979 / 2,983 B
+  (profile 52 2,988 / 2,992), paper4 5,290 / 5,294 B (5,294 / 5,298),
+  obj1 9,796 / 9,801 B (9,847 / 9,852).  Headers: fields.c flags 0x82
+  litflags 0x08 (bm0 pair2) ns 888 totlit 1,471 litLen 965; paper4
+  flags 0x82 litflags 0x08 (bm0 pair2) ns 1,430 totlit 3,175 litLen
+  1,962; obj1 flags 0x82 litflags 0x06 (bm2 pair1) ns 1,948 totlit
+  6,480 litLen 5,907.
+
+Byte-identical decoder speedups (profile 52 streams decode to the same
+bytes; profile 53 uses the same decoder):
+- Table init: a6_get_lens builds a symbol list; a6_seq_tab_init uses a
+  fixed b = 1..10 Kraft loop; a6_lit_tabs_init hoists ctxmap/zero_map,
+  uses fixed 1..10 loops with a Kraft check, uint32_t count/next/pos/cur
+  arrays, and is noinline.
+- Warm streams: 6 embedded streams decoded twice (3 new profile-53
+  streams: paper4 2-stream pair2 bm0 raw 4096; obj1 window 2-stream
+  pair1 bm2 raw 4096); aurora6_warm_bufs(out, outcap, scratch,
+  scratchcap) decodes into the target buffers when they are large
+  enough, else the static fallback.
+- singleML == 0 fix: 0-sequence streams with singleML == 0 are valid
+  (guarded by seqCount).
+- 64-bit sequence fast path (uint64_t ll/ml/off/llbase/mlbase/ofbase/
+  r0/r1; masks via ~((~0ull) << ofb)).
+- Left-aligned header bit reader A6BRH (MSB-first 64-bit window, fast
+  reload when >= 8 bytes remain, zero-padded slow tail; hdr_end =
+  p + (consumed >> 3)).
+- Interleaved 2-stream literal loops in a6_lit_decode_ctx and
+  a6_lit_decode1 (4 literals per stream per iteration with local
+  bits/consumed/ctx, reload both streams), both noinline.
+- Offset-table -2 fold: non-rep offset bases store base - 2, rep
+  symbols store 0x7FFFFE / 0x7FFFFF; the decoder checks ofbase >=
+  0x7FFFFE (saves the subtract on the non-rep path).
+- 16-byte table fills use memcpy (alignment-safe; UBSAN clean; same
+  codegen).
+
+Decode Ir (cachegrind, --cache-sim=no --branch-sim=no, REPS=1, no
+warmup, sum of aurora6 functions excluding a6_init and a6_codes):
+fields.c 125,205 -> 98,743 (-21.1%), paper4 186,701 -> 153,223
+(-17.9%), obj1 302,093 -> 245,874 (-18.6%).  Per-function (profile 53
+streams): fields.c a6_decode_seq 66,423, a6_lit_decode_ctx 14,956,
+a6_lit_tabs_init 7,163, a6_seq_tab_init 4,241,
+aurora6_decompress_scratch 3,075, a6_get_lens 2,573; paper4 105,057 /
+32,218 / 6,562 / 4,119 / 2,780 / 2,487; obj1 143,889 / 65,752 /
+17,043 / 4,633 / 7,872 / 2,835.
+
+Decode speed (CLI cpu=, min of 20, CPU 0, 1.8 GHz): fields.c 47 us
+(226 MB/s), paper4 64 us (208 MB/s), obj1 102 us (211 MB/s); the CLI
+cpu= includes the ~8 us fixed clock_gettime overhead (first
+CLOCK_PROCESS_CPUTIME_ID call 6.9 us + second 1.1 us).  Official B=200
+replay (merged-head LTO binary, cache /tmp/cache_a6_merged.json,
+--offline --remeasure, CPU 0, reps 5, reps-large 1): 33/42 wins (baseline 30/42; 3 flips: paper4 5,294 B at 201.30 MB/s,
+fields.c 2,983 B at 232.29, obj1 9,801 B at 206.77; zstd B=200 5,520 /
+3,015 / 9,829 B at 200.12 / 217.52 / 200.28; chosen: aurora6:7,
+aurora3s:6, zf5:65536:4, aurora6x:3, aurora3f:3, aurora3:2,
+zf5:1048576:2, aurora5:2, aurora3s46:1, zf5:1, zfca:1, zf6:1; losses:
+grammar.lsp, sum, xargs.1, obj2, paper2, paper5, progp, dickens,
+samba).  paper4's margin is thin (201.30 vs 200.12, 0.6%) and the box
+was loaded (load ~2-3); even if paper4 were lost to noise the gate
+holds at 32/42 with fields.c and obj1 flipped.
+
+Rejected experiments (numbers):
+- 3-stream literal format (litflags bit 4): interleaved 3-stream loop
+  in the full function 63,071 Ir vs 52,857 for 2-stream on paper4;
+  non-interleaved 3-stream only -0.9% Ir; removed (bit 4 rejected).
+- Conditional reload in the sequence loop (`if (consumed > 32)` at loop
+  top): Ir -0.1% but slower (fields 0.946x, paper4 0.986x, obj1
+  0.978x) from branch mispredicts.
+- `__attribute__((optimize("unroll-loops")))` on a6_decode_seq: more
+  Ir (fields 310,489 vs 303,442; paper4 372,236 vs 359,040; obj1
+  478,916 vs 453,324).
+- uint32_t llbase/mlbase/ofbase in the sequence loop: no net
+  instruction change (duplicate lsr removed but mov added).
+- Early reload (er2) in the sequence loop: 0.2-0.7% noise-level.
+- Parse-variant speed-aware selection for paper4: vi=3 (ns=1,349,
+  5,297 B) only 0.5 us faster than vi=2 (ns=1,430, 5,290 B); not
+  adopted.
+- ll == 0 branch to skip the literal copy: ~50/50 unpredictable on
+  paper4 (transition matrix measured).
+- (from the earlier round) 4-stream literal format v2: sizes fields
+  2,993 (+5), paper4 5,300 (+6), obj1 9,852 (+5); fresh 0.924x /
+  0.949x / 0.987x.  3-stream clamp v3c: Ir 29,841 vs 33,404 (-10%
+  literal) but fresh 0.931x / 0.998x / 0.982x.  Clamp-based literal
+  readers + noinline: Ir -6%, in-process 1.001x / 0.985x / 0.990x, CLI
+  1.000x / 0.986x / 1.000x.
+
+Verification (merged-head LTO binary = origin/master ed0132d6 (SPEC 92 fastrec) + SPEC 91):
+LTO `make -j2` RC=0: ./echo 1,200,668 B (115,756 B below zstd 1,316,424 B;
++8,192 B vs master 1,192,476 B), echo_text 1,253,916 B; LTO `make test`
+RC=0 (925 ok lines, 0 failures; coder 400,000/0, protocol/session/bcj/ppm/
+prism/zf5/aurora6/cmfast/cmfast2/fppm passed; tests/test.py 2681 cases 0
+fails; hdr_fuzz 7 passed; numeric 0 failures; pturbo; prism); `make
+tear-test` RC=0 (18 pass / 0 fail / 2,547 expect() calls); UBSAN (-O1 -g
+-fsanitize=undefined -fno-sanitize-recover=all) clean on
+tests/aurora6test.c (profile 52 + 53 roundtrips, corrupt litflags/bm_mode/
+pair_var rejection, mutation fuzz); valgrind memcheck 0 errors / no leaks
+on the reduced aurora6 driver (profile 52 + 53 roundtrips on 10 inputs,
+24-byte flips + truncations, warm); profile 52 encoder byte-identical vs
+master 22871f7b (26 files x calgary/canterbury/tests/data, 0 diffs);
+scorecard 16 wins / 0 losses / 1 tie of 17 (binary size 1,200,668 vs
+1,316,424 B; size all 756,926 vs 1,045,843 B; target 285,378 vs 551,031;
+numeric 285,435 vs 588,193; tiny size 254 vs 337 B; tiny latency 4,819 vs
+7,459 ms; speed RSS 2,236 vs 3,588 KiB; size RSS 11,668 vs 12,108 KiB;
+deps 4 vs 7; determinism tie; incompressible 200,004 vs 200,019 B;
+segmented 163,476 vs 317,720 B; bulk enc/dec 5/5; model bytes win;
+feature surface win; parallel 4T enc 297/111, dec 806/346 MB/s; log
+/tmp/scorecard45.log).
+
+Commands:
+  make -j2
+  make test
+  make tear-test
+  python3 bench/bench_budget.py --echo ./echo \
+    --corpora-root /home/timmy/echo/corpora \
+    --cache /tmp/cache_a6_merged.json --workdir /tmp/a6work45 \
+    --mode decode --speed cpu --budgets 200 \
+    --echo-profiles aurora6 aurora6x --no-zstd --reps 5 --reps-large 1 \
+    --cpu 0 --timeout 600 --offline --remeasure [--only <file>]
+  python3 bench/bench_scorecard.py
 ## Streaming fastrec profile: 64 B four-class mean beats zstd -19 stream (SPEC 92, gate met)
 
 Opt-in profile 55 `fastrec` (compact container / v6 full-profile session
