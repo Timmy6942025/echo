@@ -1,41 +1,44 @@
 # Status (2026-12-25)
 
-Latest (2026-12-25, Integration verification at merged master 8518e7a5,
-SPEC 96, gate met): verified merged master 8518e7a5 (PR #46 SPEC 90
-aurora3s27 + #47 SPEC 93 resilience fuzz + #45 SPEC 91 aurora6x + #44
-SPEC 92 fastrec + #43 SPEC 88 aurora6 + #41 SPEC 86 zf7) end-to-end on
-the Pi 4B.  Fresh LTO `make -j2` RC=0 (382 s, load 9.6 start / 5.4 end):
-./echo 1,204,772 B (sha256
-d90ad4c9facdefb3d0bef1923639964ae82e845dae0c7a6c52333247690f9a24),
-111,652 B below zstd 1,316,424 B (4,096 B below master 5ccf2e3f
-1,208,868 B); ./echo_text 1,253,924 B (sha256
-e1dc5ad68210bed26ac4c4e082000f2b555bb3d67fc9a0f552ffe6d76c9c77bc);
-byte-identical to ECHO-44's merged-head LTO binary (7c912c3a, same code
-tree).  LTO `make test` RC=0 (971.9 s; 951 ok lines, 0 failures; coder
+Latest (2026-12-25, Integration verification at merged master 889c3e30,
+SPEC 96, gate met): verified merged master 889c3e30 (PR #48 SPEC 97
+aurora6bcj + #46 SPEC 90 aurora3s27 + #47 SPEC 93 resilience fuzz + #45
+SPEC 91 aurora6x + #44 SPEC 92 fastrec + #43 SPEC 88 aurora6 + #41
+SPEC 86 zf7) end-to-end on the Pi 4B.  Fresh LTO `make -j2` RC=0 (325 s,
+load 11.0 start / 1.1 end): ./echo 1,204,772 B (sha256
+ead0e75c3055f682619e111a81cca44e3a94ef12ce13d78b12f17cd5fc01b7ac),
+111,652 B below zstd 1,316,424 B (same size as the 8518e7a5 merged
+binary d90ad4c9; the new sha is SPEC 97's opt-in aurora6bcj token,
+existing profiles byte-identical); ./echo_text 1,253,924 B (sha256
+95a7bab0910645fd07218adf6c7d54d95b4d4605c04eb55ece36bf332ef6f21e).
+LTO `make test` RC=0 (654.1 s; 954 ok lines, 0 failures; coder
 400,000/0; tests/test.py 2681 cases 0 fails; all C tests passed);
-`make tear-test` 18 pass / 0 fail (2,559 expect() calls, 21.45 s);
+`make tear-test` 18 pass / 0 fail (2,557 expect() calls, 19.96 s);
 scorecard 16 wins / 0 losses / 1 tie of 17 (binary size 1,204,772 vs
 1,316,424 B; size all 756,926 vs 1,045,843 B; target 285,378 vs
 551,031; numeric 285,435 vs 588,193; tiny size 254 vs 337 B; tiny
-latency 11,254 vs 26,595 ms; speed RSS 2,240 vs 3,468 KiB; size RSS
-11,648 vs 12,108 KiB; parallel 4T enc 335/119, dec 913/340 MB/s; load
-~3-6).  Standard corpora fresh (all roundtrip OK): Canterbury 404,790
-vs 516,281 B (-21.60%, 11/11); Calgary 789,636 vs 920,934 B (-14.26%,
+latency 5,913 vs 16,944 ms; speed RSS 2,288 vs 3,464 KiB; size RSS
+11,660 vs 12,104 KiB; parallel 4T enc 421/155, dec 1087/362 MB/s; load
+1.7-4.2).  Standard corpora (all roundtrip OK): Canterbury 404,790 vs
+516,281 B (-21.60%, 11/11); Calgary 789,636 vs 920,934 B (-14.26%,
 18/18); Silesia 46,362,103 vs 52,369,178 B (-11.47%, 11/12; nci
 +2.18%); enwik8 8 MB 2,082,697 vs 2,365,744 B (-11.96%); enwik8 100 MB
-auto 22,670,476 vs 25,272,471 B (-10.30%) - all match SPEC 75 exactly.
-Official B5 replay on the merged LTO binary (all budgets 1/2/5/10/50/
-200/600, full DEFAULT_ECHO portfolio incl. aurora3s27, aurora6,
-aurora6x, zf7, fppm, fastrec; zstd 1.5.7 baseline and Echo baseline
-from the official cache; 19-file B=200 tier re-measured with
-interleaved 50-rep min decode CPU, CPU 2, load 1.9-10.4; paper2
-aurora3s27 27,525 B @209.69 MB/s 300-rep min at load 2.69; progp
-aurora3s27 10,426 B @228.61 100-rep min at load 2.53): **245/294 = 83.3%** (B=1/2/
-5/10/50 all 42/42, B=200 35/42, B=600 0/42; previous official 243/294 =
-82.7% with B=200 33/42).  B=200 losses (7): obj2, sum, paper5,
-grammar.lsp, xargs.1, dickens, samba (winnable ceiling 248/294 = 84.4%).
-`bench/bench_budget.py` DEFAULT_ECHO adds `fastrec` (profile 55, in
-SLOW_ECHO).  Docs: docs/SPEC.md item 96, docs/STATUS.md,
+auto 22,670,476 vs 25,272,471 B (-10.30%) - all match SPEC 75 exactly
+(Canterbury/Calgary/enwik8 8 MB re-run on 889c3e30; Silesia and enwik8
+100 MB on 8518e7a5, same auto path).  Official B5 replay on the merged
+LTO binary (all budgets 1/2/5/10/50/200/600, full DEFAULT_ECHO portfolio
+incl. aurora3s27, aurora6, aurora6x, aurora6bcj, zf7, fppm, fastrec; zstd
+1.5.7 baseline and Echo baseline from the official cache; 19-file B=200
+tier re-measured with interleaved 50-rep min decode CPU, CPU 2, load
+1.9-10.4; paper2 aurora3s27 27,525 B @209.69 MB/s 300-rep min at load
+2.69; progp aurora3s27 10,426 B @228.61 100-rep min at load 2.53; sum
+aurora6bcj 11,074 B @231.76 MB/s 50-rep min at load 3.8): **246/294 =
+83.7%** (B=1/2/5/10/50 all 42/42, B=200 36/42, B=600 0/42; previous
+official 243/294 = 82.7% with B=200 33/42; 8518e7a5 verification
+245/294 = 83.3% with B=200 35/42).  B=200 losses (6): obj2, paper5,
+grammar.lsp, xargs.1, dickens, samba; winnable ceiling 246/294 = 83.7%
+reached.  `bench/bench_budget.py` DEFAULT_ECHO adds `fastrec` (profile
+55, in SLOW_ECHO).  Docs: docs/SPEC.md item 96, docs/STATUS.md,
 docs/PERFORMANCE.md, README.md.
 
 Latest (2026-12-25, obj2/sum final B=200 push: aurora6bcj SPARC BCJ
