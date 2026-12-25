@@ -61,11 +61,11 @@ encode/decode roundtrips; valgrind memcheck 0 errors on 5 stream
 decodes + 1 encode; scorecard 16 wins / 0 losses / 1 tie of 17 (binary
 size 1,311,252 vs 1,316,424 B; size all 756,926 vs 1,045,843 B; target
 285,378 vs 551,031; numeric 285,435 vs 588,193; tiny size 254 vs 337 B;
-tiny latency 5,574 vs 9,395 ms; speed RSS 2,188 vs 3,592 KiB; size RSS
-11,696 vs 12,028 KiB; deps 4 vs 7; determinism tie; incompressible
+tiny latency 5,639 vs 9,316 ms; speed RSS 2,184 vs 3,584 KiB; size RSS
+11,632 vs 12,088 KiB; deps 4 vs 7; determinism tie; incompressible
 200,004 vs 200,019 B; segmented 163,476 vs 317,720 B; bulk enc/dec 5/5;
-model bytes win; feature surface win; parallel 4T enc 439/161, dec
-995/355 MB/s; log /home/timmy/tmpbuild/echo40/scorecard_zf7_final.log); existing
+model bytes win; feature surface win; parallel 4T enc 407/135, dec
+956/343 MB/s; log /home/timmy/tmpbuild/echo40/scorecard_zf7_final.log); existing
 profiles/streams byte-identical (no edits to zf5.c/zf6.c; aurora3.c
 changes come from master SPEC 85; zf6/zf5/aurora5 roundtrips pass);
 cmfast.o compiled -Os (codegen only, streams unchanged).  Docs:
