@@ -1,0 +1,91 @@
+/* Prefix every global symbol of echo.c / proto.c / session.c / numeric.c so
+ * the same unmodified sources can be compiled three times (tiny, balanced,
+ * max) into one firmware image.  The prefix comes from -DECHO_PREFIX=... */
+#ifndef ECHO_PROFILE_RENAME_H
+#define ECHO_PROFILE_RENAME_H
+
+#define ECHO_CAT2(a, b) a##b
+#define ECHO_CAT(a, b) ECHO_CAT2(a, b)
+#define ECHO_NS(x) ECHO_CAT(ECHO_PREFIX, x)
+
+/* echo.c */
+#define echo_br_bit ECHO_NS(echo_br_bit)
+#define echo_br_init ECHO_NS(echo_br_init)
+#define echo_bw_align ECHO_NS(echo_bw_align)
+#define echo_bw_bit ECHO_NS(echo_bw_bit)
+#define echo_bw_free ECHO_NS(echo_bw_free)
+#define echo_bw_init ECHO_NS(echo_bw_init)
+#define echo_dec_bit ECHO_NS(echo_dec_bit)
+#define echo_dec_free ECHO_NS(echo_dec_free)
+#define echo_dec_init ECHO_NS(echo_dec_init)
+#define echo_decode ECHO_NS(echo_decode)
+#define echo_enc_bit ECHO_NS(echo_enc_bit)
+#define echo_enc_flush ECHO_NS(echo_enc_flush)
+#define echo_enc_free ECHO_NS(echo_enc_free)
+#define echo_enc_init ECHO_NS(echo_enc_init)
+#define echo_encode ECHO_NS(echo_encode)
+#define echo_encode_cont_abandon ECHO_NS(echo_encode_cont_abandon)
+#define echo_encode_cont_begin ECHO_NS(echo_encode_cont_begin)
+#define echo_encode_cont_finish ECHO_NS(echo_encode_cont_finish)
+#define echo_encode_limit ECHO_NS(echo_encode_limit)
+#define echo_init_tables ECHO_NS(echo_init_tables)
+#define echo_predictor_begin_byte ECHO_NS(echo_predictor_begin_byte)
+#define echo_predictor_digest ECHO_NS(echo_predictor_digest)
+#define echo_predictor_drop_mask ECHO_NS(echo_predictor_drop_mask)
+#define echo_predictor_end_byte ECHO_NS(echo_predictor_end_byte)
+#define echo_predictor_free ECHO_NS(echo_predictor_free)
+#define echo_predictor_init ECHO_NS(echo_predictor_init)
+#define echo_predictor_init_hint ECHO_NS(echo_predictor_init_hint)
+#define echo_predictor_predict ECHO_NS(echo_predictor_predict)
+#define echo_predictor_push_byte ECHO_NS(echo_predictor_push_byte)
+#define echo_predictor_reset ECHO_NS(echo_predictor_reset)
+#define echo_predictor_scale_tables ECHO_NS(echo_predictor_scale_tables)
+#define echo_predictor_set_mask ECHO_NS(echo_predictor_set_mask)
+#define echo_predictor_set_profile ECHO_NS(echo_predictor_set_profile)
+#define echo_predictor_update ECHO_NS(echo_predictor_update)
+#define echo_rate_lut ECHO_NS(echo_rate_lut)
+#define echo_squash_lut ECHO_NS(echo_squash_lut)
+#define echo_stretch_clut ECHO_NS(echo_stretch_clut)
+#define echo_stretch_lut ECHO_NS(echo_stretch_lut)
+
+/* proto.c */
+#define echo_buf_append ECHO_NS(echo_buf_append)
+#define echo_buf_clear ECHO_NS(echo_buf_clear)
+#define echo_buf_free ECHO_NS(echo_buf_free)
+#define echo_buf_init ECHO_NS(echo_buf_init)
+#define echo_crc32c ECHO_NS(echo_crc32c)
+#define echo_frame_length ECHO_NS(echo_frame_length)
+#define echo_stream_dec_free ECHO_NS(echo_stream_dec_free)
+#define echo_stream_dec_init ECHO_NS(echo_stream_dec_init)
+#define echo_stream_decode ECHO_NS(echo_stream_decode)
+#define echo_stream_enc_free ECHO_NS(echo_stream_enc_free)
+#define echo_stream_enc_init ECHO_NS(echo_stream_enc_init)
+#define echo_stream_encode ECHO_NS(echo_stream_encode)
+
+/* session.c */
+#define echo_session_dec_free ECHO_NS(echo_session_dec_free)
+#define echo_session_dec_init ECHO_NS(echo_session_dec_init)
+#define echo_session_enc_flush_parity ECHO_NS(echo_session_enc_flush_parity)
+#define echo_session_enc_free ECHO_NS(echo_session_enc_free)
+#define echo_session_enc_init ECHO_NS(echo_session_enc_init)
+#define echo_session_enc_set_compact_hdr ECHO_NS(echo_session_enc_set_compact_hdr)
+#define echo_session_enc_set_fec ECHO_NS(echo_session_enc_set_fec)
+#define echo_session_enc_set_fec_compact ECHO_NS(echo_session_enc_set_fec_compact)
+#define echo_session_enc_set_fec_q ECHO_NS(echo_session_enc_set_fec_q)
+#define echo_session_enc_set_perframe ECHO_NS(echo_session_enc_set_perframe)
+#define echo_session_enc_set_v5 ECHO_NS(echo_session_enc_set_v5)
+#define echo_session_flush ECHO_NS(echo_session_flush)
+#define echo_session_frame_length ECHO_NS(echo_session_frame_length)
+#define echo_session_recv ECHO_NS(echo_session_recv)
+#define echo_session_send ECHO_NS(echo_session_send)
+#define echo_session_timeout ECHO_NS(echo_session_timeout)
+
+/* numeric.c */
+#define echo_decode_numeric ECHO_NS(echo_decode_numeric)
+#define echo_encode_numeric ECHO_NS(echo_encode_numeric)
+#define echo_encode_numeric_auto ECHO_NS(echo_encode_numeric_auto)
+#define echo_encode_numeric_auto_limit ECHO_NS(echo_encode_numeric_auto_limit)
+#define echo_encode_numeric_limit ECHO_NS(echo_encode_numeric_limit)
+#define echo_numeric_size ECHO_NS(echo_numeric_size)
+
+#endif /* ECHO_PROFILE_RENAME_H */

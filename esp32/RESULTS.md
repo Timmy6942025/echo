@@ -1,9 +1,15 @@
-# Echo MCU profiles — measured results (host, not ESP32)
+# Echo MCU profiles — measured results
 
-Refreshed **2026-12-23** on master `8414672c` (streaming SPEC 67 merged) with
-the ESP32 refresh (SPEC 71). All numbers below were produced by `./build.sh`
-and `./bench.sh` in this directory against the parent `src/` sources.
-**No ESP32 hardware was used.** No ESP32 timing is presented as measured.
+Refreshed **2026-12-24** (SPEC 87) on master `81314fe7`. Two measurement
+sets live here:
+
+- **Host Pi 4B (SPEC 71, 2026-12-23)**: the MCU profiles built with
+  `./build.sh` and measured with `./bench.sh` in this directory against the
+  parent `src/` sources. These are host numbers, not ESP32 timing.
+- **ESP32-S3 (SPEC 87, 2026-12-24)**: the real ESP-IDF v5.3 firmware under
+  `idf/`, built for the attached ESP32-S3 (240 MHz, 8 MB octal PSRAM, 16 MB
+  flash, USB-Serial/JTAG). See §7 for the firmware, host reference payload
+  sizes and the on-device status.
 
 ## Test environment
 
@@ -144,7 +150,7 @@ all round-trip: `auto` 12,051 B (= `prism` 12,051 B), `neural` 13,765 B,
 `helix:1024` 32,309 B. These sizes are not comparable to the MCU predictor
 table: they use codecs whose memory is not reduced by the MCU flags.
 
-## 6. Throughput on ESP32-S3 — scaling arithmetic, NOT a measurement
+## 6. Throughput on ESP32-S3 — host scaling arithmetic (not a measurement)
 
 Measured Pi CPU throughput for the recommended profile is **0.310–0.363 MB/s**
 (`balanced`, 310–363 KB/s). Scaling only by clock ratio:
@@ -176,7 +182,59 @@ measured Pi numbers with stated assumptions; the real ESP32-S3 number could
 be outside this range. **Benchmark on real hardware before making a product
 claim.**
 
-## 7. Verdict
+## 7. ESP-IDF firmware on ESP32-S3 (SPEC 87)
+
+`esp32/idf/` is a real ESP-IDF v5.3 project for the ESP32-S3 (8 MB octal
+PSRAM, 16 MB flash, USB-Serial/JTAG console). It compiles the unmodified
+`src/echo.c`, `proto.c`, `session.c`, `numeric.c` three times with the
+`tiny`/`balanced`/`max` flags from §3 (symbol-prefixed via
+`components/echo_codec/rename.h`), embeds `tests/data/telemetry.txt`,
+`tele2.txt` and `json.txt`, and runs encode+decode roundtrips plus zstd
+1.5.7 levels 1/3/19 on the chip. Predictor tables are allocated in PSRAM
+with `heap_caps_malloc(MALLOC_CAP_SPIRAM)` via
+`--wrap=malloc/calloc/realloc/free` (allocations >= 4096 B); measurements
+use `esp_timer_get_time()` and `esp_cpu_get_cycle_count()`.
+
+Build: `idf.py set-target esp32s3 && idf.py build` (ESP-IDF v5.3,
+xtensa-esp-elf 13.2.0, `-Os`), image `build/echo_esp32s3.bin` 1,548,816 B
+(63% free in the 4 MB factory partition). `src/echo.h` now guards
+`ECHO_HIST_MAX` with `#ifndef` so `-DECHO_HIST_MAX=(1u<<20)` takes effect;
+the host LTO build is byte-identical to master 6b175c1f (1,311,252 B,
+sha256 867a0c93...) and `make test` passes (RC=0).
+
+Host reference payload sizes (same flags, `/tmp/echo41_hostref`, raw
+`echo_encode` payload = host CLI comp minus the 5-byte compact container
+header):
+
+| Profile | telemetry.txt | tele2.txt | json.txt |
+|---|---:|---:|---:|
+| tiny | 16,172 | 69,203 | 40,353 |
+| balanced | 14,705 | 54,676 | 32,577 |
+| max | 14,475 | 53,467 | 31,227 |
+
+Host zstd 1.5.7 (CLI): -1 32,447 / 92,554 / 63,192; -3 32,818 / 94,756 /
+64,384; -19 24,134 / 75,792 / 50,896.
+
+On-device status: **NOT MEASURED — hardware blocker.** The ESP32-S3
+enumerated at 22:42 UTC (USB-Serial/JTAG 303a:1001, serial
+E8:3D:C1:FB:ED:D0) and `esptool.py --no-stub flash_id` read the 16 MB
+Puya PY25Q128HA (JEDEC 0x85 0x2018) with SFDP. From the first flash
+attempt (23:25 UTC) the flash stopped responding: `flash_id` reads
+manufacturer 0x1f, device 0xffff ("Detected flash size: Unknown"),
+`read_flash_status` 0x1f1f, SFDP `FF FF FF FF`; the stub fails "Unable to
+verify flash chip connection", and `--no-stub write_flash`/`read_flash`
+hang at "Erasing flash..." / "Configuring flash size..." then "Serial
+data stream stopped". The Pi logged "Undervoltage detected"
+(`vcgencmd get_throttled` = 0x50000). A root-hub port power cycle
+re-enumerated the hub and board but did not recover the flash; RAM
+programs loaded with `esptool --no-stub load_ram` calling the ROM
+`esp_rom_spiflash_read_user_cmd` (0xAB/0xFF/0x66/0x99) did not recover it
+either. The board disconnected from USB at 23:53:02 UTC and did not
+re-enumerate; the XIAO never enumerated on USB. No on-device timing or
+size is claimed. The firmware image is built and ready to flash once the
+board is power-cycled/replaced.
+
+## 8. Verdict
 
 - **Viable:** `balanced` (1.68 MiB tables, 1 MiB history) is the recommended
   ESP32-S3 Plus profile. It keeps 93.5–98.4 % of full compression, runs
@@ -192,3 +250,8 @@ claim.**
   on the S3 from the arithmetic above. Echo remains useful only when airtime
   is far more expensive than CPU time (e.g., sub-9.6 kb/s links); it is not a
   high-throughput replacement for zstd on a Wi-Fi link.
+- **Firmware ready, on-device run blocked:** `esp32/idf/` builds a
+  1,548,816 B ESP-IDF v5.3 image containing all three profiles and zstd
+  1.5.7; the attached ESP32-S3's flash stopped responding before the image
+  could be written and the board then disconnected from USB (§7). On-device
+  numbers remain unmeasured until the board is power-cycled or replaced.

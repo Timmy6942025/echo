@@ -38,6 +38,156 @@ tie of 17 (binary size 1,172,000 vs 1,316,424 B; log
 docs/STATUS.md, docs/PERFORMANCE.md, README.md; docs/GOALS.md not
 ticked (B5 overall remains open; the B=200 tier gate is met).
 
+Latest (2026-12-25, B=200 near-miss flips: aurora3s16, zf5bcj2, zf5 table
+build, SPEC 89): opt-in presets/tokens + byte-identical decoder speedups
+for the 7 B=200 near-miss targets (obj1, sum, paper1, progc, obj2,
+paper2, progp); existing profiles/tokens keep byte-identical streams
+(42 streams = 6 targets x 7 profiles: aurora3s, aurora3s46, aurora3,
+aurora4, zf5, zf5bcj, zf5:65536; IDENT_FAIL=0).  Changes: `aurora3s16`
+token (profile 44, encoder preset only, master binary decodes the
+streams; forces small config 16 = 4 literal contexts, raw_sel 2, 4
+tables; new `aurora3_raw_compress_small_cfg` + `g_small_force` in
+src/aurora3.c, token in src/cli.c); `zf5bcj2` token + BCJ filter id 6
+(`BCJ_FILTER_VAX2`, src/bcj.c/bcj.h/cli.c: VAX a.out filter restricted
+to the text segment, magic 0x107/0x108/0x10b, a_text at offset 4, header
+1024 for 0x10b else 32; obj1 9,397 B byte-identical to zf5bcj, all 737
+0xEF operands in text; old filter 5 streams unchanged; new filter id 6
+needs the new binary; tests/cmfasttest.c, tests/cmfast2test.c and
+tests/fppmtest.c bad-filter id updated 6 -> 7); zf5 table build (src/zf5.c:
+`zf5_fill_u16` do-while, all call sites start = c*n with n a power of 2;
+new `zf5_nz16` NEON nonzero mask helper in `huff_dec_init_rev`/
+`huff_dec_init_joint`; byte-identical; cachegrind obj1 zf5-only decode
+548,728 Ir / 7,612 Bcm -> 540,237 Ir / 7,021 Bcm, -8,491 Ir (-1.55%) /
+-591 Bcm (-7.8%)); super_tab threshold 16384 -> 4096 in the four nd1
+loops (byte-identical; cachegrind CLI decode paper1 Bcm 18,992 vs
+19,231, progc 18,387 vs 18,647); bench/bench_budget.py DEFAULT_ECHO
+adds aurora3s16 and zf5bcj2 (zf5bcj2 before zf5bcj).  Gate NOT met:
+official B=200 replay on the merged LTO binary 25/42 (baseline cache_p85
+25/42; no new flips in the loaded run; paper1 aurora3s16 17,608 B at
+196.89 MB/s = 1.6% short of 200; interleaved 15-rep A/B min 256 us =
+207.7 MB/s vs aurora3s46 min 274 us = 193.3 MB/s, 6.6% faster min,
+predicts a flip on a quiet box = 26/42; progc aurora3s16 12,789 B at
+134.73 MB/s on a load spike, interleaved min 182.5 MB/s vs s46 174.5
+MB/s; a second replay run under load 6 measured paper1 aurora3s16
+163.57 MB/s on a load spike).  Remaining targets: progc needs 1.10x;
+obj1 1.14x (zf5bcj 9,397 B @174.83); paper2 needs -152 B and 1.01x
+(aurora3s 27,709 @198.07 vs zstd 27,557); progp needs -48 B (aurora3s46
+10,496 @209.23 vs zstd 10,448); obj2 needs -2,719 B or 1.83x (aurora3
+70,171 @109.26 ratio met); sum needs -1,920 B or 1.74x (aurora3 11,015
+@~115 ratio met).  Rejected: split literal tables (paper2 1.064x, progp
+1.085x slower); byte-split literal tables (cachegrind paper1 cfg16 total
+697,608 Ir / 9,669 Bcm vs pre-split 661,649 / 9,860; fused 458,170 /
+4,970 vs 442,455 / 5,176 -> +36k Ir, -191 Bcm, net loss); new
+small-profile configs 40-49 (paper2 best 27,694 = 137 B over zstd
+@179.6 MB/s; progp best 10,497 = 49 B over @212.8/196.7 MB/s); parse
+sweeps (paper2 cfg1 best 27,671 = 114 B over; progp cfg1 best 10,460 =
+12 B over); -O3 -fno-unroll-loops for aurora3.c (paper1 cfg16 657,974
+Ir / 9,736 Bcm vs -O2 662,368 / 9,687, speed 252.9 vs 256.9 us, object
+327,384 vs 236,784 B).  Merged head: branch spec89-b200-near-miss, commit 66e55cb4 (merged
+origin/master 3341f036 = SPEC 84 fppm + SPEC 87 esp32; conflicts resolved
+in docs/SPEC.md, docs/PERFORMANCE.md, bench/bench_budget.py).
+Merged-tree verification: LTO make -j4 RC=0; ./echo 1,315,356 B (sha256
+9d00380e143f27e1cd0a3cc2e2c8d0a5d468c9109d3ddeaee8338d0dbc0d046e),
+1,068 B below zstd 1,316,424 B (master 3341f036 1,311,252 B; code segment
+ends at 0x13fff8, 8 B below the 0x140000 4 KiB boundary); ./echo_text
+1,307,164 B; LTO make test RC=0 (763 ok lines; C tests coder 400,000/0,
+protocol/session/bcj/ppm/prism/zf5/cmfast/cmfast2/fppm passed;
+tests/test.py all passed; hdr_fuzz 0 failures; numeric; pturbo; prism all
+passed); non-LTO make test RC=0 (763 ok lines); make tear-test RC=0 (18
+pass / 0 fail / 2,579 expect() calls, 21.1 s); scorecard 16 wins / 0
+losses / 1 tie of 17 (binary size 1,315,356 vs 1,316,424 B; tiny latency
+4,701 vs 8,748 ms; speed RSS 2,188 vs 3,588 KiB; size RSS 11,724 vs
+12,104 KiB; parallel 4T enc 252/77, dec 572/154 MB/s).  Pre-merge tree
+(base 95e11ef9): UBSAN clean (8 targets x aurora3/aurora3f/aurora3s/
+aurora3s46/aurora3s16 roundtrips + obj1 zf5bcj2/zf5bcj + alice29 x 4
+profiles, fail=0); valgrind memcheck 0 errors (8 targets x
+aurora3s46/aurora3s16 + obj1 zf5bcj2 leak-check=full, 24 mutated streams
+leak-check=no); aurora3s16 streams decode with the master binary;
+zf5bcj2 obj1 stream byte-identical to zf5bcj; valgrind re-run on the
+merged LTO binary 0 errors (VG_DONE fail=0).  Docs: docs/SPEC.md item
+89 (after 85), docs/STATUS.md, docs/PERFORMANCE.md, README.md;
+docs/GOALS.md not ticked (gate not met).
+
+Latest (2026-12-24, ESP32-S3 real hardware, SPEC 87): shipped a real
+ESP-IDF v5.3 firmware project under `esp32/idf/` for the attached
+ESP32-S3 (240 MHz, 8 MB octal PSRAM, 16 MB flash, USB-Serial/JTAG):
+`set(COMPONENTS main)`, `-Os`, `--wrap=malloc/calloc/realloc/free`
+(>=4096 B to PSRAM), `rderr/esp-idf-zstd` 1.5.7, and the unmodified
+`src/echo.c`/`proto.c`/`session.c`/`numeric.c` compiled three times with
+the `tiny`/`balanced`/`max` flags (`-DECHO_PREFIX` + `rename.h`);
+`src/fb.c` once with `-DRECIP=0`.  `src/echo.h` now guards `ECHO_HIST_MAX`
+with `#ifndef`; host LTO `./echo` byte-identical to master 6b175c1f
+(1,311,252 B, sha256 867a0c93...) and `make test` RC=0 on the merged head.
+Firmware image `build/echo_esp32s3.bin` 1,548,816 B (63% free in the 4 MB
+factory partition).  Host reference payload sizes (same flags): tiny
+16,172 / 69,203 / 40,353, balanced 14,705 / 54,676 / 32,577, max 14,475 /
+53,467 / 31,227 (telemetry/tele2/json); host zstd 1.5.7 -1 32,447 /
+92,554 / 63,192, -3 32,818 / 94,756 / 64,384, -19 24,134 / 75,792 /
+50,896.  On-device run BLOCKED: the ESP32-S3 flash read 0x85/0x2018 at
+22:42 UTC, then from the first flash attempt (23:25 UTC) read 0x1f/0xffff
+(status 0x1f1f, SFDP FF), stub failed, `--no-stub` erase/read hung; the
+Pi logged undervoltage (throttled=0x50000); a root-hub port power cycle
+and RAM ROM-command probes did not recover it; the board disconnected
+from USB at 23:53:02 UTC and did not re-enumerate; the XIAO never
+enumerated.  No on-device timing/size claimed.  Docs: `docs/SPEC.md`
+item 87, `docs/STATUS.md`, `esp32/RESULTS.md`, `esp32/README.md`,
+`esp32/idf/README.md`, `README.md`.
+
+Latest (2026-12-24, ZF7 ultra-fast codec, profile 51 / block codec 10,
+SPEC 86): shipped opt-in profile 51 (`zf7`, block codec 10
+`zf7blk[:KB]`) as a separate object `src/zf7.c` under the ZF7_*
+namespace, compiled `-O2 -fno-unroll-loops`.  New stream format
+("ZF7\0" magic): 3 hlen varints (hlen[3] derived), mode byte bit 7 =
+rk3 fast-loop hint, direct offset encoding (off, not off-1), 4-stream
+interleaved 11-bit Huffman table with shift-8 entries `(tv << 8) | len`
+(one ALU op/token saved; `b <<= (e & 63)` keeps the C well-defined and
+compiles to the same `lsl` on AArch64), chunked token buffer (2048
+groups = 32 KiB) balancing L1/L2, header-selected rk3-only vs general
+fast loop, `size_t` fast-loop vars.  42-file portfolio 76,367,639 B
+(-94 B vs zf6 76,367,733 B; every file 1-4 B smaller).  In-process
+decode (shipped LTO decoder, min of 5-7 reps, pinned core 0, interleaved
+A/B vs zf6 baseline): 710.1 MB/s at load 3.6 vs baseline 600.1 MB/s at
+the same load (min ratio 0.845, median 0.857; 14-15.5% faster); earlier
+runs at load 5.0-6.2: 665.1-692.7 MB/s vs baseline 568.2-594.2 MB/s
+(min ratio 0.852-0.860, median 0.853-0.870).  Gate >=700 MB/s at <= zf6
+size met: 710.1 MB/s at load 3.6, 76,367,639 B <= 76,367,733 B.  Decode
+Ir/Bcm (lab -O2, decode-only): enwik8_8m 30,898,400 / 132,434 (zf6
+41,397,327 / 139,603, -25.4% / -5.1%); mozilla 146,935,110 / 1,989,946
+(zf6 183,884,047 / 1,985,044, -20.1% / +0.2%); webster 127,028,443 /
+946,196 (zf6 165,922,324 / 950,806, -23.4% / -0.5%); dickens 41,239,979
+/ 47,374 (zf6 54,042,148 / 50,913, -23.7% / -7.0%).  VmHWM decode
+enwik8_8m 13,084 KiB, webster 54,848, mozilla 71,324; encode enwik8_8m
+68,084, mozilla 210,672.  Hardening (review fix): tokMode=1 Huffman
+stream readers bounded by lim[k] = ss[k] + hlen[k] + 8; upfront
+hlen[k] >= ceil(rem_k*minLen/8) check; fast chunk loop only with
+headroom (need = (m/4)*6 + 16); checked 4-stream tail decoder fails
+cleanly ("bad huffman stream"); post-decode bit position <= 8*hlen[k].
+Fast path unchanged: portfolio A/B 752.6 vs 639.4 MB/s at load 1.2
+(min ratio 0.8497, median 0.8474).  Verification (merged master
+46d35d1a: SPEC 84 fppm, SPEC 85 aurora3 speedups, SPEC 87 ESP32-S3,
+SPEC 89 near-miss flips; SPEC items 84/85/86/87/89 in numeric order):
+LTO make -j2 RC=0; LTO ./echo 1,311,260 B (sha256 6135a913..., 5,164 B
+below zstd 1,316,424 B; cmfast.o -Os offsets zf7.o's +20 KB;
+./echo_text 1,307,164 B); make
+test (C tests + Python suites incl. zf7 roundtrips 1..24 B, zf7blk,
+truncated, 11 crafted malformed streams, 4 crafted Huffman bounds
+streams, Huffman token mode seq1/seq5, hdr_fuzz zf7) RC=0; make
+tear-test RC=0; UBSAN clean on 5 target stream decodes + 5
+encode/decode roundtrips; valgrind memcheck 0 errors on 5 stream
+decodes + 1 encode and on the 4 crafted Huffman bounds streams;
+scorecard 16 wins / 0 losses / 1 tie of 17 (binary size 1,311,252 vs
+1,316,424 B; size all 756,926 vs 1,045,843 B; target 285,378 vs
+551,031; numeric 285,435 vs 588,193; tiny size 254 vs 337 B; tiny
+latency 6,677 vs 11,749 ms; speed RSS 2,180 vs 3,464 KiB; size RSS
+11,632 vs 12,108 KiB; deps 4 vs 7; determinism tie; incompressible
+200,004 vs 200,019 B; segmented 163,476 vs 317,720 B; bulk enc/dec 5/5;
+model bytes win; feature surface win; parallel 4T enc 340/110, dec
+834/338 MB/s; log /home/timmy/tmpbuild/echo40/scorecard_zf7_final.log);
+existing profiles/streams byte-identical (no edits to zf5.c/zf6.c;
+aurora3.c changes come from master SPEC 85; zf6/zf5/aurora5 roundtrips
+pass); cmfast.o compiled -Os (codegen only, streams unchanged).  Docs:
+docs/SPEC.md item 86 (after 83), docs/STATUS.md, docs/PERFORMANCE.md,
+README.md, docs/GOALS.md; bench_budget.py DEFAULT_ECHO adds zf7.
 
 Latest (2026-12-24, Aurora3 decoder speedups for B=200 small files, SPEC
 85): byte-identical decoder-only optimizations in src/aurora3.c shared
@@ -85,6 +235,73 @@ pre-existing); scorecard 16 wins / 0 losses / 1 tie of 17 (binary size
 1,294,868 vs 1,316,424 B; log /tmp/scorecard_p85.log).  Docs:
 docs/SPEC.md item 85 (after 83), docs/STATUS.md, docs/PERFORMANCE.md,
 README.md; docs/GOALS.md not ticked (gate not met).
+Latest (2026-12-24, FPPM: fast PPM / LZ77+matched-literal codec,
+profile 49 `fppm`, codec 9, SPEC 84, gate NOT met — negative result):
+shipped opt-in profile 49 (`fppm`, `src/numeric.h`), separate object
+`src/fppm.c` / `src/fppm.h`, block codec 9 (`fppmblk[:KB]`), no auto
+trial; existing profiles and streams untouched.  Two block modes chosen
+by the encoder: mode 0 pure PPM (orders 4/2 + o1/o0 fallback, update
+exclusion, 2-way order-4 hash table 2^14 buckets, direct order-2 table
+2^13, 4 inline symbols per 12-byte slot, pool blocks 8/16/32/64 with
+group sums, adaptive escape table esc_p[4*13] indexed (k, totb),
+rescale at count 255 or tot 4095); mode 1 LZ77 (hash4 20-bit head, ring
+prev up to 8 MB, depth 32, nice 64, maxlen 4096, minmatch 4, 4 rep
+distances, lazy) + LZMA-style matched-literal binary tree coder (8
+contexts x 0x300 probs) + adaptive bit-tree command coder; BCJ filter
+detection; CRC32 payload; flags bits 0-1 mode, bits 3-5 filter.  Mode
+trial: n <= 1 MiB encodes both modes in full and keeps the smaller;
+n > 1 MiB trials both modes on a 1 MiB middle sample.  Gate NOT met:
+42-file aggregate 58,483,420 B vs zstd -19 56,694,745 B = +1,788,675 B
+(+3.15%; smaller on 24/42 files, larger on 18/42); decode CPU median
+3.91 MB/s, min 1.40 (grammar.lsp), max 61.98 (nci); >=20 MB/s on 6/42
+(samba 21.88, kennedy 31.77, xml 41.47, ptt5 44.03, pic 44.58, nci
+61.98), >=50 MB/s on 1/42 (nci); mode 0 files (33/42) 1.40-6.50 MB/s,
+mode 1 files (9/42) 12.14-61.98 MB/s; encode CPU 0.22-3.46 MB/s median
+1.15.  Text wins (mode 0): dickens 2,672,230 vs 2,849,941 (-6.2%),
+mr 2,649,849 vs 3,107,144 (-14.7%), osdb 2,899,770 vs 3,100,173
+(-6.5%), x-ray 4,799,753 vs 5,129,823 (-6.4%), webster 8,619,831 vs
+8,679,359 (-0.7%), reymont 1,295,169 vs 1,348,458 (-4.0%), alice29
+44,477 vs 49,211 (-9.6%), asyoulik 40,982 vs 45,137 (-9.2%), lcet10
+111,744 vs 121,336 (-7.9%), plrabn12 147,256 vs 167,438 (-12.1%),
+book1 236,167 vs 264,765 (-10.8%), book2 165,158 vs 173,849 (-5.0%).
+Binary losses (mode 1): samba 4,497,634 vs 3,897,788 (+15.4%) @21.88,
+xml 557,705 vs 452,941 (+23.1%) @41.47, mozilla 16,564,611 vs
+15,065,760 (+9.95%) @14.66, nci 2,180,884 vs 1,664,984 (+31.0%)
+@61.98, kennedy.xls 70,160 vs 64,825 (+8.2%) @31.77, ptt5 48,959 vs
+43,640 (+12.2%) @44.03, ooffice 2,764,600 vs 2,595,003 (+6.5%) @2.59,
+sao 5,159,844 vs 5,000,572 (+3.2%) @1.82, enwik8_8m 2,439,457 vs
+2,365,441 (+3.1%) @4.17, obj2 80,682 vs 70,224 (+14.9%) @13.84, pic
+48,959 vs 43,640 (+12.2%) @44.58.  Official replay (cache_p84 =
+ECHO-37's cache_p83 + fresh fppm measurements, pinned CPU 1, load
+8-11): 235/294 = 79.9% (unchanged from master 81314fe7; B=1/2/5/10/50
+42/42, B=200 25/42, B=600 0/42); fppm chosen 0 times at every budget,
+0 cells flipped vs master or vs pre-aurora5 baseline e0206897.
+Merged with master 95e11ef9 (SPEC 85 aurora3 decoder speedups).
+Verification (merged LTO binary = master 95e11ef9 + fppm, after the
+review fixes: RC inlim/err bounds on truncated streams, thread-safe
+table init via constructor + atomic guard, CRC table in init_tables,
+truncated-stream and parallel fppmblk regression tests): LTO
+`make -j2` RC=0 (7m58s under load 7-11); ./echo 1,311,252 B (sha256
+867a0c93...), ./echo_text 1,307,156 B (sha256 83c72966...), 5,172 B
+below zstd 1,316,424 B (master 95e11ef9 1,294,868 B + fppm 16,384 B of
+pages); scorecard 16 wins / 0 losses / 1 tie of 17 (binary size
+1,311,252 vs 1,316,424 B; size all 756,926 vs 1,045,843 B; log
+/tmp/scorecard_p84c.log); cachegrind decode Ir/byte alice29 mode 0 284.1 Ir/byte
+(283.0 excl. startup), ptt5 mode 1 59.5 Ir/byte (59.2 excl. startup);
+VmHWM decode alice29 7,900 KiB, ptt5 7,912 KiB (CLI baseline 7,888
+KiB), encode alice29 7,912 KiB, ptt5 8,324 KiB; UBSAN clean on
+fppmtest; valgrind memcheck 0 errors / 0 leaks on alice29 and ptt5
+decode; LTO `make test` RC=0 (17m10s under concurrent load; 763 ok
+lines, 0 fail; fppmtest passed; hdr_fuzz 2,512/0); `make tear-test`
+RC=0 (18 pass / 0 fail / 2,553 expect() calls, 99.99 s); non-LTO
+`make test` RC=0 (16m59s; 763 ok lines, 0 fail; fppmtest passed;
+hdr_fuzz 2,512/0); valgrind memcheck 0 errors / 0 leaks on fppmtest
+(incl. truncated mode-1 1 MiB random stream 5..40 bytes with 1 MiB cap
+and 200 KB mode-0 stream) and the standalone repro; parallel fppmblk
+decode test (mode-0 blocks, threads 4) passes.  Docs:
+docs/SPEC.md item 84 (after 83), docs/STATUS.md, docs/PERFORMANCE.md,
+README.md; bench_budget.py DEFAULT_ECHO adds fppm; docs/GOALS.md not
+ticked (gate not met).
 
 Latest (2026-12-24, ZF5 small-file decode speed + geo/obj1 B=200, SPEC
 83): premise correction: the brief's claim that zf5 already beats
@@ -1308,7 +1525,9 @@ Open items being worked:
   SPEC.md; lab artifacts in /home/timmy/tmpbuild/frontier/.  No id
   policy change made (header-extension proposal documented).
 - esp32 port: host build fixed and re-measured on master 8414672c (SPEC 71);
-  no ESP32 hardware, hardware re-validation still needed
+  real ESP-IDF v5.3 firmware built under esp32/idf/ (SPEC 87, 1,548,816 B);
+  on-device run blocked by unresponsive ESP32-S3 flash + board disconnect,
+  hardware re-validation still needed
 
 Closed since the last update (verdicts in SPEC.md):
 - APM unaligned NEON store (pre-existing UB, found by UBSAN fuzz):

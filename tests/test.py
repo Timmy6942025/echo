@@ -92,10 +92,16 @@ def main():
                   profile="zf6")
         roundtrip(f"zf6blk {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="zf6blk:4")
+        roundtrip(f"zf7 {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
+                  profile="zf7")
+        roundtrip(f"zf7blk {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
+                  profile="zf7blk:4")
         roundtrip(f"cmfast {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="cmfast")
         roundtrip(f"cmfast2 {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="cmfast2")
+        roundtrip(f"fppm {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
+                  profile="fppm")
     for n in range(1, 25):
         roundtrip(f"aurora6 {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="aurora6")
@@ -229,6 +235,31 @@ def main():
     roundtrip("cmfast2 empty", b"", profile="cmfast2")
     roundtrip("cmfast2 text", (b"the quick brown fox jumps over the lazy dog. " * 400),
               profile="cmfast2")
+    roundtrip("fppm empty", b"", profile="fppm")
+    roundtrip("fppm text", (b"the quick brown fox jumps over the lazy dog. " * 400),
+              profile="fppm")
+    roundtrip("fppm repetitive", bytes(range(64)) * 100, profile="fppm")
+    roundtrip("fppm random-ish", bytes((i * 73 + 19) & 0xFF for i in range(5000)),
+              profile="fppm")
+    roundtrip("fppm multi-block", aurora_big, profile="fppmblk:4")
+    # FPPM block codec 9: parallel decode of mode-0 blocks (threads 4).
+    # Text blocks pick mode 0 (PPM), so the worker threads exercise the
+    # shared divtab/invtab tables from blk_worker.
+    fppm_par = b"the quick brown fox jumps over the lazy dog. " * 1500
+    fsrc = os.path.join(TMP, "fppmblk_par.in")
+    with open(fsrc, "wb") as f:
+        f.write(fppm_par)
+    fenc = os.path.join(TMP, "fppmblk_par.echo")
+    run([ECHO, "enc", fsrc, fenc, "fppmblk:4"])
+    for th in ("1", "4", "4", "4"):
+        fdec = os.path.join(TMP, "fppmblk_par.out")
+        run([ECHO, "dec", fenc, fdec, th])
+        got = open(fdec, "rb").read()
+        if got != fppm_par:
+            FAILS += 1
+            print(f"FAIL fppmblk threads={th}: round-trip mismatch")
+        else:
+            print(f"ok   fppmblk threads={th} {len(fppm_par)} -> {os.path.getsize(fenc)}")
     # ZF5 (profile 38 / block codec 6): text, repetitive, random-ish, and a
     # multi-block payload that crosses the 4 KiB block boundary.
     roundtrip("zf5 text", b"the quick brown fox jumps over the lazy dog.\n" * 200,
@@ -462,6 +493,164 @@ def main():
             print(f"FAIL zf6 {name}: rc={r.returncode}")
         else:
             print(f"ok   zf6 {name}")
+    # ZF7 (profile 51 / block codec 10): text, repetitive, random-ish, and
+    # a multi-block payload that crosses the 4 KiB block boundary.
+    roundtrip("zf7 text", b"the quick brown fox jumps over the lazy dog.\n" * 200,
+              profile="zf7")
+    roundtrip("zf7 repetitive", bytes(range(64)) * 100, profile="zf7")
+    roundtrip("zf7 random-ish", bytes((i * 73 + 19) & 0xFF for i in range(5000)),
+              profile="zf7")
+    roundtrip("zf7 multi-block", aurora_big, profile="zf7")
+    roundtrip("zf7blk multi-block", aurora_big, profile="zf7blk:4")
+    # ZF7 malformed input: a truncated stream must be rejected cleanly.
+    z7src = os.path.join(TMP, "zf7_trunc.in")
+    z7enc = os.path.join(TMP, "zf7_trunc.echo")
+    with open(z7src, "wb") as f:
+        f.write(b"the quick brown fox jumps over the lazy dog.\n" * 200)
+    run([ECHO, "enc", z7src, z7enc, "zf7"])
+    with open(z7enc, "rb") as f:
+        z7buf = f.read()
+    z7p = os.path.join(TMP, "zf7_trunc.bad")
+    with open(z7p, "wb") as f:
+        f.write(z7buf[:len(z7buf) // 2])
+    r = subprocess.run([ECHO, "dec", z7p, os.path.join(TMP, "zf7_trunc.out")],
+                       capture_output=True)
+    if r.returncode != 1:
+        FAILS += 1
+        print(f"FAIL zf7 truncated: expected clean rejection, got rc={r.returncode}")
+    else:
+        print("ok   zf7 truncated rejected")
+    # ZF7 crafted streams: malformed header/lens/table/token/escape/offset
+    # must be rejected cleanly (no OOB read/write).
+    def zf7_varint(v):
+        out = bytearray()
+        while True:
+            b = v & 0x7F
+            v >>= 7
+            if v:
+                out.append(b | 0x80)
+            else:
+                out.append(b)
+                return bytes(out)
+
+    def zf7_cli_frame(raw_len, payload):
+        return bytes([0xB0]) + zf7_varint(raw_len) + bytes([51]) + payload
+
+    def zf7_stream(raw_len, seq_count, rec_len, ext_len, tail_len, ntok,
+                   tok_mode, lens_bytes, table, tokstream, rec, ext, tail):
+        hdr = (b"ZF7\0" + zf7_varint(raw_len) + zf7_varint(seq_count) +
+               zf7_varint(rec_len) + zf7_varint(ext_len) +
+               zf7_varint(tail_len) + zf7_varint(ntok) + bytes([tok_mode]))
+        if (tok_mode & 0x7F) == 1:
+            hdr += lens_bytes
+        return hdr + table + tokstream + rec + ext + tail + b"\x00" * 32
+
+    def zf7_table(entries):
+        return b"".join(e.to_bytes(4, "little") for e in entries)
+
+    esc = 0xFFFFF
+    normal = 0xC0400  # ll=0, ml=4, rk=3
+    # Complete 258-symbol Huffman table: symbol 0 has a 1-bit code, symbols
+    # 1..256 have 9-bit codes (Kraft 1/2 + 256/512 = 1), escape unused.
+    lens258_arr = [1] + [9] * 256 + [0]
+    lens258 = bytes(lens258_arr[i] | ((lens258_arr[i + 1] if i + 1 < len(lens258_arr) else 0) << 4)
+                    for i in range(0, len(lens258_arr), 2))
+    tab258 = zf7_table([0x401] * 257 + [esc])
+    crafted = [
+        ("bad magic", b"ZF6\0" + b"\x00" * 40),
+        ("short header", b"ZF7\0" + zf7_varint(100) + b"\x00" * 40),
+        ("ntok too large", zf7_stream(100, 0, 0, 0, 0, 4096, 0, b"",
+                                      b"", b"", b"", b"", b"")),
+        ("bad huffman lens", zf7_stream(100, 1, 0, 0, 0, 2, 1,
+                                        zf7_varint(0) * 3 + bytes([0xCC]),
+                                        zf7_table([normal, esc]), b"", b"", b"", b"")),
+        ("bad huffman table", zf7_stream(100, 1, 0, 0, 0, 2, 1,
+                                         zf7_varint(0) * 3 + bytes([0x22]),
+                                         zf7_table([normal, esc]), b"", b"", b"", b"")),
+        ("bad table last", zf7_stream(100, 0, 0, 0, 0, 2, 0, b"",
+                                      zf7_table([normal, normal]), b"", b"", b"", b"")),
+        ("bad token", zf7_stream(0, 1, 0, 0, 0, 2, 0, b"",
+                                 zf7_table([normal, esc]), b"\x05", b"", b"", b"")),
+        ("truncated payload", zf7_stream(0, 0, 100, 0, 0, 2, 0, b"",
+                                         zf7_table([normal, esc]), b"", b"", b"", b"")),
+        ("bad escape", zf7_stream(0, 1, 0, 0, 0, 2, 0, b"",
+                                  zf7_table([normal, esc]), b"\x01", b"", b"", b"")),
+        ("bad offset zero", zf7_stream(100, 1, 2, 0, 0, 2, 0, b"",
+                                       zf7_table([normal, esc]), b"\x00",
+                                       b"\x00\x00", b"", b"")),
+        ("bad offset huge", zf7_stream(100, 1, 2, 0, 0, 2, 0, b"",
+                                       zf7_table([normal, esc]), b"\x00",
+                                       b"\xff\xff", b"", b"")),
+    ]
+    for name, payload in crafted:
+        zp = os.path.join(TMP, "zf7_crafted.bad")
+        with open(zp, "wb") as f:
+            f.write(zf7_cli_frame(100, payload))
+        r = subprocess.run([ECHO, "dec", zp, os.path.join(TMP, "zf7_crafted.out")],
+                           capture_output=True)
+        if r.returncode != 1:
+            FAILS += 1
+            print(f"FAIL zf7 crafted {name}: expected clean rejection, got rc={r.returncode}")
+        else:
+            print(f"ok   zf7 crafted {name} rejected")
+    # Huffman token mode (tokMode=1) stream bounds: hlen 0 with a large
+    # seqCount used to read past the input buffer in the chunk readers.
+    crafted_huff = [
+        ("huffman hlen zero", 1000000,
+         zf7_stream(1000000, 100000, 0, 0, 0, 2, 1,
+                    zf7_varint(0) * 3 + bytes([0x11]),
+                    zf7_table([normal, esc]), b"", b"", b"", b"")),
+        ("huffman hlen short", 1000000,
+         zf7_stream(1000000, 100000, 0, 0, 0, 2, 1,
+                    zf7_varint(1) + zf7_varint(0) * 2 + bytes([0x11]),
+                    zf7_table([normal, esc]), b"\x00", b"", b"", b"")),
+        # 15 tokens with 1-bit codes consume 15 bits < 32 (no refill), so
+        # the refill bound alone would not catch an empty stream.
+        ("huffman lookahead", 1000,
+         zf7_stream(1000, 15, 0, 0, 0, 2, 1,
+                    zf7_varint(0) * 3 + bytes([0x11]),
+                    zf7_table([normal, esc]), b"", b"", b"", b"")),
+        # 1-byte streams whose 0xFF bytes decode to 9-bit codes: 9 bits
+        # consumed from an 8-bit stream must be rejected after decoding.
+        ("huffman bits past stream", 20,
+         zf7_stream(20, 4, 4, 0, 0, 258, 1,
+                    zf7_varint(1) * 3 + lens258,
+                    tab258, b"\xff\xff\xff\xff", b"AAAA", b"", b"")),
+    ]
+    for name, raw_len, payload in crafted_huff:
+        zp = os.path.join(TMP, "zf7_crafted.bad")
+        with open(zp, "wb") as f:
+            f.write(zf7_cli_frame(raw_len, payload))
+        r = subprocess.run([ECHO, "dec", zp, os.path.join(TMP, "zf7_crafted.out")],
+                           capture_output=True)
+        if r.returncode != 1:
+            FAILS += 1
+            print(f"FAIL zf7 crafted {name}: expected clean rejection, got rc={r.returncode}")
+        else:
+            print(f"ok   zf7 crafted {name} rejected")
+    # ZF7 Huffman token mode with seqCount 1 and 5: the four token streams
+    # are split ceil(n/4) each, so the tail streams are empty; the decoder
+    # must not underflow their lengths (regression: n3 = n - 3*seg).
+    lens1 = bytes([0x11])  # token 0 len 1, token 1 len 1
+    tab1 = zf7_table([0x401, esc])  # ll=1, ml=4, rk=0 (rep offset 1)
+    for name, raw_len, seq_count, hlen, tokstream, rec, want in [
+        ("tokmode1 seq1", 5, 1, [1, 0, 0], b"\x00", b"A", b"AAAAA"),
+        ("tokmode1 seq5", 25, 5, [1, 1, 1], b"\x00\x00\x00\x00", b"ABCDE",
+         b"AAAAABBBBBCCCCCDDDDDEEEEE"),
+    ]:
+        lens_bytes = b"".join(zf7_varint(h) for h in hlen) + lens1
+        payload = zf7_stream(raw_len, seq_count, len(rec), 0, 0, 2, 1,
+                             lens_bytes, tab1, tokstream, rec, b"", b"")
+        zp = os.path.join(TMP, "zf7_huff.bad")
+        zo = os.path.join(TMP, "zf7_huff.out")
+        with open(zp, "wb") as f:
+            f.write(zf7_cli_frame(raw_len, payload))
+        r = subprocess.run([ECHO, "dec", zp, zo], capture_output=True)
+        if r.returncode != 0 or open(zo, "rb").read() != want:
+            FAILS += 1
+            print(f"FAIL zf7 {name}: rc={r.returncode}")
+        else:
+            print(f"ok   zf7 {name}")
     # Aurora3 (profile 41 / block codec 8): text, repetitive, random-ish,
     # multi-block, truncation and malformed block headers.
     roundtrip("aurora3 text", b"the quick brown fox jumps over the lazy dog.\n" * 200,
