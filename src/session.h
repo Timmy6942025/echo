@@ -71,6 +71,16 @@
 #define ECHO_SESSION_V5_MAGIC 0xE5
 #define ECHO_SESSION_V5_EXT   0x80
 #define ECHO_SESSION_V5_OVR   0xE6
+/* Version 6 full-profile preamble (opt-in, profile ids > 31):
+ *   0xE7 | profile(8) | flags(8)
+ * flags: bit0 fixed-size, bit1 implicit round-robin streams, bit2 CRC,
+ * bits3-4 lanes-1; then [varint fixed_len] [varint nstreams].
+ * Data frames use the v5 short/extended format with the preamble profile;
+ * a full-profile override is 0xE8 | profile(8) | (lanes-1)(8) followed by
+ * a short or extended frame.  Old decoders reject 0xE7/0xE8 with
+ * ECHO_ERR_MAGIC; v5 streams and profiles are unchanged. */
+#define ECHO_SESSION_V6_MAGIC 0xE7
+#define ECHO_SESSION_V6_OVR   0xE8
 #define ECHO_SESSION_V5_F_FIXED   0x01
 #define ECHO_SESSION_V5_F_STREAMS 0x02
 #define ECHO_SESSION_V5_F_CRC     0x04

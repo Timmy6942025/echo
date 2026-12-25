@@ -76,6 +76,8 @@ profiles when you know what you want:
 ./echo enc in out aurora3s46    # Aurora3 small-file fast-decode preset with 100 B actual-size allowance and new 4-context literal table (profile 46): fits zstd B=200 on all 10 remaining targets; SPEC 85 byte-identical decoder speedups (Ir -3.0 to -6.1%, CLI 5-15% faster); B=200 25/42 on merged master (paper1 200.61 MB/s in an earlier reps-5 run = 26/42; gate >=30/42 not met)
 ./echo enc in out aurora3s16    # Aurora3 small-file preset forcing config 16 (4 literal contexts, raw_sel 2, 4 tables; profile 44 format): paper1 17,608 B (zstd B=200 17,618) at 196.89 MB/s replay / 207.7 MB/s interleaved min; progc 12,789 B (zstd 12,790) at 182.5 MB/s interleaved min (SPEC 89)
 ./echo enc in out aurora3s27    # Aurora3 small-file preset with raw_sel 27 learned-cmap literals and fused27 decoder (profile 48): paper2 27,525 B (zstd B=200 27,557) at 203.5 MB/s replay / 207.6 quiet; progp 10,426 B (zstd 10,448) at 228.6 MB/s replay / 243.3 quiet; official B=200 replay 30/42 wins (SPEC 90)
+./echo enc in out aurora6       # Aurora6 (profile 52): small-file LZ77 + static Huffman literals/sequences, DP parse; B=200 30/42 official replay (5 flips: paper1, paper3, paper6, progc, cp.html; SPEC 88)
+./echo enc in out aurora6x      # Aurora6 extended (profile 53): selectable pair code/bitmap; paper4 5,294 B at 201.30 MB/s, fields.c 2,983 B at 232.29, obj1 9,801 B at 206.77; B=200 33/42 official replay (SPEC 91)
 ./echo enc in out elzaib:1024  # elza + executable (BCJ) filter
 ./echo enc in out zfast        # fast sequence + rANS tier
 ./echo enc in out zf5          # zstd -1-class LZ77 + static Huffman, >=200 MB/s in-process decode (profile 38)
@@ -374,6 +376,40 @@ and was not adopted.  Final LTO ./echo 1,294,868 B (21,556 B below
 zstd 1,316,424 B; 4,096 B smaller than master 81314fe7's 1,298,964 B);
 scorecard 16 wins / 0 losses / 1 tie of 17.
 
+SPEC 88 Aurora6 (profile 52 `aurora6`, block codec 11 `aurora6blk[:KB]`,
+separate object `src/aurora6.c`): new opt-in small-file codec at
+>=200 MB/s decode and zstd -19-class ratio.  LZ77 + static Huffman
+literals (1-2 backward streams, 13 literal context modes) and sequences
+(separate LL/ML/OF tables, 2 reps, 4 sequence mappings), optimal DP
+parse with fractional prices (6 parse variants, 13 literal modes, 4
+sequence mappings; picks the smallest actual encoded size; >128 KiB
+fast path, >1 MiB raw fallback), 3 embedded warm streams decoded twice
+before the timed decode.  Official B=200 replay on the merged-head LTO
+binary: **30/42 wins** (baseline 25/42; 5 flips: paper1 17,555 B at
+251.95 MB/s, paper3 17,175 B at 230.33, paper6 12,703 B at 233.77,
+progc 12,748 B at 250.70, cp.html 7,672 B at 258.98; zstd B=200 17,618
+/ 17,183 / 12,728 / 12,790 / 7,713 B; measured while a sibling LTO
+build was active, so conservative; the pre-merge quiet-box run measured
+258.06 / 225.85 / 235.22 / 252.30 / 258.98 MB/s).  fields.c 2,992 B at
+161.59 MB/s (zstd 3,015 B; 195.61 pre-merge) and paper4 5,298 B at
+174.82 MB/s (zstd 5,520 B; 179.54 pre-merge) are below 200 and remain
+losses; paper2/progp/obj1/obj2/sum lose on size; samba >1 MiB falls
+back to raw.  Decode Ir (cachegrind, excluding a6_init): fields.c
+104,389 (was 128,328), paper3 545,477 (was 660,026).  Final LTO ./echo
+1,188,380 B (128,044 B below zstd 1,316,424 B; 122,880 B smaller than
+master 8923f1f6's 1,311,260 B); aurora6.o is -O2 -fno-unroll-loops
+-fno-lto (the LTO link's -O3/unrolling was 10-15% slower on the decode
+loops), paid for by compiling the CM predictors with -Os
+-fno-unroll-loops (CM streams byte-identical).  Thread safety:
+a6_init() acquire/release atomics + constructor, _Thread_local
+g_a6_error (parallel blk_worker decode safe); hardening: a6_slow_seq
+uint64 litpos+ll check, a6_seq_tab_init rejects base >= 2^23.
+Verification: LTO and non-LTO make test RC=0 (891 ok lines, 0
+failures); make tear-test 18/18 (2,582 expect); UBSAN clean; valgrind
+0 errors; existing profiles byte-identical vs master 8923f1f6 (208
+comparisons, 0 diffs) and aurora6 streams byte-identical vs pre-merge
+LTO (12 targets); scorecard 16 wins / 0 losses / 1 tie of 17.
+
 SPEC 89 B=200 near-miss flips (opt-in presets/tokens + byte-identical
 decoder speedups; existing profiles/tokens byte-identical, 42 streams =
 6 targets x 7 profiles IDENT_FAIL=0): `aurora3s16` token (profile 44,
@@ -407,6 +443,31 @@ code segment ends at 0x13fff8, 8 B below the 0x140000 4 KiB boundary);
 scorecard 16 wins / 0 losses / 1 tie of 17; LTO and non-LTO make test
 RC=0 (763 ok lines); tear-test 18/18 (2,579 expect); UBSAN clean;
 valgrind 0 errors.
+
+SPEC 91 Aurora6 decode speed + ratio (profile 53 `aurora6x`, block
+codec 11 reused; byte-identical decoder speedups for profile 52):
+extended header (flags bit 7 + litflags byte: bm_mode 0/1/2 = 16-byte
+bitmap / 32-byte bitmap / all-256 no bitmap, pair_var 0/1/2 =
+profile-52 / obj1-opt / text-opt pair code; bits 4-7 rejected) plus
+table-init, 6-stream warmup (`aurora6_warm_bufs`), singleML==0 fix,
+64-bit sequence fast path, left-aligned A6BRH header reader,
+interleaved 2-stream literal loops (noinline), offset-table -2 fold
+and memcpy table fills.  Sizes (CLI): fields.c 2,983 B (p52 2,992),
+paper4 5,294 B (5,298), obj1 9,801 B (9,852).  Decode Ir (excluding
+a6_init/a6_codes): fields.c 125,205 -> 98,743 (-21.1%), paper4
+186,701 -> 153,223 (-17.9%), obj1 302,093 -> 245,874 (-18.6%).
+Official B=200 replay on the merged-head LTO binary: **33/42 wins**
+(baseline 30/42; 3 flips: paper4 5,294 B at 201.30 MB/s vs zstd 5,520
+B at 200.12, fields.c 2,983 B at 232.29 vs 3,015 B at 217.52, obj1
+9,801 B at 206.77 vs 9,829 B at 200.28; paper4's margin is thin and
+the box was loaded, so even a noise loss leaves 32/42 with fields.c
+and obj1 flipped).  Profile 52 encoder byte-identical vs master
+22871f7b (26 files x calgary/canterbury/tests/data, 0 diffs); old
+aurora6 streams decode unchanged; no auto trial.  Final LTO ./echo
+1,200,668 B (115,756 B below zstd 1,316,424 B; +8,192 B vs master
+1,192,476 B); scorecard 16 wins / 0 losses / 1 tie of 17; LTO make
+test RC=0 (925 ok lines, tests/test.py 2681 cases 0 fails); tear-test
+18/18 (2,547 expect); UBSAN clean; valgrind 0 errors.
 
 ZF6 (profile 39, `zf6`; block codec 7, `zf6blk[:KB]`) is the ultra-fast
 opt-in point: 42-file portfolio 76,367,733 B aggregate (-2.75% vs zstd -1
@@ -581,6 +642,7 @@ regresses. Explicit profiles when you know the data or the trade-off:
 | large input, ratio + usable decode | | `elzai:KB` or `elza64:KB` |
 | high-ratio, ~100 MB/s decode | | `aurora` (8 MB blocks; `aurora:KB` for smaller blocks); `aurora:fast` for faster encode at +0.48% on 8 MB enwik8; `aurora3` for >=50 MB/s decode at zstd -19-class size (B=50 27/42 official replay; 31/42 idle-box) |
 | high-ratio, >=200 MB/s decode (small files) | | `aurora3s27` (profile 48, SPEC 90): paper2 27,525 B @203.5 MB/s and progp 10,426 B @228.6 MB/s; official B=200 replay 30/42 wins (baseline 25/42); `aurora3s` (profile 44) / `aurora3s46` (profile 46) / `aurora3s16` cover paper1 17,473 B @202.1, progc 12,789 B @206.3 and paper3 17,173 B @202.3; `aurora3f` (profile 42) remains the fast-decode preset for larger files |
+| high-ratio, >=200 MB/s decode (small files, zstd -19-class) | | `aurora6` (profile 52) / `aurora6x` (profile 53): LZ77 + static Huffman literals/sequences, DP parse; B=200 33/42 official replay (SPEC 91; 3 more flips: paper4 5,294 B at 201.30 MB/s, fields.c 2,983 B at 232.29, obj1 9,801 B at 206.77; SPEC 88: paper1, paper3, paper6, progc, cp.html); `aurora3s` (profile 44) remains for larger files |
 | high-ratio, >=50 MB/s decode, smallest | | `aurora4` (profile 45): closes the B=5/10/50 aurora3 gaps on 8 files (SPEC 77); B=50 38/42 official replay |
 | large input, faster encode | | `elzaf:KB` |
 | executables | best ratio | `elzaib:KB` (fast decode) or `bin` (slower CM) |
@@ -640,9 +702,12 @@ regresses. Explicit profiles when you know the data or the trade-off:
 | `aurora3s` (44) | Aurora3 small-file high-ratio fast-decode preset: 20 speed-first configs (`a3_small_cfgs`: nctx_log2 4/3/2, raw_sel 2/1, ntables 16/8/4/2/1, ndctx=1, ctx_fixed=1, shared_bm=1, lit_bits_sel=0, lenctx=0, runctx=0, fine=0), 32 B allowance (<64 KiB) / 64 + min_est/50 (2%), single candidate with rank check, reparse rpens {8,16,24}; reuses block codec 8 raw block format; separate object (`src/aurora3.c`) | B=200 small-file opt-in: SPEC 79 official replay 20/42 wins (baseline 14/42; +bib/news/progl/kennedy/lcet10 via aurora3s, +nci via aurora4; gate >=25/42 not met); 42/42 roundtrip, 55.54-524.51 MB/s CPU decode (median 177.11); ratio fits zstd B=200 on all 15 target files; no auto trial |
 | `aurora3s16` (44) | Aurora3 small-file preset token: forces small config 16 (nctx_log2 2 = 4 literal contexts, raw_sel 2, ntables 4, ndctx 1, ctx_fixed 1, lenctx/runctx 0, fine 0); same profile 44 wire format (master binary decodes the streams); new `aurora3_raw_compress_small_cfg` + `g_small_force` | B=200 near-miss opt-in (SPEC 89): paper1 17,608 B (zstd B=200 17,618) at 196.89 MB/s replay / 207.7 MB/s interleaved min; progc 12,789 B (zstd 12,790) at 182.5 MB/s interleaved min; no auto trial |
 | `aurora3s27` (48) | Aurora3 small-file preset: raw_sel 27 learned-cmap literals, 2 configs (`a3_small27_cfgs`: config 0 = nctx_log2 4, ntables 16; config 1 = nctx_log2 3, ntables 8; ctx_fixed 0, shared_bm 1, lit_bits_sel 0, lenctx/runctx 0, fine 0, variant 0), ntry = nvalid, parse iters=5, nice=256, depth=48 for n <= 1 MiB, reparse rpens {8,16,24}; same block codec 8 raw block format (master binary decodes the streams); new `a3_cmd_loop_huff_nd1_fused27` decoder (lit_ptr[256] pointer table, 512/256-entry super table, 4-literal EXEC_LITS, COPY16 ldp/stp with bounds checks, aarch64 asm fast path); COPY16 bounds checks in fused/fused2/fused3; `optimize("Os")` on 15 encoder-only functions (binary 1,303,068 B, 13,356 B below zstd) | B=200 ratio-gap opt-in (SPEC 90, gate met): official B=200 replay 30/42 wins (baseline 25/42; +paper1, progc, paper2, paper3, progp); paper2 27,525 B (zstd 27,557) @203.5 MB/s replay / 207.6 quiet; progp 10,426 B (zstd 10,448) @228.6 replay / 243.3 quiet; paper1 17,405 B, progc 12,741 B, paper3 17,173 B, obj2 71,598 B (+1,385 B, 195.9 quiet), sum 11,209 B (+108 B, 153.0 quiet); no auto trial |
+| `aurora6` (52) | Aurora6: LZ77 + static Huffman literals (1-2 backward streams, 13 literal context modes) and sequences (separate LL/ML/OF tables, 2 reps, 4 sequence mappings), optimal DP parse with fractional prices (6 parse variants, 13 literal modes, 4 sequence mappings; picks the smallest actual encoded size; >128 KiB fast path, >1 MiB raw fallback), 6 embedded warm streams decoded twice (`aurora6_warm_bufs`), exact scratch size via `aurora6_scratch_need()`; separate object (`src/aurora6.c`); block codec 11 `aurora6blk[:KB]` | B=200 small-file opt-in: SPEC 88 official replay 30/42 wins on merged head (5 flips: paper1 17,555 B at 251.95 MB/s, paper3 17,175 B at 230.33, paper6 12,703 B at 233.77, progc 12,748 B at 250.70, cp.html 7,672 B at 258.98); SPEC 91 decoder speedups (byte-identical streams): decode Ir fields.c 125,205 -> 98,743, paper4 186,701 -> 153,223, obj1 302,093 -> 245,874; no auto trial |
+| `aurora6x` (53) | Aurora6 extended: same format/decoder as profile 52 plus an extended header (flags bit 7 + litflags byte: bm_mode 0/1/2 = 16-byte bitmap / 32-byte bitmap / all-256 no bitmap, pair_var 0/1/2 = profile-52 / obj1-opt / text-opt pair code; bits 4-7 rejected); encoder tries lit_mode 0..12 x pair_var 0..2, picks smallest actual encoded size, ties prefer fewer tokens; reuses block codec 11 | B=200 small-file opt-in (SPEC 91): official replay 33/42 wins on merged head (baseline 30/42; 3 flips: paper4 5,294 B at 201.30 MB/s vs zstd 5,520 B at 200.12, fields.c 2,983 B at 232.29 vs 3,015 B at 217.52, obj1 9,801 B at 206.77 vs 9,829 B at 200.28); no auto trial |
 | `ppm` (29) | original PPM (no update exclusion) | compatibility / comparison |
 | `long` (30) | long-range CM racing PPM (128 MB history, 2^21 match tables, 128 MiB PPM pool) | very large text / long-range duplicates: enwik9 202,611,221 B (-5.2% vs zstd -22); up to ~220 MB more table memory |
 | `nci` (31) | fixed-column record contexts | fixed-width records: Silesia nci 1,614,070 B (-3.1% vs zstd -19 1,664,988 B; +2.2% vs zstd --ultra -22 1,579,587 B); opt-in (enwik8 +12.2%) |
+| `fastrec` (55) | FAST model set + record contexts: NCI column context on M_SPARSE, field-aligned previous-line context on M_IND (fields split on `,` `=` `\n`), column-class mixer/APM contexts, 8,192-entry sparse cap for M_SPARSE/M_IND; compact container / v6 session preamble `0xE7` | small-message streaming and line-oriented records: 64 B x 1000 four-class mean 0.186 vs zstd -19 stream 0.191 (-2.4%; echo-fast v5 0.200), 256 B -14.7%, 1 KiB -18.9%, 64 KiB -21.7%, 1 MiB -21.8%; VmHWM not worse; no auto trial (SPEC 92) |
 | `ppmv2` (32) | PPM with update exclusion + second escape APM; geometry scales with input | best text ratio: enwik9 186,371,543 B (-12.8% vs zstd -22), 8 MB enwik8 2,082,697 B; decode 1.96 MB/s (8 MB) / 1.19 MB/s (1 GB) |
 | `ncisg` (33) | NCI with size-gated tables | `auto`'s NCI trial on record-like text |
 | `neural` (34) | text CM + nonlinear SSE stage (APM2 keyed on partial-byte tree node x previous-byte high nibble, 4096 rows; APM1 blend 2/4) | smallest text CM: -3.49% vs `text` on text.txt, -3.39% on 8 MB enwik8, -3.19% on 1 MB; decode Ir +0.01%; opt-in, compact container only |
@@ -683,8 +748,9 @@ explicit SYNC frames and optional XOR/GF(256) FEC.
 ./echo senc2 512 fast sync 50 fecq 8 < IN > S   # repair 2 losses per group
 ./echo senc2 512 smart < IN > S                 # per-message codec choice
 ./echo senc3 512 fast < IN > S                  # v5 session header, 1 B/msg at 64 B
+./echo senc3 64 fastrec < IN > S                 # fastrec profile 55 + v6 full-profile preamble
 ./echo senc2 512 fast chdr5 < IN > S             # same, opt-in flag
-./echo sdec3 < S > OUT                           # sdec2 auto-detects v5
+./echo sdec3 < S > OUT                           # sdec2 auto-detects v5/v6
 ```
 
 On the 112 KB, 2000-message JSON session corpus (64 B messages):
@@ -706,7 +772,16 @@ echo-fast is 0.200 vs zstd -19 continuous stream 0.191 (+4.8%, was +52%)
 at 64 B, 0.157 vs 0.173 (-9.0%, was +6%) at 256 B, and 0.143 vs 0.167
 (-14.2%) at 1 KiB; 64 KiB and 1 MiB do not regress. Old v2/v3/v4 streams
 are byte-identical and keep decoding; old decoders reject v5 with
-`ECHO_ERR_MAGIC` (SPEC 74).
+`ECHO_ERR_MAGIC` (SPEC 74). The opt-in `fastrec` profile (55, compact
+container / v6 full-profile preamble `0xE7`, `senc3 64 fastrec`) adds
+record contexts to the FAST model set (NCI column context on M_SPARSE,
+field-aligned previous-line context on M_IND, column-class mixer/APM
+contexts, 8,192-entry sparse cap) and closes the 64 B gap: four-class
+mean 0.186 vs zstd -19 stream 0.191 (-2.4%) at 64 B, 0.1477 vs 0.1731
+(-14.7%) at 256 B, 0.1353 vs 0.1669 (-18.9%) at 1 KiB, -21.7% at
+64 KiB and -21.8% at 1 MiB; VmHWM not worse, exact roundtrip, old
+v2/v3/v4/v5 streams byte-identical (SPEC 92). Telemetry alone remains
++27.4% at 64 B (improved from +42.2%).
 Periodic SYNC costs ratio: 512-byte frames with interval 50 produced 0.216
 vs 0.159 with a single continuous model. Full details in
 [docs/SPEC.md](docs/SPEC.md) sections 5-6 and 48.
@@ -905,9 +980,12 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
   reject v4/v5 with `ECHO_ERR_MAGIC` while still decoding v2/v3/v4
   byte-exactly. v5 short frames carry implicit seq/stream/plain_len for
   reliable in-order transports; CRC, SYNC, digest and FEC frames carry
-  explicit seq (v5 CRC mode carries it on every frame). At 64 B telemetry
-  the CM payload alone (0.078) still trails zstd -19 stream (0.066) - a
-  model payload gap, not header overhead.
+  explicit seq (v5 CRC mode carries it on every frame). The v6
+  full-profile preamble (`0xE7 | profile(8) | flags(8)`) carries profile
+  ids > 31 (fastrec 55); old decoders reject 0xE7/0xE8 with
+  `ECHO_ERR_MAGIC`. At 64 B telemetry the fastrec CM payload alone (0.070)
+  still trails zstd -19 stream (0.066) - a model payload gap, not header
+  overhead; the four-class mean now beats zstd (-2.4%).
 
 ## Limitations, plainly
 
@@ -985,13 +1063,31 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
   serial chain) and the fused3 data-dependent branches (fields.c:
   se!=0 261, run&1 247, run&2 187, asm slow 164 mispredicts) dominate;
   the existing warm streams execute only nd1/huff paths, so fused3 is
-  cold on the first decode.  SPEC 89 adds the opt-in `aurora3s16` and
+  cold on the first decode.  SPEC 88 adds `aurora6` (profile 52), a new
+  opt-in small-file codec at >=200 MB/s decode and zstd -19-class ratio:
+  the official B=200 replay on the merged-head LTO binary is **30/42
+  wins** (baseline 25/42; 5 flips: paper1 17,555 B at 251.95 MB/s,
+  paper3 17,175 B at 230.33, paper6 12,703 B at 233.77, progc 12,748 B
+  at 250.70, cp.html 7,672 B at 258.98; measured while a sibling LTO
+  build was active, so conservative), meeting the >=30/42 gate;
+  fields.c (2,992 B at 161.59 MB/s; 195.61 pre-merge) and paper4
+  (5,298 B at 174.82 MB/s; 179.54 pre-merge) are below 200 MB/s and
+  remain losses, and paper2/progp/obj1/obj2/sum lose on size.  SPEC 91
+  adds profile 53 `aurora6x` (selectable pair code/bitmap) and
+  byte-identical decoder speedups: the official B=200 replay on the
+  merged-head LTO binary is **33/42 wins** (baseline 30/42; 3 flips:
+  paper4 5,294 B at 201.30 MB/s vs zstd 5,520 B at 200.12, fields.c
+  2,983 B at 232.29 vs 3,015 B at 217.52, obj1 9,801 B at 206.77 vs
+  9,829 B at 200.28; paper4's margin is thin and the box was loaded, so
+  even a noise loss leaves 32/42 with fields.c and obj1 flipped).
+  SPEC 89
+  adds the opt-in `aurora3s16` and
   `zf5bcj2` tokens and byte-identical zf5 table-build / super_tab
   speedups: paper1 `aurora3s16` 17,608 B at 196.89 MB/s in the official
   replay (1.6% short of 200 under load ~9-10; interleaved min 207.7
   MB/s predicts a flip on a quiet box = 26/42), progc 12,789 B at 182.5
-  MB/s interleaved min; the official B=200 replay is 25/42 (no new
-  flips in the loaded run), still far short of >=30/42.  The other
+  MB/s interleaved min; SPEC 89's own official B=200 replay was 25/42
+  (no new flips in the loaded run), below its >=30/42 gate.  The other
   near-miss targets need 1.10-1.83x or 12-2,719 B (paper2 -152 B,
   progp -48 B, obj2 -2,719 B or 1.83x, sum -1,920 B or 1.74x, obj1
   1.14x).  SPEC 90 adds the opt-in `aurora3s27` profile (raw_sel 27

@@ -195,6 +195,13 @@
  * else is the MAX model set.  Existing profiles never set nci_mode, so
  * their contexts (and output) are unchanged. */
 #define ECHO_PROFILE_NCI  31u
+/* Fast record profile (opt-in, wire id 55, compact header only): the FAST
+ * model set with the NCI column context on M_SPARSE, a field-aligned
+ * previous-line context on M_IND, the column-class mixer/APM context and
+ * a bounded sparse map (8,192 entries for M_SPARSE/M_IND).  Built for
+ * small-message sessions and line-oriented records; existing profiles
+ * never set rec_mode, so their contexts (and output) are unchanged. */
+#define ECHO_PROFILE_FASTREC 55u
 /* PPM v2 (opt-in, wire id 32, compact header only): the PPM model with
  * update exclusion (only contexts at or above the coding order learn)
  * and a lower rescale threshold.  Lanes 1 keeps the shipped PPM memory
@@ -419,6 +426,15 @@ typedef struct {
     uint8_t nci_sg;      /* NCI profile whose table scale is size-gated */
     uint32_t nci_col, nci_prev_len, nci_prev2_len;
     uint8_t nci_cur[512], nci_prev[512], nci_prev2[512];
+    /* fastrec profile: field-aligned record state.  rec_field is the
+     * separator index within the current line, rec_fpos the position
+     * inside that field; rec_cur/rec_prev hold the current and previous
+     * lines and rec_fstart/rec_flen their field bounds. */
+    uint8_t rec_mode;
+    uint32_t sparse_cap;   /* max sparse entries for M_SPARSE/M_IND (0 = none) */
+    uint16_t rec_field, rec_fpos, rec_cur_len, rec_prev_len, rec_nf, rec_pnf;
+    uint8_t rec_cur[256], rec_prev[256];
+    uint16_t rec_fstart[32], rec_flen[32], rec_pfstart[32], rec_pflen[32];
 
     EchoApm apm1;
     EchoApm apm2;
