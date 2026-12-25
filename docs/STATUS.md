@@ -94,6 +94,63 @@ from USB at 23:53:02 UTC and did not re-enumerate; the XIAO never
 enumerated.  No on-device timing/size claimed.  Docs: `docs/SPEC.md`
 item 87, `docs/STATUS.md`, `esp32/RESULTS.md`, `esp32/README.md`,
 `esp32/idf/README.md`, `README.md`.
+
+Latest (2026-12-24, ZF7 ultra-fast codec, profile 51 / block codec 10,
+SPEC 86): shipped opt-in profile 51 (`zf7`, block codec 10
+`zf7blk[:KB]`) as a separate object `src/zf7.c` under the ZF7_*
+namespace, compiled `-O2 -fno-unroll-loops`.  New stream format
+("ZF7\0" magic): 3 hlen varints (hlen[3] derived), mode byte bit 7 =
+rk3 fast-loop hint, direct offset encoding (off, not off-1), 4-stream
+interleaved 11-bit Huffman table with shift-8 entries `(tv << 8) | len`
+(one ALU op/token saved; `b <<= (e & 63)` keeps the C well-defined and
+compiles to the same `lsl` on AArch64), chunked token buffer (2048
+groups = 32 KiB) balancing L1/L2, header-selected rk3-only vs general
+fast loop, `size_t` fast-loop vars.  42-file portfolio 76,367,639 B
+(-94 B vs zf6 76,367,733 B; every file 1-4 B smaller).  In-process
+decode (shipped LTO decoder, min of 5-7 reps, pinned core 0, interleaved
+A/B vs zf6 baseline): 710.1 MB/s at load 3.6 vs baseline 600.1 MB/s at
+the same load (min ratio 0.845, median 0.857; 14-15.5% faster); earlier
+runs at load 5.0-6.2: 665.1-692.7 MB/s vs baseline 568.2-594.2 MB/s
+(min ratio 0.852-0.860, median 0.853-0.870).  Gate >=700 MB/s at <= zf6
+size met: 710.1 MB/s at load 3.6, 76,367,639 B <= 76,367,733 B.  Decode
+Ir/Bcm (lab -O2, decode-only): enwik8_8m 30,898,400 / 132,434 (zf6
+41,397,327 / 139,603, -25.4% / -5.1%); mozilla 146,935,110 / 1,989,946
+(zf6 183,884,047 / 1,985,044, -20.1% / +0.2%); webster 127,028,443 /
+946,196 (zf6 165,922,324 / 950,806, -23.4% / -0.5%); dickens 41,239,979
+/ 47,374 (zf6 54,042,148 / 50,913, -23.7% / -7.0%).  VmHWM decode
+enwik8_8m 13,084 KiB, webster 54,848, mozilla 71,324; encode enwik8_8m
+68,084, mozilla 210,672.  Hardening (review fix): tokMode=1 Huffman
+stream readers bounded by lim[k] = ss[k] + hlen[k] + 8; upfront
+hlen[k] >= ceil(rem_k*minLen/8) check; fast chunk loop only with
+headroom (need = (m/4)*6 + 16); checked 4-stream tail decoder fails
+cleanly ("bad huffman stream"); post-decode bit position <= 8*hlen[k].
+Fast path unchanged: portfolio A/B 752.6 vs 639.4 MB/s at load 1.2
+(min ratio 0.8497, median 0.8474).  Verification (merged master
+46d35d1a: SPEC 84 fppm, SPEC 85 aurora3 speedups, SPEC 87 ESP32-S3,
+SPEC 89 near-miss flips; SPEC items 84/85/86/87/89 in numeric order):
+LTO make -j2 RC=0; LTO ./echo 1,311,260 B (sha256 6135a913..., 5,164 B
+below zstd 1,316,424 B; cmfast.o -Os offsets zf7.o's +20 KB;
+./echo_text 1,307,164 B); make
+test (C tests + Python suites incl. zf7 roundtrips 1..24 B, zf7blk,
+truncated, 11 crafted malformed streams, 4 crafted Huffman bounds
+streams, Huffman token mode seq1/seq5, hdr_fuzz zf7) RC=0; make
+tear-test RC=0; UBSAN clean on 5 target stream decodes + 5
+encode/decode roundtrips; valgrind memcheck 0 errors on 5 stream
+decodes + 1 encode and on the 4 crafted Huffman bounds streams;
+scorecard 16 wins / 0 losses / 1 tie of 17 (binary size 1,311,252 vs
+1,316,424 B; size all 756,926 vs 1,045,843 B; target 285,378 vs
+551,031; numeric 285,435 vs 588,193; tiny size 254 vs 337 B; tiny
+latency 6,677 vs 11,749 ms; speed RSS 2,180 vs 3,464 KiB; size RSS
+11,632 vs 12,108 KiB; deps 4 vs 7; determinism tie; incompressible
+200,004 vs 200,019 B; segmented 163,476 vs 317,720 B; bulk enc/dec 5/5;
+model bytes win; feature surface win; parallel 4T enc 340/110, dec
+834/338 MB/s; log /home/timmy/tmpbuild/echo40/scorecard_zf7_final.log);
+existing profiles/streams byte-identical (no edits to zf5.c/zf6.c;
+aurora3.c changes come from master SPEC 85; zf6/zf5/aurora5 roundtrips
+pass); cmfast.o compiled -Os (codegen only, streams unchanged).  Docs:
+docs/SPEC.md item 86 (after 83), docs/STATUS.md, docs/PERFORMANCE.md,
+README.md, docs/GOALS.md; bench_budget.py DEFAULT_ECHO adds zf7.
+
 Latest (2026-12-24, Aurora3 decoder speedups for B=200 small files, SPEC
 85): byte-identical decoder-only optimizations in src/aurora3.c shared
 by profiles 41/42/44/45/46/47 (no format/encoder/profile change;

@@ -455,6 +455,44 @@ reymont, webster; B=600 0/42); in-process replay 98/294 = 33.3% (B=200
 11/42 wins incl. sao and x-ray; B=600 0/42 wins, Echo serves 4/42 vs
 zstd 0/42).
 
+ZF7 ultra-fast tier (profile 51 `zf7` / block codec 10 `zf7blk[:KB]`,
+SPEC 86, lab /home/timmy/tmpbuild/echo40).  ZF7 is the zf6 match finder
+with a new stream format (direct offsets, 3 hlen varints, mode byte bit
+7 rk3 fast-loop hint) and a faster decoder: 4-stream interleaved 11-bit
+Huffman table with shift-8 entries `(tv << 8) | len` (one ALU op/token
+saved), chunked token buffer (2048 groups = 32 KiB), header-selected
+rk3-only vs general fast loop, `size_t` fast-loop vars.  42-file
+portfolio 76,367,639 B (-94 B vs zf6 76,367,733 B; every file 1-4 B
+smaller).  In-process decode (shipped LTO decoder, min of 5-7 reps per
+file, pinned core 0, interleaved A/B vs zf6 baseline): 710.1 MB/s at
+load 3.6 vs baseline 600.1 MB/s at the same load (min ratio 0.845,
+median 0.857; 14-15.5% faster); earlier runs at load 5.0-6.2:
+665.1-692.7 MB/s vs baseline 568.2-594.2 MB/s (min ratio 0.852-0.860,
+median 0.853-0.870).  Gate >=700 MB/s at <= zf6 size met (710.1 MB/s,
+76,367,639 B).  Per-file best speeds at load ~6:
+enwik8_8m 662-663 MB/s, webster 723-735, mozilla 742, nci 965-975,
+samba 887-896, dickens 604, x-ray 587-589, sao 652-655, ooffice
+578-583, osdb 714-758, reymont 732-736, mr 627-635, xml 969-1009,
+kennedy 823-868, ptt5 1243-1252, book1 518-528, book2 594, pic
+1261-1286 MB/s.  Decode-only Ir/Bcm (lab -O2, same code): enwik8_8m
+30,898,400 / 132,434 (zf6 41,397,327 / 139,603, -25.4% / -5.1%);
+mozilla 146,935,110 / 1,989,946 (zf6 183,884,047 / 1,985,044, -20.1% /
++0.2%); webster 127,028,443 / 946,196 (zf6 165,922,324 / 950,806,
+-23.4% / -0.5%); dickens 41,239,979 / 47,374 (zf6 54,042,148 / 50,913,
+-23.7% / -7.0%).  Cache simulation (D1=32K,2,64; LL=1M,16,64)
+enwik8_8m: zf7 D1 900,969 (zf6 782,768), LLd 446,912 (zf6 476,434).
+VmHWM decode enwik8_8m 13,084 KiB, webster 54,848, mozilla 71,324;
+encode enwik8_8m 68,084, mozilla 210,672.  ZF7 is opt-in (no auto
+trial, existing profiles/streams byte-identical); cmfast.o is compiled
+-Os (codegen only, streams unchanged) to keep the LTO binary at
+1,311,260 B (5,164 B below zstd 1,316,424 B after merging master
+46d35d1a: SPEC 84 fppm, 85 aurora3 speedups, 87 ESP32-S3, 89 near-miss
+flips).  Hardening: tokMode=1 Huffman stream readers are bounded per
+stream (lim[k] = ss[k] + hlen[k] + 8, upfront hlen[k] >=
+ceil(rem_k*minLen/8), checked tail decoder, post-decode bit position <=
+8*hlen[k]); the fast path is unchanged (portfolio A/B 752.6 vs 639.4
+MB/s at load 1.2, min ratio 0.8497, median 0.8474).
+
 ## Fast CM at >=1 MB/s decode (profile 40 `cmfast`, SPEC 72)
 
 `cmfast` is an opt-in fast PPM coder (profile 40, separate object

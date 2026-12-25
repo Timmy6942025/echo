@@ -16,13 +16,19 @@ measured reference envelope, the candidate designs and the 90-day roadmap.
 A goal is ACHIEVED only when a shipped, regression-free change meets the
 stated gate; a lab prototype is evidence, not completion.
 
-Focus (2026-12-23): **B1 Aurora** shipped as codec 5 (SPEC 61) with the
-`aurora:fast` encode preset (SPEC 65); **B5 Envelope selector** was
-re-run with Aurora (SPEC 63) and with ZF5 v2 (SPEC 66: profile 38 `zf5`
-/ block codec 6 `zf5blk` clears the B=200 tier codec gate in-process)
-and ZF6 (SPEC 70: profile 39 `zf6` / block codec 7 `zf6blk` shipped
-opt-in, 1.27-1.80x zstd -1 decode at -2.75% size) and remains closed
-with evidence (overall gate not met, see below).  Integration
+Focus (2026-12-24): **ZF7** shipped as opt-in profile 51 `zf7` / block
+codec 10 `zf7blk[:KB]` (SPEC 86: 42-file portfolio 76,367,639 B, -94 B
+vs zf6; in-process decode 710.1 MB/s at load 3.6 vs zf6
+baseline 600.1 MB/s = 15.5% faster (earlier runs at load 5.0-6.2:
+665.1-692.7 vs 568.2-594.2 MB/s); gate >=700 MB/s at <= zf6 size met;
+scorecard 16/0/1, binary 1,311,260 B, 5,164 B below zstd).  Earlier focus (2026-12-23): **B1 Aurora** shipped
+as codec 5 (SPEC 61) with the `aurora:fast` encode preset (SPEC 65);
+**B5 Envelope selector** was re-run with Aurora (SPEC 63) and with ZF5
+v2 (SPEC 66: profile 38 `zf5` / block codec 6 `zf5blk` clears the B=200
+tier codec gate in-process) and ZF6 (SPEC 70: profile 39 `zf6` / block
+codec 7 `zf6blk` shipped opt-in, 1.27-1.80x zstd -1 decode at -2.75%
+size) and remains closed with evidence (overall gate not met, see
+below).  Integration
 verification at merged master 1f0d0ad2 (SPEC 75) fixed the binary-size
 regression (1,311,244 B, below zstd 1,316,424 B) and two aurora3
 decoder bugs, and recorded the official full-portfolio B5 replay:
