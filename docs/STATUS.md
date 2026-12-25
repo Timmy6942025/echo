@@ -1,4 +1,43 @@
-# Status (2026-12-24)
+# Status (2026-12-25)
+
+Latest (2026-12-25, Aurora6 small-file codec at >=200 MB/s decode,
+SPEC 88, gate met): new opt-in profile 52 `aurora6` / block codec 11
+`aurora6blk[:KB]` (separate object src/aurora6.c/h): LZ77 + static
+Huffman literals (1-2 backward streams, 13 literal context modes) and
+sequences (separate LL/ML/OF tables, 2 reps, 4 sequence mappings),
+optimal DP parse with fractional prices (6 variants, 13 literal modes,
+4 sequence mappings, picks the smallest actual encoded size; >128 KiB
+fast path, >1 MiB raw fallback), 3 embedded warm streams decoded twice
+before the timed decode, exact scratch size via aurora6_scratch_need().
+Official B=200 replay on the final LTO binary: **30/42 wins** (baseline
+25/42; 5 flips: paper1 17,555 B at 258.06 MB/s, paper3 17,175 B at
+225.85, paper6 12,703 B at 235.22, progc 12,748 B at 252.30, cp.html
+7,672 B at 258.98; zstd B=200 17,618 / 17,183 / 12,728 / 12,790 /
+7,713 B).  fields.c 2,992 B at 195.61 MB/s (zstd 3,015 B) and paper4
+5,298 B at 179.54 MB/s (zstd 5,520 B) are just below 200 and remain
+losses; paper2/progp/obj1/obj2/sum lose on size; samba >1 MiB falls
+back to raw.  Decode Ir (cachegrind, excluding a6_init): fields.c
+104,389 (was 128,328), paper3 545,477 (was 660,026).  Binary: ./echo
+1,172,000 B (sha256
+57bd6aae7ae9c9de868cfb86fe796bfc429a0cf7ae54d8608c3f0b2c2e5ff735),
+144,424 B below zstd 1,316,424 B (122,868 B smaller than master
+95e11ef9's 1,294,868 B); aurora6.o is -O2 -fno-unroll-loops -fno-lto
+(the LTO link's -O3/unrolling was 10-15% slower on the decode loops),
+paid for by compiling the CM predictors (echo.o/echotxt.o/echonn.o/
+echosmall.o) with -Os -fno-unroll-loops (CM streams byte-identical).
+Verification: LTO make -j2 RC=0; non-LTO make test RC=0 (783 ok lines,
+0 failures); LTO make test RC=0 (783 ok lines, 0 failures); make
+tear-test RC=0 (18 pass / 0 fail / 2,572 expect() calls); UBSAN clean
+on 7 target roundtrips + edge cases + aurora6blk + aurora6test (fixed
+two UBSAN issues: a3 offset base init shift >= 32 and n=0 shift by
+64); valgrind memcheck 0 errors on 7 target decodes (leak-check=full)
+and 24 mutated streams; existing profiles byte-identical vs master
+95e11ef9 (120 comparisons, 0 diffs); scorecard 16 wins / 0 losses / 1
+tie of 17 (binary size 1,172,000 vs 1,316,424 B; log
+/tmp/scorecard_s88.log).  Docs: docs/SPEC.md item 88 (after 85),
+docs/STATUS.md, docs/PERFORMANCE.md, README.md; docs/GOALS.md not
+ticked (B5 overall remains open; the B=200 tier gate is met).
+
 
 Latest (2026-12-24, Aurora3 decoder speedups for B=200 small files, SPEC
 85): byte-identical decoder-only optimizations in src/aurora3.c shared

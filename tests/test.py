@@ -97,6 +97,11 @@ def main():
         roundtrip(f"cmfast2 {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="cmfast2")
     for n in range(1, 25):
+        roundtrip(f"aurora6 {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
+                  profile="aurora6")
+        roundtrip(f"aurora6blk {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
+                  profile="aurora6blk:4")
+    for n in range(1, 25):
         roundtrip(f"aurora3 {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="aurora3")
         roundtrip(f"aurora3blk {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
@@ -233,6 +238,15 @@ def main():
               profile="zf5")
     roundtrip("zf5 multi-block", aurora_big, profile="zf5")
     roundtrip("zf5blk multi-block", aurora_big, profile="zf5blk:4")
+    # Aurora6 (profile 52 / block codec 11): text, repetitive, random-ish,
+    # and a multi-block payload that crosses the 4 KiB block boundary.
+    roundtrip("aurora6 text", b"the quick brown fox jumps over the lazy dog.\n" * 200,
+              profile="aurora6")
+    roundtrip("aurora6 repetitive", bytes(range(64)) * 100, profile="aurora6")
+    roundtrip("aurora6 random-ish", bytes((i * 73 + 19) & 0xFF for i in range(5000)),
+              profile="aurora6")
+    roundtrip("aurora6 multi-block", aurora_big, profile="aurora6")
+    roundtrip("aurora6blk multi-block", aurora_big, profile="aurora6blk:4")
     # ZF5 malformed input: a truncated stream must be rejected cleanly.
     zsrc = os.path.join(TMP, "zf5_trunc.in")
     zenc = os.path.join(TMP, "zf5_trunc.echo")

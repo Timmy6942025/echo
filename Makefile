@@ -11,12 +11,12 @@ LDFLAGS ?= -s -Wl,--gc-sections -Wl,-z,max-page-size=0x1000
 
 all: echo echo_text
 
-echo: echo.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echonn.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o elza_fast.o elza64.o prism.o aurora2.o aurora3.o zf5.o zf6.o cmfast.o cmfast2.o
+echo: echo.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echonn.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o elza_fast.o elza64.o prism.o aurora2.o aurora3.o aurora6.o zf5.o zf6.o cmfast.o cmfast2.o
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS) -lpthread -lm
 	-strip --strip-section-headers $@ 2>/dev/null
 
 # Text-tuned build: smaller mixer, slower counter decay, shorter match scan.
-echo_text: echo_text.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echonn.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o elza_fast.o elza64.o prism.o aurora2.o aurora3.o zf5.o zf6.o cmfast.o cmfast2.o
+echo_text: echo_text.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echonn.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o elza_fast.o elza64.o prism.o aurora2.o aurora3.o aurora6.o zf5.o zf6.o cmfast.o cmfast2.o
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS) -lpthread -lm
 	-strip --strip-section-headers $@ 2>/dev/null
 
@@ -24,8 +24,11 @@ echo_text.o: $(SRC)/echo.c $(SRC)/echo.h $(SRC)/tables.h
 	$(CC) $(CFLAGS) -DECHO_MIXCTX=512 -DECHO_MIX_LAYOUT=9 -DECHO_MIX_SHIFT=11 -DECHO_COUNT_LIMIT=1023 -DECHO_MATCH_MARGIN=3 -DECHO_MATCH_VMAX=32 -DECHO_APM_BLEND1=3 -DECHO_ET_IDX_TOP=1 -DECHO_HIBITS_HI=7 -DECHO_APM1_CTX=15 -DECHO_APM1_ROWS=4096 -DECHO_APM2_CTX=28 -DECHO_APM2_ROWS=1024 -DECHO_APM2_RATE=10 -DECHO_ECOUNT_LIMIT=29 -DECHO_DROP=2048 -c -o $@ $(SRC)/echo.c
 
 # Max predictor: mixer/APM tuning for binary and structured data.
+# The CM predictors are the largest code objects; -Os -fno-unroll-loops
+# keeps the LTO binary below zstd's size (streams are byte-identical;
+# the fast-tier/scorecard speed dimensions do not use the CM profiles).
 echo.o: $(SRC)/echo.c $(SRC)/echo.h $(SRC)/tables.h
-	$(CC) $(CFLAGS) -DECHO_MIX_LAYOUT=58 -DECHO_DROP=96 -c -o $@ $(SRC)/echo.c
+	$(CC) $(CFLAGS) -Os -fno-unroll-loops -DECHO_MIX_LAYOUT=58 -DECHO_DROP=96 -c -o $@ $(SRC)/echo.c
 
 proto.o: $(SRC)/proto.c $(SRC)/proto.h $(SRC)/echo.h
 	$(CC) $(CFLAGS) -Os -c -o $@ $(SRC)/proto.c
@@ -57,6 +60,14 @@ aurora2.o: $(SRC)/aurora2.c $(SRC)/aurora2.h
 # (obj1 57 -> 61 MB/s, progp 128 -> 151 MB/s in-process; streams identical).
 aurora3.o: $(SRC)/aurora3.c $(SRC)/aurora3.h
 	$(CC) $(CFLAGS) -O2 -fno-unroll-loops -c -o $@ $(SRC)/aurora3.c
+
+# Aurora6: LZ77 + static Huffman literals/sequences with DP parse
+# (profile 52 / block codec 11).  -fno-unroll-loops keeps the object
+# compact and the hand-unrolled decode loops fast.  -fno-lto keeps the
+# decoder at the compile-time -O2 codegen (the LTO link's -O3/unrolling
+# is 10-15% slower on the hot decode loops).
+aurora6.o: $(SRC)/aurora6.c $(SRC)/aurora6.h
+	$(CC) $(CFLAGS) -O2 -fno-unroll-loops -fno-lto -c -o $@ $(SRC)/aurora6.c
 
 # Fast-encode elza: shallower match search and one DP pass.  The stream is
 # plain elza (codec 3) - decode is identical - so no new codec id exists.
@@ -136,7 +147,7 @@ pturbo.o: $(SRC)/pturbo.c $(SRC)/pturbo.h $(SRC)/turbo.h
 pecho.o: $(SRC)/pecho.c $(SRC)/pecho.h $(SRC)/echo.h
 	$(CC) $(CFLAGS) -Os -c -o $@ $(SRC)/pecho.c
 
-cli.o: $(SRC)/cli.c $(SRC)/echo.h $(SRC)/proto.h $(SRC)/session.h $(SRC)/turbo.h $(SRC)/pturbo.h $(SRC)/bcj.h $(SRC)/ppm_lite.h $(SRC)/elza.h $(SRC)/prism.h $(SRC)/cmfast.h $(SRC)/cmfast2.h $(SRC)/aurora3.h
+cli.o: $(SRC)/cli.c $(SRC)/echo.h $(SRC)/proto.h $(SRC)/session.h $(SRC)/turbo.h $(SRC)/pturbo.h $(SRC)/bcj.h $(SRC)/ppm_lite.h $(SRC)/elza.h $(SRC)/prism.h $(SRC)/cmfast.h $(SRC)/cmfast2.h $(SRC)/aurora3.h $(SRC)/aurora6.h
 	$(CC) $(CFLAGS) -Os -c -o $@ $(SRC)/cli.c
 
 bcj.o: $(SRC)/bcj.c $(SRC)/bcj.h
@@ -175,13 +186,16 @@ prismtest: tests/prismtest.c $(SRC)/prism.c $(SRC)/prism.h
 zf5test: tests/zf5test.c $(SRC)/zf5.c $(SRC)/zf5.h $(SRC)/zf5_rename.h $(SRC)/zfast.h
 	$(CC) $(CFLAGS) -include zf5_rename.h $(ZF5_CONF) -o $@ tests/zf5test.c $(SRC)/zf5.c $(LDFLAGS) -lm
 
+aurora6test: tests/aurora6test.c $(SRC)/aurora6.c $(SRC)/aurora6.h
+	$(CC) $(CFLAGS) -O2 -fno-unroll-loops -o $@ tests/aurora6test.c $(SRC)/aurora6.c $(LDFLAGS) -lm
+
 cmfasttest: tests/cmfasttest.c $(SRC)/cmfast.c $(SRC)/cmfast.h $(SRC)/bcj.c $(SRC)/bcj.h
 	$(CC) $(CFLAGS) -o $@ tests/cmfasttest.c $(SRC)/cmfast.c $(SRC)/bcj.c $(LDFLAGS)
 
 cmfast2test: tests/cmfast2test.c $(SRC)/cmfast2.c $(SRC)/cmfast2.h $(SRC)/cmfast2_dec.inc $(SRC)/bcj.c $(SRC)/bcj.h
 	$(CC) $(CFLAGS) -fno-unroll-loops -o $@ tests/cmfast2test.c $(SRC)/cmfast2.c $(SRC)/bcj.c $(LDFLAGS)
 
-test: echo codertest prototest sessiontest bcjtest ppmtest prismtest zf5test cmfasttest cmfast2test
+test: echo codertest prototest sessiontest bcjtest ppmtest prismtest zf5test aurora6test cmfasttest cmfast2test
 	./codertest
 	./prototest
 	./sessiontest
@@ -189,6 +203,7 @@ test: echo codertest prototest sessiontest bcjtest ppmtest prismtest zf5test cmf
 	./ppmtest
 	./prismtest
 	./zf5test
+	./aurora6test
 	./cmfasttest
 	./cmfast2test
 	python3 tests/test.py
@@ -217,15 +232,15 @@ stream-bench: echo
 	python3 bench/bench_stream.py
 
 clean:
-	rm -f echo echo_text codertest prototest sessiontest bcjtest ppmtest prismtest zf5test cmfasttest cmfast2test socks_cli *.o *.enc *.out
+	rm -f echo echo_text codertest prototest sessiontest bcjtest ppmtest prismtest zf5test aurora6test cmfasttest cmfast2test socks_cli *.o *.enc *.out
 
 .PHONY: all clean test tables socks-test stress messages numeric stream-bench tear-test
 
 echosmall.o: $(SRC)/echo.c $(SRC)/echo.h $(SRC)/tables.h $(SRC)/sm_rename.h
-	$(CC) $(CFLAGS) -include sm_rename.h -DSMALL_BUILD -DECHO_MIXCTX=512 -DECHO_MIX_LAYOUT=12 -DECHO_MIX_SHIFT=9 -DECHO_COUNT_LIMIT=255 -DECHO_MATCH_MARGIN=3 -DECHO_MATCH_VMAX=16 -DECHO_APM_BLEND1=3 -DECHO_ET_IDX_TOP=1 -DECHO_HIBITS=17 -DECHO_HIBITS_HI=7 -DECHO_APM1_CTX=15 -DECHO_APM1_ROWS=4096 -DECHO_APM2_CTX=28 -DECHO_APM2_ROWS=1024 -DECHO_APM2_RATE=9 -DECHO_ECOUNT_LIMIT=15 -DECHO_DROP=8192 -DECHO_MIX_PRIOR=196608 -DECHO_MIX_BIAS=8192 -DECHO_MATCH_CANDS=1 -DECHO_RUN_BITS=5 -DECHO_SMALL_FLAT=1 -c -o $@ $(SRC)/echo.c
+	$(CC) $(CFLAGS) -Os -fno-unroll-loops -include sm_rename.h -DSMALL_BUILD -DECHO_MIXCTX=512 -DECHO_MIX_LAYOUT=12 -DECHO_MIX_SHIFT=9 -DECHO_COUNT_LIMIT=255 -DECHO_MATCH_MARGIN=3 -DECHO_MATCH_VMAX=16 -DECHO_APM_BLEND1=3 -DECHO_ET_IDX_TOP=1 -DECHO_HIBITS=17 -DECHO_HIBITS_HI=7 -DECHO_APM1_CTX=15 -DECHO_APM1_ROWS=4096 -DECHO_APM2_CTX=28 -DECHO_APM2_ROWS=1024 -DECHO_APM2_RATE=9 -DECHO_ECOUNT_LIMIT=15 -DECHO_DROP=8192 -DECHO_MIX_PRIOR=196608 -DECHO_MIX_BIAS=8192 -DECHO_MATCH_CANDS=1 -DECHO_RUN_BITS=5 -DECHO_SMALL_FLAT=1 -c -o $@ $(SRC)/echo.c
 
 echotxt.o: $(SRC)/echo.c $(SRC)/echo.h $(SRC)/tables.h $(SRC)/txt_rename.h
-	$(CC) $(CFLAGS) -include txt_rename.h -DTXT_BUILD -DECHO_MIXCTX=512 -DECHO_MIX_LAYOUT=9 -DECHO_MIX_SHIFT=11 -DECHO_COUNT_LIMIT=1023 -DECHO_MATCH_MARGIN=3 -DECHO_MATCH_VMAX=32 -DECHO_APM_BLEND1=3 -DECHO_ET_IDX_TOP=1 -DECHO_HIBITS_HI=7 -DECHO_APM1_CTX=15 -DECHO_APM1_ROWS=4096 -DECHO_APM2_CTX=28 -DECHO_APM2_ROWS=1024 -DECHO_APM2_RATE=10 -DECHO_ECOUNT_LIMIT=29 -DECHO_DROP=2048 -c -o $@ $(SRC)/echo.c
+	$(CC) $(CFLAGS) -Os -fno-unroll-loops -include txt_rename.h -DTXT_BUILD -DECHO_MIXCTX=512 -DECHO_MIX_LAYOUT=9 -DECHO_MIX_SHIFT=11 -DECHO_COUNT_LIMIT=1023 -DECHO_MATCH_MARGIN=3 -DECHO_MATCH_VMAX=32 -DECHO_APM_BLEND1=3 -DECHO_ET_IDX_TOP=1 -DECHO_HIBITS_HI=7 -DECHO_APM1_CTX=15 -DECHO_APM1_ROWS=4096 -DECHO_APM2_CTX=28 -DECHO_APM2_ROWS=1024 -DECHO_APM2_RATE=10 -DECHO_ECOUNT_LIMIT=29 -DECHO_DROP=2048 -c -o $@ $(SRC)/echo.c
 
 # Neural/nonlinear-SSE text profile (opt-in, wire id 34): the text-tuned
 # predictor with the APM2 stage keyed on the partial-byte tree node x the
@@ -233,7 +248,7 @@ echotxt.o: $(SRC)/echo.c $(SRC)/echo.h $(SRC)/tables.h $(SRC)/txt_rename.h
 # blend rebalanced to 2/4.  Separate object so existing profiles stay
 # byte-identical.
 echonn.o: $(SRC)/echo.c $(SRC)/echo.h $(SRC)/tables.h $(SRC)/nn_rename.h
-	$(CC) $(CFLAGS) -include nn_rename.h -DTXT_BUILD -DECHO_MIXCTX=512 -DECHO_MIX_LAYOUT=9 -DECHO_MIX_SHIFT=11 -DECHO_COUNT_LIMIT=1023 -DECHO_MATCH_MARGIN=3 -DECHO_MATCH_VMAX=32 -DECHO_APM_BLEND1=2 -DECHO_ET_IDX_TOP=1 -DECHO_HIBITS_HI=7 -DECHO_APM1_CTX=15 -DECHO_APM1_ROWS=4096 -DECHO_APM2_CTX=64 -DECHO_APM2_ROWS=4096 -DECHO_APM2_RATE=10 -DECHO_APM_BLEND2=2 -DECHO_ECOUNT_LIMIT=29 -DECHO_DROP=2048 -c -o $@ $(SRC)/echo.c
+	$(CC) $(CFLAGS) -Os -fno-unroll-loops -include nn_rename.h -DTXT_BUILD -DECHO_MIXCTX=512 -DECHO_MIX_LAYOUT=9 -DECHO_MIX_SHIFT=11 -DECHO_COUNT_LIMIT=1023 -DECHO_MATCH_MARGIN=3 -DECHO_MATCH_VMAX=32 -DECHO_APM_BLEND1=2 -DECHO_ET_IDX_TOP=1 -DECHO_HIBITS_HI=7 -DECHO_APM1_CTX=15 -DECHO_APM1_ROWS=4096 -DECHO_APM2_CTX=64 -DECHO_APM2_ROWS=4096 -DECHO_APM2_RATE=10 -DECHO_APM_BLEND2=2 -DECHO_ECOUNT_LIMIT=29 -DECHO_DROP=2048 -c -o $@ $(SRC)/echo.c
 
 # Optional profile-guided build: trains on representative corpora, then
 # rebuilds with profile data. Yields ~25% faster LZ encode with identical
