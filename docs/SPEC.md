@@ -8495,7 +8495,7 @@ sources preserved in /home/timmy/tmpbuild/innov/):
    126.7/104.2, dickens 105.5/86.0, x-ray 78.2/84.3.  Aggregate
    throughput over all 42 files: 189.7 MB/s (run 1) / 159.2 MB/s
    (run 2).  B=200 replay with ZF5 added to the SPEC 63 cache: Echo
-   serves 30/42 (32,434,656 B) in run 1 and 28/42 (10,745,762 B) in
+   serves 29/42 (32,434,656 B) in run 1 and 28/42 (10,745,762 B) in
    run 2 vs zstd 38/42 (69,337,938 B); wins 1/42 in both runs (run 1:
    osdb 3,317,656 vs 3,729,819 at 213.3 MB/s; run 2: book2 191,160 vs
    228,144 at 206.1 MB/s).  Of the 12 size-win files only osdb (run 1)

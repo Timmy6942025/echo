@@ -793,6 +793,30 @@ def main():
         FAILS += 1
     else:
         print("ok   aurora3s configs 0-19")
+
+    # Small-file command tables with two 1-bit codes (hdec_build maxlen 7,
+    # size 128): the pattern fill must not write past the 128-entry table.
+    # paper2 prefixes 32/100/150/300 exercise the small-file paths (300
+    # triggers size=128 l1n=2 for aurora3s46); sum prefixes 200/300 trigger
+    # size=128 l1n=2 for all three presets.
+    p2pre = (
+        b'.pn 0\n.ls1\n.EQ\ndelim $$\n.EN\n.ev1\n.ps-2\n.vs-2\n.ev\n\\&\n.sp 10\n.'
+        b'ps+4\n.ce\nCOMPUTER (IN)SECURITY \\(em\n.sp\n.ce\nINFILTRATING OPE'
+        b'N SYSTEMS\n.ps-4\n.sp4\n.ce\nIan H. Witten\n.sp2\n.ce4\nDepartment '
+        b'of Computer Science\nThe University of Calgary\n2500 Universit'
+        b'y Drive NW\nCalgary, Canada T2N 1N4\n.sp2\n.ce2\nNovember 1986\nR')
+    for n in (32, 100, 150, 300):
+        for prof in ("aurora3s", "aurora3s46", "aurora3s27"):
+            roundtrip(f"aurora3s small cmd {n} {prof}", p2pre[:n], profile=prof)
+    sumpre = (
+        b'\x7fELF\x01\x02\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x02\x00\x00\x00\x01\x00\x01\x0b\x98\x00\x00\x004\x00\x00\x91P\x00\x00\x00\x00\x004\x00 \x00\x05\x00(\x00\x1a\x00\x17\x00\x00\x00\x06\x00\x00\x004'
+        b'\x00\x01\x004\x00\x00\x00\x00\x00\x00\x00\xa0\x00\x00\x00\xa0\x00\x00\x00\x05\x00\x00\x00\x00\x00\x00\x00\x03\x00\x00\x00\xd4\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x11\x00\x00\x00\x00\x00\x00\x00\x04\x00\x00\x00\x00\x00\x00\x00\x01'
+        b'\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00$\x03\x00\x00$\x03\x00\x00\x00\x05\x00\x01\x00\x00\x00\x00\x00\x01\x00\x00$\x04\x00\x02$\x04\x00\x00\x00\x00\x00\x00\x01\xcc\x00\x00\x03<\x00\x00\x00\x07\x00\x01\x00\x00'
+        b'\x00\x00\x00\x02\x00\x00$\x08\x00\x02$\x08\x00\x00\x00\x00\x00\x00\x00\x88\x00\x00\x00\x00\x00\x00\x00\x07\x00\x00\x00\x00/usr/lib/ld.so.1\x00\x00\x00\x00\x00\x00\x00C\x00\x00\x00R'
+        b'\x00\x00\x00B\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x005\x00\x00\x00/\x00\x00\x00\x00\x00\x00\x00M\x00\x00\x00\x00\x00\x00\x00K\x00\x00\x00@\x00\x00\x002\x00\x00\x008\x00\x00\x00\x1c\x00\x00\x00>')
+    for n in (200, 300):
+        for prof in ("aurora3s", "aurora3s46", "aurora3s27"):
+            roundtrip(f"aurora3s small cmd sum {n} {prof}", sumpre[:n], profile=prof)
     # Aurora4 (profile 42, same block codec 8, raw format version 1):
     # 64-context literal tables, 9-byte block header, greedy+DP parse.
     roundtrip("aurora4 text", b"the quick brown fox jumps over the lazy dog.\n" * 200,

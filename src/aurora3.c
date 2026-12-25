@@ -372,10 +372,9 @@ static inline void fill16(uint16_t *p, uint32_t n, uint16_t v) {
     for (; i < n; i++) p[i] = v;
 }
 static inline void a3_fill16pat(uint16_t *tab, uint64_t w0, uint64_t w1) {
-    uint64_t *p = (uint64_t *)tab;
-    for (int i = 0; i < 128; i += 8) {
-        p[i] = w0; p[i + 1] = w1; p[i + 2] = w0; p[i + 3] = w1;
-        p[i + 4] = w0; p[i + 5] = w1; p[i + 6] = w0; p[i + 7] = w1;
+    for (int i = 0; i < 128; i += 2) {
+        memcpy(tab + i * 4, &w0, 8);
+        memcpy(tab + (i + 1) * 4, &w1, 8);
     }
 }
 static inline void a3_fill_stride(uint16_t *tab, uint32_t c, uint32_t step, uint32_t cnt, uint16_t e) {
@@ -418,7 +417,7 @@ static int hdec_build(uint16_t *tab, int maxlen, const uint8_t *lens, int n) {
         if (l == 2) { l2e[l2n] = e; l2c[l2n] = c; l2n++; continue; }
         a3_fill_stride(tab, c, step, cnt, e);
     }
-    if (l1n == 2) {
+    if (l1n == 2 && size == 512) {
         uint16_t pat[2] = { 0, 0 };
         for (int i = 0; i < 2; i++) pat[l1c[i] & 1] = l1e[i];
         uint64_t w = (uint64_t)pat[0] | ((uint64_t)pat[1] << 16);
@@ -427,7 +426,7 @@ static int hdec_build(uint16_t *tab, int maxlen, const uint8_t *lens, int n) {
     } else {
         for (int i = 0; i < l1n; i++) a3_fill_stride(tab, l1c[i], 2, size >> 1, l1e[i]);
     }
-    if (l2n == 4) {
+    if (l2n == 4 && size == 512) {
         uint16_t pat[4] = { 0, 0, 0, 0 };
         for (int i = 0; i < 4; i++) pat[l2c[i] & 3] = l2e[i];
         uint64_t w = (uint64_t)pat[0] | ((uint64_t)pat[1] << 16) | ((uint64_t)pat[2] << 32) | ((uint64_t)pat[3] << 48);
@@ -6863,7 +6862,7 @@ static size_t decompress_block_impl(const uint8_t *src, size_t csize, uint8_t *d
         cc.lit_sh = lit_sh; cc.lit_mode = lit_mode; cc.lit_base_b = lit_base_b; cc.lit_ptr = lit_ptr;
         if (cfg.fine == 0 && cfg.ndctx == 1 && cfg.runctx_mode == 0 && cfg.lenctx_mode == 0 && cfg.raw_sel == 2 && lit_mode == 1 && bit_len >= 512)
             ret = a3_cmd_loop_huff_nd1_fused(&cc);
-        else if (cfg.fine == 0 && cfg.ndctx == 1 && cfg.runctx_mode == 0 && cfg.lenctx_mode == 0 && cfg.raw_sel == 27 && cfg.lit_bits_sel == 0 && pad_lit && bit_len >= 512)
+        else if (fused27_ok)
             ret = a3_cmd_loop_huff_nd1_fused27(&cc);
         else if (cfg.fine == 0 && cfg.ndctx == 1 && cfg.runctx_mode == 0 && cfg.lenctx_mode == 0 && cfg.raw_sel == 22 && lit_mode == 3 && bit_len >= 512)
             ret = a3_cmd_loop_huff_nd1_fused3(&cc);
