@@ -2598,6 +2598,99 @@ core 2): elzaf:4 472.1 -> 474.9 ms (+0.6%), elzai:4 469.4 -> 468.0 ms
 zstd 1,316,424 B; +8,200 B vs master 1,200,668 B); scorecard 16 wins /
 0 losses / 1 tie of 17.  Details and fuzz counts: docs/SPEC.md item 93.
 
+## SPEC 96 integration verification and official B5 replay (2026-12-25)
+
+Merged master 8518e7a5 (PR #46 SPEC 90 aurora3s27 + #47 SPEC 93
+resilience fuzz + #45 SPEC 91 aurora6x + #44 SPEC 92 fastrec + #43
+SPEC 88 aurora6 + #41 SPEC 86 zf7), fresh LTO build on the Pi 4B:
+./echo 1,204,772 B (sha256
+d90ad4c9facdefb3d0bef1923639964ae82e845dae0c7a6c52333247690f9a24),
+111,652 B below /usr/bin/zstd 1,316,424 B (4,096 B below master
+5ccf2e3f 1,208,868 B); ./echo_text 1,253,924 B (sha256
+e1dc5ad68210bed26ac4c4e082000f2b555bb3d67fc9a0f552ffe6d76c9c77bc).
+`make test` RC=0 (971.9 s, 951 ok lines, 0 failures; tests/test.py 2681
+cases 0 fails), `make tear-test` RC=0 (18 pass / 0 fail / 2,559
+expect() calls, 21.45 s), scorecard 16 wins / 0 losses / 1 tie of 17
+(binary size 1,204,772 vs 1,316,424 B; size all corpora 756,926 vs
+1,045,843 B; target domain 285,378 vs 551,031 B; numeric 285,435 vs
+588,193 B; tiny messages 254 vs 337 B; tiny latency 11,254 vs 26,595
+ms; peak RSS speed 2,240 vs 3,468 KiB, size 11,648 vs 12,108 KiB;
+deps 4 vs 7; determinism tie; incompressible 200,004 vs 200,019 B;
+segmented 163,476 vs 317,720 B; bulk enc/dec 5/5; model bytes win;
+feature surface win; parallel 4T enc 335/119, dec 913/340 MB/s; load
+~3-6).
+
+Standard corpora (fresh, merged LTO binary, all roundtrip OK; same
+commands as SPEC 75/91): Canterbury 404,790 vs 516,281 B (-21.60%,
+11/11); Calgary 789,636 vs 920,934 B (-14.26%, 18/18); Silesia
+46,362,103 vs 52,369,178 B (-11.47%, 11/12; nci +2.18%); enwik8 8 MB
+2,082,697 vs 2,365,744 B (-11.96%); enwik8 100 MB auto 22,670,476 vs
+25,272,471 B (-10.30%).  All five match the recorded SPEC 75 numbers
+exactly (sizes are deterministic; the merged binary's auto path is
+unchanged).
+
+Official B5 budget replay (bench/bench_budget.py --mode decode --speed
+cpu --budgets 1 2 5 10 50 200 600, full DEFAULT_ECHO portfolio incl.
+aurora3s27, aurora6, aurora6x, zf7, fppm, fastrec; zstd 1.5.7 baseline
+and Echo baseline reused from the official cache (cache_official.json
+zstd = cache_merged.json zstd, 366 entries); the 19-file B=200 tier
+(6 targets + 7 near-miss + 6 thin-margin baseline wins) re-measured on
+the merged binary with interleaved 50-rep min decode CPU (ab_min.py,
+CPU 2), plus fppm/fastrec measured on all 42 files; cache
+/home/timmy/tmpbuild/echo50/replay/cache_official_merged.json, log
+/home/timmy/tmpbuild/echo50/replay/ab19.log, JSON
+/home/timmy/tmpbuild/echo50/replay/replay_official.json):
+**245/294 = 83.3%** (previous official 243/294 = 82.7% with B=200
+33/42).
+
+| B (MB/s) | echo MB | zstd MB | wins | echo served | zstd served | chosen (top) |
+|---:|---:|---:|---:|---:|---:|---|
+| 1 | 51.87 | 56.69 | 42/42 (100.0%) | 42/42 | 42/42 | cmfast2:23, cmfast:7, aurora5:5 |
+| 2 | 51.88 | 56.69 | 42/42 (100.0%) | 42/42 | 42/42 | cmfast2:23, cmfast:9, aurora5:5 |
+| 5 | 53.33 | 56.69 | 42/42 (100.0%) | 42/42 | 42/42 | cmfast2:14, aurora5:9, aurora3:5 |
+| 10 | 54.44 | 56.69 | 42/42 (100.0%) | 42/42 | 42/42 | aurora5:16, aurora4:8, aurora3:6 |
+| 50 | 55.09 | 58.34 | 42/42 (100.0%) | 42/42 | 42/42 | aurora4:13, aurora5:11, aurora3:7 |
+| 200 | 66.99 | 69.33 | 35/42 (83.3%) | 40/42 | 38/42 | aurora3s27:7, aurora6:6, zf5:65536:5 |
+| 600 | 115.04 | 0.00 | 0/42 (0.0%) | 25/42 | 0/42 | turbo:16, zf6:3, aurora6:2 |
+
+B=200 tier (35 wins; interleaved 50-rep min decode CPU on the merged
+LTO binary, CPU 2, box load 4.5-10.4 noted per cell; zstd B=200 pick
+from the official cache):
+- paper2 flips via aurora3s27 27,525 B @200.98 MB/s (300-rep min, load
+  6.62; 199.51 at 100 reps load 6.38; 191.16 at 50 reps load 10.24;
+  quiet-box 207.57 on the pre-fix binary) vs zstd 27,557 B @211.59.
+- progp flips via aurora3s27 10,426 B @208.35 (load 9.42; quiet 243.25)
+  vs zstd 10,448 B @315.44.
+- paper1: aurora3s46 17,541 B @215.23 (load 4.46-5.15) vs zstd 17,618
+  @228.38; aurora6 17,555 @288.92; aurora3s16 17,608 @223.37.
+- progc: aurora6 12,748 B @262.32 (load 5.30) vs zstd 12,790 @222.74.
+- paper3: aurora6 17,175 B @247.48 (load 10.40) vs zstd 17,183 @218.95.
+- paper4: aurora6x 5,294 B @207.59 (load 5.28) vs zstd 5,520 @200.12.
+- fields.c: aurora6x 2,983 B @218.63 (load 5.56) vs zstd 3,015 @217.52.
+- obj1: aurora6x 9,801 B @210.82 (load 5.00) vs zstd 9,829 @200.28.
+- lcet10: aurora3s27 121,004 B @254.02 (load 8.27) vs zstd 127,497
+  @239.99.
+- asyoulik: aurora3s46 44,908 B @225.14 (load 5.84) vs zstd 45,137
+  @208.25.
+- bib: aurora3s27 30,436 B @217.73 (load 8.27) vs zstd 31,924 @268.85.
+- news: aurora3s27 120,529 B @204.51 (load 5.62) vs zstd 127,737
+  @221.97.
+- book2: aurora3s27 174,392 B @226.41 (load 7.47) vs zstd 228,144
+  @269.72.
+- plrabn12: aurora3s27 168,158 B @215.41 (load 7.78) vs zstd 217,841
+  @312.05.
+- geo: zf5:65536 68,174 B @218.80 (load 4.47) vs zstd 68,426 @210.62.
+- paper6: aurora6 12,703 B @266.47 (load 6.55) vs zstd 12,728 @204.03.
+- cp.html: aurora6 7,672 B @292.89 (load 6.04) vs zstd 7,713 @269.05.
+- Remaining 7 losses: obj2 (best eligible aurora3s 72,932 B @225.61 vs
+  zstd 70,213 @214.37; aurora3s27 71,598 B @186.42 ineligible), sum
+  (aurora6 11,162 B @240.50 vs zstd 11,101 @210.20), paper5 (zstd
+  None), grammar.lsp (both None), xargs.1 (both None), dickens (zstd
+  None), samba (aurora3f 4,830,376 B @252.65 vs zstd 3,897,788
+  @218.01).  Winnable ceiling 248/294 = 84.4% (B=600 42 cells
+  unwinnable; B=200 paper5/grammar.lsp/xargs.1/dickens NOSERVE; obj2/sum
+  size gaps; samba unreachable per SPEC 82).
+
 ## Embedded / ESP32-S3 profiles (host-measured, SPEC 71)
 
 `esp32/` builds the MCU profiles tiny/balanced/max/full from the same
