@@ -199,8 +199,8 @@ Build: `idf.py set-target esp32s3 && idf.py build` (ESP-IDF v5.3,
 xtensa-esp-elf 13.2.0, `-Os`), image `build/echo_esp32s3.bin` 1,548,816 B
 (63% free in the 4 MB factory partition). `src/echo.h` now guards
 `ECHO_HIST_MAX` with `#ifndef` so `-DECHO_HIST_MAX=(1u<<20)` takes effect;
-the host LTO build is byte-identical to master 95e11ef9 (1,294,868 B,
-sha256 5b975b3e...) and `make test` passes (RC=0).
+the host LTO build is byte-identical to master 6b175c1f (1,311,252 B,
+sha256 867a0c93...) and `make test` passes (RC=0).
 
 Host reference payload sizes (same flags, `/tmp/echo41_hostref`, raw
 `echo_encode` payload = host CLI comp minus the 5-byte compact container
