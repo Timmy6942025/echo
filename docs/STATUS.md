@@ -24,6 +24,52 @@ from USB at 23:53:02 UTC and did not re-enumerate; the XIAO never
 enumerated.  No on-device timing/size claimed.  Docs: `docs/SPEC.md`
 item 87, `docs/STATUS.md`, `esp32/RESULTS.md`, `esp32/README.md`,
 `esp32/idf/README.md`, `README.md`.
+Latest (2026-12-24, Aurora3 decoder speedups for B=200 small files, SPEC
+85): byte-identical decoder-only optimizations in src/aurora3.c shared
+by profiles 41/42/44/45/46/47 (no format/encoder/profile change;
+encoder output byte-identical for 40 streams = 8 targets x
+aurora3/aurora3f/aurora3s/aurora3s46/aurora4; all existing streams
+decode identically): removed 6 unconditional memsets in
+decompress_block_impl (litrun_len/len_len/dist_len are fully written;
+run_freq/len_freq/dist_freq only memset when ru&1/2/4), removed 4 dead
+dist_de memsets, repacked dist_de to mask|base<<32|eb<<56, branchless
+r3_dec_bin, new hbr_get_sym helper for the sparse literal-length/table
+loops, hoisted SET_TAB_NZ locals, shared a3_build_super_tab, hoisted
+LREFILL lend8/lend128 in a3_lit_run and fused/fused3/fused2 (not
+a3_exec_chunk: +1,838 Ir on geo), 6x literal unroll in a3_exec_chunk
+EXEC_LOOP_BD, removed volatile from the aarch64 bfi asm in fused3
+LIT_D, litbuf padding 2048->256.  Decode Ir vs master 81314fe7:
+fields.c -4.2%, paper4 -4.2%, cp.html -3.2%, progc -3.0%, paper6
+-3.1%, paper3 -3.5%, paper1 -3.1%, geo -6.1%; Bcm -0.1% to -3.7%.
+CLI CPU time A/B (final LTO base vs opt9, interleaved, CPU 1, 10 reps,
+load ~5-7): min ratios 0.806-0.981, median ratios 0.868-0.977 (opt9
+5-15% faster).  Gate NOT met: official B=200 replay on the merged LTO
+binary (cache_p85 derived from cache_p83, CPU 2, reps 5, load ~5-7)
+25/42 wins (baseline cache_p83 25/42; no new flips in this loaded run;
+an earlier reps-5 run on the old-master binary under load 2-4 measured
+paper1 aurora3s46 200.61 MB/s = 17,541 B < zstd 17,618 B, which would
+be 26/42 on the new-master cache; A/B ratios applied to quiet-box
+cache_p83 predict paper1 ~230 and progc ~223 MB/s = 26-27/42).  The
+remaining targets need 1.09-2.14x (paper3 1.09x at 183.17 MB/s, paper6
+1.34x, cp.html 1.45x, geo 1.67x, fields.c 2.03x, paper4 2.14x); even
+warm, fields.c 179.5, paper4 162.6 and geo 131.6 MB/s are below 200.
+Negative result recorded in docs/SPEC.md item 85 (after 83).
+Verification (merged LTO binary = master 81314fe7 + this change): LTO
+make -j2 RC=0 (547.2 s): ./echo 1,294,868 B (sha256
+5b975b3efa35a5cae4e56ef6503609411b85104afe97f84b82ec403a1863aa01),
+./echo_text 1,298,964 B (sha256
+d6b0773a46c18ecc3226272e793b58724befb5e9b3a6d213c1127922a637aa5d),
+21,556 B below zstd 1,316,424 B (4,096 B smaller than master
+81314fe7's 1,298,964 B); non-LTO make test RC=0 (734 ok lines, 0
+failures); LTO make test RC=0 (11m8.6 s; 734 ok lines, 0 failures; C tests coder 400,000/0, protocol/session/bcj/ppm/prism/zf5/cmfast/cmfast2 passed; tests/test.py all passed; hdr_fuzz 0 failures; numeric; pturbo; prism all passed); make tear-test RC=0 (18
+pass / 0 fail / 2,578 expect() calls); UBSAN clean on 32 profile
+decodes + 8 aurora3s46 roundtrips + alice29 4 profiles; valgrind
+memcheck 0 errors on 8 target decodes and 0 memory errors on 24
+mutated streams (CLI leaks out/scratch on the error-exit path,
+pre-existing); scorecard 16 wins / 0 losses / 1 tie of 17 (binary size
+1,294,868 vs 1,316,424 B; log /tmp/scorecard_p85.log).  Docs:
+docs/SPEC.md item 85 (after 83), docs/STATUS.md, docs/PERFORMANCE.md,
+README.md; docs/GOALS.md not ticked (gate not met).
 
 Latest (2026-12-24, ZF5 small-file decode speed + geo/obj1 B=200, SPEC
 83): premise correction: the brief's claim that zf5 already beats
