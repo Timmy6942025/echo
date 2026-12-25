@@ -375,10 +375,13 @@ byte-split literal tables (paper2 1.064x/progp 1.085x slower; +36k Ir
 on paper1 cfg16), new small-profile configs 40-49 (paper2 best 27,694
 = 137 B over zstd; progp best 10,497 = 49 B over), parse sweeps
 (paper2 114 B over, progp 12 B over), -O3 -fno-unroll-loops for
-aurora3.c (no speed win, object +38%).  Final LTO ./echo 1,298,972 B
-(17,452 B below zstd 1,316,424 B); scorecard 16 wins / 0 losses / 1
-tie of 17; LTO and non-LTO make test RC=0 (730 ok lines); tear-test
-18/18 (2,550 expect); UBSAN clean; valgrind 0 errors.
+aurora3.c (no speed win, object +38%).  Merged head (branch spec89-b200-near-miss, commit 66e55cb4, merged
+origin/master 3341f036 = SPEC 84 fppm + SPEC 87 esp32): final LTO ./echo
+1,315,356 B (1,068 B below zstd 1,316,424 B; master 3341f036 1,311,252 B;
+code segment ends at 0x13fff8, 8 B below the 0x140000 4 KiB boundary);
+scorecard 16 wins / 0 losses / 1 tie of 17; LTO and non-LTO make test
+RC=0 (763 ok lines); tear-test 18/18 (2,579 expect); UBSAN clean;
+valgrind 0 errors.
 
 ZF6 (profile 39, `zf6`; block codec 7, `zf6blk[:KB]`) is the ultra-fast
 opt-in point: 42-file portfolio 76,367,733 B aggregate (-2.75% vs zstd -1

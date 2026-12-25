@@ -14,8 +14,8 @@ src/aurora3.c, token in src/cli.c); `zf5bcj2` token + BCJ filter id 6
 to the text segment, magic 0x107/0x108/0x10b, a_text at offset 4, header
 1024 for 0x10b else 32; obj1 9,397 B byte-identical to zf5bcj, all 737
 0xEF operands in text; old filter 5 streams unchanged; new filter id 6
-needs the new binary; tests/cmfasttest.c and tests/cmfast2test.c
-bad-filter id updated 6 -> 7); zf5 table build (src/zf5.c:
+needs the new binary; tests/cmfasttest.c, tests/cmfast2test.c and
+tests/fppmtest.c bad-filter id updated 6 -> 7); zf5 table build (src/zf5.c:
 `zf5_fill_u16` do-while, all call sites start = c*n with n a power of 2;
 new `zf5_nz16` NEON nonzero mask helper in `huff_dec_init_rev`/
 `huff_dec_init_joint`; byte-identical; cachegrind obj1 zf5-only decode
@@ -45,18 +45,28 @@ small-profile configs 40-49 (paper2 best 27,694 = 137 B over zstd
 sweeps (paper2 cfg1 best 27,671 = 114 B over; progp cfg1 best 10,460 =
 12 B over); -O3 -fno-unroll-loops for aurora3.c (paper1 cfg16 657,974
 Ir / 9,736 Bcm vs -O2 662,368 / 9,687, speed 252.9 vs 256.9 us, object
-327,384 vs 236,784 B).  Verification: LTO make test RC=0 (730 ok lines;
-C tests coder 400,000/0, protocol/session/bcj/ppm/prism/zf5/cmfast/
-cmfast2 passed; tests/test.py all passed; hdr_fuzz 0 failures; numeric;
-pturbo; prism all passed); non-LTO make test RC=0 (730 ok lines);
-make tear-test RC=0 (18 pass / 0 fail / 2,550 expect() calls, 24.2 s);
-scorecard 16 wins / 0 losses / 1 tie of 17 (binary size 1,298,972 vs
-1,316,424 B); UBSAN clean (8 targets x aurora3/aurora3f/aurora3s/
+327,384 vs 236,784 B).  Merged head: branch spec89-b200-near-miss, commit 66e55cb4 (merged
+origin/master 3341f036 = SPEC 84 fppm + SPEC 87 esp32; conflicts resolved
+in docs/SPEC.md, docs/PERFORMANCE.md, bench/bench_budget.py).
+Merged-tree verification: LTO make -j4 RC=0; ./echo 1,315,356 B (sha256
+9d00380e143f27e1cd0a3cc2e2c8d0a5d468c9109d3ddeaee8338d0dbc0d046e),
+1,068 B below zstd 1,316,424 B (master 3341f036 1,311,252 B; code segment
+ends at 0x13fff8, 8 B below the 0x140000 4 KiB boundary); ./echo_text
+1,307,164 B; LTO make test RC=0 (763 ok lines; C tests coder 400,000/0,
+protocol/session/bcj/ppm/prism/zf5/cmfast/cmfast2/fppm passed;
+tests/test.py all passed; hdr_fuzz 0 failures; numeric; pturbo; prism all
+passed); non-LTO make test RC=0 (763 ok lines); make tear-test RC=0 (18
+pass / 0 fail / 2,579 expect() calls, 21.1 s); scorecard 16 wins / 0
+losses / 1 tie of 17 (binary size 1,315,356 vs 1,316,424 B; tiny latency
+4,701 vs 8,748 ms; speed RSS 2,188 vs 3,588 KiB; size RSS 11,724 vs
+12,104 KiB; parallel 4T enc 252/77, dec 572/154 MB/s).  Pre-merge tree
+(base 95e11ef9): UBSAN clean (8 targets x aurora3/aurora3f/aurora3s/
 aurora3s46/aurora3s16 roundtrips + obj1 zf5bcj2/zf5bcj + alice29 x 4
 profiles, fail=0); valgrind memcheck 0 errors (8 targets x
 aurora3s46/aurora3s16 + obj1 zf5bcj2 leak-check=full, 24 mutated streams
 leak-check=no); aurora3s16 streams decode with the master binary;
-zf5bcj2 obj1 stream byte-identical to zf5bcj.  Docs: docs/SPEC.md item
+zf5bcj2 obj1 stream byte-identical to zf5bcj; valgrind re-run on the
+merged LTO binary 0 errors (VG_DONE fail=0).  Docs: docs/SPEC.md item
 89 (after 85), docs/STATUS.md, docs/PERFORMANCE.md, README.md;
 docs/GOALS.md not ticked (gate not met).
 
