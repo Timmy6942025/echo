@@ -46,6 +46,73 @@ pre-existing); scorecard 16 wins / 0 losses / 1 tie of 17 (binary size
 1,294,868 vs 1,316,424 B; log /tmp/scorecard_p85.log).  Docs:
 docs/SPEC.md item 85 (after 83), docs/STATUS.md, docs/PERFORMANCE.md,
 README.md; docs/GOALS.md not ticked (gate not met).
+Latest (2026-12-24, FPPM: fast PPM / LZ77+matched-literal codec,
+profile 49 `fppm`, codec 9, SPEC 84, gate NOT met — negative result):
+shipped opt-in profile 49 (`fppm`, `src/numeric.h`), separate object
+`src/fppm.c` / `src/fppm.h`, block codec 9 (`fppmblk[:KB]`), no auto
+trial; existing profiles and streams untouched.  Two block modes chosen
+by the encoder: mode 0 pure PPM (orders 4/2 + o1/o0 fallback, update
+exclusion, 2-way order-4 hash table 2^14 buckets, direct order-2 table
+2^13, 4 inline symbols per 12-byte slot, pool blocks 8/16/32/64 with
+group sums, adaptive escape table esc_p[4*13] indexed (k, totb),
+rescale at count 255 or tot 4095); mode 1 LZ77 (hash4 20-bit head, ring
+prev up to 8 MB, depth 32, nice 64, maxlen 4096, minmatch 4, 4 rep
+distances, lazy) + LZMA-style matched-literal binary tree coder (8
+contexts x 0x300 probs) + adaptive bit-tree command coder; BCJ filter
+detection; CRC32 payload; flags bits 0-1 mode, bits 3-5 filter.  Mode
+trial: n <= 1 MiB encodes both modes in full and keeps the smaller;
+n > 1 MiB trials both modes on a 1 MiB middle sample.  Gate NOT met:
+42-file aggregate 58,483,420 B vs zstd -19 56,694,745 B = +1,788,675 B
+(+3.15%; smaller on 24/42 files, larger on 18/42); decode CPU median
+3.91 MB/s, min 1.40 (grammar.lsp), max 61.98 (nci); >=20 MB/s on 6/42
+(samba 21.88, kennedy 31.77, xml 41.47, ptt5 44.03, pic 44.58, nci
+61.98), >=50 MB/s on 1/42 (nci); mode 0 files (33/42) 1.40-6.50 MB/s,
+mode 1 files (9/42) 12.14-61.98 MB/s; encode CPU 0.22-3.46 MB/s median
+1.15.  Text wins (mode 0): dickens 2,672,230 vs 2,849,941 (-6.2%),
+mr 2,649,849 vs 3,107,144 (-14.7%), osdb 2,899,770 vs 3,100,173
+(-6.5%), x-ray 4,799,753 vs 5,129,823 (-6.4%), webster 8,619,831 vs
+8,679,359 (-0.7%), reymont 1,295,169 vs 1,348,458 (-4.0%), alice29
+44,477 vs 49,211 (-9.6%), asyoulik 40,982 vs 45,137 (-9.2%), lcet10
+111,744 vs 121,336 (-7.9%), plrabn12 147,256 vs 167,438 (-12.1%),
+book1 236,167 vs 264,765 (-10.8%), book2 165,158 vs 173,849 (-5.0%).
+Binary losses (mode 1): samba 4,497,634 vs 3,897,788 (+15.4%) @21.88,
+xml 557,705 vs 452,941 (+23.1%) @41.47, mozilla 16,564,611 vs
+15,065,760 (+9.95%) @14.66, nci 2,180,884 vs 1,664,984 (+31.0%)
+@61.98, kennedy.xls 70,160 vs 64,825 (+8.2%) @31.77, ptt5 48,959 vs
+43,640 (+12.2%) @44.03, ooffice 2,764,600 vs 2,595,003 (+6.5%) @2.59,
+sao 5,159,844 vs 5,000,572 (+3.2%) @1.82, enwik8_8m 2,439,457 vs
+2,365,441 (+3.1%) @4.17, obj2 80,682 vs 70,224 (+14.9%) @13.84, pic
+48,959 vs 43,640 (+12.2%) @44.58.  Official replay (cache_p84 =
+ECHO-37's cache_p83 + fresh fppm measurements, pinned CPU 1, load
+8-11): 235/294 = 79.9% (unchanged from master 81314fe7; B=1/2/5/10/50
+42/42, B=200 25/42, B=600 0/42); fppm chosen 0 times at every budget,
+0 cells flipped vs master or vs pre-aurora5 baseline e0206897.
+Merged with master 95e11ef9 (SPEC 85 aurora3 decoder speedups).
+Verification (merged LTO binary = master 95e11ef9 + fppm, after the
+review fixes: RC inlim/err bounds on truncated streams, thread-safe
+table init via constructor + atomic guard, CRC table in init_tables,
+truncated-stream and parallel fppmblk regression tests): LTO
+`make -j2` RC=0 (7m58s under load 7-11); ./echo 1,311,252 B (sha256
+867a0c93...), ./echo_text 1,307,156 B (sha256 83c72966...), 5,172 B
+below zstd 1,316,424 B (master 95e11ef9 1,294,868 B + fppm 16,384 B of
+pages); scorecard 16 wins / 0 losses / 1 tie of 17 (binary size
+1,311,252 vs 1,316,424 B; size all 756,926 vs 1,045,843 B; log
+/tmp/scorecard_p84c.log); cachegrind decode Ir/byte alice29 mode 0 284.1 Ir/byte
+(283.0 excl. startup), ptt5 mode 1 59.5 Ir/byte (59.2 excl. startup);
+VmHWM decode alice29 7,900 KiB, ptt5 7,912 KiB (CLI baseline 7,888
+KiB), encode alice29 7,912 KiB, ptt5 8,324 KiB; UBSAN clean on
+fppmtest; valgrind memcheck 0 errors / 0 leaks on alice29 and ptt5
+decode; LTO `make test` RC=0 (17m10s under concurrent load; 763 ok
+lines, 0 fail; fppmtest passed; hdr_fuzz 2,512/0); `make tear-test`
+RC=0 (18 pass / 0 fail / 2,553 expect() calls, 99.99 s); non-LTO
+`make test` RC=0 (16m59s; 763 ok lines, 0 fail; fppmtest passed;
+hdr_fuzz 2,512/0); valgrind memcheck 0 errors / 0 leaks on fppmtest
+(incl. truncated mode-1 1 MiB random stream 5..40 bytes with 1 MiB cap
+and 200 KB mode-0 stream) and the standalone repro; parallel fppmblk
+decode test (mode-0 blocks, threads 4) passes.  Docs:
+docs/SPEC.md item 84 (after 83), docs/STATUS.md, docs/PERFORMANCE.md,
+README.md; bench_budget.py DEFAULT_ECHO adds fppm; docs/GOALS.md not
+ticked (gate not met).
 
 Latest (2026-12-24, ZF5 small-file decode speed + geo/obj1 B=200, SPEC
 83): premise correction: the brief's claim that zf5 already beats
