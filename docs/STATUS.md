@@ -124,12 +124,13 @@ stream readers bounded by lim[k] = ss[k] + hlen[k] + 8; upfront
 hlen[k] >= ceil(rem_k*minLen/8) check; fast chunk loop only with
 headroom (need = (m/4)*6 + 16); checked 4-stream tail decoder fails
 cleanly ("bad huffman stream"); post-decode bit position <= 8*hlen[k].
-Fast path unchanged: portfolio A/B 754.5 vs 641.6 MB/s at load 2.5
-(min ratio 0.8504, median 0.8465).  Verification (merged master
-3341f036: SPEC 84 fppm, SPEC 85 aurora3 speedups, SPEC 87 ESP32-S3;
-SPEC items 84/85/86/87 in numeric order): LTO make -j2 RC=0; LTO
-./echo 1,311,252 B (sha256 d35ddfb0..., 5,172 B below zstd 1,316,424
-B; cmfast.o -Os offsets zf7.o's +20 KB; ./echo_text 1,315,348 B); make
+Fast path unchanged: portfolio A/B 752.6 vs 639.4 MB/s at load 1.2
+(min ratio 0.8497, median 0.8474).  Verification (merged master
+46d35d1a: SPEC 84 fppm, SPEC 85 aurora3 speedups, SPEC 87 ESP32-S3,
+SPEC 89 near-miss flips; SPEC items 84/85/86/87/89 in numeric order):
+LTO make -j2 RC=0; LTO ./echo 1,311,260 B (sha256 6135a913..., 5,164 B
+below zstd 1,316,424 B; cmfast.o -Os offsets zf7.o's +20 KB;
+./echo_text 1,307,164 B); make
 test (C tests + Python suites incl. zf7 roundtrips 1..24 B, zf7blk,
 truncated, 11 crafted malformed streams, 4 crafted Huffman bounds
 streams, Huffman token mode seq1/seq5, hdr_fuzz zf7) RC=0; make
@@ -139,11 +140,11 @@ decodes + 1 encode and on the 4 crafted Huffman bounds streams;
 scorecard 16 wins / 0 losses / 1 tie of 17 (binary size 1,311,252 vs
 1,316,424 B; size all 756,926 vs 1,045,843 B; target 285,378 vs
 551,031; numeric 285,435 vs 588,193; tiny size 254 vs 337 B; tiny
-latency 4,976 vs 8,638 ms; speed RSS 2,180 vs 3,464 KiB; size RSS
-11,632 vs 12,092 KiB; deps 4 vs 7; determinism tie; incompressible
+latency 6,677 vs 11,749 ms; speed RSS 2,180 vs 3,464 KiB; size RSS
+11,632 vs 12,108 KiB; deps 4 vs 7; determinism tie; incompressible
 200,004 vs 200,019 B; segmented 163,476 vs 317,720 B; bulk enc/dec 5/5;
-model bytes win; feature surface win; parallel 4T enc 435/191, dec
-1082/375 MB/s; log /home/timmy/tmpbuild/echo40/scorecard_zf7_final.log);
+model bytes win; feature surface win; parallel 4T enc 340/110, dec
+834/338 MB/s; log /home/timmy/tmpbuild/echo40/scorecard_zf7_final.log);
 existing profiles/streams byte-identical (no edits to zf5.c/zf6.c;
 aurora3.c changes come from master SPEC 85; zf6/zf5/aurora5 roundtrips
 pass); cmfast.o compiled -Os (codegen only, streams unchanged).  Docs:

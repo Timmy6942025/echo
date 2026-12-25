@@ -21,7 +21,7 @@ codec 10 `zf7blk[:KB]` (SPEC 86: 42-file portfolio 76,367,639 B, -94 B
 vs zf6; in-process decode 710.1 MB/s at load 3.6 vs zf6
 baseline 600.1 MB/s = 15.5% faster (earlier runs at load 5.0-6.2:
 665.1-692.7 vs 568.2-594.2 MB/s); gate >=700 MB/s at <= zf6 size met;
-scorecard 16/0/1, binary 1,311,252 B, 5,172 B below zstd).  Earlier focus (2026-12-23): **B1 Aurora** shipped
+scorecard 16/0/1, binary 1,311,260 B, 5,164 B below zstd).  Earlier focus (2026-12-23): **B1 Aurora** shipped
 as codec 5 (SPEC 61) with the `aurora:fast` encode preset (SPEC 65);
 **B5 Envelope selector** was re-run with Aurora (SPEC 63) and with ZF5
 v2 (SPEC 66: profile 38 `zf5` / block codec 6 `zf5blk` clears the B=200
