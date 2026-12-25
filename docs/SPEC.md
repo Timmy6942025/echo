@@ -12665,7 +12665,7 @@ Commands:
    11,696 vs 12,028 KiB; deps 4 vs 7; determinism tie; incompressible
    200,004 vs 200,019 B; segmented 163,476 vs 317,720 B; bulk enc/dec
    5/5; model bytes win; feature surface win; parallel 4T enc 439/161,
-   dec 995/355 MB/s; log /tmp/scorecard_zf7_final.log); VmHWM decode
+   dec 995/355 MB/s; log /home/timmy/tmpbuild/echo40/scorecard_zf7_final.log); VmHWM decode
    enwik8_8m 13,084 KiB, webster 54,848, mozilla 71,324; VmHWM encode
    enwik8_8m 68,084, mozilla 210,672; existing profiles/streams
    byte-identical (no edits to zf5.c/zf6.c; aurora3.c changes come from

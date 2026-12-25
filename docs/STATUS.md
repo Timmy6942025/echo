@@ -40,7 +40,7 @@ tiny latency 5,574 vs 9,395 ms; speed RSS 2,188 vs 3,592 KiB; size RSS
 11,696 vs 12,028 KiB; deps 4 vs 7; determinism tie; incompressible
 200,004 vs 200,019 B; segmented 163,476 vs 317,720 B; bulk enc/dec 5/5;
 model bytes win; feature surface win; parallel 4T enc 439/161, dec
-995/355 MB/s; log /tmp/scorecard_zf7_final.log); existing
+995/355 MB/s; log /home/timmy/tmpbuild/echo40/scorecard_zf7_final.log); existing
 profiles/streams byte-identical (no edits to zf5.c/zf6.c; aurora3.c
 changes come from master SPEC 85; zf6/zf5/aurora5 roundtrips pass);
 cmfast.o compiled -Os (codegen only, streams unchanged).  Docs:
