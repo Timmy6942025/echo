@@ -801,7 +801,8 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
 | [docs/README.md](docs/README.md) | documentation index |
 | [corpora/README.md](corpora/README.md) | standard external corpora (not bundled) |
 | [tests/tear/README.md](tests/tear/README.md) | Tear property tests |
-| [esp32/README.md](esp32/README.md) | ESP32-S3 porting guide and measured MCU profiles |
+| [esp32/README.md](esp32/README.md) | ESP32-S3 porting guide, measured MCU profiles and ESP-IDF firmware |
+| [esp32/idf/README.md](esp32/idf/README.md) | ESP-IDF v5.3 firmware: build, flags, PSRAM wrapper, on-device benchmark |
 
 ## Compatibility
 
@@ -1064,11 +1065,19 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
   consumed the frame into its model, so a corrupt frame forces resync (no
   rollback). The SOCKS5 relay control channel is unauthenticated (local demo
   only).
-- **ESP32-S3.** No ESP32 timing is claimed as measured; host-measured MCU
-  profiles (SPEC 71, 2026-12-23): `balanced` keeps 93.5-98.4% of full
-  compression at 1.68 MiB per predictor (1.42-1.51x faster than full on the
-  Pi 4B); `tiny` is 0.78 MiB at +11.7-32.0% size; `max` is 3.20 MiB at
-  +0.0-2.1%; `full` (22.83 MiB) does not fit 8 MB PSRAM.  The new codecs
+- **ESP32-S3.** A real ESP-IDF v5.3 firmware project lives in `esp32/idf/`
+  (SPEC 87, 2026-12-24): it compiles the unmodified predictor sources three
+  times (`tiny`/`balanced`/`max`), embeds the three `tests/data/` corpora,
+  allocates predictor tables in PSRAM and runs Echo + zstd 1.5.7 (levels
+  1/3/19) on the chip; the image builds to 1,548,816 B. On-device numbers
+  are **not yet measured**: the attached ESP32-S3's flash stopped responding
+  before the image could be written (flash ID 0x1f/0xffff, status 0x1f1f,
+  erase hangs) and the board then disconnected from USB; the XIAO never
+  enumerated. Host-measured MCU profiles (SPEC 71, 2026-12-23): `balanced`
+  keeps 93.5-98.4% of full compression at 1.68 MiB per predictor
+  (1.42-1.51x faster than full on the Pi 4B); `tiny` is 0.78 MiB at
+  +11.7-32.0% size; `max` is 3.20 MiB at +0.0-2.1%; `full` (22.83 MiB)
+  does not fit 8 MB PSRAM.  The new codecs
   (prism/fwdelta/zf5/zf6/aurora/elza64/neural) are reachable in the host MCU
   build but not MCU-tuned; `auto` picks them, so the MCU benchmark uses
   the explicit `max` profile.
@@ -1084,7 +1093,7 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
 | `tools/` | table generator and debug programs |
 | `docs/` | objective, spec, performance, status, hunt, architecture, algorithms, experiments, research, roadmap |
 | `corpora/` | standard benchmark corpora (not bundled; see `corpora/README.md`) |
-| `esp32/` | ESP32-S3 porting guide and measured MCU profiles |
+| `esp32/` | ESP32-S3 porting guide, measured MCU profiles and ESP-IDF firmware (`esp32/idf/`) |
 
 See [AGENTS.md](AGENTS.md) for the build/test commands, source map and
 contribution invariants. Current focus is the B5 envelope selector

@@ -26,22 +26,21 @@ either. There is no compiler trick that changes this: you must shrink the
 tables with `ECHO_HIBITS`, `ECHO_HIBITS_HI`, `ECHO_MATCH_BITS` and
 `ECHO_APM1_SHIFT`, and lower `ECHO_HIST_MAX`.
 
-## 2. Caveat: `ECHO_HIST_MAX` is still not a knob in upstream
+## 2. `ECHO_HIST_MAX` is now a knob in upstream
 
-`echo.h` defines `ECHO_HIST_MAX` **unconditionally**:
+`echo.h` used to define `ECHO_HIST_MAX` **unconditionally**:
 
 ```c
 #define ECHO_HIST_MAX (1u << 26)
 ```
 
-`-DECHO_HIST_MAX=...` is silently overridden by that header. (`ECHO_MATCH_BITS`
-is now `#ifndef`-guarded in `echo.h`, but older trees had both unconditional.)
-`build.sh` works around this by generating a guarded copy of `echo.h` in
-`esp32/build/<profile>/echo.h` (with `#ifndef`/`#endif` inserted around the
-`ECHO_MATCH_BITS` and `ECHO_HIST_MAX` lines) and compiling the real `.c`
-files through symlinks so the quoted `#include "echo.h"` resolves to the
-guarded copy. In a real firmware fork, just add the guard to `ECHO_HIST_MAX`
-in `echo.h` and delete the workaround.
+`-DECHO_HIST_MAX=...` was silently overridden by that header. SPEC 87 added
+the `#ifndef` guard in `src/echo.h` (matching `ECHO_MATCH_BITS`), so a plain
+`-DECHO_HIST_MAX=...` now takes effect and the real firmware under `idf/`
+compiles the sources directly. `build.sh` still generates a guarded copy of
+`echo.h` in `esp32/build/<profile>/echo.h` and compiles the real `.c` files
+through symlinks; the extra guard is harmless and the host MCU results are
+unchanged.
 
 Two more upstream details the reduced profiles must respect:
 
@@ -288,3 +287,29 @@ device, call `echo_stream_enc_init()` / `echo_stream_encode()` /
   the whole session.
 - **Messages above `ECHO_MAX_MSG` (2^28)**: rejected by the protocol; use
   small frames (a few KiB) on the MCU.
+
+## 10. Real ESP-IDF firmware (`idf/`)
+
+`esp32/idf/` is a real ESP-IDF v5.3 project for the ESP32-S3 (8 MB octal
+PSRAM, 16 MB flash, USB-Serial/JTAG console). It compiles the unmodified
+`src/echo.c`, `proto.c`, `session.c`, `numeric.c` three times with the
+`tiny`/`balanced`/`max` flags above (symbol-prefixed via
+`components/echo_codec/rename.h`), embeds the three `tests/data/` corpora, and
+runs encode+decode roundtrips plus zstd levels 1/3/19 on the chip. Predictor
+tables are allocated in PSRAM with `heap_caps_malloc(MALLOC_CAP_SPIRAM)` via
+`--wrap=malloc/calloc/realloc/free`; measurements use
+`esp_timer_get_time()` and `esp_cpu_get_cycle_count()`.
+
+```sh
+source /home/timmy/esp/esp-idf/export.sh
+cd esp32/idf
+idf.py set-target esp32s3
+idf.py build
+idf.py -p /dev/ttyACM0 flash
+python capture.py --port /dev/ttyACM0 --out results/console.log
+```
+
+See `idf/README.md` for the hardware details, flags, memory wrapper, zstd
+component (`rderr/esp-idf-zstd` 1.5.7; `espressif/zstd` is not in the
+registry) and the exact output format. The firmware builds to
+`idf/build/echo_esp32s3.bin` (1,548,816 B, fits the 4 MB factory partition).

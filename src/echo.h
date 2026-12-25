@@ -138,7 +138,9 @@
 #define ECHO_MATCH_GATE (1u << 22)   /* 4 MiB */
 #endif
 #define ECHO_MATCH_SIZE_BIG (1u << ECHO_MATCH_BITS_BIG)
+#ifndef ECHO_HIST_MAX
 #define ECHO_HIST_MAX (1u << 26)   /* 64 MB history cap */
+#endif
 
 #define ECHO_LUT_SIZE 4096
 #define ECHO_LUT_OFFSET 2048

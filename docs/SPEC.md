@@ -12533,3 +12533,78 @@ Commands:
     --reps 5 --reps-large 1 --cpu 2 --timeout 600 --offline --remeasure \
     --only <file>
   python3 bench/bench_scorecard.py
+87. ESP32-S3 real hardware: ESP-IDF v5.3 firmware, on-device benchmarks
+   (2026-12-24, ECHO-41).  Shipped a real ESP-IDF v5.3 project under
+   `esp32/idf/` for the attached ESP32-S3 (QFN56 rev v0.2, 240 MHz, 8 MB
+   octal PSRAM, 16 MB quad SPI flash Puya PY25Q128HA, USB-Serial/JTAG
+   console).  The firmware builds to `build/echo_esp32s3.bin` 1,548,816 B
+   (63% free in the 4 MB factory partition) and is ready to flash, but the
+   on-device run is BLOCKED by hardware: the board's flash stopped
+   responding before the image could be written and the board then
+   disconnected from USB.  No on-device timing or size is claimed.
+
+   Firmware: `esp32/idf/CMakeLists.txt` (`set(COMPONENTS main)`),
+   `sdkconfig.defaults` (240 MHz, octal PSRAM 80 MHz, 16 MB DIO flash,
+   USB-Serial/JTAG console, 32 KB main stack, task WDT off, `-Os`),
+   `partitions.csv` (4 MB factory app), `main/main.c`, `main/echo_wrap.c`,
+   `main/idf_component.yml` (`rderr/esp-idf-zstd` 1.5.7; `espressif/zstd`
+   is not in the ESP-IDF component registry), `components/echo_codec/`
+   (`CMakeLists.txt`, `rename.h`, `echo_profiles.h`, `echo_profiles.c`),
+   `capture.py`.  The component compiles the unmodified `src/echo.c`,
+   `src/proto.c`, `src/session.c`, `src/numeric.c` three times with the
+   `esp32/build.sh` `tiny`/`balanced`/`max` flags (`-DECHO_PREFIX=<profile>_`
+   + `rename.h` symbol prefixing); `src/fb.c` is compiled once with
+   `-DRECIP=0` (Xtensa GCC has no `__uint128_t`).  `src/echo.h` now guards
+   `ECHO_HIST_MAX` with `#ifndef` (matching `ECHO_MATCH_BITS`), so
+   `-DECHO_HIST_MAX=(1u<<20)` takes effect without the guarded-copy
+   workaround; the host build is byte-identical to master 6b175c1f (LTO
+   `./echo` 1,311,252 B, sha256
+   867a0c93acd86f16f8b9f6fef7834614a47065ed013578ac5728dfd610d062d7;
+   `echo_text` 1,307,156 B, sha256
+   83c72966bb7b800475d8ae0ef8976c060fb7de289d3ac934e5066720081c8a1a;
+   `make test` RC=0 on the merged head).
+   `--wrap=malloc/calloc/realloc/free` routes allocations >= 4096 B to
+   `heap_caps_malloc(MALLOC_CAP_SPIRAM)` (predictor tables, history, output
+   buffers, zstd contexts/workspace); smaller allocations stay in internal
+   RAM.  The firmware measures `echo_stream_encode`/`echo_stream_decode`
+   (compact ESP/1 frame: varint plain_len + varint clen + payload) with
+   `esp_timer_get_time()` and `esp_cpu_get_cycle_count()` (32-bit wrap
+   reconstructed from the timer), reports frame/payload size, ratio, us,
+   cycles, MB/s, cycles/byte, init times, PSRAM/internal predictor bytes,
+   peak PSRAM use and roundtrip PASS/FAIL, then runs zstd levels 1/3/19
+   (`ZSTD_compressCCtx` / `ZSTD_decompressDCtx`, contexts created before
+   timing; level 19 falls back to `windowLog=19, chainLog=18, hashLog=18`
+   if default allocation fails).
+
+   Host reference (same flags, Pi 4B, `/tmp/echo41_hostref`): payload sizes
+   tiny 16,172 / 69,203 / 40,353, balanced 14,705 / 54,676 / 32,577, max
+   14,475 / 53,467 / 31,227 (telemetry/tele2/json); these equal the host
+   CLI comp minus the 5-byte compact container header.  Host zstd 1.5.7:
+   -1 32,447 / 92,554 / 63,192, -3 32,818 / 94,756 / 64,384, -19 24,134 /
+   75,792 / 50,896.
+
+   Hardware blocker: the ESP32-S3 enumerated at 22:42 UTC (USB-Serial/JTAG
+   303a:1001, serial E8:3D:C1:FB:ED:D0) and `esptool.py --no-stub
+   flash_id` read the 16 MB Puya PY25Q128HA (JEDEC 0x85 0x2018) with SFDP.
+   From the first flash attempt (23:25 UTC) the flash stopped responding:
+   `flash_id` reads manufacturer 0x1f, device 0xffff ("Detected flash size:
+   Unknown"), `read_flash_status` 0x1f1f, SFDP `FF FF FF FF`; the stub
+   fails "Unable to verify flash chip connection", and `--no-stub
+   write_flash`/`read_flash` hang at "Erasing flash..." / "Configuring
+   flash size..." then "Serial data stream stopped".  The Pi logged
+   "Undervoltage detected" (`vcgencmd get_throttled` = 0x50000).  A
+   root-hub port power cycle re-enumerated the hub and board but did not
+   recover the flash; RAM programs loaded with `esptool --no-stub load_ram`
+   calling the ROM `esp_rom_spiflash_read_user_cmd` (0xAB/0xFF/0x66/0x99)
+   did not recover it either.  The board disconnected from USB at 23:53:02
+   UTC and did not re-enumerate; the XIAO never enumerated on USB.  The
+   firmware image is built and ready to flash once the board is
+   power-cycled/replaced.
+
+   Commands:
+     source /home/timmy/esp/esp-idf/export.sh
+     cd esp32/idf
+     idf.py set-target esp32s3
+     idf.py build
+     idf.py -p /dev/ttyACM0 flash
+     python capture.py --port /dev/ttyACM0 --out results/console.log
