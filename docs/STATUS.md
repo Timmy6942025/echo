@@ -1,5 +1,36 @@
 # Status (2026-12-25)
 
+Latest (2026-12-25, Resilience fuzz: corrupt/truncated/random inputs
+across every codec and session format, SPEC 93, gate met): fuzzed all
+59 CLI profile tokens (5 seeds each, inner payloads extracted from
+block/v5 containers), the block containers (block/zfblk/v5), full CLI
+frames through `echo dec`, and 23 senc/senc2/senc3 session variants
+with UBSAN and valgrind memcheck.  Six decode-only fixes (encoder output
+byte-identical): ppm_lite.c fallback divide-by-zero when a malformed
+stream excludes all 256 symbols; zf5.c shift-by-64 on empty literal/
+sequence streams; zf6.c/zf7.c token-Huffman table OOB write on
+over-subscribed code lengths (Kraft check); cli.c NULL fwrite on empty
+sdec output; cli.c memory guard for corrupt huge-orig frames
+(mem_available_bytes, reject orig > avail/2 when > 64 MiB, gate
+prefault at 64 MiB); elza.c range-coder refill OOB read past the input
+end (dec_byte end pointer).  Regression tests: tests/ppmtest.c
+(malformed truncated payload) and tests/test.py (zf5 empty streams,
+zf6/zf7 oversubscribed Huffman, 1 TiB-orig frame rejected, sdec
+empty/garbage).  Fuzz results on the fixed binary: API 234 jobs /
+39,000 iters 0 crashes/UB (15 slow-but-finite timeouts rerun rc=0);
+block 94 jobs / 11,280 iters 0 bad; CLI 18,723 jobs 0 crashes/UB/silent
+(1 slow-but-finite timeout rerun rc=0); session 2,163 jobs 0 bad /
+0 silent (3 slow-but-finite reruns rc=0); valgrind 234 jobs / 2,028
+iters 0 errors.  Encoder byte-identical vs master ac8be92d: 342
+profile x input comparisons + 17 session variants, 0 diffs; elza
+decode speed within +-3% noise.  LTO build: ./echo 1,208,868 B (zstd
+1,316,424 B, 107,556 B below; +8,200 B vs master 1,200,668 B); LTO
+make test RC=0 (933 ok lines, 0 failures; tests/test.py all passed);
+make tear-test 18 pass / 0 fail (2,556 expect); scorecard 16 wins /
+0 losses / 1 tie of 17 (binary size 1,208,868 vs 1,316,424 B; log
+/home/timmy/tmpbuild/echo47/scorecard.log).  Docs: docs/SPEC.md item 93,
+docs/STATUS.md.
+
 Latest (2026-12-25, Aurora6 decode speed + ratio: paper4/fields.c/obj1
 B=200 flips, SPEC 91, gate met): new opt-in profile 53 `aurora6x`
 (reuses block codec 11; extended header flags bit 7 + litflags byte:

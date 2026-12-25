@@ -2596,7 +2596,7 @@ static inline uint64_t zf5_ld64_left(const uint8_t *p, const uint8_t *end) {
     if (n >= 8) return ld64(p);
     uint64_t v = 0;
     for (size_t i = 0; i < n; i++) v |= (uint64_t)p[i] << (8 * i);
-    return v << (64 - 8 * n);
+    return n ? v << (64 - 8 * n) : 0;
 }
 static inline void zf5_br_init(ZF5BR *b, const uint8_t *p, size_t n) {
     b->end = p + n;
@@ -2611,7 +2611,7 @@ static inline void zf5_br_init(ZF5BR *b, const uint8_t *p, size_t n) {
         b->avail = -1;
         v = 0;
         for (size_t i = 0; i < n; i++) v |= (uint64_t)p[i] << (8 * i);
-        v <<= (64 - 8 * n);
+        if (n) v <<= (64 - 8 * n);
     }
     uint8_t last = n ? p[n - 1] : 0;
     if (!last) { b->bad = 1; b->bits = 0; b->consumed = 64; return; }

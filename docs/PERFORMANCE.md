@@ -2397,6 +2397,21 @@ Commands:
     text --sizes 1048576 --counts 2 --reps 1 --echo-codecs echo-fastrec \
     --zstd-levels 19 --zstd-modes stream --chdr 3
 
+## Resilience fuzz (SPEC 93)
+
+Decode-only robustness fixes (ppm_lite fallback divide-by-zero, zf5
+empty-stream shift-by-64, zf6/zf7 over-subscribed Huffman table OOB,
+cli sdec NULL fwrite, cli huge-orig memory guard, elza range-coder
+refill OOB read); no encoder or format change, so no size or speed
+numbers moved.  Encoder output byte-identical vs master ac8be92d: 342
+profile x input comparisons + 17 session variants, 0 diffs.  Elza
+decode speed on a 4 MB enwik8 slice (non-LTO -O2, median of 3, pinned
+core 2): elzaf:4 472.1 -> 474.9 ms (+0.6%), elzai:4 469.4 -> 468.0 ms
+(-0.3%), elza64:4 509.0 -> 497.3 ms (-2.3%), elzaib:4 480.5 -> 495.5 ms
+(+3.1%), within noise.  LTO build ./echo 1,208,868 B (107,556 B below
+zstd 1,316,424 B; +8,200 B vs master 1,200,668 B); scorecard 16 wins /
+0 losses / 1 tie of 17.  Details and fuzz counts: docs/SPEC.md item 93.
+
 ## Embedded / ESP32-S3 profiles (host-measured, SPEC 71)
 
 `esp32/` builds the MCU profiles tiny/balanced/max/full from the same
