@@ -207,7 +207,7 @@ zf5test: tests/zf5test.c $(SRC)/zf5.c $(SRC)/zf5.h $(SRC)/zf5_rename.h $(SRC)/zf
 	$(CC) $(CFLAGS) -include zf5_rename.h $(ZF5_CONF) -o $@ tests/zf5test.c $(SRC)/zf5.c $(LDFLAGS) -lm
 
 aurora6test: tests/aurora6test.c $(SRC)/aurora6.c $(SRC)/aurora6.h
-	$(CC) $(CFLAGS) -O2 -fno-unroll-loops -o $@ tests/aurora6test.c $(SRC)/aurora6.c $(LDFLAGS) -lm
+	$(CC) $(CFLAGS) -O2 -fno-unroll-loops -o $@ tests/aurora6test.c $(SRC)/aurora6.c $(LDFLAGS) -lpthread -lm
 
 cmfasttest: tests/cmfasttest.c $(SRC)/cmfast.c $(SRC)/cmfast.h $(SRC)/bcj.c $(SRC)/bcj.h
 	$(CC) $(CFLAGS) -o $@ tests/cmfasttest.c $(SRC)/cmfast.c $(SRC)/bcj.c $(LDFLAGS)

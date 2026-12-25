@@ -23,7 +23,7 @@
 #define A6_RING_MASK (A6_RING - 1u)
 #define A6_INF 0xFFFFFFFFu
 
-static const char *g_a6_error = "ok";
+static _Thread_local const char *g_a6_error = "ok";
 const char *aurora6_error(void) { return g_a6_error; }
 
 /* ---- symbol base tables ---- */
@@ -91,7 +91,7 @@ static void a6_dec_table(uint16_t *tab, const uint8_t *len, int nsym) {
 }
 
 static void a6_init(void) {
-    if (a6_inited) return;
+    if (__atomic_load_n(&a6_inited, __ATOMIC_ACQUIRE)) return;
     for (int s = 0; s < A6_NLL; s++) {
         uint32_t d = a6_ll_base[s + 1] - a6_ll_base[s];
         a6_ll_eb[s] = (uint8_t)(31 - __builtin_clz(d));
@@ -175,8 +175,11 @@ static void a6_init(void) {
     for (int i = 0; i < 11; i++) a6_single_len[i] = slen[i];
     a6_codes(a6_single_len, 11, a6_single_code);
     a6_dec_table(a6_single_dec, a6_single_len, 11);
-    a6_inited = 1;
+    __atomic_store_n(&a6_inited, 1, __ATOMIC_RELEASE);
 }
+/* Fill the tables before main() so parallel block decode workers and the
+ * first Aurora6 call never race on the lazy init. */
+__attribute__((constructor)) static void aurora6_tables_ctor(void) { a6_init(); }
 
 /* ---- varints ---- */
 static inline uint8_t *a6_put_varint(uint8_t *p, uint64_t v) {
@@ -534,13 +537,16 @@ static void a6_lit_tab_init(uint16_t *tab, const uint8_t *len, const uint8_t *bm
         }
     }
 }
-static void a6_seq_tab_init(uint32_t *tab, const uint8_t *len, const uint32_t *base,
-                            const uint8_t *eb, int nsym, int single) {
+static int a6_seq_tab_init(uint32_t *tab, const uint8_t *len, const uint32_t *base,
+                           const uint8_t *eb, int nsym, int single) {
     if (single >= 0) {
+        if (base[single] >= (1u << 23)) return -1;
         uint32_t e = (base[single] << 9) | ((uint32_t)eb[single] << 4);
         a6_fill_u32(tab, 0, A6_SEQ_TAB, e);
-        return;
+        return 0;
     }
+    for (int s = 0; s < nsym; s++)
+        if (len[s] && base[s] >= (1u << 23)) return -1;
     uint16_t count[16] = {0}, next[16];
     int maxb = 0;
     for (int i = 0; i < nsym; i++) if (len[i]) { count[len[i]]++; if (len[i] > maxb) maxb = len[i]; }
@@ -554,6 +560,7 @@ static void a6_seq_tab_init(uint32_t *tab, const uint8_t *len, const uint32_t *b
         uint32_t e = (base[s] << 9) | ((uint32_t)eb[s] << 4) | l;
         a6_fill_u32(tab, start, n, e);
     }
+    return 0;
 }
 
 /* ---- literal decode ---- */
@@ -747,7 +754,7 @@ static __attribute__((noinline)) int a6_slow_seq(uint8_t *out, const uint8_t *li
                                                  uint32_t ll, uint32_t ml, uint32_t off,
                                                  uint32_t *newpos, uint32_t *newlitpos) {
     if (off == 0 || ll > rawLen - pos || off > pos + ll ||
-        ml < 3 || ml > rawLen - pos - ll || litpos + ll > totlit) return -1;
+        ml < 3 || ml > rawLen - pos - ll || (uint64_t)litpos + ll > totlit) return -1;
     memcpy(out + pos, lit + litpos, ll);
     uint8_t *dp = out + pos + ll;
     const uint8_t *sp = dp - off;
@@ -1015,9 +1022,13 @@ size_t aurora6_decompress_scratch(const uint8_t *src, size_t n, uint8_t *dst, si
     const uint8_t *mle = (seq_map == 1 || seq_map == 3) ? a6_ml_eb_a3 : a6_ml_eb;
     const uint32_t *ofb = (seq_map >= 2) ? a6_of_base_e32 : a6_of_base_a3;
     const uint8_t *ofe = (seq_map >= 2) ? a6_of_eb_e32 : a6_of_eb_a3;
-    a6_seq_tab_init(lltab, lllen, llb, lle, A6_NLL, singleLL);
-    a6_seq_tab_init(mltab, mllen, mlb, mle, A6_NML, singleML);
-    a6_seq_tab_init(oftab, oflen, ofb, ofe, A6_NOF, singleOF);
+    if (a6_seq_tab_init(lltab, lllen, llb, lle, A6_NLL, singleLL) ||
+        a6_seq_tab_init(mltab, mllen, mlb, mle, A6_NML, singleML) ||
+        a6_seq_tab_init(oftab, oflen, ofb, ofe, A6_NOF, singleOF)) {
+        if (owned) free(mem);
+        g_a6_error = "bad seq table";
+        return 0;
+    }
     int lr;
     if (nctx == 1) lr = a6_lit_decode1(litP, litLen, litbuf, totlit, littab);
     else lr = a6_lit_decode_ctx(litP, litLen, litbuf, totlit, littab, ctxmap[0]);

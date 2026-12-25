@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#include <pthread.h>
 #include "aurora6.h"
 
 static int fails = 0;
@@ -85,8 +86,50 @@ static void one(const uint8_t *src, size_t n, const char *name) {
     free(comp); free(out); free(scratch);
 }
 
+typedef struct {
+    const uint8_t *comp;
+    size_t cl;
+    const uint8_t *src;
+    size_t n;
+    int ok;
+} ConcArg;
+
+static void *conc_worker(void *p) {
+    ConcArg *a = (ConcArg *)p;
+    uint8_t *out = (uint8_t *)malloc(a->n ? a->n : 1);
+    if (!out) { a->ok = 0; return NULL; }
+    size_t r = aurora6_decompress(a->comp, a->cl, out, a->n);
+    a->ok = (r == a->n && strcmp(aurora6_error(), "ok") == 0 &&
+             (a->n == 0 || memcmp(out, a->src, a->n) == 0));
+    free(out);
+    return NULL;
+}
+
+static void concurrent_test(void) {
+    size_t n = 10000;
+    uint8_t *src = (uint8_t *)malloc(n);
+    uint8_t *comp = (uint8_t *)malloc(aurora6_compressBound(n));
+    if (!src || !comp) { check(0, "concurrent", "alloc"); free(src); free(comp); return; }
+    fill_text(src, n);
+    size_t cl = aurora6_compress(src, n, comp, aurora6_compressBound(n));
+    check(cl > 0, "concurrent", "compress");
+    if (cl) {
+        pthread_t th[4];
+        ConcArg args[4];
+        for (int i = 0; i < 4; i++) {
+            args[i].comp = comp; args[i].cl = cl; args[i].src = src;
+            args[i].n = n; args[i].ok = 0;
+        }
+        for (int i = 0; i < 4; i++) pthread_create(&th[i], NULL, conc_worker, &args[i]);
+        for (int i = 0; i < 4; i++) pthread_join(th[i], NULL);
+        for (int i = 0; i < 4; i++) check(args[i].ok, "concurrent", "parallel decode");
+    }
+    free(src); free(comp);
+}
+
 int main(void) {
     aurora6_warm();
+    concurrent_test();
     check(aurora6_totlit((const uint8_t *)"not a6", 6) == 0, "non-a6", "totlit 0");
     uint8_t *buf = (uint8_t *)malloc(200000);
     if (!buf) { printf("FAIL alloc\n"); return 1; }
