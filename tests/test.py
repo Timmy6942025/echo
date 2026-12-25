@@ -233,6 +233,24 @@ def main():
     roundtrip("fppm random-ish", bytes((i * 73 + 19) & 0xFF for i in range(5000)),
               profile="fppm")
     roundtrip("fppm multi-block", aurora_big, profile="fppmblk:4")
+    # FPPM block codec 9: parallel decode of mode-0 blocks (threads 4).
+    # Text blocks pick mode 0 (PPM), so the worker threads exercise the
+    # shared divtab/invtab tables from blk_worker.
+    fppm_par = b"the quick brown fox jumps over the lazy dog. " * 1500
+    fsrc = os.path.join(TMP, "fppmblk_par.in")
+    with open(fsrc, "wb") as f:
+        f.write(fppm_par)
+    fenc = os.path.join(TMP, "fppmblk_par.echo")
+    run([ECHO, "enc", fsrc, fenc, "fppmblk:4"])
+    for th in ("1", "4", "4", "4"):
+        fdec = os.path.join(TMP, "fppmblk_par.out")
+        run([ECHO, "dec", fenc, fdec, th])
+        got = open(fdec, "rb").read()
+        if got != fppm_par:
+            FAILS += 1
+            print(f"FAIL fppmblk threads={th}: round-trip mismatch")
+        else:
+            print(f"ok   fppmblk threads={th} {len(fppm_par)} -> {os.path.getsize(fenc)}")
     # ZF5 (profile 38 / block codec 6): text, repetitive, random-ish, and a
     # multi-block payload that crosses the 4 KiB block boundary.
     roundtrip("zf5 text", b"the quick brown fox jumps over the lazy dog.\n" * 200,

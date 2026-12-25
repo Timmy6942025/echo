@@ -35,10 +35,12 @@ const char *FPPM_error(void) { return g_fp_error; }
 
 static u32 divtab[4096];
 static u16 invtab[64];
+#if !defined(__ARM_FEATURE_CRC32)
+static u32 g_crc_tab[256];
+#endif
 static int g_tables_ready = 0;
 static void init_tables(void) {
-    if (g_tables_ready) return;
-    g_tables_ready = 1;
+    if (__atomic_load_n(&g_tables_ready, __ATOMIC_ACQUIRE)) return;
     divtab[0] = 0;
     divtab[1] = 0xFFFFFFFFu;
     for (u32 t = 2; t <= 4095; t++) {
@@ -47,7 +49,18 @@ static void init_tables(void) {
         divtab[t] = (u32)v;
     }
     for (int i = 0; i < 64; i++) invtab[i] = (u16)(65536u / (u32)(i + 2));
+#if !defined(__ARM_FEATURE_CRC32)
+    for (u32 i = 0; i < 256; i++) {
+        u32 c = i;
+        for (int k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
+        g_crc_tab[i] = c;
+    }
+#endif
+    __atomic_store_n(&g_tables_ready, 1, __ATOMIC_RELEASE);
 }
+/* Fill the tables before main() so parallel block decode workers and the
+ * first FPPM call never race on the lazy init. */
+__attribute__((constructor)) static void fppm_tables_ctor(void) { init_tables(); }
 
 #if defined(__ARM_FEATURE_CRC32)
 static u32 fp_crc32(const u8 *p, size_t n) {
@@ -57,17 +70,7 @@ static u32 fp_crc32(const u8 *p, size_t n) {
     return ~crc;
 }
 #else
-static u32 g_crc_tab[256];
-static int g_crc_ready = 0;
 static u32 fp_crc32(const u8 *p, size_t n) {
-    if (!g_crc_ready) {
-        for (u32 i = 0; i < 256; i++) {
-            u32 c = i;
-            for (int k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
-            g_crc_tab[i] = c;
-        }
-        g_crc_ready = 1;
-    }
     u32 crc = ~0u;
     for (size_t i = 0; i < n; i++) crc = g_crc_tab[(crc ^ p[i]) & 0xFF] ^ (crc >> 8);
     return ~crc;
@@ -78,7 +81,7 @@ static u32 fp_crc32(const u8 *p, size_t n) {
 typedef struct {
     u8 *buf; size_t len, cap; int over;
     u64 low; u32 range; u8 cache; u64 cacheSize;
-    const u8 *in; size_t inlen, inpos; u32 code;
+    const u8 *in; size_t inlen, inpos, inlim; u32 code; int err;
 } RC;
 
 static inline void rc_out(RC *r, u8 b) {
@@ -96,7 +99,10 @@ static inline void rc_shift_low(RC *r) {
     r->low = (u32)r->low << 8;
 }
 static inline void rc_renorm_enc(RC *r) { while (r->range < FP_TOP) { r->range <<= 8; rc_shift_low(r); } }
-static inline u8 rc_in(RC *r) { return r->in[r->inpos++]; }
+static inline u8 rc_in(RC *r) {
+    if (r->inpos >= r->inlim) { r->err = 1; return 0; }
+    return r->in[r->inpos++];
+}
 static inline void rc_renorm_dec(RC *r) { while (r->range < FP_TOP) { r->range <<= 8; r->code = (r->code << 8) | rc_in(r); } }
 static void rc_enc_init(RC *r, u8 *buf, size_t cap) {
     memset(r, 0, sizeof *r);
@@ -104,7 +110,7 @@ static void rc_enc_init(RC *r, u8 *buf, size_t cap) {
 }
 static void rc_dec_init(RC *r, const u8 *in, size_t len) {
     memset(r, 0, sizeof *r);
-    r->range = 0xFFFFFFFFu; r->in = in; r->inlen = len;
+    r->range = 0xFFFFFFFFu; r->in = in; r->inlen = len; r->inlim = len + 128;
     for (int i = 0; i < 5; i++) r->code = (r->code << 8) | rc_in(r);
 }
 static void rc_flush(RC *r) { for (int i = 0; i < 5; i++) rc_shift_low(r); }
@@ -751,7 +757,7 @@ static size_t dec_mode0(const u8 *in, size_t inlen, u8 *dst, u32 n) {
     size_t ok = (size_t)n;
     for (u32 pos = 0; pos < n; pos++) {
         int b = fp_dec_byte(m, &r, dst, pos);
-        if (b < 0) { ok = 0; break; }
+        if (b < 0 || r.err) { ok = 0; break; }
         dst[pos] = (u8)b;
     }
     fm_free(m); free(m);
@@ -1066,7 +1072,7 @@ static size_t dec_mode1(const u8 *in, size_t inlen, u8 *dst, u32 n) {
     u32 outpos = 0, prev_len = 0, prev_type = 0, state = 0;
     int ok = 1;
     while (outpos < n) {
-        if (r.inpos > inlen + 16) { ok = 0; break; }
+        if (r.err || r.inpos > inlen + 16) { ok = 0; break; }
         u32 rc = rc_of(prev_len, prev_type);
         u32 rs = bt_dec(&r, cp->cr[rc], 6);
         if (rs > 43) { ok = 0; break; }
@@ -1080,10 +1086,12 @@ static size_t dec_mode1(const u8 *in, size_t inlen, u8 *dst, u32 n) {
             u32 p = outpos + i;
             u8 mb = (reps[0] && reps[0] <= p) ? dst[p - reps[0]] : 0;
             u8 b = lit_dec(&r, lp->probs[(m->prev1 >> 5) & 7], state >= 7, mb);
+            if (r.err) { ok = 0; break; }
             st_lit(&state);
             dst[p] = b;
             m->prev2 = m->prev1; m->prev1 = b;
         }
+        if (!ok) break;
         outpos += litrun;
         if (outpos >= n) break;
         u32 lc = lc_of(prev_len, litrun);
@@ -1116,6 +1124,7 @@ static size_t dec_mode1(const u8 *in, size_t inlen, u8 *dst, u32 n) {
             prev_type = 1;
             st_match(&state);
         }
+        if (r.err) { ok = 0; break; }
         fp_copy_match(dst, outpos, dist, mlen);
         outpos += mlen;
         m->prev1 = dst[outpos - 1];

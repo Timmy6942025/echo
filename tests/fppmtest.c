@@ -21,6 +21,19 @@ static void fill_rand(uint8_t *b, size_t n) {
     uint32_t x = 12345;
     for (size_t i = 0; i < n; i++) { x = x * 1103515245u + 12345u; b[i] = (uint8_t)(x >> 16); }
 }
+static void fill_words(uint8_t *b, size_t n) {
+    static const char *w[] = { "the", "quick", "brown", "fox", "jumps", "over",
+        "lazy", "dog", "and", "then", "runs", "away", "into", "forest",
+        "river", "stone", "light", "shadow", "morning", "evening" };
+    uint32_t x = 987654321u;
+    size_t i = 0;
+    while (i < n) {
+        x = x * 1664525u + 1013904223u;
+        const char *p = w[(x >> 16) % 20];
+        while (*p && i < n) b[i++] = (uint8_t)*p++;
+        if (i < n) b[i++] = ' ';
+    }
+}
 
 static void check_roundtrip(const uint8_t *src, size_t n, const char *name,
                             int want_filter) {
@@ -185,6 +198,51 @@ int main(void) {
      * modes on a middle sample and then encodes the full input. */
     fill_text(buf, 1200000);
     check_roundtrip(buf, 1200000, "text 1.2MB", 0);
+
+    /* Truncated mode-1 stream with a large output cap: the range decoder
+     * must stop at the padded input limit and fail cleanly (no OOB reads).
+     * Random 1 MiB data picks mode 1 with long literal runs, which is the
+     * case that reads past the pad without the inlim guard. */
+    fill_rand(buf, 1u << 20);
+    {
+        size_t bound = FPPM_compressBound(1u << 20);
+        uint8_t *comp = (uint8_t *)malloc(bound);
+        uint8_t *out = (uint8_t *)malloc(1u << 20);
+        check(comp && out, "trunc mode1", "alloc");
+        if (comp && out) {
+            size_t cl = FPPM_compress(buf, 1u << 20, comp, bound);
+            check(cl >= 5 && (comp[0] & 3u) == 1u, "trunc mode1", "mode 1 chosen");
+            for (size_t keep = 5; keep <= 40 && keep < cl; keep++) {
+                size_t r = FPPM_decompress(comp, keep, out, 1u << 20);
+                check(r == 0 && strcmp(FPPM_error(), "ok") != 0,
+                      "trunc mode1", "truncated rejected");
+            }
+            if (cl > 64) {
+                size_t r = FPPM_decompress(comp, cl / 2, out, 1u << 20);
+                check(r == 0 && strcmp(FPPM_error(), "ok") != 0,
+                      "trunc mode1", "half truncated rejected");
+            }
+        }
+        free(comp); free(out);
+    }
+    /* Truncated mode-0 stream with a large output cap. */
+    fill_words(buf, 200000);
+    {
+        size_t bound = FPPM_compressBound(200000);
+        uint8_t *comp = (uint8_t *)malloc(bound);
+        uint8_t *out = (uint8_t *)malloc(200000);
+        check(comp && out, "trunc mode0", "alloc");
+        if (comp && out) {
+            size_t cl = FPPM_compress(buf, 200000, comp, bound);
+            check(cl >= 5 && (comp[0] & 3u) == 0u, "trunc mode0", "mode 0 chosen");
+            for (size_t keep = 5; keep <= 40 && keep < cl; keep++) {
+                size_t r = FPPM_decompress(comp, keep, out, 200000);
+                check(r == 0 && strcmp(FPPM_error(), "ok") != 0,
+                      "trunc mode0", "truncated rejected");
+            }
+        }
+        free(comp); free(out);
+    }
 
     /* Argument and bound edge cases. */
     uint8_t small[8] = {0};

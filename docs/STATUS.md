@@ -88,9 +88,12 @@ ECHO-37's cache_p83 + fresh fppm measurements, pinned CPU 1, load
 42/42, B=200 25/42, B=600 0/42); fppm chosen 0 times at every budget,
 0 cells flipped vs master or vs pre-aurora5 baseline e0206897.
 Merged with master 95e11ef9 (SPEC 85 aurora3 decoder speedups).
-Verification (merged LTO binary = master 95e11ef9 + fppm): LTO
-`make -j2` RC=0 (7m53s under load 7-11); ./echo 1,311,252 B (sha256
-115c9779...), ./echo_text 1,311,252 B (sha256 06530923...), 5,172 B
+Verification (merged LTO binary = master 95e11ef9 + fppm, after the
+review fixes: RC inlim/err bounds on truncated streams, thread-safe
+table init via constructor + atomic guard, CRC table in init_tables,
+truncated-stream and parallel fppmblk regression tests): LTO
+`make -j2` RC=0 (7m58s under load 7-11); ./echo 1,311,252 B (sha256
+867a0c93...), ./echo_text 1,307,156 B (sha256 83c72966...), 5,172 B
 below zstd 1,316,424 B (master 95e11ef9 1,294,868 B + fppm 16,384 B of
 pages); scorecard 16 wins / 0 losses / 1 tie of 17 (binary size
 1,311,252 vs 1,316,424 B; size all 756,926 vs 1,045,843 B recomputed
@@ -100,11 +103,14 @@ load); cachegrind decode Ir/byte alice29 mode 0 284.1 Ir/byte
 VmHWM decode alice29 7,900 KiB, ptt5 7,912 KiB (CLI baseline 7,888
 KiB), encode alice29 7,912 KiB, ptt5 8,324 KiB; UBSAN clean on
 fppmtest; valgrind memcheck 0 errors / 0 leaks on alice29 and ptt5
-decode; LTO `make test` RC=0 (16m19s under concurrent load; 759 ok
+decode; LTO `make test` RC=0 (17m10s under concurrent load; 763 ok
 lines, 0 fail; fppmtest passed; hdr_fuzz 2,512/0); `make tear-test`
-RC=0 (18 pass / 0 fail / 2,576 expect() calls, 43.3 s); non-LTO
-`make test` RC=0 (16m10s; 759 ok lines, 0 fail; fppmtest passed;
-hdr_fuzz 2,512/0).  Docs:
+RC=0 (18 pass / 0 fail / 2,553 expect() calls, 99.99 s); non-LTO
+`make test` RC=0 (16m59s; 763 ok lines, 0 fail; fppmtest passed;
+hdr_fuzz 2,512/0); valgrind memcheck 0 errors / 0 leaks on fppmtest
+(incl. truncated mode-1 1 MiB random stream 5..40 bytes with 1 MiB cap
+and 200 KB mode-0 stream) and the standalone repro; parallel fppmblk
+decode test (mode-0 blocks, threads 4) passes.  Docs:
 docs/SPEC.md item 84 (after 83), docs/STATUS.md, docs/PERFORMANCE.md,
 README.md; bench_budget.py DEFAULT_ECHO adds fppm; docs/GOALS.md not
 ticked (gate not met).

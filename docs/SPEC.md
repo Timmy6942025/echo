@@ -12248,11 +12248,12 @@ sources preserved in /home/timmy/tmpbuild/innov/):
     matched-literal mode 1 decoder is 12-62 MB/s; the PPM mode 0 ratio
     is 5-15% better than zstd -19 on text).
 
-    Verification (merged LTO binary = master 95e11ef9 + fppm): LTO
-    `make -j2` RC=0 (7m53s under load 7-11): ./echo 1,311,252 B (sha256
-    115c97792506000a05eca79bb47919d83f3e525e9d64f60262b8780999a59c54),
-    ./echo_text 1,311,252 B (sha256
-    06530923203943cee7bf31b0fb53696076b134414aa99bb1c44d9538bcf973cf),
+    Verification (merged LTO binary = master 95e11ef9 + fppm, after the
+    review fixes below): LTO `make -j2` RC=0 (7m58s under load 7-11):
+    ./echo 1,311,252 B (sha256
+    867a0c93acd86f16f8b9f6fef7834614a47065ed013578ac5728dfd610d062d7),
+    ./echo_text 1,307,156 B (sha256
+    83c72966bb7b800475d8ae0ef8976c060fb7de289d3ac934e5066720081c8a1a),
     5,172 B below /usr/bin/zstd 1,316,424 B (master 95e11ef9 1,294,868 B
     + fppm 16,384 B of pages); scorecard 16 wins / 0 losses / 1 tie of
     17 (binary size 1,311,252 vs 1,316,424 B; size all 756,926 vs
@@ -12274,11 +12275,32 @@ sources preserved in /home/timmy/tmpbuild/innov/):
     mutations); valgrind memcheck 0 errors / 0 leaks on alice29 (mode 0)
     and ptt5 (mode 1) decode; roundtrip OK on alice29, obj1, ptt5,
     kennedy.xls, ooffice, samba, xml, mozilla, nci, enwik8_8m (42/42
-    replay ok); LTO `make test` RC=0 (16m19s under concurrent load;
-    759 ok lines, 0 fail; fppmtest passed; hdr_fuzz 2,512/0; all C and
+    replay ok); LTO `make test` RC=0 (17m10s under concurrent load;
+    763 ok lines, 0 fail; fppmtest passed; hdr_fuzz 2,512/0; all C and
     Python suites passed); `make tear-test` RC=0 (18 pass / 0 fail /
-    2,576 expect() calls, 43.3 s); non-LTO `make test` RC=0 (16m10s;
-    759 ok lines, 0 fail; fppmtest passed; hdr_fuzz 2,512/0).
+    2,553 expect() calls, 99.99 s); non-LTO `make test` RC=0 (16m59s;
+    763 ok lines, 0 fail; fppmtest passed; hdr_fuzz 2,512/0); valgrind
+    memcheck 0 errors / 0 leaks on fppmtest (incl. the truncated mode-1
+    1 MiB random stream 5..40 bytes with a 1 MiB cap and the 200 KB
+    mode-0 stream) and on the standalone truncated-stream repro; parallel
+    fppmblk decode test (mode-0 blocks, threads 4, 4 iterations) passes.
+
+    Review fixes (Captain review of PR #39 at 3b05184b):
+    - (High) dec_mode1/dec_mode0 read past the padded input on
+      truncated/crafted streams: the outer inpos check did not bound
+      the literal loop or rc_dec_direct.  RC now carries inlim =
+      inlen + 128; rc_in sets r->err and returns 0 at the limit;
+      dec_mode0/dec_mode1 check r.err (including inside the literal
+      loop).  Regression test: 1 MiB random mode-1 stream truncated to
+      5..40 bytes with a 1 MiB cap and a 200 KB mode-0 stream truncated
+      to 5..40 bytes; valgrind clean on fppmtest and the repro (the old
+      code showed 8.4M invalid reads on the same repro).
+    - (Medium) init_tables() was not thread-safe (g_tables_ready set
+      before filling divtab/invtab; g_crc_tab lazy init racy on
+      non-CRC32 builds): tables are filled in a constructor before
+      main with an atomic acquire/release guard and the CRC table is
+      filled in init_tables; parallel fppmblk decode test (mode-0
+      blocks, threads 4, 4 iterations) added to tests/test.py.
 
     Rejected experiments (numbers, lab /home/timmy/tmpbuild/echo38):
     full exclusion (-2.9% ratio, ~+50 Ir/byte); match model (worse with
