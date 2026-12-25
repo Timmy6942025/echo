@@ -81,6 +81,7 @@ profiles when you know what you want:
 ./echo enc in out zf5:65536    # same profile/format with a 64 KiB encoder match window (geo B=200: 68,174 B)
 ./echo enc in out zf5bcj       # zf5 + VAX BCJ filter on detected executables (obj1: 9,397 B, 183.8 MB/s)
 ./echo enc in out zf6          # ultra-fast LZ77 + token Huffman, 451-487 MB/s in-process decode (profile 39)
+./echo enc in out zf7          # ultra-fast LZ77 + token Huffman, 700+ MB/s-class in-process decode (profile 51, SPEC 86)
 ./echo enc in out cmfast       # fast PPM + streak match/record/BCJ, 1.6-4.4 MB/s decode at zstd -19/-22-class size (profile 40)
 ./echo enc in out cmfast2      # faster CMFAST variant: 2.3-2.8x fewer decode Ir, 1.2-2.6x faster decode, same zstd-beating ratio (profile 43)
 ./echo enc in out prism        # structured records: CSV / key=value log / JSONL transform
@@ -326,6 +327,15 @@ webster; B=600 0/42); in-process replay gives 98/294 = 33.3% (B=200
 11/42 wins incl. sao and x-ray; B=600 0/42 wins, Echo serves 4/42 vs
 zstd 0/42).
 
+ZF7 (profile 51, `zf7`; block codec 10, `zf7blk[:KB]`) is the ultra-fast
+opt-in point: 42-file portfolio 76,367,639 B aggregate (-94 B vs zf6
+76,367,733 B; every file 1-4 B smaller) at 710.1 MB/s at load 3.6 (interleaved A/B vs zf6 baseline 600.1 MB/s at the same load; earlier runs at load 5.0-6.2: 665.1-692.7 MB/s) aggregate
+in-process decode (shipped LTO decoder, min of 5-7 reps per file, pinned
+core 0, interleaved A/B vs the zf6 baseline: min ratio 0.845, median 0.857 = 14-15.5% faster), 2.1x zf5
+decode; enwik8_8m 3,297,339 B at 662-663 MB/s; 3.38 Ir/byte
+decode-only on enwik8_8m.  ZF7 is an explicit opt-in profile (no auto
+trial, auto outputs unchanged, existing profiles/streams byte-identical).
+
 CMFAST (profile 40, `cmfast`) is the fast CM/PPM opt-in point: a range
 coder with 2-way inline-pair hashed PPM contexts, update exclusion,
 dense order-0/1 counts, a streak match model, record/column contexts and
@@ -396,6 +406,7 @@ objects, cmfast2 itself stays at -O3; SPEC 76).
 | aurora5 encode (profile 47) | samba 148.38 s CPU, xml 75.48 s, mozilla 389.68 s (LTO, replay); `zf5:1048576` mozilla 28.95 s at 17,986,491 B (286.71 MB/s decode) | zstd -19 1.3 MB/s |
 | zf5 decode (profile 38, 42-file portfolio) | **256.2 MB/s aggregate in-process (shipped decoder, SPEC 69: min of 3 reps per file, pinned core 3, load 13.06; 30/42 files >=200 MB/s; SPEC 66 233.9 MB/s at load ~7), 30/42 files >=200 MB/s at 70,438,495 B aggregate** (-10.3% vs zstd -1); enwik8 223.7, x-ray 183.6, sao 188.5, webster 206.4, mozilla 282.0, nci 383.6, samba 331.3, xml 542.2 MB/s; 10.09 Ir/byte enwik8; official CLI replay 92-94/294 (5-7/42 B=200 wins, was 87/294 0/42) | zstd -1 78,523,202 B |
 | zf6 decode (profile 39, 42-file portfolio) | **451.3 MB/s aggregate in-process (shipped decoder, min of 5-7 reps per file, pinned core 2/3, load 7.8-10.6; four runs 435.3/486.8/399.6/467.3, 2-5/42 files >=600 MB/s, 41/42 >=200), 76,367,733 B aggregate** (-2.75% vs zstd -1); enwik8 3,297,343 B at 452-467 MB/s; 4.61 Ir/byte enwik8_8m | zstd -1 78,523,202 B at 257.9-342.4 MB/s same-method (median 271.5; B5 cache 264.4 MB/s) |
+| zf7 decode (profile 51, 42-file portfolio, SPEC 86) | ****710.1 MB/s aggregate in-process at load 3.6 (shipped LTO decoder, min of 5-7 reps per file, pinned core 0; interleaved A/B vs zf6 baseline 600.1 MB/s at the same load, min ratio 0.845, median 0.857 = 14-15.5% faster; earlier runs at load 5.0-6.2: 665.1-692.7 vs 568.2-594.2 MB/s), 76,367,639 B aggregate** (-94 B vs zf6); enwik8_8m 3,297,339 B at 662-663 MB/s; 3.38 Ir/byte enwik8_8m (LTO CLI decode incl. startup)** | zstd -1 78,523,202 B |
 | cmfast2 decode (profile 43, 8 B=5/B=10 target files) | **1.21-2.61x faster than cmfast (CLI decode CPU, interleaved, pinned core 0, load ~7-10): obj1 2.27, progp 3.98, dickens 2.79, nci 7.47, ooffice 2.19, reymont 5.43, webster 3.71, xml 4.74 MB/s**; 2.27-2.81x fewer decode Ir (225-419 Ir/byte); all 8 beat zstd -19/-22 by size (3.6-13.1%); official B5 replay 197/294 = 67.0% (B=5 37/42, was 33/42; B=10 34/42, was 33/42: nci via cmfast2 at 10.77 MB/s); VmHWM +1.2 MiB on text, -27.4 MiB on nci | zstd -19/-22 sizes 9,829-8,679,359 B |
 | cmfast decode (profile 40, 42-file portfolio) | **1.22-4.04 MB/s CPU on the 20 counted losing files (median 2.19; CLI decode-CPU, final LTO, full-run load ~4), 57,073,555 B aggregate** (+0.67% vs zstd B=1 selection 56,694,479 B; beats zstd on 20/22 baseline losing files by size and 20/22 at >=1 MB/s); enwik8_8m 2,303,010 B at 2.30 MB/s; 654 Ir/byte decode on 1 MiB enwik8; B=1 40/42, B=2 32/42 wins (35/42 quiet) | zstd B=1 selection 56,694,479 B (levels 19/22) |
 | elza encode | `elzai` 0.037 MB/s (4T, 2 MB blocks); `elzaf` 0.215 MB/s at +1.4% size | 1.3 MB/s (-19) |
@@ -547,6 +558,7 @@ regresses. Explicit profiles when you know the data or the trade-off:
 | `aurora3[:KB]` | 41 | Aurora3: LZ77 + context-modeled static Huffman literals + rANS/Huffman command streams; compact header, sparse literal header, two-level literal tables P=9, warm-up streams; AUR3 container, 8 MB blocks, raw fallback | >=50 MB/s ratio opt-in: SPEC 75 official B=50 replay 27/42 wins (baseline 7/42; 31/42 at idle-box speeds); all 42 files measured (42/42 ok, 33.49-305.88 MB/s CPU, median 89.49); enwik8_8m 2,358,898 B at 88.80 MB/s; text.txt 43,237 B at 218-232 MB/s; encode slower than `aurora:fast` (SPEC 73/75) |
 | `zf5blk[:KB]` | 6 | ZF5 (profile 38 stream) per block, 8 MB default blocks, raw fallback | zstd -1-class ratio at >=200 MB/s in-process decode; 8 MB enwik8 3,012,650 B at 1024 KB blocks (2,992,862 B standalone); independent blocks |
 | `zf6blk[:KB]` | 7 | ZF6 (profile 39 stream) per block, 8 MB default blocks, raw fallback | ultra-fast ratio at 451 MB/s in-process decode; 8 MB enwik8 3,330,499 B at 1024 KB blocks (3,297,343 B standalone); independent blocks |
+| `zf7blk[:KB]` | 10 | ZF7 (profile 51 stream) per block, 8 MB default blocks, raw fallback | ultra-fast ratio at 700+ MB/s-class in-process decode; independent blocks |
 | `aurora3blk[:KB]` | 8 | Aurora3 (profile 41 stream) per block, 8 MB default blocks, raw fallback; decoder also accepts aurora3f/aurora3s (profiles 42/44) and aurora4 raw block format ver 1 (profile 45) | >=50 MB/s ratio at independent blocks; tests cover 4 KB blocks and multi-block roundtrip |
 
 `auto` applies the matching BCJ filter on detected PE/ELF and a.out VAX

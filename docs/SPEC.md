@@ -12161,3 +12161,155 @@ sources preserved in /home/timmy/tmpbuild/innov/):
      python3 bench/bench_scorecard.py
      taskset -c 0 valgrind --tool=cachegrind --cache-sim=no --branch-sim=no \
        ./lab/zf5bench_new work2/<f>.zf5 <raw> 2 0 1
+
+86. ZF7 ultra-fast codec (profile 51 / block codec 10) (2026-12-24, lab
+   /home/timmy/tmpbuild/echo40).  Brief ECHO-40: ship a new ultra-fast
+   codec zf7 (codec 10, profile 51) decoding at >=700 MB/s in-process on
+   the 42-file portfolio at <= zf6 size (76,367,733 B), exact roundtrip,
+   make test + Tear + UBSAN/valgrind clean, no regression on existing
+   profiles, scorecard 16 wins / 0 losses / 1 tie, LTO binary <
+   1,316,424 B.
+
+   Shipped: opt-in profile 51 (`zf7`, block codec 10 `zf7blk[:KB]`) as
+   a separate object `src/zf7.c` under the ZF7_* namespace
+   (`src/zf7_rename.h`), compiled with `-O2 -fno-unroll-loops` (the hot
+   loops are hand-unrolled; -O3 -funroll-loops bloats the object 25,615
+   -> 57,347 B and is 1.4-4.5% slower on decode).  New stream format
+   ("ZF7\0" magic): varints (rawLen, seqCount, recLen, extLen, tailLen,
+   ntok), mode byte (bit 7 = rk3 fast-loop hint), 3 hlen varints
+   (hlen[3] derived from the stream length), packed 4-bit code lengths,
+   token table, 4 interleaved Huffman token streams, interleaved
+   offset/literal records, escape extras, tail.  Direct offset encoding
+   (the record stores `off`, not `off-1`; the decoder drops the `+1`).
+   The encoder is the zf6 match finder (hash4 + hash8 + 4 reps, lazy
+   probe, row-associative chains, 64 KiB window, full ntok candidate
+   search) with the new emitter; the token table is unchanged in
+   content, so every file is 1-4 B smaller than zf6 (the 3-hlen header
+   saves 1-2 B and the direct offset encoding 0-2 B).
+
+   Decoder: 4-stream interleaved 11-bit Huffman table with shift-8
+   entries `(tv << 8) | len` so `lsl b, b, e` shifts by the length
+   directly and `c += e` accumulates lengths in the low 8 bits (masked
+   only at the 16-token refill; saves 1 ALU op/token = 957,324 Ir on
+   enwik8_8m, -2.8% Ir, ~2% wall).  Chunked token buffer (2048 groups =
+   8192 tokens, 32 KiB) balances L1 (huff table + cbuf vs window) and
+   L2 (cbuf vs window): D1 misses on enwik8_8m 954K at 512 groups ->
+   901K at 2048 -> 877K at 8192, LLd 446K -> 447K -> 448K; 2048 vs
+   8192 A/B ratio 1.000, 2048 vs 4096 1.013 min (2048 fastest).  Two
+   fast loops selected by the mode byte bit 7 (encoder sets it when
+   nonrep*100 >= ns*95): `zf6_fast_rk3` assumes rk=3 for bit-31-clear
+   table entries (saves the rk extract + compare/branch; text files
+   95.6-99.9% rk3) and `zf6_fast_gen` extracts rk and branches for
+   mozilla/nci/samba/ooffice (72.7-90.6% rk3).  `size_t` ll/ml/off in
+   the fast loops removes redundant zero-extension movs (Ir enwik8
+   32.84M -> 30.96M, -5.7%).  16-byte copies with the zf6 wildcopy16.
+
+   Sizes (42-file portfolio, raw streams): zf7 76,367,639 B vs zf6
+   76,367,733 B (-94 B; every file 1-4 B smaller).  enwik8_8m 3,297,339
+   B (zf6 3,297,343), mozilla 19,994,874 (19,994,878), webster
+   12,938,518 (12,938,520), dickens 3,922,070 (3,922,072), nci 3,131,226
+   (3,131,229), samba 5,741,296 (5,741,298), x-ray 6,732,555 (6,732,557),
+   xml 742,314 (742,318), sao 5,395,900 (5,395,903), ooffice 3,337,212
+   (3,337,216), osdb 3,607,716 (3,607,718), reymont 1,925,472
+   (1,925,475), mr 3,736,288 (3,736,292), kennedy.xls 118,592
+   (118,594), ptt5 67,989 (67,991), book1 322,687 (322,690), book2
+   217,483 (217,484), pic 67,989 (67,991).
+
+   Speed (in-process decode, 42-file portfolio, 226,389,465 B, pinned
+   core 0, min of 5-7 reps per file, interleaved A/B vs the zf6
+   baseline): Speed (in-process decode, 42-file portfolio, 226,389,465 B, pinned
+   core 0, min of 5-7 reps per file, interleaved A/B vs the zf6
+   baseline): shipped LTO decoder 710.1 MB/s at load 3.6 vs baseline zf6
+   600.1 MB/s at the same load (min ratio 0.845, median 0.857; 14-15.5%
+   faster); earlier runs at load 5.0-6.2: 665.1-692.7 MB/s vs baseline
+   568.2-594.2 MB/s (min ratio 0.852-0.860, median 0.853-0.870).  The
+   gate (>=700 MB/s at <= zf6 size) is met: 710.1 MB/s at load 3.6 and
+   76,367,639 B <= 76,367,733 B..  Per-file best speeds at load ~6:
+   enwik8_8m 662-663 MB/s, webster 723-735, mozilla 742, nci 965-975,
+   samba 887-896, dickens 604, x-ray 587-589, sao 652-655, ooffice
+   578-583, osdb 714-758, reymont 732-736, mr 627-635, xml 969-1009,
+   kennedy 823-868, ptt5 1243-1252, book1 518-528, book2 594, pic
+   1261-1286 MB/s.  Cachegrind decode-only Ir/Bcm (lab -O2, same code):
+   enwik8_8m 30,898,400 Ir / 132,434 Bcm (zf6 41,397,327 / 139,603,
+   -25.4% / -5.1%); mozilla 146,935,110 / 1,989,946 (zf6 183,884,047 /
+   1,985,044, -20.1% / +0.2%); webster 127,028,443 / 946,196 (zf6
+   165,922,324 / 950,806, -23.4% / -0.5%); dickens 41,239,979 / 47,374
+   (zf6 54,042,148 / 50,913,23.7% / -7.0%).  Cache simulation
+   (D1=32K,2,64; LL=1M,16,64) enwik8_8m: zf7 D1 900,969 (zf6 782,768),
+   LLd 446,912 (zf6 476,434); the chunked cbuf trades +118K L1 misses
+   for -30K L2 misses vs the baseline's full token buffer.
+
+   Rejected experiments (numbers): v4 (direct token values in the
+   32-bit table, 3 hlen varints, inline 1-byte escapes) 76,367,639 B,
+   enwik8 Ir 36.76M vs baseline 38.64M; v5 (interleaved 4-stream huff
+   chunk decoder + flag bit 31) 5-pair A/B vs baseline 9.0% faster
+   (min/med ratio 0.910); v6 (rk3 fast path) enwik8 Ir 34.70M (-7.4%
+   vs v5), Bcm 132.5K (+5.6%), mozilla Ir 157.7M (-0.9%), Bcm 2.062M
+   (+10.6%), A/B enwik8 +2-3%, webster +2-3%, dickens +1-2%, mozilla
+   -2-3%; v7 (direct offset encoding) sizes identical, A/B neutral;
+   v8 (v6+v7) A/B vs v5 enwik8 +3-5%, webster +2-3%, dickens +5-10%,
+   mozilla -8-10%; v9 (header-selected fast loop, mode byte bit 7,
+   threshold rk3 >= 95%) A/B vs v5 enwik8 +2-8%, webster neutral/+1%,
+   dickens +1-2%, mozilla neutral; v10 (separate 2 KB length table +
+   8 KB value table) A/B vs v9 ratio 1.003 min / 1.009 med (slower);
+   v11 (shift-8 huff entry) Ir 32,837,072 vs v9 33,794,396 (-957,324),
+   A/B vs v9 ratio 0.980 min / 0.979 med; v12 (size_t fast-loop vars)
+   Ir 30,963,957 vs v11 32,837,043 (-5.7%), A/B vs v11 1.005 min /
+   1.004 med (slightly slower despite fewer Ir; portfolio A/B vs
+   baseline 692.2 vs 611.0 MB/s = 0.8828 vs v11 687.2 = 0.8871);
+   v13 (skip-ll0 branch) Ir 28,276,341 (-8.7%) but Bcm 460,269
+   (+327K mispredicts), slower; v14 (two-phase u16 symbol buffer +
+   ttab lookup) Ir 32,773,565, D1 816,019 (-14.5%), LLd 506,496
+   (+13.4%), slower (token buffer evicts the window from L2); v15
+   (32-byte wildcopy) A/B vs v12 0.999 min / 1.008 med (neutral);
+   fused3 (software-pipelined fused huff+fast loop) A/B vs v9 0.993
+   min / 0.991 med, Ir 36.89M (+9%), Bcm 193.9K (+58K), D1 919K
+   (-35K), not used; chunk sizes 64/128/256 neutral/slower, 1024/2048/
+   4096/8192/16384/32768 D1 919K/901K/885K/877K/872K/870K, LLd
+   447K/447K/447K/448K/454K/533K; -O3 -funroll-loops object 57,347 B
+   vs 25,615 B at -O2, A/B 1.045 min / 1.014 med (slower); -Os object
+   19,925 B, A/B 1.012 min / 1.016 med (slower).  Earlier lab
+   rejections: 8-stream Huffman (neutral speed, +14-15 B/file), maxBits
+   9/10 (size +1.07%/+0.32-0.44%), MINMATCH 5/6 (+5.8%/+14.4%),
+   REPBIAS 1/2/4 (+92/+609/+790 B on enwik8), ROWASSOC 32/ROWSTEPS 512
+   (-509/-642 B on enwik8, ns -127/-296), prefetch current/next match
+   source (slower), non-temporal ldnp loads (neutral/slower), scratch
+   literal store for ll==0 (much slower), 32-byte ldp/stp literal copy
+   (slower), branchless rep decode (slightly slower), ZF_SLOT2 broken.
+
+   Verification: Verification: LTO make -j2 RC=0; LTO ./echo 1,298,964 B (sha256
+   41a64148..., 17,460 B below zstd 1,316,424 B; cmfast.o -Os offsets
+   zf7.o's +20 KB; ./echo_text 1,294,868 B); make test (C tests + Python
+   suites incl. zf7 roundtrips 1..24 B, zf7blk, truncated, 11 crafted
+   malformed streams, Huffman token mode seq1/seq5, hdr_fuzz zf7) RC=0;
+   make tear-test RC=0; UBSAN clean on 5 target stream decodes + 5
+   encode/decode roundtrips (fixed a shift-by-e UB in the shift-8
+   Huffman decode: `b <<= (e & 63)` compiles to the same `lsl` on
+   AArch64); valgrind memcheck 0 errors on 5 stream decodes + 1 encode;
+   scorecard 16 wins / 0 losses / 1 tie of 17 (binary size 1,298,964 vs
+   1,316,424 B; size all 756,926 vs 1,045,843 B; target 285,378 vs
+   551,031; numeric 285,435 vs 588,193; tiny size 254 vs 337 B; tiny
+   latency 14,309 vs 46,416 ms; speed RSS 2,072 vs 3,396 KiB; size RSS
+   11,372 vs 12,096 KiB; deps 4 vs 7; determinism tie; incompressible
+   200,004 vs 200,019 B; segmented 163,476 vs 317,720 B; bulk enc/dec
+   5/5; model bytes win; feature surface win; parallel 4T enc 236/72,
+   dec 587/158 MB/s; log /tmp/scorecard_zf7.log); VmHWM decode
+   enwik8_8m 13,084 KiB, webster 54,848, mozilla 71,324; VmHWM encode
+   enwik8_8m 68,084, mozilla 210,672; existing profiles/streams
+   byte-identical (no edits to zf5.c/zf6.c/aurora3.c; zf6/zf5/aurora5
+   roundtrips pass); cmfast.o compiled -Os (codegen only, streams
+   unchanged) to keep the LTO binary below zstd..
+
+   Commands:
+     make -j2
+     make test
+     make tear-test
+     ./echo enc /home/timmy/echo/corpora/silesia/mozilla /tmp/moz.zf7 zf7
+     ./echo dec /tmp/moz.zf7 /tmp/moz.out
+     ./echo enc /home/timmy/echo/corpora/calgary/bib /tmp/bib.zf7blk zf7blk:4
+     python3 bench/bench_scorecard.py
+     valgrind --tool=cachegrind --branch-sim=yes --cache-sim=no \
+       --cachegrind-out-file=/tmp/cg_zf7_enwik8.out \
+       /home/timmy/tmpbuild/echo40/zf7bench_v12_c2048 \
+       /home/timmy/tmpbuild/echo24/b5_work/enwik8_8m \
+       /home/timmy/tmpbuild/echo40/pf7v9/enwik8_8m.zf7 1

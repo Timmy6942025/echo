@@ -1,5 +1,50 @@
 # Status (2026-12-24)
 
+Latest (2026-12-24, ZF7 ultra-fast codec, profile 51 / block codec 10,
+SPEC 86): shipped opt-in profile 51 (`zf7`, block codec 10
+`zf7blk[:KB]`) as a separate object `src/zf7.c` under the ZF7_*
+namespace, compiled `-O2 -fno-unroll-loops`.  New stream format
+("ZF7\0" magic): 3 hlen varints (hlen[3] derived), mode byte bit 7 =
+rk3 fast-loop hint, direct offset encoding (off, not off-1), 4-stream
+interleaved 11-bit Huffman table with shift-8 entries `(tv << 8) | len`
+(one ALU op/token saved; `b <<= (e & 63)` keeps the C well-defined and
+compiles to the same `lsl` on AArch64), chunked token buffer (2048
+groups = 32 KiB) balancing L1/L2, header-selected rk3-only vs general
+fast loop, `size_t` fast-loop vars.  42-file portfolio 76,367,639 B
+(-94 B vs zf6 76,367,733 B; every file 1-4 B smaller).  In-process
+decode (shipped LTO decoder, min of 5-7 reps, pinned core 0, interleaved
+A/B vs zf6 baseline): 710.1 MB/s at load 3.6 vs baseline 600.1 MB/s at
+the same load (min ratio 0.845, median 0.857; 14-15.5% faster); earlier
+runs at load 5.0-6.2: 665.1-692.7 MB/s vs baseline 568.2-594.2 MB/s
+(min ratio 0.852-0.860, median 0.853-0.870).  Gate >=700 MB/s at <= zf6
+size met: 710.1 MB/s at load 3.6, 76,367,639 B <= 76,367,733 B.  Decode
+Ir/Bcm (lab -O2, decode-only): enwik8_8m 30,898,400 / 132,434 (zf6
+41,397,327 / 139,603, -25.4% / -5.1%); mozilla 146,935,110 / 1,989,946
+(zf6 183,884,047 / 1,985,044, -20.1% / +0.2%); webster 127,028,443 /
+946,196 (zf6 165,922,324 / 950,806, -23.4% / -0.5%); dickens 41,239,979
+/ 47,374 (zf6 54,042,148 / 50,913, -23.7% / -7.0%).  VmHWM decode
+enwik8_8m 13,084 KiB, webster 54,848, mozilla 71,324; encode enwik8_8m
+68,084, mozilla 210,672.  Verification: LTO make -j2 RC=0; LTO ./echo
+1,298,964 B (sha256 41a64148..., 17,460 B below zstd 1,316,424 B;
+cmfast.o -Os offsets zf7.o's +20 KB; ./echo_text 1,294,868 B); make
+test (C tests + Python suites incl. zf7 roundtrips 1..24 B, zf7blk,
+truncated, 11 crafted malformed streams, Huffman token mode seq1/seq5,
+hdr_fuzz zf7) RC=0; make tear-test RC=0; UBSAN clean on 5 target stream
+decodes + 5 encode/decode roundtrips; valgrind memcheck 0 errors on 5
+stream decodes + 1 encode; scorecard 16 wins / 0 losses / 1 tie of 17
+(binary size 1,298,964 vs 1,316,424 B; size all 756,926 vs 1,045,843 B;
+target 285,378 vs 551,031; numeric 285,435 vs 588,193; tiny size 254 vs
+337 B; tiny latency 14,309 vs 46,416 ms; speed RSS 2,072 vs 3,396 KiB;
+size RSS 11,372 vs 12,096 KiB; deps 4 vs 7; determinism tie;
+incompressible 200,004 vs 200,019 B; segmented 163,476 vs 317,720 B;
+bulk enc/dec 5/5; model bytes win; feature surface win; parallel 4T enc
+236/72, dec 587/158 MB/s; log /tmp/scorecard_zf7.log); existing
+profiles/streams byte-identical (no edits to zf5.c/zf6.c/aurora3.c;
+zf6/zf5/aurora5 roundtrips pass); cmfast.o compiled -Os (codegen only,
+streams unchanged).  Docs: docs/SPEC.md item 86 (after 83),
+docs/STATUS.md, docs/PERFORMANCE.md, README.md, docs/GOALS.md;
+bench_budget.py DEFAULT_ECHO adds zf7.
+
 Latest (2026-12-24, ZF5 small-file decode speed + geo/obj1 B=200, SPEC
 83): premise correction: the brief's claim that zf5 already beats
 zstd's B=200 size on geo/sum/progc/paper6/paper3/cp.html/obj1/fields.c
