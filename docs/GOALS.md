@@ -16,7 +16,12 @@ measured reference envelope, the candidate designs and the 90-day roadmap.
 A goal is ACHIEVED only when a shipped, regression-free change meets the
 stated gate; a lab prototype is evidence, not completion.
 
-Focus (2026-12-24): **ZF7** shipped as opt-in profile 51 `zf7` / block
+Focus (2026-12-25): **Streaming 64 B gap** closed by opt-in profile 55
+`fastrec` + v6 full-profile session preamble (SPEC 92): 64 B x 1000
+four-class mean 0.186 vs zstd -19 stream 0.191 (-2.4%; echo-fast v5
+0.200 = +4.8%), 256 B -14.7%, 1 KiB -18.9%, 64 KiB -21.7%, 1 MiB -21.8%,
+VmHWM not worse, old streams byte-identical.  Earlier focus (2026-12-24):
+**ZF7** shipped as opt-in profile 51 `zf7` / block
 codec 10 `zf7blk[:KB]` (SPEC 86: 42-file portfolio 76,367,639 B, -94 B
 vs zf6; in-process decode 710.1 MB/s at load 3.6 vs zf6
 baseline 600.1 MB/s = 15.5% faster (earlier runs at load 5.0-6.2:
@@ -394,6 +399,25 @@ the owner's all-areas directive and is achieved (SPEC 52); B6 was closed
   (72 comparisons) and decode; old sdec2 rejects v5 with ECHO_ERR_MAGIC.
   Remaining per-class gap: telemetry payload alone is 0.078 vs zstd -19
   stream 0.066 at 64 B (model gap, not header).
+- [x] Streaming 64 B gap: opt-in profile 55 `fastrec` (FAST model set +
+  record contexts: NCI column context on M_SPARSE, field-aligned
+  previous-line context on M_IND, column-class mixer/APM contexts,
+  8,192-entry sparse cap) and v6 full-profile session preamble
+  (`0xE7 | profile(8) | flags(8)`, override `0xE8`; `senc3 64 fastrec`,
+  SPEC 92).  Gate: 64 B x 1000 four-class mean <= zstd -19 stream (or
+  within noise), 256 B-1 MiB not regressed, first-byte/init/VmHWM not
+  worse, exact roundtrip, old v2/v3/v4 streams byte-identical.
+  ACHIEVED 2026-12-25 (harness, four-class mean, 1000 messages, non-LTO
+  build, load 1.5-3.7): 64 B x 1000 0.186 vs zstd -19 stream 0.191
+  (-2.4%; echo-fast v5 0.200 = +4.8%), 256 B 0.1477 vs 0.1731 (-14.7%),
+  1 KiB 0.1353 vs 0.1669 (-18.9%), 64 KiB x 20 681,852 vs 871,129 B
+  (-21.7%), 1 MiB x 2 1,081,130 vs 1,382,628 B (-21.8%).  Per-class 64 B
+  vs zstd: logs -8.0%, telemetry +27.4% (was +42.2%), json -22.1%,
+  text +1.3%.  VmHWM not worse (64 B 4,352/2,628/3,348/5,368 KiB vs
+  fast 4,824/2,792/3,640/6,200), init 0.003-0.052 ms, 64 B first-byte
+  0.89/0.71/0.89/1.08 ms vs fast 1.33/0.67/0.83/0.97 ms.  Old
+  v2/v3/v4/v5 streams byte-identical (128 harness comparisons); old
+  decoders reject 0xE7/0xE8 with ECHO_ERR_MAGIC.
 - [x] B1. Aurora: a Brotli-class LZ77 + context-modeled static
       Huffman/rANS codec.  Gate: <= 2,400,000 B on the 8 MB enwik8 slice at
       >= 100 MB/s single-thread decode, and <= zstd -19 on `text.txt` at
