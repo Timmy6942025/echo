@@ -13817,13 +13817,15 @@ previous official 243/294 = 82.7% with B=200 33/42).
 | 600 | 115.04 | 0.00 | 0/42 (0.0%) | 25/42 | 0/42 | turbo:16, zf6:3, aurora6:2 |
 
 B=200 tier (35 wins; interleaved 50-rep min decode CPU on the merged LTO
-binary, CPU 2, box load 4.5-10.4 noted per cell; zstd B=200 pick from the
+binary, CPU 2, box load 1.9-10.4 noted per cell; zstd B=200 pick from the
 official cache):
-- paper2 flips via aurora3s27 27,525 B @200.98 MB/s (300-rep min, load
-  6.62; 199.51 at 100 reps load 6.38; 191.16 at 50 reps load 10.24;
-  quiet-box 207.57 on the pre-fix binary) vs zstd 27,557 B @211.59.
-- progp flips via aurora3s27 10,426 B @208.35 (load 9.42; quiet 243.25)
-  vs zstd 10,448 B @315.44.
+- paper2 flips via aurora3s27 27,525 B @209.69 MB/s (300-rep min, load
+  2.69; 200.98 at load 6.62; 199.51 at 100 reps load 6.38; 191.16 at 50
+  reps load 10.24; quiet-box 207.57 on the pre-fix binary) vs zstd
+  27,557 B @211.59.
+- progp flips via aurora3s27 10,426 B @228.61 (100-rep min, load 2.53;
+  208.35 at load 9.42; quiet 243.25 on the pre-fix binary) vs zstd
+  10,448 B @315.44.
 - paper1: aurora3s46 17,541 B @215.23 (load 4.46-5.15) vs zstd 17,618
   @228.38; aurora6 17,555 @288.92; aurora3s16 17,608 @223.37.
 - progc: aurora6 12,748 B @262.32 (load 5.30) vs zstd 12,790 @222.74.

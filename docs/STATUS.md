@@ -28,9 +28,9 @@ Official B5 replay on the merged LTO binary (all budgets 1/2/5/10/50/
 200/600, full DEFAULT_ECHO portfolio incl. aurora3s27, aurora6,
 aurora6x, zf7, fppm, fastrec; zstd 1.5.7 baseline and Echo baseline
 from the official cache; 19-file B=200 tier re-measured with
-interleaved 50-rep min decode CPU, CPU 2, load 4.5-10.4; paper2
-aurora3s27 27,525 B @200.98 MB/s 300-rep min at load 6.62; progp
-aurora3s27 10,426 B @208.35 at load 9.42): **245/294 = 83.3%** (B=1/2/
+interleaved 50-rep min decode CPU, CPU 2, load 1.9-10.4; paper2
+aurora3s27 27,525 B @209.69 MB/s 300-rep min at load 2.69; progp
+aurora3s27 10,426 B @228.61 100-rep min at load 2.53): **245/294 = 83.3%** (B=1/2/
 5/10/50 all 42/42, B=200 35/42, B=600 0/42; previous official 243/294 =
 82.7% with B=200 33/42).  B=200 losses (7): obj2, sum, paper5,
 grammar.lsp, xargs.1, dickens, samba (winnable ceiling 248/294 = 84.4%).
