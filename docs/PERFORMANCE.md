@@ -1436,6 +1436,112 @@ better on s1m; 64/256-context literal trees (s1m 315,552/311,939 vs
 2,097,394, kennedy 100,524, ptt5 46,029 — still loses to zstd -19 on
 every binary target); 256 KiB mode-trial sample (picked mode 0 on
 samba/mozilla and lost 6-23%).
+## B=200 near-miss flips: aurora3s16, zf5bcj2, zf5 table build (SPEC 89, gate not met)
+
+Opt-in presets/tokens and byte-identical decoder speedups for the 7 B=200
+near-miss targets (obj1, sum, paper1, progc, obj2, paper2, progp).
+Existing profiles and tokens keep byte-identical streams (42 streams =
+6 targets x 7 profiles: aurora3s, aurora3s46, aurora3, aurora4, zf5,
+zf5bcj, zf5:65536; IDENT_FAIL=0); the new tokens are opt-in (no auto
+trial).
+
+Changes:
+- `aurora3s16` token (profile 44, encoder preset only; same wire format,
+  the master binary decodes the streams): forces small config 16
+  (nctx_log2 2 = 4 literal contexts, raw_sel 2, ntables 4, ndctx 1,
+  ctx_fixed 1, lenctx/runctx 0, fine 0).  New
+  `aurora3_raw_compress_small_cfg` + `g_small_force` in `src/aurora3.c`,
+  token in `src/cli.c`.
+- `zf5bcj2` token + `BCJ_FILTER_VAX2` (id 6) in `src/bcj.c`/`src/bcj.h`/
+  `src/cli.c`: VAX a.out filter restricted to the text segment (magic
+  0x107/0x108/0x10b, a_text at offset 4, header 1024 for 0x10b else 32).
+  obj1 stream 9,397 B, byte-identical to `zf5bcj` (all 737 0xEF operands
+  are in text); avoids scanning data/bss for 0xEF on VAX images with
+  data-section 0xEF bytes.  Old filter 5 streams unchanged; new filter id
+  6 needs the new binary.  `tests/cmfasttest.c`, `tests/cmfast2test.c`
+  and `tests/fppmtest.c` bad-filter id updated 6 -> 7 (6 is now a valid
+  filter).
+- `src/zf5.c`: `zf5_fill_u16` simplified to do-while (all call sites have
+  start = c*n with n a power of 2, so start is aligned to n; no alignment
+  loops) and new `zf5_nz16` NEON mask helper (vceqzq_u8 + multiply
+  0x0102040810204080) used in `huff_dec_init_rev` and
+  `huff_dec_init_joint` to iterate only nonzero code lengths.
+  Byte-identical streams.  Cachegrind obj1 zf5-only decode: base non-LTO
+  548,728 Ir / 7,612 Bcm -> worktree 540,237 Ir / 7,021 Bcm (-8,491 Ir,
+  -1.55%; -591 Bcm, -7.8%).
+- `src/aurora3.c`: super_tab threshold 16384 -> 4096 in the four nd1
+  loops (512-entry super table for bit_len in [4096, 16384)).
+  Byte-identical; cachegrind CLI decode (includes startup) paper1 Bcm
+  18,992 vs 19,231 (-239), progc 18,387 vs 18,647 (-260).
+- `bench/bench_budget.py`: DEFAULT_ECHO adds `aurora3s16` and `zf5bcj2`
+  (`zf5bcj2` before `zf5bcj`).
+
+B=200 near-miss targets (official replay, LTO binary, CPU 2, reps 5,
+load ~9-10; zstd picks from cache_p85):
+
+| file | best echo <= zstd B=200 size | size | zstd B=200 | delta | dec MB/s | result |
+|---|---|---:|---:|---:|---:|---|
+| paper1 | aurora3s16 | 17,608 | 17,618 | -10 | 196.89 | 1.6% short of 200 (interleaved min 207.7 MB/s) |
+| progc | aurora3s16 | 12,789 | 12,790 | -1 | 134.73 | load spike; interleaved min 182.5 MB/s |
+| obj1 | zf5bcj / zf5bcj2 | 9,397 | 9,829 | -432 | 174.83 | needs 1.14x |
+| paper2 | aurora3s | 27,709 | 27,557 | +152 | 198.07 | needs -152 B and 1.01x |
+| progp | aurora3s46 | 10,496 | 10,448 | +48 | 209.23 | needs -48 B |
+| obj2 | aurora3s | 72,932 | 70,213 | +2,719 | 216.69 | aurora3 70,171 @109.26 (ratio met, 1.83x short) |
+| sum | zf5 | 13,021 | 11,101 | +1,920 | 243.57 | aurora3 11,015 @~115 (ratio met, 1.74x short) |
+
+Interleaved A/B (15 reps, CPU 3, LTO binary): paper1 aurora3s16 min 256
+us (207.7 MB/s) vs aurora3s46 min 274 us (193.3 MB/s), 6.6% faster min;
+progc aurora3s16 min 217 us (182.5 MB/s) vs s46 min 227 us (174.5
+MB/s), 4.4% faster min; obj1 zf5bcj2 118 us vs zf5bcj 119 us (non-LTO,
+same stream).  A second replay run under load 6 measured paper1
+aurora3s16 163.57 MB/s on a load spike (s46 189.86), showing the
+small-file replay noise.
+
+Rejected experiments: split literal tables (lit_len_s + 32-bit lit_sn:
+paper2 1.064x, progp 1.085x slower); byte-split literal tables
+(lit_len_s + lit_sym_s: cachegrind paper1 cfg16 total 697,608 Ir / 9,669
+Bcm vs pre-split 661,649 / 9,860, fused 458,170 / 4,970 vs 442,455 /
+5,176 -> +36k Ir, -191 Bcm, net loss); new small-profile configs 40-49
+(paper2 best 27,694 = 137 B over zstd @179.6 MB/s; progp best 10,497 =
+49 B over @212.8/196.7 MB/s); parse sweeps (paper2 cfg1 best 27,671 =
+114 B over; progp cfg1 best 10,460 = 12 B over); `-O3 -fno-unroll-loops`
+for aurora3.c (paper1 cfg16 657,974 Ir / 9,736 Bcm vs -O2 662,368 /
+9,687, speed 252.9 vs 256.9 us, object 327,384 vs 236,784 B).
+
+Gate: official B=200 replay on the merged LTO binary 25/42 (baseline
+cache_p85 25/42; no new flips in the loaded run; interleaved min predicts
+paper1 flips on a quiet box = 26/42) vs >= 30/42.  NOT met.
+
+Merged head: branch `spec89-b200-near-miss`, commit 66e55cb4 (merged
+origin/master 3341f036 = SPEC 84 fppm + SPEC 87 esp32; conflicts resolved
+in docs/SPEC.md, docs/PERFORMANCE.md, bench/bench_budget.py).  Merged-tree
+verification: LTO `make -j4` RC=0; ./echo 1,315,356 B (sha256
+9d00380e143f27e1cd0a3cc2e2c8d0a5d468c9109d3ddeaee8338d0dbc0d046e),
+1,068 B below zstd 1,316,424 B (master 3341f036 1,311,252 B; the code
+segment ends at 0x13fff8, 8 B below the 0x140000 4 KiB boundary, so the
+new code crossed one 4 KiB page); ./echo_text 1,307,164 B; LTO `make
+test` RC=0 (763 ok lines; C tests coder 400,000/0, protocol/session/bcj/
+ppm/prism/zf5/cmfast/cmfast2/fppm passed; tests/test.py all passed;
+hdr_fuzz 0 failures; numeric; pturbo; prism all passed); non-LTO `make
+test` RC=0 (763 ok lines); `make tear-test` RC=0 (18 pass / 0 fail /
+2,579 expect() calls, 21.1 s); scorecard 16 wins / 0 losses / 1 tie of
+17 (binary size 1,315,356 vs 1,316,424 B; size all 756,926 vs 1,045,843
+B; target 285,378 vs 551,031; numeric 285,435 vs 588,193; tiny size 254
+vs 337 B; tiny latency 4,701 vs 8,748 ms; speed RSS 2,188 vs 3,588 KiB;
+size RSS 11,724 vs 12,104 KiB; deps 4 vs 7; determinism tie;
+incompressible 200,004 vs 200,019 B; segmented 163,476 vs 317,720 B;
+bulk enc/dec 5/5; model bytes win; feature surface win; parallel 4T enc
+252/77, dec 572/154 MB/s).  Pre-merge tree (base 95e11ef9): UBSAN clean
+(8 targets x aurora3/aurora3f/aurora3s/aurora3s46/aurora3s16 roundtrips
++ obj1 zf5bcj2/zf5bcj + alice29 x 4 profiles, fail=0); valgrind memcheck
+0 errors (8 targets x aurora3s46/aurora3s16 + obj1 zf5bcj2
+leak-check=full, 24 mutated streams leak-check=no); encoder output
+byte-identical between base and worktree for 42 streams (6 targets x 7
+profiles: aurora3s, aurora3s46, aurora3, aurora4, zf5, zf5bcj,
+zf5:65536; IDENT_FAIL=0); aurora3s16 streams decode with the master
+binary; zf5bcj2 obj1 stream byte-identical to zf5bcj.  Valgrind re-run on
+the merged LTO binary: 0 errors (VG_DONE fail=0).
+
 ## Aurora3 decoder speedups for B=200 small files (SPEC 85, gate not met)
 
 Byte-identical decoder-only optimizations in `src/aurora3.c`, shared by
