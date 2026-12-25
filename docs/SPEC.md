@@ -13156,6 +13156,193 @@ Commands:
     --reps 5 --reps-large 1 --cpu 2 --timeout 600 --offline --remeasure \
     --only <file>
 
+
+## B=200 ratio gaps closed: aurora3s27 (raw_sel 27 learned-cmap literals + fused27 decoder) (SPEC 90, gate met)
+
+New opt-in profile 48 `aurora3s27` plus a fused decoder for its streams
+closes the B=200 ratio gaps on paper2 and progp.  On the merged-head LTO
+binary (origin/master 5ccf2e3f + this branch) the official B=200 replay
+is 34/42 wins measured under box load 4-9 (master baseline 33/42 via
+cache_a6_merged; +progp aurora3s27 10,426 B @212.8 MB/s), with paper2
+aurora3s27 27,525 B (zstd 27,557) at 196.2 MB/s under load (quiet-box
+207.57 MB/s on the pre-fix binary; 150-rep min 204.99 under load 9.2),
+i.e. 35/42 when paper2 clears 200 MB/s on a quiet box; the integration
+verification thread re-runs the official replay on the final merged
+binary.  The >= 29/42 gate is met and 2 of the 4 targets flip (paper2,
+progp).  obj2 and sum remain losses (ratio gaps +1,385 B and +108 B).
+Existing profiles and tokens keep byte-identical streams (49 streams =
+7 targets x 7 profiles: aurora3s, aurora3s46, aurora3, aurora4, zf5,
+zf5bcj, zf5:65536; IDENT_FAIL=0); the new profile is opt-in (no auto
+trial).
+
+Changes:
+- `aurora3s27` token (profile 48, `ECHO_PROFILE_AURORA3_SMALL27` in
+  src/numeric.h, token in src/cli.c, `aurora3_raw_compress_small27` in
+  src/aurora3.c/h): two configs `a3_small27_cfgs`: config 0 = nctx_log2 4
+  (16 literal contexts), raw_sel 27 (learned cmap over the 256 raw byte
+  values), ctx_fixed 0, shared_bm 1, lit_bits_sel 0, lenctx 0, runctx 0,
+  ntables 16, fine 0, variant 0; config 1 = nctx_log2 3 (8 contexts),
+  ntables 8.  Encoder: g_small27 forces ntry = nvalid (both configs),
+  parse iters=5, nice=256, depth=48 for n <= 1 MiB, reparse rpens
+  {8,16,24}; same block codec 8 raw block format (raw_sel 27 is decoded
+  by the general raw path; old binaries reject profile 48 as unknown,
+  like other new profiles).
+- Decoder: new `a3_cmd_loop_huff_nd1_fused27` (src/aurora3.c):
+  `lit_ptr[256]` pointer table (raw byte -> 512-entry literal table),
+  512/256-entry super table for (litrun,len), 4-literal EXEC_LITS,
+  COPY16 ldp/stp with bounds checks, aarch64 asm fast path; dispatched
+  when `fused27_ok` (raw_sel 27, lit_bits_sel 0, pad_lit, bit_len >= 512,
+  ru == 0, ndctx 1, fine 0, runctx/lenctx 0, variant != 2).  New
+  `a3_fill16pat` / `a3_fill_stride` helpers and hdec_build/literal table
+  fill speedups (byte-identical output; the 2-bit pattern fill places
+  entries by reversed code c, not symbol order; the l1n == 2 / l2n == 4
+  pattern fills require size == 512 so 128-entry tables use
+  a3_fill_stride; a3_fill16pat uses memcpy for alignment safety).
+- COPY16 bounds checks in fused/fused2/fused3: the asm fast path now
+  requires op < lim16 and dst < s in addition to d >= 16, len < 17,
+  run < 16; the slow path checks s >= dst.  Correctness fix, no stream
+  change.
+- `optimize("Os")` on 15 encoder-only functions (huff_lengths,
+  find_best, bt_find_insert, rans_norm, count_tokens, build_cmap,
+  build_tables, make_prices, parse_greedy, parse_dp, hdr_len_hist_cmd,
+  header_size, encode_block, estimate_block_size, compress_block) to fit
+  the LTO binary under zstd: merged-head ./echo 1,204,772 B (sha256
+  d90ad4c9facdefb3d0bef1923639964ae82e845dae0c7a6c52333247690f9a24),
+  111,652 B below zstd 1,316,424 B (4,096 B below master 5ccf2e3f
+  1,208,868 B); ./echo_text 1,253,924 B (sha256
+  e1dc5ad68210bed26ac4c4e082000f2b555bb3d67fc9a0f552ffe6d76c9c77bc).
+  Decode functions untouched.
+- `bench/bench_budget.py`: DEFAULT_ECHO adds `aurora3s27` (after
+  aurora3s46, before aurora3s16).
+- Review fixes (04c0a3e0): hdec_build maxlen-7 pattern overflow fix
+  (size == 512 guard; a3_fill16pat via memcpy), fused27 dispatch
+  `else if (fused27_ok)` including cfg.variant != 2, small-file
+  regression tests in tests/test.py (paper2 prefixes 32/100/150/300 and
+  sum 200/300 x aurora3s/aurora3s46/aurora3s27), reverted the historical
+  ZF5 29/42 line in docs/SPEC.md.
+- Merged origin/master ac8be92d (SPEC 88/91/92: aurora6/aurora6x,
+  fastrec) and 5ccf2e3f (SPEC 93 resilience fuzz); SPEC 90 sits between
+  SPEC 89 and SPEC 91.
+
+Sizes (LTO binary, 7 targets; zstd B=200 pick from cache_p85/cache_a6_merged):
+- paper2: aurora3s27 27,525 B (zstd 27,557, -32 B); 16-table stream
+  header 459 B (cmap 128 rANS, bm 17, tabcode 41, litlen 266 sparse),
+  cmd ~20,653 B, litbuf ~6,408 B.
+- progp: aurora3s27 10,426 B (zstd 10,448, -22 B).
+- paper1: aurora3s27 17,405 B (zstd 17,618); aurora3s 17,473;
+  aurora3s46 17,541; aurora6 17,555.
+- progc: aurora3s27 12,741 B (zstd 12,790); aurora3s16 12,789;
+  aurora3s46 12,737; aurora6 12,748.
+- paper3: aurora3s27 16,977 B; aurora3s46 17,173; aurora6 17,175.
+- obj2: aurora3s27 71,598 B (zstd 70,213, +1,385 B); aurora3s 72,932.
+- sum: aurora3s27 11,209 B (zstd 11,101, +108 B); aurora6 11,162;
+  aurora3s 11,283.
+
+Decode speed (CPU 2, LTO binary; merged-head best-of-runs under box
+load 4-9, 50-rep min for the 19 remeasured files; quiet-box 7-rep min
+on the pre-fix binary in parentheses):
+- paper2 aurora3s27: 196.18 MB/s (419 us; quiet 207.57 / 396 us;
+  150-rep min 204.99 under load 9.2; replay 203.46 quiet).
+- progp aurora3s27: 212.78 MB/s (232 us; quiet 243.25 / 203 us;
+  replay 228.61 quiet).
+- paper1: aurora6 274.0, aurora3s46 202.1, aurora3s16 209.3,
+  aurora3s 186.5, aurora3s27 163.6 MB/s.
+- progc: aurora6 269.5, aurora3s16 190.4, aurora3s46 184.2,
+  aurora3s27 155.3 MB/s.
+- paper3: aurora6 261.4, aurora3s16 205.0, aurora3s46 195.5,
+  aurora3s27 166.2 MB/s.
+- obj2: aurora3s 224.2, aurora3s27 179.8 MB/s (quiet 195.88).
+- sum: aurora6 226.3, aurora3s27 136.6 MB/s (quiet 152.96).
+- fields.c: aurora6x 223.0 MB/s (quiet 232.29); paper4 aurora6x 207.6
+  (quiet 201.30); obj1 aurora6x 206.8 (quiet 206.77); paper6 aurora6
+  255.7; cp.html aurora6 289.4.
+
+Official B=200 replay (merged-head LTO binary 380991c4 = ac8be92d +
+SPEC 90; cache = master's cache_a6_merged 33/42 baseline + remeasure of
+the 6 targets, 7 near-miss files and 6 thin-margin baseline wins on the
+merged binary; CPU 2, reps 5, best-of-runs under box load 4-9): 34/42
+wins measured, 35/42 when paper2 clears 200 MB/s on a quiet box.
+- +progp: aurora3s27 10,426 B @212.8 MB/s (zstd 10,448).
+- paper2: aurora3s27 27,525 B @196.2 MB/s measured under load (zstd
+  27,557; quiet-box 207.57 on the pre-fix binary; 150-rep min 204.99
+  under load 9.2) - the 35th win on a quiet box.
+- paper1/progc/paper3/paper6/cp.html: aurora6 (17,555 @274.0, 12,748
+  @269.5, 17,175 @261.4, 12,703 @255.7, 7,672 @289.4) - master's SPEC 88
+  wins hold.
+- fields.c/paper4/obj1: aurora6x (2,983 @223.0, 5,294 @207.6, 9,801
+  @206.8) - master's SPEC 91 wins hold.
+- Thin-margin baseline wins re-verified: asyoulik aurora3s 221.2,
+  plrabn12 aurora3s 222.1, bib aurora3s 226.1, news aurora3s 255.0,
+  lcet10 aurora3f 202.5, book2 aurora3s 290.8 MB/s.
+- Remaining losses (8 measured): obj2, sum, paper5, grammar.lsp,
+  xargs.1, dickens, samba (7) + paper2 under load.  obj2 aurora3s27
+  71,598 B (+1,385 B) @179.8-195.9; sum aurora3s27 11,209 B (+108 B)
+  @136.6-153.0 (aurora6 11,162 @226.3 vs zstd 11,101).
+
+Rejected experiments (numbers):
+- 4-table raw_sel 24 stream: 27,560 B with rpens 1..28 (3 B over zstd
+  27,557); ~8% faster decode (min 396 us vs 429 us on a loaded box) but
+  3 B over.  Header 234 B (cmap 64 raw, bm 17, tabcode 41, litlen 105
+  plain), cmd 20,653 B, litbuf 6,668 B.  Parse sweeps (token_pen, iters,
+  depth, nice, maxlen, hashbits, finder, rpens, cmap iters) all bottom
+  out at 27,560; other raw_sel 3/13/15/19/20/23/25/26/27/28/29/30/31/4/
+  5/6/7/21/22 all worse.
+- Capping lit_maxlen to 8 (to allow 256-entry literal tables): paper2
+  16-table 27,525 -> 27,619 B (+94 B, over zstd); rejected.
+- cmap-byte-table fused27 variant (lit_tab[(cmap[raw]<<9)|(lbuf&511)]
+  instead of lit_ptr): 409 us vs 408 us baseline, no gain; not kept.
+- 16-table header breakdown: cmap 128 B rANS, litlen 266 B sparse;
+  4-table cmap 64 B raw (entropy 1.97 bits/entry, rANS cannot beat raw),
+  litlen 105 B plain (entropy 2.16 bits/value; rans 118, delta 151,
+  sparse 117); 8-table stream 27,630 B (73 B over zstd); 4-table
+  raw_sel 27 stream 27,619 B (62 B over).
+- obj2/sum: not flipped; obj2 aurora3s27 71,598 B (+1,385 B) @195.88
+  quiet / 190.00 replay; sum aurora3s27 11,209 B (+108 B) @152.96 quiet
+  / 145.40 replay; zf5 13,021 B @233.2; aurora3 11,015 B @~115.
+
+Verification (merged head 7c912c3a = 5ccf2e3f + SPEC 90; 380991c4 =
+ac8be92d + SPEC 90 for the tests/UBSAN/valgrind/scorecard/identity
+runs): LTO `make -j4` RC=0; ./echo 1,204,772 B (sha256
+d90ad4c9facdefb3d0bef1923639964ae82e845dae0c7a6c52333247690f9a24),
+111,652 B below zstd 1,316,424 B (4,096 B below master 5ccf2e3f
+1,208,868 B); ./echo_text 1,253,924 B (sha256
+e1dc5ad68210bed26ac4c4e082000f2b555bb3d67fc9a0f552ffe6d76c9c77bc);
+on 380991c4: LTO `make test` RC=0 (943 ok lines, 0 failures; includes
+the new small-file regression cases: paper2 prefixes 32/100/150/300 and
+sum 200/300 x aurora3s/aurora3s46/aurora3s27; coder 400,000/0,
+protocol/session/bcj/ppm/prism/zf5/aurora6/cmfast/cmfast2/fppm passed;
+tests/test.py all passed; hdr_fuzz 0 failures; numeric 7 passed/0
+failed; pturbo 0 failures; prism all passed); non-LTO `make test` RC=0
+(943 ok lines, 0 failures); `make tear-test` RC=0 (18 pass / 0 fail /
+2,559 expect() calls, 38.7 s); UBSAN clean (64 checks: 7 targets x
+aurora3s27 roundtrip + 7 targets x aurora3s/aurora3s46/aurora3s16/
+aurora3/aurora4 decode + 18 small-input prefix roundtrips (paper2
+32/100/150/300, sum 200/300 x 3 profiles) + alice29 x 4 profiles
+roundtrip, fail=0); valgrind memcheck 0 errors (49 runs: 7 targets x
+aurora3s27 decode leak-check=full; 18 small-input roundtrips
+leak-check=full; 24 mutated streams leak-check=no, 13 rejected cleanly
+with exit 1, 11 decoded without errors); scorecard 16 wins / 0 losses /
+1 tie of 17 (binary size 1,196,572 vs 1,316,424 B on 380991c4; tiny
+latency 6,733 vs 17,818 ms; speed RSS 2,232 vs 3,456 KiB; size RSS
+11,400 vs 12,168 KiB; parallel 4T enc 177/66, dec 545/118 MB/s);
+encoder output byte-identical between base LTO (1,311,260 B) and
+380991c4 for 49 streams (7 targets x 7 profiles: aurora3s, aurora3s46,
+aurora3, aurora4, zf5, zf5bcj, zf5:65536; IDENT_FAIL=0); old master
+binary rejects profile 48 as unknown (new profile id; raw block format
+unchanged); all 7 targets roundtrip (replay ok).
+
+Commands:
+  make -j4
+  make test
+  make tear-test
+  python3 bench/bench_scorecard.py
+  python3 bench/bench_budget.py --echo ./echo \
+    --corpora-root /home/timmy/echo/corpora \
+    --cache /home/timmy/tmpbuild/echo44/replay/cache_merged.json \
+    --workdir /home/timmy/tmpbuild/echo44/replay/work \
+    --mode decode --speed cpu --budgets 200 --no-zstd \
+    --reps 5 --reps-large 1 --cpu 2 --timeout 600 --offline --remeasure \
+    --only <file>
 ## Aurora6 decode speed + ratio: paper4/fields.c/obj1 B=200 flips (SPEC 91, gate met)
 
 Follow-up to SPEC 88 on the three remaining aurora6-addressable B=200
@@ -13443,3 +13630,242 @@ target domain 285,378 vs 551,031 B; numeric 285,435 vs 588,193 B; tiny
 messages 254 vs 337 B; tiny latency 7,971 vs 15,644 ms; peak RSS speed
 2,224 vs 3,572 KiB, size 11,648 vs 12,088 KiB; bulk enc/dec 5/5;
 parallel 449/196, 1106/381 MB/s).
+
+## Resilience fuzz: corrupt/truncated/random inputs across every codec and session format (SPEC 93, gate met)
+
+Scope: every CLI profile token (59 tokens: raw, turbo, lz, lzsf, lzs,
+fastx, inl, zfast, zf4, zfca, zf5, zf5:1048576, zf5:65536, zf5bcj,
+zf5bcj2, zf6, zf7, elza, elzaf:4, elzai:4, elza64:4, elzaib:4, aurora,
+aurora:fast, aurora3, aurora3f, aurora3s, aurora3s46, aurora3s16,
+aurora4, aurora5, aurora6, aurora6x, cmfast, cmfast2, fppm, ppm,
+ppmv2, prism, numeric, max, text, neural, small, long, bin, zf5blk:4,
+zf6blk:4, zf7blk:4, aurora3blk:4, aurora6blk:4, fppmblk:4, helix:4,
+helix:4:elza:2, helix:4:cm:2, helix:4:elza:2:z, zfblk:4, block:4,
+blocki:4; plain `elza` is not a profile token and resolves to profile 0,
+so elza is covered by elzaf:4, elzai:4, elza64:4, elzaib:4 and the
+helix inner payloads; aurora3s27 is not on master ac8be92d, only on PR
+#46's branch), the block containers (block/zfblk/v5), the CLI frame
+decoder (`echo dec`), and the session formats (senc/senc2/senc3
+compact/robust/chdr4/chdr5/v5/v6, sync/digest/FEC/streams variants).
+
+Harnesses (scratch, /home/timmy/tmpbuild/echo47, not tracked):
+- fuzz_api.c: in-process decoder fuzz with exact-size buffers (no
+  padding), 14 mutation strategies (truncate, bit flips, byte sets,
+  0x00/0xFF, insert/delete/duplicate/splice, length extremes, append,
+  systematic small truncations, random garbage), output cap mostly orig
+  with mutations (orig/2, orig-1, orig+1, 2*orig+1, 0, 1, random).
+  UBSAN build (-O1 -g -fsanitize=undefined -fno-sanitize-recover=all)
+  and valgrind memcheck on a non-LTO -O2 -g build.
+- fuzz_block.c: block/zfblk/v5 container decode with exact-size buffers.
+- cli_fuzz.py: full-frame mutations through `echo dec` (UBSAN binary),
+  including systematic first-byte mutations 0xA0..0xFF.
+- session_fuzz.py: 23 senc/senc2/senc3 variants x mutated streams through
+  sdec/sdec2/sdec3.
+
+Findings and fixes (all decode-only; encoder output byte-identical):
+1. ppm_lite.c: fallback symbol decode divided by zero when a malformed
+   stream excluded all 256 symbols (UBSAN: ppm_lite.c:186:53 division by
+   zero on a 17-byte prefix of seeds/ppm/text.payload with expected
+   55634). Guard t == 0 and leave out = -1 (byte 0xFF).
+2. zf5.c: zf5_ld64_left / zf5_br_init shifted a 64-bit value by 64 when a
+   literal or sequence stream had length 0 (UBSAN: zf5.c:2614:11 shift
+   exponent 64 on a crafted empty-stream ZF5 payload). Guard n == 0.
+3. zf6.c / zf7.c: token-Huffman table build wrote tab[2048] out of
+   bounds on over-subscribed code lengths (UBSAN: zf6.c:1437:59 index
+   2048 out of bounds for uint16_t[2048]). Add a Kraft sum check
+   (kraft > 2048 reject) before filling the table.
+4. cli.c: `sdec` with empty/garbage input passed a NULL buffer to fwrite
+   (UBSAN: cli.c:4259:9 null pointer passed as argument 1). Guard with
+   `if (out.len)`.
+5. cli.c: a corrupt compact frame header with an implausible output
+   length (ratio guard allows inlen<<20 = 64 GiB for a 64 KiB frame)
+   drove a huge malloc/prefault (OOM-kill or multi-second prefault).
+   Add mem_available_bytes() (/proc/meminfo MemAvailable, sysconf
+   fallback), reject orig > avail/2 when orig > 64 MiB ("frame too large
+   for memory"), and gate the prefault/touch loops at 64 MiB.
+6. elza.c: range-coder refill read past the end of the input buffer on
+   malformed streams (valgrind: Invalid read of size 1 at
+   dec_rtree_spec elza.c:285, 16 bytes after a 118-byte block on a
+   mutated elzaf:4 text inner payload). Add an end pointer and
+   dec_byte() returning 0 past the end (same bytes the 16-byte padding
+   supplied), used by dec_init/dec_bit/dec_direct/dec_tree_spec/
+   dec_rtree_spec/dec_lit8/dec_lit8_m in both elza_decode and
+   elza_decode_dict.
+
+Regression tests: tests/ppmtest.c (malformed truncated payload, expected
+55634); tests/test.py (zf5 empty literal/sequence streams, zf6/zf7
+oversubscribed Huffman tables, 1 TiB-orig frame rejected with "frame too
+large", sdec empty/garbage/robust garbage rc=0 empty output).
+
+Fuzz results (UBSAN build unless noted):
+- API: 234 jobs (59 tokens x 5 seeds, inner payloads extracted from
+  block/v5 containers). Run1 (150/80 iters) found the zf5 shift; run2
+  (150/80 iters, 29,640 iters) found the zf6 OOB; run3 on the fixed
+  binary (200/100 iters, 39,000 iters) 0 crashes/UB, 15 per-case 2 s
+  timeouts all on slow CM profiles (prism/small/long/bin/echo inner)
+  with mutated caps 40-65 KB; rerun with a 120 s timeout: all 15
+  complete rc=0 (5.2-29.0 s each under UBSAN), slow-but-finite, not
+  hangs.
+- Block containers: 94 jobs, 11,280 iters, 0 bad (run1 and run2).
+- CLI frames: run1 (20,176 jobs) 9 timeouts (slow-but-finite large-orig
+  MAX decodes, 2.7-16.5 s under UBSAN) and 34 "silent" all false
+  positives (mutated header changed profile to MAX/raw or orig to 0);
+  run2 on the fixed binary (18,723 jobs, per-frame 60, 15 s timeout)
+  0 crashes/UB/silent, 1 timeout (helix:4 binary varint3, mutated
+  header profile 5/AUTO orig 2,097,024; rerun with a 90 s timeout rc=0
+  in 16.6 s under UBSAN, slow-but-finite).
+- Session: 2,163 jobs (23 variants), 0 bad, 0 silent, 3 slow (senc2
+  fast/chdr4/chdr5_fec mutated streams; rerun on the non-LTO -O2 build:
+  rc=0 in 19.5 s / 23.1 s / 36.0 s, the last decoding a 13.9 MB frame
+  declared by a mutated header; compact senc2/senc3 wire has no
+  per-frame CRC, only robust senc has CRC, digest periodic).
+- Valgrind memcheck (non-LTO -O2 -g): all 234 API jobs, 2,028 iters,
+  0 errors (738.6 s); elza subset 27 jobs, 178 iters, 0 errors.
+
+Verification: LTO build ./echo 1,208,868 B (zstd 1,316,424 B, 107,556 B
+below; +8,200 B vs master 1,200,668 B); make test on the LTO build
+RC=0 (933 ok lines, 0 failures: coder 400,000 cases 0 failures, ppm 0
+failures, hdr_fuzz 7 passed, numeric 0 failures, pturbo, prism all
+passed, tests/test.py all passed incl. the new regression tests); make
+tear-test 18 pass / 0 fail (2,556 expect() calls); scorecard 16 wins /
+0 losses / 1 tie of 17 (binary size 1,208,868 vs 1,316,424 B; size all
+corpora 756,926 vs 1,045,843 B; target domain 285,378 vs 551,031 B;
+numeric 285,435 vs 588,193 B; tiny messages 254 vs 337 B; tiny latency
+6,422 vs 8,916 ms; peak RSS speed 2,244 vs 3,572 KiB, size 11,672 vs
+12,108 KiB; bulk enc/dec 5/5; parallel 307/113 enc, 825/340 dec MB/s);
+encoder byte-identical vs master ac8be92d: 342 profile x input comparisons
+(57 profiles x 6 inputs: text.txt, binary.bin, telemetry.txt, source.txt,
+english.txt, 8 KiB deterministic random; 16 KiB slices) 0 diffs, plus
+17 session variants (senc/senc2/senc3, fast/max/smart/fastrec, chdr4/
+chdr5, sync/digest) 0 diffs; elza decode speed on a 4 MB enwik8 slice
+(non-LTO -O2, median of 3, pinned core 2): elzaf:4 472.1 -> 474.9 ms
+(+0.6%), elzai:4 469.4 -> 468.0 ms (-0.3%), elza64:4 509.0 -> 497.3 ms
+(-2.3%), elzaib:4 480.5 -> 495.5 ms (+3.1%), within noise.
+
+## obj2/sum final B=200 push: aurora6bcj SPARC BCJ filter (SPEC 97, gate met on sum; obj2 negative)
+
+Follow-up to SPEC 90 on the last two reachable B=200 cells:
+canterbury/sum (SPARC ELF32, zstd B=200 11,101 B @210.2 MB/s; aurora6
+11,162 B) and calgary/obj2 (HFS resource fork, zstd B=200 70,213 B
+@214.4 MB/s).  Gate: flip obj2 and/or sum at >= 200 MB/s decode on the
+official replay.  The gate is MET on sum: the new opt-in token
+`aurora6bcj` encodes canterbury/sum to 11,074 B (zstd 11,101, -27 B)
+and decodes at 227.62 MB/s CPU on the official B=200 replay (LTO
+binary, CPU 2, reps 25, load ~6; 216.05 MB/s at load 9.2).  obj2 is a
+recorded negative result: no fast-path profile reaches zstd's 70,213 B
+at >= 200 MB/s.
+
+New opt-in token `aurora6bcj` (no new profile or codec id):
+- Reuses the existing executable-filter container: [filter id][base
+  profile][payload], base profile 52 (AURORA6), new filter id 7
+  (BCJ_FILTER_SPARC).  The CLI encode/decode BCJ-wrapper profile lists
+  now accept ECHO_PROFILE_AURORA6 and ECHO_PROFILE_AURORA6X (decode
+  rejects other base profiles as before).  Old binaries reject filter
+  id 7 as "bad bcj frame" (same as filter id 6 in SPEC 89).
+- SPARC filter (src/bcj.c, adapted from xz's sparc.c, 0BSD): converts
+  CALL disp30 words (op=01, high byte 0x40 with bits 7-6 == 00, or 0x7F
+  with bits 7-6 == 11) whose 30-bit word displacement fits in
+  +/-16 MiB; reversible for targets in the low 32 MiB or top 32 MiB.
+  Applied only to ELF executable sections (SHF_EXECINSTR, not
+  SHT_NOBITS, 4-byte aligned, inside the buffer, not overlapping the
+  ELF header or section header table); ELF files with missing or
+  invalid section headers are left untouched (no whole-file fallback,
+  so headers are never modified); non-ELF buffers use the whole range.
+  SWAR zero-byte skip checks four words (32 B) at a time on
+  little-endian hosts; the filter pass on sum is 11.8 us (3,252 MB/s).
+- Detection: bcj_detect_sparc() returns BCJ_FILTER_SPARC only for
+  big-endian ELF (EI_CLASS 1/2, EI_DATA 2) with e_machine 2 (SPARC),
+  18 (SPARC32PLUS) or 43 (SPARCV9).  It is kept separate from
+  bcj_detect() so existing profiles and `auto` stay byte-identical;
+  only the `aurora6bcj` token (bcj_mode 3) calls it.  Non-SPARC inputs
+  are encoded byte-identically to `aurora6` (no wrapper).
+- Filter id space: BCJ_FILTER_MAX is 7; the 3-bit filter fields of the
+  cmfast/cmfast2/fppm flag bytes keep their historical 0..6 range
+  (BCJ_FILTER_FLAG_MAX 6) so their decoders and corrupt-flag tests are
+  unchanged.
+
+Sizes on sum (CLI frame): aurora6bcj 11,074 B (2 B wrapper 07 34 +
+11,072 B filtered aurora6 payload) vs aurora6 11,162 B (-88 B, -0.79%)
+and zstd B=200 11,101 B (-27 B).  Existing profiles on sum match the
+cache exactly (auto 10,448; aurora6 11,162; aurora3s27 11,209; zf5bcj
+13,021; aurora3s46 11,330; aurora3s 11,283).
+
+Decode speed on sum: non-LTO -O2 min 233.17 MB/s at load 4.18 (aurora6
+246.71 min; filter pass 11.8 us); LTO CLI min 200.41-238 MB/s under
+load 5.9-6.4; official B=200 replay (LTO, CPU 2, reps 25) 227.62 MB/s
+at load ~6 and 216.05 MB/s at load 9.2 vs zstd 210.2 (cached).  The
+SPARC filter adds ~12 us to the ~160 us decode, so the cell clears
+200 MB/s with margin under load.
+
+obj2 negative result (numbers): aurora6bcj (= aurora6 on non-SPARC)
+73,222 B @312-328 MB/s (+3,009 B vs zstd 70,213); best fast profile
+aurora3s27 71,598 B (+1,385 B) at 179.8-195.9 MB/s; full aurora3
+70,171 B at ~113 MB/s; aurora4 69,033 B at ~100 MB/s.  Experiments
+(all on obj2):
+- 68k BCJ prototype (capstone, 2,971 fields): worse (aurora3s27
+  74,632 B, aurora6 76,582 B).
+- Byte-plane split: much worse (86,854 / 87,967 B).
+- CODE/rest split: 61,691 + 9,929 = 71,620 B (+22 B).
+- CODE0/CODE1-14 split: 1,175 + 60,322 + 9,929 = 71,426 B (-172 B,
+  not enough).
+- Config sweep with full aurora3 parse (raw_sel): 11 best (lbs 0
+  70,738 B; lbs 2 70,212 B = 1 B below zstd but ~100 MB/s general
+  decoder; lbs 2 + lc2 + rc2 + nd4 70,171 B ~113 MB/s); 27 71,303 B;
+  30 71,202 B; 10 70,910 B; 8 71,225 B; 19 71,233 B; 21 71,321 B;
+  15 71,367 B; 24 71,484 B; 29 71,518 B; 20 71,627 B; 26 71,640 B;
+  12 71,645 B; 13 71,669 B; 25 72,025 B; 31 73,894 B; ntables 8/4/2
+  worse (72,853-72,923 B); nctx 5/6 rejected by cfg_valid for variant
+  0; parse sweeps 70,127-70,225 B (maxlen 273 best 70,127 B).
+- LZMA reference: xz -9e 61,464 B; best lc=1,lp=1,pb=1 61,148 B;
+  dict 32K 63,543 / 64K 62,741 / 128K 61,610 / 256K 61,148 B - the
+  gap is the entropy coder, not the match finder.
+Conclusion: the fast-path ratio ceiling is ~71,300 B (raw_sel 27) or
+~70,738 B (raw_sel 11 lbs 0); sub-zstd configs decode at ~100-113 MB/s
+and would need a new specialized decoder for a 1-42 B margin.
+
+Verification (LTO binary = master 8518e7a5 + SPEC 97):
+LTO `make -j4` RC=0: ./echo 1,204,772 B (sha256 ead0e75c...; 111,652 B
+below zstd 1,316,424 B); LTO `make test` RC=0 (954 ok lines, 0
+failures; coder 400,000 cases, proto/session/bcj/ppm/prism/zf5/
+aurora6/cmfast/cmfast2/fppm passed; tests/test.py 2681 cases 0 fails
+incl. 3 new aurora6bcj tests; hdr_fuzz 7 passed; numeric 0 failures;
+pturbo; prism); `make tear-test` RC=0 (18 pass / 0 fail / 2,586
+expect() calls); UBSAN (-O1 -g -fsanitize=undefined
+-fno-sanitize-recover=all) clean: bcjtest, aurora6bcj roundtrips on
+sum/obj2, 130 corrupt/truncated/mutated BCJ frames (wrapper filter/base
+profile mutations, truncations, payload bit flips) 0 bad, synthetic
+SPARC ELF32/ELF64/bad-shoff/no-exec/non-SPARC roundtrips; valgrind
+memcheck (non-LTO -O2 -g) 0 errors / no leaks on aurora6bcj sum
+encode+decode and a 16 KiB text encode+decode; corrupt/truncated
+frames (19 cases) produce no invalid reads/writes or uninitialised
+uses (only pre-existing CLI error-exit "definitely lost" reports, also
+present on master 8518e7a5 on the same truncated input); existing
+profiles byte-identical vs master 8518e7a5 (non-LTO): 244 comparisons
+(sum/obj2 full x 26 profiles + 6 tests/data 16 KiB slices x 32
+profiles, including auto, aurora6, aurora6x, aurora3s27, zf5bcj, bcj,
+bin, maxbcj, zfastbcj, elzaib:1024, cmfast, cmfast2, fppm) 0 diffs;
+scorecard 16 wins / 0
+losses / 1 tie of 17 (binary size 1,204,772 vs 1,316,424 B; size all
+756,926 vs 1,045,843 B; target 285,378 vs 551,031; numeric 285,435 vs
+588,193; tiny size 254 vs 337 B; tiny latency 13,917 vs 35,647 ms;
+speed RSS 2,236 vs 3,580 KiB; size RSS 11,608 vs 11,980 KiB; deps 4
+vs 7; determinism tie; incompressible 200,004 vs 200,019 B; segmented
+163,476 vs 317,720 B; bulk enc/dec 5/5; model bytes win; feature
+surface win; parallel 4T enc 234/86, dec 682/161 MB/s; log
+/home/timmy/tmpbuild/echo51/scorecard.log); official B=200 replay on
+sum: aurora6bcj 11,074 B @227.62 MB/s win (zstd 11,101 @210.2); obj2:
+aurora6bcj 73,222 B @312-328 MB/s loss (zstd 70,213 @214.37); load
+~6-9.
+
+Commands:
+  make -j4
+  make test
+  make tear-test
+  python3 bench/bench_budget.py --echo ./echo \
+    --corpora-root /home/timmy/echo/corpora \
+    --cache /home/timmy/tmpbuild/echo44/replay/cache_merged.json \
+    --workdir /home/timmy/tmpbuild/echo51/replay_work \
+    --mode decode --speed cpu --budgets 200 \
+    --echo-profiles aurora6bcj --no-zstd --reps 25 --reps-large 1 \
+    --cpu 2 --timeout 600 --offline --remeasure --only canterbury/sum
+  python3 bench/bench_scorecard.py

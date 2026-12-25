@@ -72,6 +72,23 @@ int main(void) {
         free(enc);
         free(dec);
     }
+    /* Malformed stream regression: a truncated payload can exclude all
+     * 256 symbols in the fallback path; the decoder must not divide by
+     * zero (SPEC 93). */
+    {
+        static const uint8_t bad[17] = {
+            0x54, 0xb4, 0x0d, 0xfc, 0x67, 0xfb, 0xad, 0x18, 0x6d,
+            0x48, 0x8c, 0x20, 0x78, 0x51, 0x2a, 0x09, 0x0a
+        };
+        Ppm *bp = ppm_new(6, 20, 8u << 20, 0);
+        size_t bl = 0;
+        uint8_t *bo = bp ? ppm_decode(bp, bad, sizeof bad, 55634, &bl) : NULL;
+        int ok = bo && bl == 55634;
+        printf("%s malformed truncated payload\n", ok ? "ok  " : "FAIL");
+        if (!ok) fails++;
+        free(bo);
+        ppm_free(bp);
+    }
     printf("ppm tests: %d failures\n", fails);
     return fails ? 1 : 0;
 }
