@@ -1,5 +1,41 @@
 # Status (2026-12-25)
 
+Latest (2026-12-25, Aurora6 decode speed + ratio: paper4/fields.c/obj1
+B=200 flips, SPEC 91, gate met): new opt-in profile 53 `aurora6x`
+(reuses block codec 11; extended header flags bit 7 + litflags byte:
+bm_mode 0/1/2 = 16-byte bitmap / 32-byte bitmap / all-256 no bitmap,
+pair_var 0/1/2 = profile-52 / obj1-opt / text-opt pair code; bits 4-7
+rejected) plus byte-identical decoder speedups for profile 52 (table
+init, 6 embedded warm streams with aurora6_warm_bufs, singleML==0 fix,
+64-bit sequence fast path, left-aligned A6BRH header reader,
+interleaved 2-stream literal loops noinline, offset-table -2 fold,
+memcpy table fills).  Sizes (CLI): fields.c 2,983 B (p52 2,992),
+paper4 5,294 B (5,298), obj1 9,801 B (9,852).  Decode Ir (excluding
+a6_init/a6_codes): fields.c 125,205 -> 98,743 (-21.1%), paper4
+186,701 -> 153,223 (-17.9%), obj1 302,093 -> 245,874 (-18.6%).
+Official B=200 replay on the merged-head LTO binary: **33/42 wins**
+(baseline 30/42; 3 flips: paper4 5,294 B at 201.30 MB/s vs zstd 5,520
+B at 200.12, fields.c 2,983 B at 232.29 vs 3,015 B at 217.52, obj1
+9,801 B at 206.77 vs 9,829 B at 200.28; chosen: aurora6:7, aurora3s:6,
+zf5:65536:4, aurora6x:3, aurora3f:3, aurora3:2, zf5:1048576:2,
+aurora5:2, aurora3s46:1, zf5:1, zfca:1, zf6:1; losses: grammar.lsp,
+sum, xargs.1, obj2, paper2, paper5, progp, dickens, samba).  LTO
+build: ./echo 1,200,668 B (zstd 1,316,424 B, 115,756 B below; +8,192 B
+vs master 1,192,476 B), echo_text 1,253,916 B.  Profile 52 encoder
+byte-identical vs master 22871f7b (26 files x calgary/canterbury/
+tests/data, 0 diffs); old aurora6 streams decode unchanged.  Tests:
+tests/aurora6test.c profile 53 roundtrips + corrupt litflags/bm_mode/
+pair_var rejection + scratch_need/totlit + mutation fuzz; tests/test.py
+aurora6x roundtrips (1-24 B loop + text/repetitive/random-ish/
+multi-block); bench_budget.py DEFAULT_ECHO adds aurora6x.  Verification:
+LTO make test RC=0 (925 ok lines, 0 failures; tests/test.py 2681 cases
+0 fails; aurora6test ok); make tear-test 18 pass / 0 fail (2,547
+expect); UBSAN clean on aurora6test; valgrind 0 errors / no leaks on
+the reduced aurora6 driver; scorecard 16 wins / 0 losses / 1 tie of 17
+(binary size 1,200,668 vs 1,316,424 B; log /tmp/scorecard45.log).
+Docs: docs/SPEC.md item 91, docs/STATUS.md, docs/PERFORMANCE.md,
+README.md.
+
 Latest (2026-12-25, Streaming fastrec profile, SPEC 92, gate met): new
 opt-in profile 55 `fastrec` (compact container / v6 full-profile session
 preamble `0xE7`, `senc3 64 fastrec`, `bench_stream.py --echo-codecs

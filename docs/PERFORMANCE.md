@@ -137,6 +137,7 @@ RSS is ~31 MB on tele2/numeric/logs/csv (vs old auto 31.6/58.7/32.6/
 | aurora3s46 decode (profile 46, B=200 targets, SPEC 81) | **10.76 Ir/byte paper3, 9.89 paper1, 8.98 alice29 (cachegrind decode-only, final bfi decoder); LTO CLI decode 220.10 alice29, 199.85 paper1, 194.17 progc, 174.25 paper3, 158.11 paper6, 148.21 cp.html, 124.73 geo, 98.41 paper4, 89.20 fields.c MB/s; 22/42 B=200 wins (baseline 20/42; gate >=25/42 NOT met)**; ratio gate met on all 10 targets (paper3 17,173 vs 17,183; alice29 49,057 vs 49,211; geo 62,304 vs 68,426) | zstd B=200 17,183 paper3 / 49,211 alice29 / 68,426 geo |
 | aurora3 encode (profile 41, 8 MB enwik8, SPEC 73) | 25.0-27.2 s wall/CPU (final merged 27.2 s) at 2,358,898 B; slower than `aurora:fast` (12.83 s, 2,380,221 B) and much slower on small files (paper5 0.593 s vs 0.0137 s); encode gate not met | 1.3 MB/s (zstd -19) |
 | aurora6 decode (profile 52, B=200 targets, SPEC 88) | **251.95 paper1, 230.33 paper3, 174.82 paper4, 233.77 paper6, 250.70 progc, 258.98 cp.html, 161.59 fields.c MB/s CPU decode (merged-head LTO binary, CPU 0, 1.8 GHz, best of 5, measured under sibling LTO build load ~3.5; pre-merge quiet-box 258.06/225.85/179.54/235.22/252.30/258.98/195.61); 30/42 B=200 wins (baseline 25/42; 5 flips: paper1 17,555 B, paper3 17,175 B, paper6 12,703 B, progc 12,748 B, cp.html 7,672 B; fields.c 2,992 B at 161.59 MB/s and paper4 5,298 B at 174.82 MB/s just below 200); decode Ir fields.c 104,389, paper3 545,477 (excluding a6_init)** | zstd B=200 17,618 paper1 / 17,183 paper3 / 12,728 paper6 / 12,790 progc / 7,713 cp.html / 3,015 fields.c / 5,520 paper4 B |
+| aurora6x decode (profile 53, B=200 targets, SPEC 91) | **201.30 paper4, 232.29 fields.c, 206.77 obj1 MB/s CPU decode (merged-head LTO binary, CPU 0, 1.8 GHz, best of 5, load ~2-3); 33/42 B=200 wins (baseline 30/42; 3 flips: paper4 5,294 B, fields.c 2,983 B, obj1 9,801 B); decode Ir fields.c 98,743, paper4 153,223, obj1 245,874 (excluding a6_init/a6_codes; -21.1%/-17.9%/-18.6%)** | zstd B=200 5,520 paper4 @ 200.12 / 3,015 fields.c @ 217.52 / 9,829 obj1 @ 200.28 B |
 | elza decode (`elzai:1024`, 4 threads, 8 MB) | **67.7 MB/s at 2,566,125 B** (3.16x scaling; re-measured 2026-12-14 after copy vectorization, was 59.5) | - |
 | elza encode (`elzai`, 4 threads, 2 MB blocks, 8 MB) | 0.037 MB/s | 1.3 MB/s (zstd -19) |
 | elza encode (`elzaf`, fast variant) | **0.215 MB/s at +1.4% size** | 1.3 MB/s (zstd -19) |
@@ -1781,6 +1782,101 @@ latency 5,034 vs 8,482 ms; speed RSS 2,224 vs 3,576 KiB; size RSS
 200,004 vs 200,019 B; segmented 163,476 vs 317,720 B; bulk enc/dec 5/5;
 model bytes win; feature surface win; parallel 4T enc 745/219, dec
 1,290/380 MB/s; log /tmp/scorecard_merged.log).
+
+## Aurora6 decode speed + ratio: paper4/fields.c/obj1 B=200 flips (SPEC 91, gate met)
+
+Follow-up to SPEC 88 on the three remaining aurora6-addressable B=200
+cells.  New opt-in profile 53 `aurora6x` (reuses block codec 11;
+extended header: flags bit 7 + litflags byte with bm_mode 0/1/2 =
+16-byte bitmap / 32-byte bitmap / all-256 no bitmap and pair_var 0/1/2
+= profile-52 / obj1-opt / text-opt pair code; bits 4-7 rejected) plus
+byte-identical decoder speedups for profile 52 (table init, 6 embedded
+warm streams with `aurora6_warm_bufs`, singleML==0 fix, 64-bit sequence
+fast path, left-aligned A6BRH header reader, interleaved 2-stream
+literal loops noinline, offset-table -2 fold, memcpy table fills).
+Profile 52 encoder byte-identical vs master 22871f7b (26 files x
+calgary/canterbury/tests/data, 0 diffs); old aurora6 streams decode
+unchanged; no auto trial.
+
+Sizes (CLI total; zstd B=200 = smallest zstd level with dec_cpu_mbs >=
+200; negative = Echo smaller):
+
+| file | aurora6 B | aurora6x B | zstd B=200 B | delta (a6x) | B=200 |
+|---|---:|---:|---:|---:|---|
+| calgary/paper4 | 5,298 | 5,294 | 5,520 | -226 | win |
+| canterbury/fields.c | 2,992 | 2,983 | 3,015 | -32 | win |
+| calgary/obj1 | 9,852 | 9,801 | 9,829 | -28 | win |
+
+Decode speed (merged-head LTO binary, CPU 0, 1.8 GHz, `bench_budget.py`
+`--mode decode --speed cpu --reps 5`, best of 5, cluster partner CPU 1
+kept busy with a register-only loop, load ~2-3):
+
+| file | aurora6x MB/s | zstd B=200 MB/s | B=200 |
+|---|---:|---:|---|
+| calgary/paper4 | 201.30 | 200.12 | win (thin, 0.6%) |
+| canterbury/fields.c | 232.29 | 217.52 | win |
+| calgary/obj1 | 206.77 | 200.28 | win |
+
+Official B=200 replay (merged-head LTO binary, cache
+/tmp/cache_a6_merged.json, `--offline --remeasure`, CPU 0, reps 5,
+reps-large 1): **33/42 wins** (baseline 30/42; 3 flips: paper4 5,294 B
+at 201.30 MB/s, fields.c 2,983 B at 232.29, obj1 9,801 B at 206.77;
+zstd B=200 5,520 / 3,015 / 9,829 B at 200.12 / 217.52 / 200.28;
+chosen: aurora6:7, aurora3s:6, zf5:65536:4, aurora6x:3, aurora3f:3,
+aurora3:2, zf5:1048576:2, aurora5:2, aurora3s46:1, zf5:1, zfca:1,
+zf6:1; losses: grammar.lsp, sum, xargs.1, obj2, paper2, paper5, progp,
+dickens, samba).  paper4's margin is thin (201.30 vs 200.12, 0.6%) and
+the box was loaded (load ~2-3); even if paper4 were lost to noise the
+gate holds at 32/42 with fields.c and obj1 flipped.
+
+Decode Ir (cachegrind, `--cache-sim=no --branch-sim=no`, REPS=1, no
+warmup, sum of aurora6 functions excluding `a6_init` and `a6_codes`):
+fields.c 125,205 -> 98,743 (-21.1%), paper4 186,701 -> 153,223
+(-17.9%), obj1 302,093 -> 245,874 (-18.6%).  Per-function (profile 53
+streams): fields.c a6_decode_seq 66,423, a6_lit_decode_ctx 14,956,
+a6_lit_tabs_init 7,163, a6_seq_tab_init 4,241,
+aurora6_decompress_scratch 3,075, a6_get_lens 2,573; paper4 105,057 /
+32,218 / 6,562 / 4,119 / 2,780 / 2,487; obj1 143,889 / 65,752 /
+17,043 / 4,633 / 7,872 / 2,835.
+
+Rejected experiments (numbers): 3-stream literal format (litflags bit
+4; interleaved 3-stream loop 63,071 Ir vs 52,857 for 2-stream on
+paper4, non-interleaved only -0.9% Ir); conditional reload in the
+sequence loop (Ir -0.1% but slower: fields 0.946x, paper4 0.986x, obj1
+0.978x); `optimize("unroll-loops")` on a6_decode_seq (more Ir: fields
+310,489 vs 303,442, paper4 372,236 vs 359,040, obj1 478,916 vs
+453,324); uint32_t llbase/mlbase/ofbase in the sequence loop (no net
+instruction change); early reload er2 (0.2-0.7% noise-level);
+parse-variant speed-aware selection for paper4 (vi=3 5,297 B only 0.5
+us faster than vi=2 5,290 B); ll == 0 branch to skip the literal copy
+(~50/50 unpredictable on paper4); 4-stream literal format v2 (sizes
+fields 2,993 +5, paper4 5,300 +6, obj1 9,852 +5; fresh 0.924x / 0.949x
+/ 0.987x); 3-stream clamp v3c (Ir 29,841 vs 33,404 -10% literal, fresh
+0.931x / 0.998x / 0.982x); clamp-based literal readers + noinline (Ir
+-6%, in-process 1.001x / 0.985x / 0.990x, CLI 1.000x / 0.986x /
+1.000x).
+
+Verification (merged-head LTO binary = origin/master ed0132d6 (SPEC 92 fastrec) + SPEC 91):
+LTO `make -j2` RC=0: ./echo 1,200,668 B (115,756 B below zstd 1,316,424 B;
++8,192 B vs master 1,192,476 B), echo_text 1,253,916 B; LTO `make test`
+RC=0 (925 ok lines, 0 failures; coder 400,000/0, protocol/session/bcj/ppm/
+prism/zf5/aurora6/cmfast/cmfast2/fppm passed; tests/test.py 2681 cases 0
+fails; hdr_fuzz 7 passed; numeric 0 failures; pturbo; prism); `make
+tear-test` RC=0 (18 pass / 0 fail / 2,547 expect() calls); UBSAN (-O1 -g
+-fsanitize=undefined -fno-sanitize-recover=all) clean on
+tests/aurora6test.c (profile 52 + 53 roundtrips, corrupt litflags/bm_mode/
+pair_var rejection, mutation fuzz); valgrind memcheck 0 errors / no leaks
+on the reduced aurora6 driver (profile 52 + 53 roundtrips on 10 inputs,
+24-byte flips + truncations, warm); profile 52 encoder byte-identical vs
+master 22871f7b (26 files x calgary/canterbury/tests/data, 0 diffs);
+scorecard 16 wins / 0 losses / 1 tie of 17 (binary size 1,200,668 vs
+1,316,424 B; size all 756,926 vs 1,045,843 B; target 285,378 vs 551,031;
+numeric 285,435 vs 588,193; tiny size 254 vs 337 B; tiny latency 4,819 vs
+7,459 ms; speed RSS 2,236 vs 3,588 KiB; size RSS 11,668 vs 12,108 KiB;
+deps 4 vs 7; determinism tie; incompressible 200,004 vs 200,019 B;
+segmented 163,476 vs 317,720 B; bulk enc/dec 5/5; model bytes win;
+feature surface win; parallel 4T enc 297/111, dec 806/346 MB/s; log
+/tmp/scorecard45.log).
 
 ## B=200 small-file decode speed follow-up (profile 44 `aurora3s`, SPEC 79)
 
