@@ -163,7 +163,7 @@ static int frame_header_info(const uint8_t *f, size_t len, size_t *payload_off,
                              uint64_t *clen) {
     size_t pos = 0;
     if (len < 1) return -1;
-    if (f[0] == ECHO_SESSION_V5_MAGIC) {
+    if (f[0] == ECHO_SESSION_V5_MAGIC || f[0] == ECHO_SESSION_V6_MAGIC) {
         if (len < 3) return -1;
         pos = 3;
         uint8_t fl = f[2];
@@ -183,6 +183,9 @@ static int frame_header_info(const uint8_t *f, size_t len, size_t *payload_off,
     if (f[0] == ECHO_SESSION_V5_OVR) {
         if (len < 3) return -1;
         pos = 2;
+    } else if (f[0] == ECHO_SESSION_V6_OVR) {
+        if (len < 4) return -1;
+        pos = 3;
     }
     if (f[pos] <= 0x7F) {
         *payload_off = pos + 1;
@@ -266,6 +269,7 @@ static int echo_profile_of(const char *codec, unsigned *profile, int *smart) {
     if (strcmp(codec, "echo-max") == 0) { *profile = ECHO_PROFILE_MAX; return 0; }
     if (strcmp(codec, "echo-smart") == 0) { *profile = ECHO_PROFILE_MAX; *smart = 1; return 0; }
     if (strcmp(codec, "echo-fast-smart") == 0) { *profile = ECHO_PROFILE_FAST; *smart = 1; return 0; }
+    if (strcmp(codec, "echo-fastrec") == 0) { *profile = ECHO_PROFILE_FASTREC; return 0; }
     return -1;
 }
 

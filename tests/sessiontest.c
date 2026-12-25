@@ -1104,6 +1104,182 @@ int main(void) {
         printf("v5 CRC corruption detection: ok\n");
     }
 
+    /* 16. v6 full-profile preamble (profile 55 FASTREC): 0xE7 preamble,
+     * short frames, compact and robust wire, implicit round-robin streams. */
+    {
+        static const unsigned profs[] = { ECHO_PROFILE_FASTREC };
+        static uint8_t m[NMSG][MSGLEN];
+        make_messages(m);
+        for (int p = 0; p < 1; p++) {
+            for (int w = 0; w < 2; w++) {
+                EchoSessionEncoder e;
+                echo_session_enc_init(&e, (EchoProfile)w, profs[p], 0, 0);
+                echo_session_enc_set_v5(&e, 4);
+                EchoBuf out; echo_buf_init(&out);
+                for (int i = 0; i < NMSG; i++)
+                    CHECK(echo_session_send(&e, (uint16_t)(i % 4), m[i], MSGLEN, &out) == ECHO_OK,
+                          "v6 send");
+                echo_session_enc_free(&e);
+                CHECK(out.len > 0 && out.data[0] == ECHO_SESSION_V6_MAGIC, "v6 preamble marker");
+                CHECK(out.data[1] == ECHO_PROFILE_FASTREC, "v6 preamble profile");
+                EchoSessionDecoder d; echo_session_dec_init(&d, (EchoProfile)w);
+                EchoBuf dec; echo_buf_init(&dec);
+                size_t off = 0; int ok = 1, nshort = 0, npre = 0;
+                while (off < out.len) {
+                    size_t fl = 0;
+                    if (echo_session_frame_length(out.data + off, out.len - off, &fl) != ECHO_OK || !fl) { ok = 0; break; }
+                    if (out.data[off] == ECHO_SESSION_V6_MAGIC) npre++;
+                    else if (out.data[off] <= 0x7F) nshort++;
+                    if (echo_session_recv(&d, out.data + off, fl, &dec, NULL) != ECHO_OK) { ok = 0; break; }
+                    off += fl;
+                }
+                EchoStatus fs;
+                while ((fs = echo_session_flush(&d, &dec, NULL)) == ECHO_OK) { }
+                CHECK(ok && npre == 1, "v6 preamble count");
+                CHECK(w ? nshort == 0 : nshort == NMSG, "v6 short frame count");
+                CHECK(dec.len == (size_t)NMSG * MSGLEN && memcmp(dec.data, m, dec.len) == 0,
+                      "v6 payload exact");
+                echo_buf_free(&dec); echo_session_dec_free(&d); echo_buf_free(&out);
+            }
+        }
+        /* Invalid full-profile preamble is rejected. */
+        uint8_t bad[8] = { ECHO_SESSION_V6_MAGIC, 56, ECHO_SESSION_V5_F_FIXED, 48, 0, 0, 0, 0 };
+        size_t fl = 0;
+        CHECK(echo_session_frame_length(bad, sizeof bad, &fl) == ECHO_ERR_PROFILE,
+              "v6 invalid profile rejected");
+        printf("v6 full-profile preamble: 0xE7 + short frames, compact/robust exact\n");
+    }
+
+    /* 17. v6 variable lengths, explicit stream ids, smart per-frame
+     * profile override, sync and digest flags with profile 55. */
+    {
+        EchoSessionEncoder e;
+        echo_session_enc_init(&e, ECHO_PROFILE_COMPACT, ECHO_PROFILE_FASTREC, 5, 3);
+        echo_session_enc_set_v5(&e, 3);
+        echo_session_enc_set_perframe(&e, 1);
+        EchoBuf out; echo_buf_init(&out);
+        static uint8_t m[NMSG][MSGLEN];
+        make_messages(m);
+        uint8_t rnd[MSGLEN];
+        for (int j = 0; j < MSGLEN; j++) rnd[j] = (uint8_t)(j * 131 + 17);
+        size_t total = 0;
+        for (int i = 0; i < 60; i++) {
+            size_t len = (size_t)(1 + (i * 37) % MSGLEN);
+            const uint8_t *src = m[i];
+            if (i == 1) { src = rnd; len = sizeof rnd; }
+            uint16_t sid = (i == 0) ? 42 : (uint16_t)(i % 3);
+            CHECK(echo_session_send(&e, sid, src, len, &out) == ECHO_OK, "v6 var send");
+            total += len;
+        }
+        echo_session_enc_free(&e);
+        CHECK(out.len > 0 && out.data[0] == ECHO_SESSION_V6_MAGIC, "v6 var preamble");
+        EchoSessionDecoder d; echo_session_dec_init(&d, ECHO_PROFILE_COMPACT);
+        EchoBuf dec; echo_buf_init(&dec);
+        size_t off = 0; int ok = 1;
+        while (off < out.len) {
+            size_t fl = 0;
+            if (echo_session_frame_length(out.data + off, out.len - off, &fl) != ECHO_OK || !fl) { ok = 0; break; }
+            if (echo_session_recv(&d, out.data + off, fl, &dec, NULL) != ECHO_OK) { ok = 0; break; }
+            off += fl;
+        }
+        EchoStatus fs;
+        while ((fs = echo_session_flush(&d, &dec, NULL)) == ECHO_OK) { }
+        CHECK(ok && dec.len == total, "v6 var/smart/sync/digest length");
+        size_t pos = 0; int exact = 1;
+        for (int i = 0; i < 60; i++) {
+            size_t len = (size_t)(1 + (i * 37) % MSGLEN);
+            const uint8_t *src = m[i];
+            if (i == 1) { src = rnd; len = sizeof rnd; }
+            if (memcmp(dec.data + pos, src, len) != 0) { exact = 0; break; }
+            pos += len;
+        }
+        CHECK(exact, "v6 var/smart/sync/digest exact");
+        echo_buf_free(&dec); echo_session_dec_free(&d); echo_buf_free(&out);
+        printf("v6 variable lengths + explicit stream + smart + sync/digest: exact\n");
+    }
+
+    /* 18. v6 full-profile override (0xE8) and CRC corruption detection. */
+    {
+        EchoSessionEncoder e;
+        echo_session_enc_init(&e, ECHO_PROFILE_ROBUST, ECHO_PROFILE_FASTREC, 0, 0);
+        echo_session_enc_set_v5(&e, 1);
+        EchoBuf out; echo_buf_init(&out);
+        uint8_t m[64];
+        for (int j = 0; j < 64; j++) m[j] = (uint8_t)(j * 37 + 11);
+        CHECK(echo_session_send(&e, 0, m, sizeof m, &out) == ECHO_OK, "v6 crc send");
+        echo_session_enc_free(&e);
+        size_t off = 0, fl = 0;
+        CHECK(echo_session_frame_length(out.data, out.len, &fl) == ECHO_OK && fl > 0,
+              "v6 crc preamble length");
+        off = fl;
+        CHECK(echo_session_frame_length(out.data + off, out.len - off, &fl) == ECHO_OK && fl > 5,
+              "v6 crc frame length");
+        /* Insert a full-profile override (0xE8 profile 55 lanes 1) before
+         * the extended frame and verify the decoder accepts it. */
+        EchoBuf ov; echo_buf_init(&ov);
+        uint8_t hdr[3] = { ECHO_SESSION_V6_OVR, ECHO_PROFILE_FASTREC, 0 };
+        echo_buf_append(&ov, out.data, off);
+        echo_buf_append(&ov, hdr, 3);
+        echo_buf_append(&ov, out.data + off, out.len - off);
+        EchoSessionDecoder d; echo_session_dec_init(&d, ECHO_PROFILE_ROBUST);
+        EchoBuf dec; echo_buf_init(&dec);
+        CHECK(echo_session_recv(&d, ov.data, off, &dec, NULL) == ECHO_OK, "v6 crc preamble recv");
+        size_t fl2 = 0;
+        CHECK(echo_session_frame_length(ov.data + off, ov.len - off, &fl2) == ECHO_OK && fl2 == fl + 3,
+              "v6 override frame length");
+        CHECK(echo_session_recv(&d, ov.data + off, fl2, &dec, NULL) == ECHO_OK, "v6 override recv");
+        CHECK(dec.len == sizeof m && memcmp(dec.data, m, sizeof m) == 0, "v6 override exact");
+        echo_buf_free(&dec); echo_session_dec_free(&d); echo_buf_free(&ov);
+        /* Corrupt the payload of the original stream: CRC must fail. */
+        out.data[off + 4] ^= 0x20;
+        EchoSessionDecoder d2; echo_session_dec_init(&d2, ECHO_PROFILE_ROBUST);
+        EchoBuf dec2; echo_buf_init(&dec2);
+        CHECK(echo_session_recv(&d2, out.data, off, &dec2, NULL) == ECHO_OK, "v6 crc preamble recv 2");
+        EchoStatus st = echo_session_recv(&d2, out.data + off, fl, &dec2, NULL);
+        CHECK(st == ECHO_ERR_CRC, "v6 crc detects corruption");
+        echo_buf_free(&dec2); echo_session_dec_free(&d2); echo_buf_free(&out);
+        printf("v6 full-profile override + CRC corruption detection: ok\n");
+    }
+
+    /* 19. fastrec sparse-map cap: a 64 KiB line-oriented stream in 64 B
+     * messages fills the capped M_SPARSE/M_IND maps (8,192 entries) and
+     * must still roundtrip exactly. */
+    {
+        const size_t nmsg = 1024, ms = 64;
+        uint8_t *raw = malloc(nmsg * ms);
+        CHECK(raw != NULL, "fastrec cap alloc");
+        if (raw) {
+            for (size_t i = 0; i < nmsg * ms; i++) {
+                size_t col = i % 37;
+                raw[i] = (uint8_t)(col == 36 ? '\n' : (col % 5 == 0 ? ',' : 'a' + (int)((i * 7 + col * 3) % 26)));
+            }
+            EchoSessionEncoder e;
+            echo_session_enc_init(&e, ECHO_PROFILE_COMPACT, ECHO_PROFILE_FASTREC, 0, 0);
+            echo_session_enc_set_v5(&e, 4);
+            EchoBuf out; echo_buf_init(&out);
+            for (size_t i = 0; i < nmsg; i++)
+                CHECK(echo_session_send(&e, (uint16_t)(i % 4), raw + i * ms, ms, &out) == ECHO_OK,
+                      "fastrec cap send");
+            echo_session_enc_free(&e);
+            EchoSessionDecoder d; echo_session_dec_init(&d, ECHO_PROFILE_COMPACT);
+            EchoBuf dec; echo_buf_init(&dec);
+            size_t off = 0; int ok = 1;
+            while (off < out.len) {
+                size_t fl = 0;
+                if (echo_session_frame_length(out.data + off, out.len - off, &fl) != ECHO_OK || !fl) { ok = 0; break; }
+                if (echo_session_recv(&d, out.data + off, fl, &dec, NULL) != ECHO_OK) { ok = 0; break; }
+                off += fl;
+            }
+            EchoStatus fs;
+            while ((fs = echo_session_flush(&d, &dec, NULL)) == ECHO_OK) { }
+            CHECK(ok && dec.len == nmsg * ms && memcmp(dec.data, raw, nmsg * ms) == 0,
+                  "fastrec cap roundtrip exact");
+            echo_buf_free(&dec); echo_session_dec_free(&d); echo_buf_free(&out);
+            free(raw);
+        }
+        printf("fastrec sparse-map cap (8,192 entries) roundtrip: exact\n");
+    }
+
     printf(fails ? "%d FAILURE(S)\n" : "session tests passed\n", fails);
     return fails ? 1 : 0;
 }

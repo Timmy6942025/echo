@@ -2217,6 +2217,90 @@ Commands:
     --sizes 1048576 --counts 2 --reps 1 --echo-codecs echo-fast \
     --zstd-levels 19 --zstd-modes flush stream --chdr 3
 
+## Streaming fastrec profile (SPEC 92)
+
+Opt-in profile 55 `fastrec` (compact container / v6 full-profile session
+preamble `0xE7`, `senc3 64 fastrec`, `bench_stream.py --echo-codecs
+echo-fastrec`) adds record contexts to the FAST model set: NCI column
+context on M_SPARSE, field-aligned previous-line context on M_IND,
+column-class mixer/APM contexts, and an 8,192-entry sparse-map cap for
+M_SPARSE/M_IND.  Existing profiles/streams are byte-identical (128
+harness comparisons + 192 direct byte comparisons of the final LTO
+binary vs master non-LTO echo, 0 diffs); old decoders reject 0xE7/0xE8
+with `ECHO_ERR_MAGIC`.
+
+Ratio, mean over logs/telemetry/json/text (harness, non-LTO -O3
+-mcpu=native, load 1.5-3.7, sizes exact):
+
+| msgsize x count | echo-fast v5 | echo-fastrec v6 | zstd -19 stream | fastrec vs stream |
+|---|---|---|---|---|
+| 64 B x 1000 | 0.200 | 0.186 | 0.191 | -2.4% |
+| 256 B x 1000 | 0.1575 | 0.1477 | 0.1731 | -14.7% |
+| 1 KiB x 1000 | 0.1432 | 0.1353 | 0.1669 | -18.9% |
+| 64 KiB x 20 | 0.1398 | 0.1301 | 0.1662 | -21.7% |
+| 1 MiB x 2 | 0.1383 | 0.1289 | 0.1648 | -21.8% |
+
+Per-class, 64 B x 1000 (wire bytes / ratio):
+
+| class | echo-fast v5 | echo-fastrec v6 | zstd -19 stream | fastrec vs stream |
+|---|---|---|---|---|
+| logs | 12,826 / 0.200 | 11,350 / 0.177 | 12,343 / 0.193 | -8.0% |
+| telemetry | 6,004 / 0.094 | 5,382 / 0.084 | 4,223 / 0.066 | +27.4% |
+| json | 7,071 / 0.110 | 5,770 / 0.090 | 7,407 / 0.116 | -22.1% |
+| text | 25,192 / 0.394 | 25,123 / 0.393 | 24,801 / 0.388 | +1.3% |
+
+Per-class, 256 B x 1000 and 1 KiB x 1000 (wire bytes):
+
+| class | 256 B fast | 256 B fastrec | 256 B zstd | 1 KiB fast | 1 KiB fastrec | 1 KiB zstd |
+|---|---|---|---|---|---|---|
+| logs | 42,187 | 38,352 | 48,080 | 156,920 | 145,157 | 190,593 |
+| telemetry | 17,514 | 15,780 | 16,269 | 62,076 | 56,387 | 64,698 |
+| json | 20,556 | 16,215 | 28,910 | 72,046 | 57,020 | 114,503 |
+| text | 80,998 | 80,872 | 83,968 | 295,607 | 295,503 | 313,779 |
+
+Per-class, 64 KiB x 20 and 1 MiB x 2 (wire bytes):
+
+| class | 64 KiB fast | 64 KiB fastrec | 64 KiB zstd | 1 MiB fast | 1 MiB fastrec | 1 MiB zstd |
+|---|---|---|---|---|---|---|
+| logs | 195,138 | 170,598 | 243,468 | 309,804 | 271,718 | 386,587 |
+| telemetry | 77,211 | 69,900 | 82,752 | 122,714 | 111,400 | 132,278 |
+| json | 89,506 | 70,513 | 146,242 | 141,422 | 111,610 | 233,335 |
+| text | 370,784 | 370,841 | 398,667 | 585,850 | 586,402 | 630,428 |
+
+VmHWM (KiB, logs/telemetry/json/text): 64 B x 1000 fastrec 4,352 /
+2,628 / 3,348 / 5,368 vs fast 4,824 / 2,792 / 3,640 / 6,200; 256 B x
+1000 6,912 / 4,472 / 5,988 / 7,072 vs 7,688 / 4,588 / 6,000 / 8,892;
+1 KiB x 1000 12,548 / 7,384 / 9,812 / 11,340 vs 13,640 / 7,920 /
+10,732 / 11,684; 64 KiB x 20 15,232 / 15,084 / 15,112 / 15,488 vs
+15,232 / 15,096 / 15,168 / 15,472; 1 MiB x 2 19,184 / 18,952 / 19,072
+/ 19,508 vs 19,196 / 19,076 / 18,952 / 19,504.
+
+First-byte latency (ms, reps 3 at 64 B, reps 2 at 1 KiB): 64 B x 1000
+fastrec 0.89 / 0.71 / 0.89 / 1.08 vs fast 1.33 / 0.67 / 0.83 / 0.97;
+256 B x 1000 2.71 / 2.23 / 2.21 / 2.07 vs 5.85 / 2.50 / 2.71 / 2.17;
+1 KiB x 1000 6.68 / 5.70 / 6.84 / 9.67 vs 6.82 / 7.07 / 5.88 / 7.28
+(mixed under load); init 0.003-0.052 ms (fast 0.003-1.044 ms).
+Per-message medians within noise: 64 B enc/dec 0.149-0.231 /
+0.145-0.231 ms vs fast 0.148-0.239 / 0.141-0.235; 1 KiB 2.53-3.56 /
+2.27-3.34 vs 2.59-3.26 / 2.48-3.44.
+
+Telemetry remains the per-class gap (+27.4% at 64 B, improved from
++42.2%): the CM payload alone is 0.070 vs zstd -19 stream 0.066 at 64 B
+(4.5 vs 4.2 B/msg); the synthetic telemetry random-walk digits still
+cost ~2x their numeric entropy.  Header is 1.005 B/msg at 64 B (v6
+preamble 5 B + 1 B/frame, same as v5).
+
+Commands:
+  python3 bench/bench_stream.py --no-cli --classes logs telemetry json \
+    text --sizes 64 256 1024 --counts 1000 --echo-codecs echo-fastrec \
+    --zstd-levels 19 --zstd-modes stream --chdr 3
+  python3 bench/bench_stream.py --no-cli --classes logs telemetry json \
+    text --sizes 65536 --counts 20 --reps 1 --echo-codecs echo-fastrec \
+    --zstd-levels 19 --zstd-modes stream --chdr 3
+  python3 bench/bench_stream.py --no-cli --classes logs telemetry json \
+    text --sizes 1048576 --counts 2 --reps 1 --echo-codecs echo-fastrec \
+    --zstd-levels 19 --zstd-modes stream --chdr 3
+
 ## Embedded / ESP32-S3 profiles (host-measured, SPEC 71)
 
 `esp32/` builds the MCU profiles tiny/balanced/max/full from the same

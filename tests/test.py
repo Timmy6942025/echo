@@ -1183,6 +1183,42 @@ def main():
     else:
         print("ok   elza64 fuzz          80 mutated frames")
 
+    # 3e2. fastrec profile (55) session roundtrip: v6 full-profile preamble
+    # (0xE7) with short frames, and the block container enc/dec.
+    frblob = b"".join(('sensor,%d,temp=%d.%02d,hum=%d.%02d,ok=%d\n' %
+                       (i % 16, 22 + (i % 3), (i * 7) % 100,
+                        42 + (i % 5), (i * 13) % 100, 0 if i % 50 == 0 else 1)).encode()
+                      for i in range(400))
+    for frargs in (["senc3", "64", "fastrec"], ["senc3", "256", "fastrec"],
+                   ["senc2", "64", "fastrec", "chdr5"]):
+        enc = subprocess.run([ECHO] + frargs, input=frblob, capture_output=True)
+        if enc.returncode != 0:
+            FAILS += 1
+            print(f"FAIL fastrec encode {frargs}")
+            continue
+        dec = subprocess.run([ECHO, "sdec3"], input=enc.stdout, capture_output=True)
+        if dec.returncode != 0 or dec.stdout != frblob:
+            FAILS += 1
+            print(f"FAIL fastrec roundtrip {frargs}")
+        else:
+            print(f"ok   fastrec session     {' '.join(frargs)} {len(enc.stdout)} B")
+    frsrc = os.path.join(TMP, "fastrec.in")
+    with open(frsrc, "wb") as f:
+        f.write(frblob)
+    frenc = os.path.join(TMP, "fastrec.echo")
+    frdec = os.path.join(TMP, "fastrec.out")
+    r = subprocess.run([ECHO, "enc", frsrc, frenc, "fastrec"], capture_output=True)
+    if r.returncode != 0:
+        FAILS += 1
+        print("FAIL fastrec block encode")
+    else:
+        r = subprocess.run([ECHO, "dec", frenc, frdec], capture_output=True)
+        if r.returncode != 0 or open(frdec, "rb").read() != frblob:
+            FAILS += 1
+            print("FAIL fastrec block roundtrip")
+        else:
+            print(f"ok   fastrec block       {os.path.getsize(frenc)} B")
+
     # 3f. v5 session streams: mutations/truncations must never crash.
     src = os.path.join(TMP, "v5fuzz.bin")
     with open(src, "wb") as f:
@@ -1190,6 +1226,7 @@ def main():
                          for i in range(200)))
     v5blob = open(src, "rb").read()
     for v5args in (["senc3", "64", "fast"], ["senc3", "64", "smart"],
+                   ["senc3", "64", "fastrec"], ["senc3", "256", "fastrec"],
                    ["senc2", "64", "fast", "chdr5", "sync", "10", "digest", "5"]):
         enc = subprocess.run([ECHO] + v5args, input=v5blob, capture_output=True)
         if enc.returncode != 0:

@@ -9,12 +9,12 @@
 
 /* CM predictor profiles (MAX/FAST/LITE); everything else on the wire is a
  * non-CM codec whose frames must not touch the shared CM model. */
-static int cm_profile(unsigned p) { return p <= ECHO_PROFILE_LITE || p == ECHO_PROFILE_BIN || p == ECHO_PROFILE_LONG || p == ECHO_PROFILE_NCI; }
+static int cm_profile(unsigned p) { return p <= ECHO_PROFILE_LITE || p == ECHO_PROFILE_BIN || p == ECHO_PROFILE_LONG || p == ECHO_PROFILE_NCI || p == ECHO_PROFILE_FASTREC; }
 static int cm_profile_supported(unsigned p) {
     return p == ECHO_PROFILE_MAX || p == ECHO_PROFILE_FAST ||
            p == ECHO_PROFILE_LITE || p == ECHO_PROFILE_BIN ||
            p == ECHO_PROFILE_LONG || p == ECHO_PROFILE_NCI ||
-           p == ECHO_PROFILE_NCI_SG;
+           p == ECHO_PROFILE_NCI_SG || p == ECHO_PROFILE_FASTREC;
 }
 
 /* ------------------------------------------------------------------ */
@@ -120,7 +120,8 @@ static int session_profile_valid(unsigned p) {
     return (p <= ECHO_PROFILE_LZ && p != ECHO_PROFILE_AUTO) ||
            p == ECHO_PROFILE_ZFAST ||
            p == ECHO_PROFILE_BIN || p == ECHO_PROFILE_LONG ||
-           p == ECHO_PROFILE_NCI || p == ECHO_SPROFILE_PARITY ||
+           p == ECHO_PROFILE_NCI || p == ECHO_PROFILE_FASTREC ||
+           p == ECHO_SPROFILE_PARITY ||
            p == ECHO_SPROFILE_PARITY3 || p == ECHO_SPROFILE_PARITY4;
 }
 
@@ -166,8 +167,36 @@ static EchoStatus parse_header(const EchoSessionDecoder *s,
         return ECHO_OK;
     }
 
+    if (buf[0] == ECHO_SESSION_V6_MAGIC) {
+        /* v6 full-profile preamble: 0xE7 | profile(8) | flags(8) */
+        if (len < 3) return ECHO_ERR_TRUNCATED;
+        h->profile = buf[1];
+        h->lanes = (unsigned)((buf[2] >> 3) & 3u) + 1;
+        if (!session_profile_valid(h->profile)) return ECHO_ERR_PROFILE;
+        uint8_t f = buf[2];
+        h->v5_preamble = 1;
+        h->v5_crc = (f & ECHO_SESSION_V5_F_CRC) ? 1 : 0;
+        pos = 3;
+        if (f & ECHO_SESSION_V5_F_FIXED) {
+            uint64_t v;
+            if (get_varint(buf + pos, len - pos, &v, &used)) return ECHO_ERR_TRUNCATED;
+            if (v > (1u << 28)) return ECHO_ERR_RANGE;
+            h->v5_fixed_len = v;
+            pos += used;
+        }
+        if (f & ECHO_SESSION_V5_F_STREAMS) {
+            uint64_t v;
+            if (get_varint(buf + pos, len - pos, &v, &used)) return ECHO_ERR_TRUNCATED;
+            if (v == 0 || v > 65535) return ECHO_ERR_RANGE;
+            h->v5_nstreams = (uint32_t)v;
+            pos += used;
+        }
+        h->payload_off = pos;
+        return ECHO_OK;
+    }
+
     if (buf[0] <= 0x7F || (buf[0] & 0xC0) == 0x80 ||
-        buf[0] == ECHO_SESSION_V5_OVR) {
+        buf[0] == ECHO_SESSION_V5_OVR || buf[0] == ECHO_SESSION_V6_OVR) {
         /* v5 data frame: short (0x00..0x7F), extended (0x80..0xBF), or
          * 0xE6 profile/lanes override followed by short/extended. */
         if (s && !s->v5) return ECHO_ERR_DESYNC;
@@ -181,6 +210,13 @@ static EchoStatus parse_header(const EchoSessionDecoder *s,
             if (!session_profile_valid(profile)) return ECHO_ERR_PROFILE;
             pos = 2;
             if (len < 3) return ECHO_ERR_TRUNCATED;
+        } else if (buf[0] == ECHO_SESSION_V6_OVR) {
+            if (len < 3) return ECHO_ERR_TRUNCATED;
+            profile = buf[1];
+            lanes = (unsigned)buf[2] + 1;
+            if (!session_profile_valid(profile)) return ECHO_ERR_PROFILE;
+            pos = 3;
+            if (len < 4) return ECHO_ERR_TRUNCATED;
         }
         uint8_t b0 = buf[pos];
         int ex_seq = 0, ex_stream = 0, ex_plain = 0;
@@ -459,7 +495,7 @@ void echo_session_enc_set_v5(EchoSessionEncoder *s, uint32_t nstreams) {
     if (nstreams < 1) nstreams = 1;
     if (nstreams > 65535) nstreams = 65535;
     s->v5_nstreams = nstreams;
-    s->v5 = (s->profile <= 31) ? 1 : 0;
+    s->v5 = 1;
     s->v5_preamble_sent = 0;
     s->v5_fixed_len = 0;
     s->v5_lanes = 1;
@@ -695,15 +731,21 @@ EchoStatus echo_session_send(EchoSessionEncoder *s, uint16_t stream,
     int digest = s->digest_interval && (s->frames % s->digest_interval == 0);
     if (digest) flags |= ECHO_SFLAG_DIGEST;
 
-    if (s->v5 && frame_profile <= 31) {
+    if (s->v5) {
         if (!s->v5_preamble_sent) {
             uint8_t pre[3];
-            pre[0] = ECHO_SESSION_V5_MAGIC;
-            pre[1] = (uint8_t)(((lanes - 1) << 5) | (s->profile & 31u));
             uint8_t pf = ECHO_SESSION_V5_F_FIXED;
             if (s->v5_nstreams > 1) pf |= ECHO_SESSION_V5_F_STREAMS;
             if (s->wire == ECHO_PROFILE_ROBUST) pf |= ECHO_SESSION_V5_F_CRC;
-            pre[2] = pf;
+            if (s->profile <= 31) {
+                pre[0] = ECHO_SESSION_V5_MAGIC;
+                pre[1] = (uint8_t)(((lanes - 1) << 5) | (s->profile & 31u));
+                pre[2] = pf;
+            } else {
+                pre[0] = ECHO_SESSION_V6_MAGIC;
+                pre[1] = (uint8_t)s->profile;
+                pre[2] = (uint8_t)(pf | (((lanes - 1) & 3u) << 3));
+            }
             echo_buf_append(out, pre, 3);
             put_varint(out, len);
             if (s->v5_nstreams > 1) put_varint(out, s->v5_nstreams);
@@ -724,10 +766,18 @@ EchoStatus echo_session_send(EchoSessionEncoder *s, uint16_t stream,
         int short_body = !explicit_seq && !explicit_stream &&
                          !explicit_plain && flags == 0 && clen <= 127;
         if (profile_override) {
-            uint8_t ov = ECHO_SESSION_V5_OVR;
-            echo_buf_append(out, &ov, 1);
-            uint8_t pb = (uint8_t)(((lanes - 1) << 5) | (frame_profile & 31u));
-            echo_buf_append(out, &pb, 1);
+            if (frame_profile <= 31 && lanes <= 4) {
+                uint8_t ov = ECHO_SESSION_V5_OVR;
+                echo_buf_append(out, &ov, 1);
+                uint8_t pb = (uint8_t)(((lanes - 1) << 5) | (frame_profile & 31u));
+                echo_buf_append(out, &pb, 1);
+            } else {
+                uint8_t ov[3];
+                ov[0] = ECHO_SESSION_V6_OVR;
+                ov[1] = (uint8_t)frame_profile;
+                ov[2] = (uint8_t)(lanes - 1);
+                echo_buf_append(out, ov, 3);
+            }
         }
         if (short_body) {
             uint8_t b0 = (uint8_t)clen;

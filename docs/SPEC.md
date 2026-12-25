@@ -13155,3 +13155,145 @@ Commands:
     --mode decode --speed cpu --budgets 200 --no-zstd \
     --reps 5 --reps-large 1 --cpu 2 --timeout 600 --offline --remeasure \
     --only <file>
+
+## Streaming fastrec profile: 64 B four-class mean beats zstd -19 stream (SPEC 92, gate met)
+
+Opt-in profile 55 `fastrec` (compact container / v6 full-profile session
+preamble) closes the remaining 64 B streaming gap from SPEC 74 (echo-fast
+v5 0.200 vs zstd -19 stream 0.191, +4.8%; telemetry 0.094 vs 0.066).
+The gate is MET on the four-class mean: 64 B x 1000 0.186 vs 0.191
+(-2.4%, was +4.8%), 256 B -14.7%, 1 KiB -18.9%, 64 KiB -21.7%, 1 MiB
+-21.8% vs zstd -19 stream; no regression at 256 B-1 MiB (all sizes
+improve vs echo-fast v5 by 5.6-6.9%); VmHWM not worse (lower at 64 B,
+256 B and 1 KiB, within +-16 KiB at 64 KiB and +-124 KiB at 1 MiB);
+init 0.003-0.052 ms and 64 B first-byte 0.71-1.08 ms (not worse than
+echo-fast v5); exact roundtrip; old v2/v3/v4/v5 streams byte-identical
+(128 harness comparisons, 0 diffs).  Per-class telemetry remains a
+payload gap (+27.4% at 64 B, improved from +42.2%): the CM payload alone
+is 0.070 vs zstd -19 stream 0.066 at 64 B, and the digits of the
+synthetic telemetry random walk still cost ~2x their numeric entropy.
+
+Profile (src/echo.h, src/echo.c): `ECHO_PROFILE_FASTREC 55u`, opt-in
+(no auto trial).  The FAST model set (drop O5..O10, POS4) with three
+record-context changes:
+- M_SPARSE re-keyed to the NCI column context: hash(previous line
+  length, column, previous line's byte at the same column).
+- M_IND re-keyed to a field-aligned previous-line context: hash(field
+  index, field position, previous line's byte at the same field/position
+  and the byte before it, prev byte, prev2 byte), where fields split on
+  ',' '=' and '\n' so variable-length fields (sensor 0-9 vs 10-15) stay
+  aligned.
+- mixer/APM column class (column <10/<20/<30/else) in the mctx_b and
+  c1_b contexts.
+The sparse maps for M_SPARSE and M_IND are capped at 8,192 entries (a
+shared overflow entry takes new contexts once full) so text-like
+high-cardinality data does not grow VmHWM; dense tables (first message
+> 32 KiB) are unchanged.  Existing profiles never set rec_mode, so their
+contexts and streams are byte-identical.
+
+Session format (src/session.h, src/session.c): the v5 preamble's 5-bit
+profile field cannot carry id 55, so a v6 full-profile preamble
+`0xE7 | profile(8) | flags(8)` (bit0 fixed, bit1 streams, bit2 CRC,
+bits3-4 lanes-1) + `[varint fixed_len] [varint nstreams]` is emitted
+when the session profile is > 31; data frames use the v5 short/extended
+format unchanged (1 B/msg short frames).  A full-profile override
+`0xE8 | profile(8) | (lanes-1)(8)` covers per-frame profile changes.
+Old decoders reject 0xE7/0xE8 with ECHO_ERR_MAGIC; v5 streams and
+profiles <= 31 are byte-identical.  CLI: `senc3 64 fastrec` (or
+`senc2 ... chdr5 fastrec`), `enc ... fastrec` (compact container);
+`bench_stream.py --echo-codecs echo-fastrec`; harness `echo-fastrec`.
+
+Measured (Raspberry Pi 4B, Cortex-A72, shared host load 1.5-3.7;
+non-LTO -O3 -mcpu=native harness /home/timmy/tmpbuild/echo46/harness_new,
+command: python3 bench/bench_stream.py --no-cli --classes logs
+telemetry json text --sizes ... --counts ... --echo-codecs echo-fastrec
+--zstd-levels 19 --zstd-modes stream --chdr 3; sizes exact, wall times
+are medians under load).  Wire bytes / ratio:
+- 64 B x 1000: echo-fastrec 0.186 (11,350 / 5,382 / 5,770 / 25,123 B)
+  vs zstd -19 stream 0.191 (12,343 / 4,223 / 7,407 / 24,801 B) = -2.4%
+  (echo-fast v5 0.200, 12,826 / 6,004 / 7,071 / 25,192 B = +4.8%).
+  Per-class vs stream: logs -8.0%, telemetry +27.4%, json -22.1%, text
+  +1.3%.  Header 1.005 B/msg (5 B preamble + 1 B/frame).
+- 256 B x 1000: echo-fastrec 0.1477 (38,352 / 15,780 / 16,215 / 80,872
+  B) vs zstd 0.1731 (48,080 / 16,269 / 28,910 / 83,968 B) = -14.7%
+  (echo-fast v5 0.1575, 42,187 / 17,514 / 20,556 / 80,998 B; -6.2% vs
+  echo-fast).  Header 1.008 B/msg.
+- 1 KiB x 1000: echo-fastrec 0.1353 (145,157 / 56,387 / 57,020 /
+  295,503 B) vs zstd 0.1669 (190,593 / 64,698 / 114,503 / 313,779 B) =
+  -18.9% (echo-fast v5 0.1432, 156,920 / 62,076 / 72,046 / 295,607 B;
+  -5.6% vs echo-fast).  Header 2.008 B/msg (logs/text extended 3 B,
+  telemetry/json short 1 B).
+- 64 KiB x 20 (all four classes, 1.31 MB): echo-fastrec 681,852 B
+  (170,598 / 69,900 / 70,513 / 370,841) vs zstd 871,129 B (243,468 /
+  82,752 / 146,242 / 398,667) = -21.7% (echo-fast 732,639 B; -6.9%).
+- 1 MiB x 2 (all four classes, 2 MB): echo-fastrec 1,081,130 B
+  (271,718 / 111,400 / 111,610 / 586,402) vs zstd 1,382,628 B (386,587
+  / 132,278 / 233,335 / 630,428) = -21.8% (echo-fast 1,159,790 B;
+  -6.8%).
+- VmHWM (KiB, logs/telemetry/json/text): 64 B x 1000 fastrec 4,352 /
+  2,628 / 3,348 / 5,368 vs fast 4,824 / 2,792 / 3,640 / 6,200; 256 B
+  x 1000 6,912 / 4,472 / 5,988 / 7,072 vs 7,688 / 4,588 / 6,000 /
+  8,892; 1 KiB x 1000 12,548 / 7,384 / 9,812 / 11,340 vs 13,640 /
+  7,920 / 10,732 / 11,684; 64 KiB x 20 15,232 / 15,084 / 15,112 /
+  15,488 vs 15,232 / 15,096 / 15,168 / 15,472; 1 MiB x 2 19,184 /
+  18,952 / 19,072 / 19,508 vs 19,196 / 19,076 / 18,952 / 19,504.
+- First-byte latency (ms, reps 3 at 64 B, reps 2 at 1 KiB): 64 B x 1000
+  fastrec 0.89 / 0.71 / 0.89 / 1.08 vs fast 1.33 / 0.67 / 0.83 / 0.97;
+  256 B x 1000 2.71 / 2.23 / 2.21 / 2.07 vs 5.85 / 2.50 / 2.71 / 2.17;
+  1 KiB x 1000 6.68 / 5.70 / 6.84 / 9.67 vs 6.82 / 7.07 / 5.88 / 7.28
+  (mixed under load); init 0.003-0.052 ms (fast 0.003-1.044 ms).
+  Per-message medians within noise: 64 B enc/dec 0.149-0.231 /
+  0.145-0.231 ms vs fast 0.148-0.239 / 0.141-0.235; 1 KiB 2.53-3.56 /
+  2.27-3.34 vs 2.59-3.26 / 2.48-3.44 (text enc +9% in one run).
+
+Rejected / not shipped:
+- Full NCI profile (31) in the session: 64 B x 1000 payload 44,181 B
+  (wire 48,201 = -1.2% vs zstd) but VmHWM 6,124 / 3,444 / 4,576 / 9,604
+  KiB (text +3.6 MB vs fast) because the column/record contexts on
+  M_WORD/M_SPARSE/M_IND grow the sparse maps on text; NCI's dense table
+  scaling (+4 bits) also costs ~100 MB at 1 MiB.
+- NCI contexts with the FAST mask (no cap): payload 44,421 B (wire
+  48,441 = -0.7%) but VmHWM text 9,344 KiB (+3.4 MB).
+- NCI context subsets: M_SPARSE only (mask 0x02) 45,703 B payload;
+  M_IND only (0x10) 45,898; mixer/APM column only (0x20) 45,192;
+  M_SPARSE+mixer (0x22) 44,235 (wire 48,255 = -1.1%, VmHWM not worse);
+  M_IND+mixer (0x32) 43,856 (wire 47,876 = -1.8%, VmHWM text 8,508 KiB
+  +2.5 MB); M_SPARSE+mixer+field (0x62) 43,539 (wire 47,559 = -2.5%,
+  VmHWM text 7,140 KiB +1.15 MB); the shipped profile adds the 8,192
+  sparse cap (payload 43,605 B, wire 47,625 = -2.4%, VmHWM not worse).
+- Per-message arithmetic-coder termination overhead measured at
+  0.55-0.58 B/msg (4.4-4.6 bits/msg: 1-2 flush bits + byte alignment),
+  ~2,200 B over 4,000 messages at 64 B; a bit-packed v6 frame format
+  (no alignment, frame length = renorm count + 2 bits) could recover
+  ~1,250-1,750 B more but requires a new streaming decode API and
+  harness/CLI changes; left as a follow-up (the model win alone meets
+  the gate).
+- Prism on the 64 KB telemetry stream: 4,050 B (better than zstd 4,223)
+  but it is a whole-stream columnar transform, not per-message; per-64 B
+  fragments it does not apply.
+
+Verification: tests/sessiontest.c 16-19 (v6 preamble compact/robust,
+variable lengths + smart + sync/digest, 0xE8 override + CRC corruption,
+fastrec sparse-map cap 8,192 entries roundtrip); tests/test.py fastrec
+session roundtrips (senc3 64/256 fastrec, senc2 chdr5 fastrec), block
+enc/dec roundtrip, 40 mutated v6 streams x 5 option sets no crash/hang;
+old v2/v3/v4/v5 byte-identical: 128 harness comparisons (4 classes x
+64/256 B x fast/max/smart/fast-smart x chdr 0/1/2/3, count 20) base vs
+new wire bytes equal, plus 192 direct byte comparisons of the final LTO
+binary vs master non-LTO echo (22871f7b): 108 session (6 inputs x 18
+option sets) + 84 block (6 inputs x 14 profiles), 0 diffs; master sdec3
+rejects v6 streams and 0xE8 frames (1 bad, 0 bytes).  LTO build: ./echo
+1,192,476 B (zstd 1,316,424 B, 123,948 B below; +4,096 B vs master
+1,188,380 B), echo_text 1,241,628 B; make test on the LTO build passes
+(codertest 400,000 cases 0 failures, sessiontest 19 tests, tests/test.py
+2681 cases 0 fails, hdr_fuzz 7 passed, numeric 7 passed, pturbo, prism);
+make tear-test 18 pass / 0 fail (2,575 expect calls); UBSAN (-O1 -g
+-fsanitize=undefined -fno-sanitize-recover=all) sessiontest 19 tests
+pass, CLI roundtrips exact, 120 mutated v6 streams no crash/UB;
+valgrind memcheck 0 errors / no leaks on senc3, sdec3, enc and dec
+fastrec; scorecard 16 wins / 0 losses / 1 tie (binary size WIN
+1,192,476 vs 1,316,424 B; size all corpora 756,926 vs 1,045,843 B;
+target domain 285,378 vs 551,031 B; numeric 285,435 vs 588,193 B; tiny
+messages 254 vs 337 B; tiny latency 7,971 vs 15,644 ms; peak RSS speed
+2,224 vs 3,572 KiB, size 11,648 vs 12,088 KiB; bulk enc/dec 5/5;
+parallel 449/196, 1106/381 MB/s).

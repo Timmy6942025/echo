@@ -655,6 +655,7 @@ regresses. Explicit profiles when you know the data or the trade-off:
 | `ppm` (29) | original PPM (no update exclusion) | compatibility / comparison |
 | `long` (30) | long-range CM racing PPM (128 MB history, 2^21 match tables, 128 MiB PPM pool) | very large text / long-range duplicates: enwik9 202,611,221 B (-5.2% vs zstd -22); up to ~220 MB more table memory |
 | `nci` (31) | fixed-column record contexts | fixed-width records: Silesia nci 1,614,070 B (-3.1% vs zstd -19 1,664,988 B; +2.2% vs zstd --ultra -22 1,579,587 B); opt-in (enwik8 +12.2%) |
+| `fastrec` (55) | FAST model set + record contexts: NCI column context on M_SPARSE, field-aligned previous-line context on M_IND (fields split on `,` `=` `\n`), column-class mixer/APM contexts, 8,192-entry sparse cap for M_SPARSE/M_IND; compact container / v6 session preamble `0xE7` | small-message streaming and line-oriented records: 64 B x 1000 four-class mean 0.186 vs zstd -19 stream 0.191 (-2.4%; echo-fast v5 0.200), 256 B -14.7%, 1 KiB -18.9%, 64 KiB -21.7%, 1 MiB -21.8%; VmHWM not worse; no auto trial (SPEC 92) |
 | `ppmv2` (32) | PPM with update exclusion + second escape APM; geometry scales with input | best text ratio: enwik9 186,371,543 B (-12.8% vs zstd -22), 8 MB enwik8 2,082,697 B; decode 1.96 MB/s (8 MB) / 1.19 MB/s (1 GB) |
 | `ncisg` (33) | NCI with size-gated tables | `auto`'s NCI trial on record-like text |
 | `neural` (34) | text CM + nonlinear SSE stage (APM2 keyed on partial-byte tree node x previous-byte high nibble, 4096 rows; APM1 blend 2/4) | smallest text CM: -3.49% vs `text` on text.txt, -3.39% on 8 MB enwik8, -3.19% on 1 MB; decode Ir +0.01%; opt-in, compact container only |
@@ -695,8 +696,9 @@ explicit SYNC frames and optional XOR/GF(256) FEC.
 ./echo senc2 512 fast sync 50 fecq 8 < IN > S   # repair 2 losses per group
 ./echo senc2 512 smart < IN > S                 # per-message codec choice
 ./echo senc3 512 fast < IN > S                  # v5 session header, 1 B/msg at 64 B
+./echo senc3 64 fastrec < IN > S                 # fastrec profile 55 + v6 full-profile preamble
 ./echo senc2 512 fast chdr5 < IN > S             # same, opt-in flag
-./echo sdec3 < S > OUT                           # sdec2 auto-detects v5
+./echo sdec3 < S > OUT                           # sdec2 auto-detects v5/v6
 ```
 
 On the 112 KB, 2000-message JSON session corpus (64 B messages):
@@ -718,7 +720,16 @@ echo-fast is 0.200 vs zstd -19 continuous stream 0.191 (+4.8%, was +52%)
 at 64 B, 0.157 vs 0.173 (-9.0%, was +6%) at 256 B, and 0.143 vs 0.167
 (-14.2%) at 1 KiB; 64 KiB and 1 MiB do not regress. Old v2/v3/v4 streams
 are byte-identical and keep decoding; old decoders reject v5 with
-`ECHO_ERR_MAGIC` (SPEC 74).
+`ECHO_ERR_MAGIC` (SPEC 74). The opt-in `fastrec` profile (55, compact
+container / v6 full-profile preamble `0xE7`, `senc3 64 fastrec`) adds
+record contexts to the FAST model set (NCI column context on M_SPARSE,
+field-aligned previous-line context on M_IND, column-class mixer/APM
+contexts, 8,192-entry sparse cap) and closes the 64 B gap: four-class
+mean 0.186 vs zstd -19 stream 0.191 (-2.4%) at 64 B, 0.1477 vs 0.1731
+(-14.7%) at 256 B, 0.1353 vs 0.1669 (-18.9%) at 1 KiB, -21.7% at
+64 KiB and -21.8% at 1 MiB; VmHWM not worse, exact roundtrip, old
+v2/v3/v4/v5 streams byte-identical (SPEC 92). Telemetry alone remains
++27.4% at 64 B (improved from +42.2%).
 Periodic SYNC costs ratio: 512-byte frames with interval 50 produced 0.216
 vs 0.159 with a single continuous model. Full details in
 [docs/SPEC.md](docs/SPEC.md) sections 5-6 and 48.
@@ -917,9 +928,12 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
   reject v4/v5 with `ECHO_ERR_MAGIC` while still decoding v2/v3/v4
   byte-exactly. v5 short frames carry implicit seq/stream/plain_len for
   reliable in-order transports; CRC, SYNC, digest and FEC frames carry
-  explicit seq (v5 CRC mode carries it on every frame). At 64 B telemetry
-  the CM payload alone (0.078) still trails zstd -19 stream (0.066) - a
-  model payload gap, not header overhead.
+  explicit seq (v5 CRC mode carries it on every frame). The v6
+  full-profile preamble (`0xE7 | profile(8) | flags(8)`) carries profile
+  ids > 31 (fastrec 55); old decoders reject 0xE7/0xE8 with
+  `ECHO_ERR_MAGIC`. At 64 B telemetry the fastrec CM payload alone (0.070)
+  still trails zstd -19 stream (0.066) - a model payload gap, not header
+  overhead; the four-class mean now beats zstd (-2.4%).
 
 ## Limitations, plainly
 
