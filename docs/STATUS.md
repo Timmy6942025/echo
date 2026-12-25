@@ -24,26 +24,28 @@ Ir/Bcm (lab -O2, decode-only): enwik8_8m 30,898,400 / 132,434 (zf6
 946,196 (zf6 165,922,324 / 950,806, -23.4% / -0.5%); dickens 41,239,979
 / 47,374 (zf6 54,042,148 / 50,913, -23.7% / -7.0%).  VmHWM decode
 enwik8_8m 13,084 KiB, webster 54,848, mozilla 71,324; encode enwik8_8m
-68,084, mozilla 210,672.  Verification: LTO make -j2 RC=0; LTO ./echo
-1,298,964 B (sha256 41a64148..., 17,460 B below zstd 1,316,424 B;
-cmfast.o -Os offsets zf7.o's +20 KB; ./echo_text 1,294,868 B); make
-test (C tests + Python suites incl. zf7 roundtrips 1..24 B, zf7blk,
-truncated, 11 crafted malformed streams, Huffman token mode seq1/seq5,
-hdr_fuzz zf7) RC=0; make tear-test RC=0; UBSAN clean on 5 target stream
-decodes + 5 encode/decode roundtrips; valgrind memcheck 0 errors on 5
-stream decodes + 1 encode; scorecard 16 wins / 0 losses / 1 tie of 17
-(binary size 1,298,964 vs 1,316,424 B; size all 756,926 vs 1,045,843 B;
-target 285,378 vs 551,031; numeric 285,435 vs 588,193; tiny size 254 vs
-337 B; tiny latency 14,309 vs 46,416 ms; speed RSS 2,072 vs 3,396 KiB;
-size RSS 11,372 vs 12,096 KiB; deps 4 vs 7; determinism tie;
-incompressible 200,004 vs 200,019 B; segmented 163,476 vs 317,720 B;
-bulk enc/dec 5/5; model bytes win; feature surface win; parallel 4T enc
-236/72, dec 587/158 MB/s; log /tmp/scorecard_zf7.log); existing
-profiles/streams byte-identical (no edits to zf5.c/zf6.c/aurora3.c;
-zf6/zf5/aurora5 roundtrips pass); cmfast.o compiled -Os (codegen only,
-streams unchanged).  Docs: docs/SPEC.md item 86 (after 83),
-docs/STATUS.md, docs/PERFORMANCE.md, README.md, docs/GOALS.md;
-bench_budget.py DEFAULT_ECHO adds zf7.
+68,084, mozilla 210,672.  Verification (merged master 6b175c1f: SPEC 84
+fppm + SPEC 85 aurora3 speedups; SPEC items 84/85/86 in numeric order):
+LTO make -j2 RC=0; LTO ./echo 1,311,252 B (sha256 34efa307..., 5,172 B
+below zstd 1,316,424 B; same size as master 6b175c1f, cmfast.o -Os
+offsets zf7.o's +20 KB; ./echo_text 1,307,156 B); make test (C tests +
+Python suites incl. zf7 roundtrips 1..24 B, zf7blk, truncated, 11
+crafted malformed streams, Huffman token mode seq1/seq5, hdr_fuzz zf7)
+RC=0; make tear-test RC=0; UBSAN clean on 5 target stream decodes + 5
+encode/decode roundtrips; valgrind memcheck 0 errors on 5 stream
+decodes + 1 encode; scorecard 16 wins / 0 losses / 1 tie of 17 (binary
+size 1,311,252 vs 1,316,424 B; size all 756,926 vs 1,045,843 B; target
+285,378 vs 551,031; numeric 285,435 vs 588,193; tiny size 254 vs 337 B;
+tiny latency 5,574 vs 9,395 ms; speed RSS 2,188 vs 3,592 KiB; size RSS
+11,696 vs 12,028 KiB; deps 4 vs 7; determinism tie; incompressible
+200,004 vs 200,019 B; segmented 163,476 vs 317,720 B; bulk enc/dec 5/5;
+model bytes win; feature surface win; parallel 4T enc 439/161, dec
+995/355 MB/s; log /tmp/scorecard_zf7_final.log); existing
+profiles/streams byte-identical (no edits to zf5.c/zf6.c; aurora3.c
+changes come from master SPEC 85; zf6/zf5/aurora5 roundtrips pass);
+cmfast.o compiled -Os (codegen only, streams unchanged).  Docs:
+docs/SPEC.md item 86 (after 83), docs/STATUS.md, docs/PERFORMANCE.md,
+README.md, docs/GOALS.md; bench_budget.py DEFAULT_ECHO adds zf7.
 
 Latest (2026-12-24, Aurora3 decoder speedups for B=200 small files, SPEC
 85): byte-identical decoder-only optimizations in src/aurora3.c shared

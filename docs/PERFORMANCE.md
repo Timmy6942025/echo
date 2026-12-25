@@ -485,7 +485,8 @@ VmHWM decode enwik8_8m 13,084 KiB, webster 54,848, mozilla 71,324;
 encode enwik8_8m 68,084, mozilla 210,672.  ZF7 is opt-in (no auto
 trial, existing profiles/streams byte-identical); cmfast.o is compiled
 -Os (codegen only, streams unchanged) to keep the LTO binary at
-1,298,964 B (17,460 B below zstd 1,316,424 B).
+1,311,252 B (5,172 B below zstd 1,316,424 B; same size as master
+6b175c1f after merging SPEC 84 fppm and SPEC 85 aurora3 speedups).
 
 ## Fast CM at >=1 MB/s decode (profile 40 `cmfast`, SPEC 72)
 
