@@ -136,13 +136,22 @@ static inline void enc_flush(ElzEnc *e) {
 typedef struct {
     uint32_t range, code;
     const uint8_t *in;
+    const uint8_t *end;
 } ElzDec;
 
-static inline void dec_init(ElzDec *d, const uint8_t *in) {
+/* Range-coder byte read: a malformed stream can drive the decoder past
+ * the input; return zeroes there (the same bytes the 16-byte padding
+ * supplies) instead of reading out of bounds. */
+static inline uint8_t dec_byte(const uint8_t **in, const uint8_t *end) {
+    return *in < end ? *(*in)++ : 0;
+}
+
+static inline void dec_init(ElzDec *d, const uint8_t *in, const uint8_t *end) {
     d->in = in;
+    d->end = end;
     d->range = 0xFFFFFFFFu; d->code = 0;
     for (int i = 0; i < 5; i++)
-        d->code = (d->code << 8) | *d->in++;
+        d->code = (d->code << 8) | dec_byte(&d->in, end);
 }
 
 static __attribute__((always_inline)) inline int dec_bit(ElzDec *d, uint16_t *prob) {
@@ -157,10 +166,10 @@ static __attribute__((always_inline)) inline int dec_bit(ElzDec *d, uint16_t *pr
     if (__builtin_expect((range >> 24) == 0, 0)) {
         const uint8_t *in = d->in;
         range <<= 8;
-        code = (code << 8) | *in++;
+        code = (code << 8) | dec_byte(&in, d->end);
         if ((range >> 24) == 0) {
             range <<= 8;
-            code = (code << 8) | *in++;
+            code = (code << 8) | dec_byte(&in, d->end);
         }
         d->in = in;
     }
@@ -179,7 +188,7 @@ static __attribute__((always_inline)) inline uint32_t dec_direct(ElzDec *d, int 
         if (__builtin_expect((range >> 24) == 0, 0)) {
             const uint8_t *in = d->in;
             range <<= 8;
-            code = (code << 8) | *in++;
+            code = (code << 8) | dec_byte(&in, d->end);
             d->in = in;
         }
     }
@@ -248,10 +257,10 @@ static __attribute__((always_inline)) inline uint32_t dec_tree_spec(ElzDec *d, u
         prob = p_next;
         if (__builtin_expect((range >> 24) == 0, 0)) {
             range <<= 8;
-            code = (code << 8) | *in++;
+            code = (code << 8) | dec_byte(&in, d->end);
             if ((range >> 24) == 0) {
                 range <<= 8;
-                code = (code << 8) | *in++;
+                code = (code << 8) | dec_byte(&in, d->end);
             }
         }
     }
@@ -282,10 +291,10 @@ static __attribute__((always_inline)) inline uint32_t dec_rtree_spec(ElzDec *d, 
         sym |= bit << i;
         if (__builtin_expect((range >> 24) == 0, 0)) {
             range <<= 8;
-            code = (code << 8) | *in++;
+            code = (code << 8) | dec_byte(&in, d->end);
             if ((range >> 24) == 0) {
                 range <<= 8;
-                code = (code << 8) | *in++;
+                code = (code << 8) | dec_byte(&in, d->end);
             }
         }
     }
@@ -1056,10 +1065,10 @@ static __attribute__((always_inline)) inline uint32_t dec_lit8(ElzDec *d, uint16
         prob = p_next; \
         if (__builtin_expect((range >> 24) == 0, 0)) { \
             range <<= 8; \
-            code = (code << 8) | *in++; \
+            code = (code << 8) | dec_byte(&in, d->end); \
             if ((range >> 24) == 0) { \
                 range <<= 8; \
-                code = (code << 8) | *in++; \
+                code = (code << 8) | dec_byte(&in, d->end); \
             } \
         } \
     } while (0)
@@ -1107,10 +1116,10 @@ static __attribute__((always_inline)) inline uint32_t dec_lit8_m(ElzDec *d, uint
         prob = p_next; \
         if (__builtin_expect((range >> 24) == 0, 0)) { \
             range <<= 8; \
-            code = (code << 8) | *in++; \
+            code = (code << 8) | dec_byte(&in, d->end); \
             if ((range >> 24) == 0) { \
                 range <<= 8; \
-                code = (code << 8) | *in++; \
+                code = (code << 8) | dec_byte(&in, d->end); \
             } \
         } \
     } while (0)
@@ -1131,7 +1140,7 @@ size_t elza_decode(const uint8_t *src, size_t srclen, uint8_t *dst, size_t n) {
     if (!m) abort();
     model_init(m);
     ElzDec d;
-    dec_init(&d, pin);
+    dec_init(&d, pin, pin + srclen);
     uint32_t rep[4] = {0, 0, 0, 0};
     int state = 0;
     uint32_t pos = 0;
@@ -1213,7 +1222,7 @@ size_t elza_decode_dict(const uint8_t *src, size_t srclen, const uint8_t *dict,
     if (!m) abort();
     model_init(m);
     ElzDec d;
-    dec_init(&d, pin);
+    dec_init(&d, pin, pin + srclen);
     uint32_t rep[4] = {0, 0, 0, 0};
     int state = 0;
     uint32_t pos = (uint32_t)dictlen;

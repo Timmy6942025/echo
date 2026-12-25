@@ -2612,6 +2612,33 @@ static void prefault_write(void *p, size_t n) {
     memset(p, 0, n);
 }
 
+/* Available memory (bytes), or 0 when unknown.  A corrupt frame header
+ * carries an untrusted output length; the ratio guard alone allows
+ * (inlen << 20) bytes (64 GiB for a 64 KiB frame), and allocating or
+ * prefaulting that would OOM-kill the process. */
+static uint64_t mem_available_bytes(void) {
+#if defined(__linux__)
+    FILE *f = fopen("/proc/meminfo", "r");
+    if (f) {
+        char line[128];
+        while (fgets(line, sizeof line, f)) {
+            unsigned long long kb = 0;
+            if (sscanf(line, "MemAvailable: %llu kB", &kb) == 1) {
+                fclose(f);
+                return (uint64_t)kb << 10;
+            }
+        }
+        fclose(f);
+    }
+#endif
+#if defined(_SC_AVPHYS_PAGES) && defined(_SC_PAGESIZE)
+    long pages = sysconf(_SC_AVPHYS_PAGES);
+    long psz = sysconf(_SC_PAGESIZE);
+    if (pages > 0 && psz > 0) return (uint64_t)pages * (uint64_t)psz;
+#endif
+    return 0;
+}
+
 /* Prism structured-data transform (profile 35): the transform turns
  * CSV / key=value log / JSONL records into a columnar PZ2 stream, which
  * is then coded by the NCI_SG backend.  Payload layout:
@@ -4194,7 +4221,7 @@ int main(int argc, char **argv) {
             }
         }
         double secs = now_s() - t0;
-        fwrite(out.data, 1, out.len, stdout);
+        if (out.len) fwrite(out.data, 1, out.len, stdout);
         fprintf(stderr, "stream: %zu bytes in %u frames -> %zu bytes "
                 "(%.3f) time=%.3fs\n", in.len, enc.frames, out.len,
                 in.len ? (double)out.len / in.len : 0.0, secs);
@@ -4229,7 +4256,7 @@ int main(int argc, char **argv) {
             off += flen;
         }
         double secs = now_s() - t0;
-        fwrite(out.data, 1, out.len, stdout);
+        if (out.len) fwrite(out.data, 1, out.len, stdout);
         fprintf(stderr, "stream: %u frames ok, %u bad -> %zu bytes time=%.3fs\n",
                 ok, bad, out.len, secs);
         echo_buf_free(&in); echo_buf_free(&out);
@@ -4647,6 +4674,13 @@ int main(int argc, char **argv) {
             fprintf(stderr, "bad frame length\n");
             return 1;
         }
+        if (orig > (64u << 20)) {
+            uint64_t avail = mem_available_bytes();
+            if (avail && orig > (avail >> 1)) {
+                fprintf(stderr, "frame too large for memory\n");
+                return 1;
+            }
+        }
 #if defined(__GLIBC__)
         /* Same small-input allocator pin as the encode branch: without it
          * glibc raises its mmap threshold after the first freed dense
@@ -4736,7 +4770,7 @@ int main(int argc, char **argv) {
             outlen = (size_t)orig;
             out = malloc(outlen ? outlen : 1);
             if (!out) { fprintf(stderr, "out of memory\n"); return 1; }
-            prefault_write(out, outlen);
+            if (outlen <= (64u << 20)) prefault_write(out, outlen);
         }
         if (profile == ECHO_PROFILE_ZF5) {
             size_t tl = ZF5_totlit(in + hdr_len, inlen - hdr_len);
@@ -4744,11 +4778,13 @@ int main(int argc, char **argv) {
             zf5_scratch_cap = tl + 32 + ZF5_SCRATCH_TABLES;
             zf5_scratch = malloc(zf5_scratch_cap);
             if (!zf5_scratch) { fprintf(stderr, "out of memory\n"); return 1; }
-            prefault_write(zf5_scratch, zf5_scratch_cap);
+            if (zf5_scratch_cap <= (64u << 20)) prefault_write(zf5_scratch, zf5_scratch_cap);
             ZF5_warm();
             if (inlen <= 262144) {
-                for (volatile uint8_t *q = out; q < out + outlen; q += 64) *q = 0;
-                for (volatile uint8_t *q = zf5_scratch; q < zf5_scratch + zf5_scratch_cap; q += 64) *q = 0;
+                if (outlen <= (64u << 20))
+                    for (volatile uint8_t *q = out; q < out + outlen; q += 64) *q = 0;
+                if (zf5_scratch_cap <= (64u << 20))
+                    for (volatile uint8_t *q = zf5_scratch; q < zf5_scratch + zf5_scratch_cap; q += 64) *q = 0;
                 for (volatile const uint8_t *q = in + hdr_len; q < in + inlen; q += 64) (void)*q;
             }
         }
@@ -4758,9 +4794,12 @@ int main(int argc, char **argv) {
             a3_scratch_cap = aurora3_raw_scratch_size(csz);
             a3_scratch = malloc(a3_scratch_cap ? a3_scratch_cap : 1);
             if (!a3_scratch) { fprintf(stderr, "out of memory\n"); return 1; }
-            prefault_write(a3_scratch, a3_scratch_cap);
-            for (volatile uint8_t *q = a3_scratch; q < a3_scratch + a3_scratch_cap; q += 64) *q = 0;
-            for (volatile uint8_t *q = out; q < out + outlen; q += 64) *q = 0;
+            if (a3_scratch_cap <= (64u << 20)) {
+                prefault_write(a3_scratch, a3_scratch_cap);
+                for (volatile uint8_t *q = a3_scratch; q < a3_scratch + a3_scratch_cap; q += 64) *q = 0;
+            }
+            if (outlen <= (64u << 20))
+                for (volatile uint8_t *q = out; q < out + outlen; q += 64) *q = 0;
             aurora3_raw_warm();
         }
         if (profile == ECHO_PROFILE_AURORA6 || profile == ECHO_PROFILE_AURORA6X) {
@@ -4768,9 +4807,12 @@ int main(int argc, char **argv) {
             if (a6_scratch_cap == 0) a6_scratch_cap = 1;
             a6_scratch = malloc(a6_scratch_cap);
             if (!a6_scratch) { fprintf(stderr, "out of memory\n"); return 1; }
-            prefault_write(a6_scratch, a6_scratch_cap);
-            for (volatile uint8_t *q = a6_scratch; q < a6_scratch + a6_scratch_cap; q += 64) *q = 0;
-            for (volatile uint8_t *q = out; q < out + outlen; q += 64) *q = 0;
+            if (a6_scratch_cap <= (64u << 20)) {
+                prefault_write(a6_scratch, a6_scratch_cap);
+                for (volatile uint8_t *q = a6_scratch; q < a6_scratch + a6_scratch_cap; q += 64) *q = 0;
+            }
+            if (outlen <= (64u << 20))
+                for (volatile uint8_t *q = out; q < out + outlen; q += 64) *q = 0;
             for (volatile const uint8_t *q = in + hdr_len; q < in + inlen; q += 64) (void)*q;
             aurora6_warm_bufs(out, outlen, a6_scratch, a6_scratch_cap);
         }

@@ -1422,8 +1422,12 @@ size_t ZF_decompress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
         uint16_t tab[2048];
         memset(tab, 0, sizeof(tab));
         int nsym1 = 0, single = -1;
-        for (uint32_t s = 0; s < ntok; s++) if (lens[s]) { nsym1++; single = (int)s; }
-        if (nsym1 == 0) { free(tokbuf); g_zf_error = "bad huffman"; return 0; }
+        uint64_t kraft = 0;
+        for (uint32_t s = 0; s < ntok; s++) if (lens[s]) {
+            nsym1++; single = (int)s;
+            kraft += 1ull << (11 - lens[s]);
+        }
+        if (nsym1 == 0 || kraft > 2048) { free(tokbuf); g_zf_error = "bad huffman"; return 0; }
         if (nsym1 == 1) {
             for (uint32_t i = 0; i < 2048; i++) tab[i] = (uint16_t)((single << 4) | 1);
         } else {

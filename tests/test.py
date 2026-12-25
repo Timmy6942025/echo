@@ -404,6 +404,21 @@ def main():
             print(f"FAIL zf5 lit OOB: expected clean rejection, got rc={r.returncode}")
         else:
             print("ok   zf5 lit OOB rejected")
+    # (c) empty literal and sequence streams: zf5_br_init must not shift a
+    # 64-bit value by 64 when a stream has length 0 (SPEC 93).
+    empty_zf5 = (b"ZF5\0" + zf5_varint(0) + zf5_varint(0) + zf5_varint(0) +
+                 zf5_varint(0) + zf5_varint(0) + bytes([0]) +
+                 bytes([3, 0]) * 4 + b"\x00" * 8)
+    zp3 = os.path.join(TMP, "zf5_empty.bad")
+    zo3 = os.path.join(TMP, "zf5_empty.out")
+    with open(zp3, "wb") as f:
+        f.write(zf5_cli_frame(0, empty_zf5))
+    r = subprocess.run([ECHO, "dec", zp3, zo3], capture_output=True)
+    if r.returncode != 0 or open(zo3, "rb").read() != b"":
+        FAILS += 1
+        print(f"FAIL zf5 empty streams: rc={r.returncode}")
+    else:
+        print("ok   zf5 empty streams")
     # ZF6 (profile 39 / block codec 7): text, repetitive, random-ish, and a
     # multi-block payload that crosses the 4 KiB block boundary.
     roundtrip("zf6 text", b"the quick brown fox jumps over the lazy dog.\n" * 200,
@@ -469,6 +484,10 @@ def main():
         ("bad huffman lens", zf6_stream(100, 1, 0, 0, 0, 2, 1,
                                         zf6_varint(0) * 4 + bytes([0xCC]),
                                         zf6_table([normal, esc]), b"", b"", b"", b"")),
+        ("oversubscribed huffman", zf6_stream(100, 1, 0, 0, 0, 4, 1,
+                                              zf6_varint(0) * 4 + bytes([0x11, 0x01]),
+                                              zf6_table([normal, normal, normal, esc]),
+                                              b"", b"", b"", b"")),
         ("bad table last", zf6_stream(100, 0, 0, 0, 0, 2, 0, b"",
                                       zf6_table([normal, normal]), b"", b"", b"", b"")),
         ("bad token", zf6_stream(0, 1, 0, 0, 0, 2, 0, b"",
@@ -592,6 +611,10 @@ def main():
         ("bad huffman table", zf7_stream(100, 1, 0, 0, 0, 2, 1,
                                          zf7_varint(0) * 3 + bytes([0x22]),
                                          zf7_table([normal, esc]), b"", b"", b"", b"")),
+        ("oversubscribed huffman", zf7_stream(100, 1, 0, 0, 0, 4, 1,
+                                              zf7_varint(0) * 3 + bytes([0x11, 0x01]),
+                                              zf7_table([normal, normal, normal, esc]),
+                                              b"", b"", b"", b"")),
         ("bad table last", zf7_stream(100, 0, 0, 0, 0, 2, 0, b"",
                                       zf7_table([normal, normal]), b"", b"", b"", b"")),
         ("bad token", zf7_stream(0, 1, 0, 0, 0, 2, 0, b"",
@@ -1255,6 +1278,63 @@ def main():
             print(f"FAIL v5 session fuzz {' '.join(v5args)}: {crashes} crashes")
         else:
             print(f"ok   v5 session fuzz     40 mutated streams ({' '.join(v5args)})")
+
+    # 3g. Corrupt header with an implausible output length: the ratio guard
+    # alone allows (inlen << 20) bytes (1 TiB for a 1 MiB frame); the
+    # decoder must reject it instead of allocating/prefaulting that much
+    # (SPEC 93).
+    zsrc3 = os.path.join(TMP, "huge_orig.in")
+    zenc3 = os.path.join(TMP, "huge_orig.echo")
+    with open(zsrc3, "wb") as f:
+        f.write(b"the quick brown fox jumps over the lazy dog.\n" * 200)
+    run([ECHO, "enc", zsrc3, zenc3, "zf5"])
+    with open(zenc3, "rb") as f:
+        zf = f.read()
+    i = 1
+    while zf[i] & 0x80:
+        i += 1
+    i += 2
+    pay = zf[i:]
+    if pay[:4] != b"ZF5\0":
+        FAILS += 1
+        print("FAIL huge orig: ZF5 payload not found")
+    else:
+        def put_varint(v):
+            out = bytearray()
+            while True:
+                b = v & 0x7F
+                v >>= 7
+                if v:
+                    out.append(b | 0x80)
+                else:
+                    out.append(b)
+                    return bytes(out)
+        pad = pay + b"\x00" * (1048576 - len(pay))
+        huge = bytes([0xB0]) + put_varint(1 << 40) + bytes([38]) + pad
+        hp = os.path.join(TMP, "huge_orig.bad")
+        with open(hp, "wb") as f:
+            f.write(huge)
+        r = subprocess.run([ECHO, "dec", hp, os.path.join(TMP, "huge_orig.out")],
+                           capture_output=True)
+        if r.returncode != 1 or b"frame too large" not in r.stderr:
+            FAILS += 1
+            print(f"FAIL huge orig: rc={r.returncode} err={r.stderr[:80]!r}")
+        else:
+            print("ok   huge orig rejected")
+
+    # 3h. sdec with empty/garbage input: zero decoded bytes must not pass a
+    # NULL buffer to fwrite (SPEC 93).
+    for name, args, data in [
+        ("sdec empty", ["sdec"], b""),
+        ("sdec garbage", ["sdec"], b"\x00" * 16),
+        ("sdec robust garbage", ["sdec", "robust"], b"\x00" * 16),
+    ]:
+        r = subprocess.run([ECHO] + args, input=data, capture_output=True)
+        if r.returncode != 0 or r.stdout != b"":
+            FAILS += 1
+            print(f"FAIL {name}: rc={r.returncode} out={len(r.stdout)}")
+        else:
+            print(f"ok   {name}")
 
     # 4. Corpus files present in the directory
     for name in ["tests/data/telemetry.txt", "tests/data/source.txt",
