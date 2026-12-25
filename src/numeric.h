@@ -40,6 +40,7 @@
 #define ECHO_PROFILE_AURORA5 47u   /* Aurora5: aurora3 variant 2 (16-bit literal contexts, prev-len/run contexts, 64 dist contexts; opt-in) */
 #define ECHO_PROFILE_AURORA6 52u   /* Aurora6: LZ77 + static Huffman literals/sequences, DP parse, >=200 MB/s decode (separate object; opt-in) */
 #define ECHO_PROFILE_AURORA6X 53u  /* Aurora6 extended: selectable pair code/bitmap (separate object; opt-in) */
+#define ECHO_PROFILE_LZMA2 54u   /* LZMA-family LZ77 + static rANS context tables, DP parse (separate object; opt-in) */
 #define ECHO_PROFILE_ZF7     51u   /* LZ77 + token Huffman ultra-fast codec, 64 KiB window, direct offsets (separate object; opt-in) */
 #define ECHO_PROFILE_FPPM   49u   /* FPPM: fast PPM / LZ77+matched-literal codec (separate object; opt-in, codec 9) */
 #define ECHO_PROFILE_ADLZ    13u   /* LZ + adaptive L1 literal coder */   /* text-tuned predictor (separate object) */
