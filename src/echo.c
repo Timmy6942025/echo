@@ -288,6 +288,7 @@ typedef struct {
     EchoEntry *ent;
     uint16_t *idx;
     uint32_t ecap, icap, nused;
+    EchoEntry overflow;   /* shared entry once a capped map is full */
 } EchoSparseMap;
 
 static void etable_sparse_free(EchoEntryTable *t) {
@@ -303,6 +304,7 @@ static void etable_sparse_init(EchoEntryTable *t, uint32_t ecap, uint32_t icap) 
     m->ent = calloc(ecap, sizeof(EchoEntry));
     m->idx = calloc(icap, sizeof(uint16_t));
     if (!m->ent || !m->idx) abort();
+    m->overflow = entry_fresh;
     t->map = m; t->cap = 1; t->nused = 0;
 }
 
@@ -352,6 +354,8 @@ static void etable_densify(EchoPredictor *p, int k) {
 static inline EchoEntry *etable_sparse_ensure(EchoPredictor *p, int k, uint32_t idx, uint32_t fp) {
     EchoEntryTable *t = &p->et[k];
     EchoSparseMap *m = (EchoSparseMap *)t->map;
+    if (p->sparse_cap && (k == M_SPARSE || k == M_IND) && m->nused >= p->sparse_cap)
+        return &m->overflow;
     if (m->nused >= 65535 ||
         m->nused + (m->icap >> 4) >= t->mask + 1) {
         /* Densify once the packed sparse map (entries + index) would be
@@ -783,6 +787,8 @@ int echo_predictor_set_profile(EchoPredictor *p, unsigned profile) {
     p->bin_mode = 0;
     p->nci_mode = 0;
     p->nci_sg = 0;
+    p->rec_mode = 0;
+    p->sparse_cap = 0;
     /* Long-range knobs: shipped constants unless the profile says
      * otherwise.  Both endpoints negotiate the profile before coding, so
      * the choice is deterministic without any wire field. */
@@ -812,6 +818,11 @@ int echo_predictor_set_profile(EchoPredictor *p, unsigned profile) {
          * would collapse.  Profiles are negotiated before coding starts,
          * so resizing here is deterministic on both endpoints. */
         etable_resize(&p->et[M_RUN], 10);
+        break;
+    case ECHO_PROFILE_FASTREC:
+        mask = ECHO_DROP | ECHO_DROP_FAST;
+        p->rec_mode = 1;
+        p->sparse_cap = 8192;
         break;
     case ECHO_PROFILE_NCI:
     case ECHO_PROFILE_NCI_SG:
@@ -923,6 +934,48 @@ void echo_predictor_scale_tables(EchoPredictor *p, size_t inlen) {
     }
 }
 
+
+static void rec_state_reset(EchoPredictor *p) {
+    p->rec_field = 0; p->rec_fpos = 0; p->rec_cur_len = 0;
+    p->rec_prev_len = 0;
+    p->rec_nf = 0; p->rec_pnf = 0;
+    memset(p->rec_cur, 0, sizeof(p->rec_cur));
+    memset(p->rec_prev, 0, sizeof(p->rec_prev));
+    memset(p->rec_fstart, 0, sizeof(p->rec_fstart));
+    memset(p->rec_flen, 0, sizeof(p->rec_flen));
+    memset(p->rec_pfstart, 0, sizeof(p->rec_pfstart));
+    memset(p->rec_pflen, 0, sizeof(p->rec_pflen));
+}
+
+static void rec_push(EchoPredictor *p, uint8_t b) {
+    if (b == '\n') {
+        if (p->rec_nf < 32) {
+            p->rec_fstart[p->rec_nf] = p->rec_cur_len;
+            p->rec_flen[p->rec_nf] = 0;
+            p->rec_nf++;
+        }
+        memcpy(p->rec_prev, p->rec_cur, sizeof(p->rec_prev));
+        memcpy(p->rec_pfstart, p->rec_fstart, sizeof(p->rec_pfstart));
+        memcpy(p->rec_pflen, p->rec_flen, sizeof(p->rec_pflen));
+        p->rec_pnf = p->rec_nf;
+        p->rec_prev_len = p->rec_cur_len;
+        p->rec_field = 0; p->rec_fpos = 0; p->rec_cur_len = 0; p->rec_nf = 0;
+        memset(p->rec_cur, 0, sizeof(p->rec_cur));
+    } else if (b == ',' || b == '=') {
+        if (p->rec_nf < 32) {
+            p->rec_fstart[p->rec_nf] = p->rec_cur_len;
+            p->rec_flen[p->rec_nf] = p->rec_fpos;
+            p->rec_nf++;
+        }
+        p->rec_field++;
+        p->rec_fpos = 0;
+        if (p->rec_cur_len < 255) p->rec_cur[p->rec_cur_len++] = b;
+    } else {
+        if (p->rec_cur_len < 255) p->rec_cur[p->rec_cur_len++] = b;
+        p->rec_fpos++;
+    }
+}
+
 void echo_predictor_init(EchoPredictor *p) {
     echo_init_tables();
     for (int k = 0; k < ECHO_NENTRY; k++)
@@ -1011,6 +1064,9 @@ void echo_predictor_init(EchoPredictor *p) {
 
     memset(&p->bs, 0, sizeof(p->bs));
     p->stream_digest = 0xcbf29ce484222325ULL;
+    p->rec_mode = 0;
+    p->sparse_cap = 0;
+    rec_state_reset(p);
     echo_predictor_set_mask(p, ECHO_DROP);
 }
 
@@ -1099,6 +1155,9 @@ void echo_predictor_init_hint(EchoPredictor *p, size_t hint) {
 #endif
     memset(&p->bs, 0, sizeof(p->bs));
     p->stream_digest = 0xcbf29ce484222325ULL;
+    p->rec_mode = 0;
+    p->sparse_cap = 0;
+    rec_state_reset(p);
     echo_predictor_set_mask(p, ECHO_DROP);
 }
 
@@ -1185,10 +1244,13 @@ void echo_predictor_reset(EchoPredictor *p) {
     p->bin_mode = 0;
     p->nci_mode = 0;
     p->nci_sg = 0;
+    p->rec_mode = 0;
+    p->sparse_cap = 0;
     p->nci_col = 0; p->nci_prev_len = 0; p->nci_prev2_len = 0;
     memset(p->nci_cur, 0, sizeof(p->nci_cur));
     memset(p->nci_prev, 0, sizeof(p->nci_prev));
     memset(p->nci_prev2, 0, sizeof(p->nci_prev2));
+    rec_state_reset(p);
     if (p->ind_map) {
         free(p->ind_map); p->ind_map = NULL; p->ind_cap = 0; p->ind_nused = 0;
         p->ind_tab = tbl_alloc(65536, 1);
@@ -1322,11 +1384,11 @@ __attribute__((always_inline)) void echo_predictor_begin_byte(EchoPredictor *p) 
     /* j-independent parts of the mixer/APM context indices (all shipped
      * layouts end their index with | j, so base | rest == the original). */
 #if ECHO_MIXCTX == 256 && ECHO_MIX_LAYOUT == 58
-    if (__builtin_expect(p->nci_mode, 0)) {
+    if (__builtin_expect(p->nci_mode || p->rec_mode, 0)) {
         /* Column class: coordinate fields (0-9/10-19/20-29) vs the
          * atom/bond token fields.  For 21-byte bond lines this separates
          * atom1/atom2/type too. */
-        uint32_t c = p->nci_col;
+        uint32_t c = p->nci_mode ? p->nci_col : p->rec_cur_len;
         uint32_t cc = c < 10 ? 0 : c < 20 ? 1 : c < 30 ? 2 : 3;
         bs->mctx_b = (int)((bs->cls << 7) | (cc << 3));
     } else
@@ -1337,8 +1399,8 @@ __attribute__((always_inline)) void echo_predictor_begin_byte(EchoPredictor *p) 
     bs->mctx_b = 0;
 #endif
 #if ECHO_APM1_CTX == 2
-    if (__builtin_expect(p->nci_mode, 0)) {
-        uint32_t c = p->nci_col;
+    if (__builtin_expect(p->nci_mode || p->rec_mode, 0)) {
+        uint32_t c = p->nci_mode ? p->nci_col : p->rec_cur_len;
         uint32_t cc = c < 10 ? 0 : c < 20 ? 1 : c < 30 ? 2 : 3;
         bs->c1_b = (int)(((p->prev[0] >> 2) << 5) | (cc << 3));
     } else
@@ -2036,6 +2098,7 @@ __attribute__((noinline)) void echo_predictor_push_byte(EchoPredictor *p, uint8_
             p->nci_col++;
         }
     }
+    if (__builtin_expect(p->rec_mode, 0)) rec_push(p, b);
     uint64_t pairh;
     {
         pairh = hash1(((uint64_t)p->prev[1] << 8) | p->prev[0]);
@@ -2117,6 +2180,31 @@ __attribute__((noinline)) void echo_predictor_push_byte(EchoPredictor *p, uint8_
         p->ctx_h[M_IND]    = hash1(base | ((uint64_t)pc << 24) |
                                    ((uint64_t)p->prev[0] << 16) |
                                    ((uint64_t)p->prev[1] << 8) | p2);
+    }
+    if (__builtin_expect(p->rec_mode, 0)) {
+        /* Fast record contexts: the column of the next byte keyed by the
+         * previous line's length and same-column byte (M_SPARSE), and a
+         * field-aligned previous-line context (M_IND) that survives
+         * variable-length fields. */
+        uint32_t col = p->rec_cur_len > 255 ? 255 : p->rec_cur_len;
+        uint32_t type = p->rec_prev_len > 255 ? 255 : p->rec_prev_len;
+        uint32_t pc  = col < p->rec_prev_len ? p->rec_prev[col] : 0;
+        uint64_t base = ((uint64_t)type << 40) | ((uint64_t)col << 32);
+        p->ctx_h[M_SPARSE] = hash1(base | ((uint64_t)pc << 8) | 0x22);
+        uint32_t fpc = 0, fpc1 = 0;
+        if (p->rec_field < p->rec_pnf) {
+            uint32_t pos = (uint32_t)p->rec_pfstart[p->rec_field] + p->rec_fpos;
+            if (p->rec_fpos < p->rec_pflen[p->rec_field] && pos < 256)
+                fpc = p->rec_prev[pos];
+            if (p->rec_fpos > 0 && p->rec_fpos - 1 < p->rec_pflen[p->rec_field] &&
+                pos > 0 && pos - 1 < 256)
+                fpc1 = p->rec_prev[pos - 1];
+        }
+        p->ctx_h[M_IND] = hash1(((uint64_t)p->rec_field << 48) |
+                                ((uint64_t)p->rec_fpos << 40) |
+                                ((uint64_t)fpc << 24) |
+                                ((uint64_t)fpc1 << 16) |
+                                ((uint64_t)p->prev[0] << 8) | p->prev[1]);
     }
 
     /* Next byte's contexts are already known: prefetch those cache lines so

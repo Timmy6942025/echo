@@ -1,5 +1,70 @@
 # Status (2026-12-25)
 
+Latest (2026-12-25, Streaming fastrec profile, SPEC 92, gate met): new
+opt-in profile 55 `fastrec` (compact container / v6 full-profile session
+preamble `0xE7`, `senc3 64 fastrec`, `bench_stream.py --echo-codecs
+echo-fastrec`): FAST model set with the NCI column context on M_SPARSE,
+a field-aligned previous-line context on M_IND, column-class mixer/APM
+contexts, and an 8,192-entry sparse-map cap for M_SPARSE/M_IND (shared
+overflow entry) so text-like data does not grow VmHWM.  v6 preamble
+`0xE7 | profile(8) | flags(8)` (bit0 fixed, bit1 streams, bit2 CRC,
+bits3-4 lanes-1) + varints carries profile ids > 31; data frames use the
+v5 short/extended format unchanged; full-profile override `0xE8 |
+profile(8) | (lanes-1)(8)`.  Old decoders reject 0xE7/0xE8 with
+ECHO_ERR_MAGIC; existing profiles/streams byte-identical (128 harness
+comparisons: 4 classes x 64/256 B x fast/max/smart/fast-smart x chdr
+0/1/2/3, 0 diffs).  Gate MET on the four-class mean (harness, non-LTO
+-O3 -mcpu=native, load 1.5-3.7, sizes exact): 64 B x 1000 echo-fastrec
+0.186 (11,350 / 5,382 / 5,770 / 25,123 B) vs zstd -19 stream 0.191
+(12,343 / 4,223 / 7,407 / 24,801 B) = -2.4% (echo-fast v5 0.200 =
++4.8%); 256 B 0.1477 vs 0.1731 = -14.7% (echo-fast 0.1575, -6.2%);
+1 KiB 0.1353 vs 0.1669 = -18.9% (echo-fast 0.1432, -5.6%); 64 KiB x 20
+681,852 vs 871,129 B = -21.7% (echo-fast 732,639, -6.9%); 1 MiB x 2
+1,081,130 vs 1,382,628 B = -21.8% (echo-fast 1,159,790, -6.8%).
+Per-class 64 B vs zstd: logs -8.0%, telemetry +27.4% (was +42.2%),
+json -22.1%, text +1.3%.  VmHWM not worse (64 B 4,352 / 2,628 / 3,348 /
+5,368 KiB vs fast 4,824 / 2,792 / 3,640 / 6,200; 256 B and 1 KiB all
+lower; 64 KiB/1 MiB within +-124 KiB); init 0.003-0.052 ms; 64 B
+first-byte 0.71-1.08 ms vs fast 0.67-1.33 ms; per-message medians within
+noise.  Rejected: full NCI profile in session (48,201 B = -1.2% but
+VmHWM text 9,604 KiB, +3.6 MB), NCI+FAST mask uncapped (48,441 B,
+VmHWM text 9,344 KiB), NCI subsets (0x22 48,255 B -1.1%, 0x32 47,876 B
+-1.8% VmHWM text 8,508 KiB, 0x62 47,559 B -2.5% VmHWM text 7,140 KiB;
+shipped 0x62+cap 47,625 B -2.4% VmHWM not worse), prism on 64 KB
+telemetry (4,050 B but whole-stream only), bit-packed v6 frames
+(per-message coder termination measured 0.55-0.58 B/msg = ~2,200 B over
+4,000 messages; a bit-packed format could recover ~1,250-1,750 B but
+needs a new streaming decode API; follow-up).  Verification: sessiontest
+19 tests pass (new 16-19: v6 preamble compact/robust, variable lengths +
+smart + sync/digest, 0xE8 override + CRC corruption, fastrec sparse cap
+roundtrip); tests/test.py fastrec session/block roundtrips + 40 mutated
+v6 streams x 5 option sets.  LTO build: ./echo 1,192,476 B (zstd
+1,316,424 B, 123,948 B below; +4,096 B vs master 1,188,380 B),
+echo_text 1,241,628 B; make test on the LTO build passes (codertest
+400,000 cases 0 failures, prototest, sessiontest 19 tests, bcjtest,
+ppmtest 0 failures, prismtest, zf5test, aurora6test, cmfasttest,
+cmfast2test, fppmtest, tests/test.py all tests passed 2681 cases 0
+fails, hdr_fuzz 7 passed, numeric 7 passed, pturbo, prism); make
+tear-test 18 pass / 0 fail (2,575 expect calls); UBSAN (-O1 -g
+-fsanitize=undefined -fno-sanitize-recover=all) sessiontest 19 tests
+pass, CLI roundtrips senc3 64/256 fastrec, senc2 chdr5 fastrec and block
+enc/dec fastrec exact, 120 mutated v6 streams no crash/UB; valgrind
+memcheck 0 errors / no leaks on senc3, sdec3, enc and dec fastrec (64 KB
+telemetry, exact roundtrip); scorecard 16 wins / 0 losses / 1 tie
+(binary size WIN 1,192,476 vs 1,316,424 B; size all corpora 756,926 vs
+1,045,843 B; target domain 285,378 vs 551,031 B; numeric 285,435 vs
+588,193 B; tiny messages 254 vs 337 B; tiny latency 7,971 vs 15,644 ms;
+peak RSS speed 2,224 vs 3,572 KiB, size 11,648 vs 12,088 KiB; bulk
+enc/dec 5/5; parallel 449/196, 1106/381 MB/s).  Byte-identity with the
+final LTO binary vs master non-LTO echo (22871f7b): 108 session
+comparisons (6 inputs x 18 option sets: senc3 fast/max/smart/fast-smart/
+lite/nci/bin/numeric/byte/lz/zfast, senc2 chdr 0/3/4/5, chdr5
+sync/digest, robust) + 84 block comparisons (6 inputs x 14 profiles) =
+192 comparisons, 0 diffs; master sdec3 rejects v6 streams (0 frames ok,
+1 bad, 0 bytes) and 0xE8 frames (1 bad, 0 bytes).  Docs: docs/SPEC.md
+item 92 (after 91), docs/STATUS.md, docs/PERFORMANCE.md, README.md;
+docs/GOALS.md streaming item updated.
+
 Latest (2026-12-25, Aurora6 small-file codec at >=200 MB/s decode,
 SPEC 88, gate met): new opt-in profile 52 `aurora6` / block codec 11
 `aurora6blk[:KB]` (separate object src/aurora6.c/h): LZ77 + static

@@ -381,6 +381,8 @@ def cli_echo_args(echo, msgsize, codec, streams, chdr=2):
     args = [echo, "senc2", str(msgsize)]
     if codec == "echo-fast":
         args.append("fast")
+    elif codec == "echo-fastrec":
+        args.append("fastrec")
     elif codec == "echo-smart":
         args.append("smart")
     elif codec == "echo-fast-smart":
@@ -537,7 +539,7 @@ def main():
     ap.add_argument("--sizes", nargs="*", type=int, default=DEFAULT_SIZES)
     ap.add_argument("--counts", nargs="*", type=int, default=DEFAULT_COUNTS)
     ap.add_argument("--echo-codecs", nargs="*", default=DEFAULT_ECHO_CODECS,
-                    choices=["echo-fast", "echo-smart", "echo-fast-smart", "echo-max"])
+                    choices=["echo-fast", "echo-fastrec", "echo-smart", "echo-fast-smart", "echo-max"])
     ap.add_argument("--zstd-levels", nargs="*", default=None,
                     help="zstd levels (1..19) or 'all' (default 1 3 9 19)")
     ap.add_argument("--zstd-modes", nargs="*", default=DEFAULT_ZSTD_MODES,
