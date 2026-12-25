@@ -94,7 +94,7 @@ static void check_roundtrip(const uint8_t *src, size_t n, const char *name,
     comp[0] = (uint8_t)((save & ~3u) | 3u);
     r = FPPM_decompress(comp, cl, out, n);
     check(r == 0 && strcmp(FPPM_error(), "ok") != 0, name, "bad mode rejected");
-    comp[0] = (uint8_t)((save & ~0x38u) | (6u << 3));
+    comp[0] = (uint8_t)((save & ~0x38u) | (7u << 3));
     r = FPPM_decompress(comp, cl, out, n);
     check(r == 0 && strcmp(FPPM_error(), "ok") != 0, name, "bad filter rejected");
     comp[0] = save;
