@@ -13443,4 +13443,3 @@ target domain 285,378 vs 551,031 B; numeric 285,435 vs 588,193 B; tiny
 messages 254 vs 337 B; tiny latency 7,971 vs 15,644 ms; peak RSS speed
 2,224 vs 3,572 KiB, size 11,648 vs 12,088 KiB; bulk enc/dec 5/5;
 parallel 449/196, 1106/381 MB/s).
-
