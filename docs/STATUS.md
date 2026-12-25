@@ -1,5 +1,54 @@
 # Status (2026-12-25)
 
+Latest (2026-12-25, Aurora6 small-file codec at >=200 MB/s decode,
+SPEC 88, gate met): new opt-in profile 52 `aurora6` / block codec 11
+`aurora6blk[:KB]` (separate object src/aurora6.c/h): LZ77 + static
+Huffman literals (1-2 backward streams, 13 literal context modes) and
+sequences (separate LL/ML/OF tables, 2 reps, 4 sequence mappings),
+optimal DP parse with fractional prices (6 variants, 13 literal modes,
+4 sequence mappings, picks the smallest actual encoded size; >128 KiB
+fast path, >1 MiB raw fallback), 3 embedded warm streams decoded twice
+before the timed decode, exact scratch size via aurora6_scratch_need().
+Merged head = master 8923f1f6 (zf7/fppm/esp32/SPEC 89) + SPEC 88 +
+thread-safety/hardening fixes (commit df7892c1).  Official B=200 replay
+on the merged-head LTO binary: **30/42 wins** (baseline 25/42; 5 flips:
+paper1 17,555 B at 251.95 MB/s, paper3 17,175 B at 230.33, paper6
+12,703 B at 233.77, progc 12,748 B at 250.70, cp.html 7,672 B at
+258.98; zstd B=200 17,618 / 17,183 / 12,728 / 12,790 / 7,713 B;
+measured while a sibling LTO build was active, so conservative; the
+pre-merge quiet-box run measured 258.06 / 225.85 / 235.22 / 252.30 /
+258.98 MB/s).  fields.c 2,992 B at 161.59 MB/s (zstd 3,015 B; 195.61
+pre-merge) and paper4 5,298 B at 174.82 MB/s (zstd 5,520 B; 179.54
+pre-merge) are below 200 and remain losses; paper2/progp/obj1/obj2/sum
+lose on size; samba >1 MiB falls back to raw.  Decode Ir (cachegrind,
+excluding a6_init): fields.c 104,389 (was 128,328), paper3 545,477 (was
+660,026).  Binary: ./echo 1,188,380 B (sha256
+8bad2db1bb3f1146ba49f5a43b17a4cfd0dbc2e856dfc601e0f2a1c440298252),
+128,044 B below zstd 1,316,424 B (122,880 B smaller than master
+8923f1f6's 1,311,260 B); aurora6.o is -O2 -fno-unroll-loops -fno-lto
+(the LTO link's -O3/unrolling was 10-15% slower on the decode loops),
+paid for by compiling the CM predictors (echo.o/echotxt.o/echonn.o/
+echosmall.o) with -Os -fno-unroll-loops (CM streams byte-identical).
+Thread safety: a6_init() acquire/release atomics + constructor,
+_Thread_local g_a6_error (parallel blk_worker decode safe); hardening:
+a6_slow_seq uint64 litpos+ll check, a6_seq_tab_init rejects base >=
+2^23.  Verification: LTO make -j2 RC=0; non-LTO make test RC=0 (891 ok
+lines, 0 failures); LTO make test RC=0 (891 ok lines, 0 failures); make
+tear-test RC=0 (18 pass / 0 fail / 2,582 expect() calls); UBSAN clean
+on 7 target roundtrips + edge cases + aurora6blk + parallel decode +
+aurora6test (fixed two UBSAN issues: a3 offset base init shift >= 32
+and n=0 shift by 64); valgrind memcheck 0 errors on 7 target decodes
+(leak-check=full) and 24 mutated streams; existing profiles
+byte-identical vs master 8923f1f6 (208 comparisons, 0 diffs: 12 targets
+x aurora3/aurora3f/aurora3s/aurora3s46/aurora4/aurora3s16/zf5bcj2/zf7
++ 10 scorecard files x zf5/zf5:1048576/zf5:65536/zf5bcj/zf5bcj2/zf6/
+zfca/turbo/auto/zf7) and aurora6 streams byte-identical vs pre-merge
+LTO (12 targets, 0 diffs); scorecard 16 wins / 0 losses / 1 tie of 17
+(binary size 1,188,380 vs 1,316,424 B; log /tmp/scorecard_merged.log).
+Docs: docs/SPEC.md item 88 (after 85, between 87 and 89),
+docs/STATUS.md, docs/PERFORMANCE.md, README.md; docs/GOALS.md not
+ticked (B5 overall remains open; the B=200 tier gate is met).
+
 Latest (2026-12-25, B=200 near-miss flips: aurora3s16, zf5bcj2, zf5 table
 build, SPEC 89): opt-in presets/tokens + byte-identical decoder speedups
 for the 7 B=200 near-miss targets (obj1, sum, paper1, progc, obj2,

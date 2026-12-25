@@ -103,6 +103,11 @@ def main():
         roundtrip(f"fppm {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="fppm")
     for n in range(1, 25):
+        roundtrip(f"aurora6 {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
+                  profile="aurora6")
+        roundtrip(f"aurora6blk {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
+                  profile="aurora6blk:4")
+    for n in range(1, 25):
         roundtrip(f"aurora3 {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
                   profile="aurora3")
         roundtrip(f"aurora3blk {n}B", bytes((i * 37 + 11) & 0xFF for i in range(n)),
@@ -264,6 +269,32 @@ def main():
               profile="zf5")
     roundtrip("zf5 multi-block", aurora_big, profile="zf5")
     roundtrip("zf5blk multi-block", aurora_big, profile="zf5blk:4")
+    # Aurora6 (profile 52 / block codec 11): text, repetitive, random-ish,
+    # and a multi-block payload that crosses the 4 KiB block boundary.
+    roundtrip("aurora6 text", b"the quick brown fox jumps over the lazy dog.\n" * 200,
+              profile="aurora6")
+    roundtrip("aurora6 repetitive", bytes(range(64)) * 100, profile="aurora6")
+    roundtrip("aurora6 random-ish", bytes((i * 73 + 19) & 0xFF for i in range(5000)),
+              profile="aurora6")
+    roundtrip("aurora6 multi-block", aurora_big, profile="aurora6")
+    roundtrip("aurora6blk multi-block", aurora_big, profile="aurora6blk:4")
+    # Aurora6 block codec 11: parallel decode of independent blocks
+    # (threads 4) exercises the shared init tables from blk_worker.
+    a6_par = b"the quick brown fox jumps over the lazy dog. " * 1500
+    a6src = os.path.join(TMP, "aurora6blk_par.in")
+    with open(a6src, "wb") as f:
+        f.write(a6_par)
+    a6enc = os.path.join(TMP, "aurora6blk_par.echo")
+    run([ECHO, "enc", a6src, a6enc, "aurora6blk:4"])
+    for th in ("1", "4", "4", "4"):
+        a6dec = os.path.join(TMP, "aurora6blk_par.out")
+        run([ECHO, "dec", a6enc, a6dec, th])
+        got = open(a6dec, "rb").read()
+        if got != a6_par:
+            FAILS += 1
+            print(f"FAIL aurora6blk threads={th}: round-trip mismatch")
+        else:
+            print(f"ok   aurora6blk threads={th} {len(a6_par)} -> {os.path.getsize(a6enc)}")
     # ZF5 malformed input: a truncated stream must be rejected cleanly.
     zsrc = os.path.join(TMP, "zf5_trunc.in")
     zenc = os.path.join(TMP, "zf5_trunc.echo")
