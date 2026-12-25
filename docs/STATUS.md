@@ -1,5 +1,30 @@
 # Status (2026-12-24)
 
+Latest (2026-12-24, ESP32-S3 real hardware, SPEC 87): shipped a real
+ESP-IDF v5.3 firmware project under `esp32/idf/` for the attached
+ESP32-S3 (240 MHz, 8 MB octal PSRAM, 16 MB flash, USB-Serial/JTAG):
+`set(COMPONENTS main)`, `-Os`, `--wrap=malloc/calloc/realloc/free`
+(>=4096 B to PSRAM), `rderr/esp-idf-zstd` 1.5.7, and the unmodified
+`src/echo.c`/`proto.c`/`session.c`/`numeric.c` compiled three times with
+the `tiny`/`balanced`/`max` flags (`-DECHO_PREFIX` + `rename.h`);
+`src/fb.c` once with `-DRECIP=0`.  `src/echo.h` now guards `ECHO_HIST_MAX`
+with `#ifndef`; host LTO `./echo` byte-identical to master 6b175c1f
+(1,311,252 B, sha256 867a0c93...) and `make test` RC=0 on the merged head.
+Firmware image `build/echo_esp32s3.bin` 1,548,816 B (63% free in the 4 MB
+factory partition).  Host reference payload sizes (same flags): tiny
+16,172 / 69,203 / 40,353, balanced 14,705 / 54,676 / 32,577, max 14,475 /
+53,467 / 31,227 (telemetry/tele2/json); host zstd 1.5.7 -1 32,447 /
+92,554 / 63,192, -3 32,818 / 94,756 / 64,384, -19 24,134 / 75,792 /
+50,896.  On-device run BLOCKED: the ESP32-S3 flash read 0x85/0x2018 at
+22:42 UTC, then from the first flash attempt (23:25 UTC) read 0x1f/0xffff
+(status 0x1f1f, SFDP FF), stub failed, `--no-stub` erase/read hung; the
+Pi logged undervoltage (throttled=0x50000); a root-hub port power cycle
+and RAM ROM-command probes did not recover it; the board disconnected
+from USB at 23:53:02 UTC and did not re-enumerate; the XIAO never
+enumerated.  No on-device timing/size claimed.  Docs: `docs/SPEC.md`
+item 87, `docs/STATUS.md`, `esp32/RESULTS.md`, `esp32/README.md`,
+`esp32/idf/README.md`, `README.md`.
+
 Latest (2026-12-24, ZF7 ultra-fast codec, profile 51 / block codec 10,
 SPEC 86): shipped opt-in profile 51 (`zf7`, block codec 10
 `zf7blk[:KB]`) as a separate object `src/zf7.c` under the ZF7_*
@@ -1383,7 +1408,9 @@ Open items being worked:
   SPEC.md; lab artifacts in /home/timmy/tmpbuild/frontier/.  No id
   policy change made (header-extension proposal documented).
 - esp32 port: host build fixed and re-measured on master 8414672c (SPEC 71);
-  no ESP32 hardware, hardware re-validation still needed
+  real ESP-IDF v5.3 firmware built under esp32/idf/ (SPEC 87, 1,548,816 B);
+  on-device run blocked by unresponsive ESP32-S3 flash + board disconnect,
+  hardware re-validation still needed
 
 Closed since the last update (verdicts in SPEC.md):
 - APM unaligned NEON store (pre-existing UB, found by UBSAN fuzz):
