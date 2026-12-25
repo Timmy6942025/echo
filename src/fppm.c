@@ -1210,7 +1210,7 @@ size_t FPPM_decompress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
     u8 flags = src[0];
     int mode = flags & 3;
     int filter = (flags >> 3) & 7;
-    if (mode > 1 || filter > BCJ_FILTER_MAX) { g_fp_error = "bad flags"; return 0; }
+    if (mode > 1 || filter > BCJ_FILTER_FLAG_MAX) { g_fp_error = "bad flags"; return 0; }
     u32 crc = (u32)src[1] | ((u32)src[2] << 8) | ((u32)src[3] << 16) | ((u32)src[4] << 24);
     if (cap == 0) {
         if (crc != 0) { g_fp_error = "crc mismatch"; return 0; }

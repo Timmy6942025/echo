@@ -47,8 +47,8 @@ DEFAULT_BUDGETS = [1, 2, 5, 10, 50, 200, 600]
 DEFAULT_ECHO = ["raw", "turbo", "lz", "lzsf", "lzs", "zfast", "zf4", "zfca",
                 "elzaf:2048", "elzai:2048", "elzai:1048576", "auto", "ppmv2",
                 "aurora", "zf5", "zf6", "zf7", "cmfast", "cmfast2", "aurora3", "aurora3f",
-                "aurora3s", "aurora3s46", "aurora3s16", "aurora4", "aurora5", "aurora6", "aurora6x",
-                "zf5:1048576", "zf5:65536", "zf5bcj2", "zf5bcj", "fppm"]
+                "aurora3s", "aurora3s46", "aurora3s27", "aurora3s16", "aurora4", "aurora5", "aurora6", "aurora6x",
+                "aurora6bcj", "zf5:1048576", "zf5:65536", "zf5bcj2", "zf5bcj", "fppm"]
 SLOW_ECHO = {"auto", "ppmv2", "elzai:1048576", "elzai:2048", "max", "text",
              "nci", "bin", "long", "small", "ppm"}
 DEFAULT_ZSTD = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,

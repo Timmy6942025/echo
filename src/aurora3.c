@@ -7,6 +7,7 @@
 static int g_fast = 0;
 static int g_small = 0;
 static int g_small46 = 0;
+static int g_small27 = 0;
 static int g_small_force = -1;
 
 #define A3_MAGIC      0x33525541u   /* "AUR3" */
@@ -67,6 +68,10 @@ static const A3Cfg a3_small_cfgs[21] = {
     { 2, 1, 2, 1, 1, 0, 0, 0, 2, 0, 0 },
     { 2, 1, 1, 1, 1, 0, 0, 0, 2, 0, 0 },
     { 2, 1, 22, 1, 1, 0, 0, 0, 4, 0, 0 },
+};
+static const A3Cfg a3_small27_cfgs[2] = {
+    { 4, 1, 27, 0, 1, 0, 0, 0, 16, 0, 0 },
+    { 3, 1, 27, 0, 1, 0, 0, 0, 8, 0, 0 },
 };
 static const uint8_t a3_small_order[20] = { 16, 10, 0, 17, 11, 1, 18, 19, 12, 13, 2, 3, 4, 5, 14, 15, 6, 7, 8, 9 };
 static const uint8_t a3_small46_order[21] = { 20, 16, 10, 0, 17, 11, 1, 18, 19, 12, 13, 2, 3, 4, 5, 14, 15, 6, 7, 8, 9 };
@@ -224,7 +229,7 @@ static inline int heap_pop(int *h, int *hn, const uint64_t *w) {
     }
     return r;
 }
-static void huff_lengths(const uint32_t *freq, int n, int maxlen, uint8_t *lens) {
+__attribute__((optimize("Os"))) static void huff_lengths(const uint32_t *freq, int n, int maxlen, uint8_t *lens) {
     if (n <= 0) return;
     int used = 0, only = -1;
     for (int i = 0; i < n; i++) if (freq[i]) { used++; only = i; }
@@ -370,6 +375,18 @@ static inline void fill16(uint16_t *p, uint32_t n, uint16_t v) {
     for (; i + 4 <= n; i += 4) memcpy(p + i, &w, 8);
     for (; i < n; i++) p[i] = v;
 }
+static inline void a3_fill16pat(uint16_t *tab, uint64_t w0, uint64_t w1) {
+    for (int i = 0; i < 128; i += 2) {
+        memcpy(tab + i * 4, &w0, 8);
+        memcpy(tab + (i + 1) * 4, &w1, 8);
+    }
+}
+static inline void a3_fill_stride(uint16_t *tab, uint32_t c, uint32_t step, uint32_t cnt, uint16_t e) {
+    uint16_t *tp = tab + c;
+    while (cnt >= 4) { tp[0] = e; tp[step] = e; tp[step * 2] = e; tp[step * 3] = e; tp += step * 4; cnt -= 4; }
+    if (cnt >= 2) { tp[0] = e; tp[step] = e; tp += step * 2; cnt -= 2; }
+    if (cnt) *tp = e;
+}
 static int hdec_build(uint16_t *tab, int maxlen, const uint8_t *lens, int n) {
     uint32_t size = 1u << maxlen;
     uint64_t kraft = 0;
@@ -387,6 +404,9 @@ static int hdec_build(uint16_t *tab, int maxlen, const uint8_t *lens, int n) {
     }
     uint32_t nextc[16], code = 0;
     for (int b = 1; b <= maxlen; b++) { code = (code + (uint32_t)bl[b - 1]) << 1; nextc[b] = code; }
+    uint16_t l1e[2] = { 0, 0 }, l2e[4] = { 0, 0, 0, 0 };
+    uint32_t l1c[2] = { 0, 0 }, l2c[4] = { 0, 0, 0, 0 };
+    int l1n = 0, l2n = 0;
     for (int s = 0; s < n; s++) {
         int l = lens[s];
         if (!l) continue;
@@ -397,9 +417,26 @@ static int hdec_build(uint16_t *tab, int maxlen, const uint8_t *lens, int n) {
         uint16_t *tp = tab + c;
         if (cnt == 1) { *tp = e; continue; }
         if (cnt == 2) { tp[0] = e; tp[step] = e; continue; }
-        do { tp[0] = e; tp[step] = e; tp[step * 2] = e; tp[step * 3] = e; tp += step * 4; cnt -= 4; } while (cnt >= 4);
-        if (cnt >= 2) { tp[0] = e; tp[step] = e; tp += step * 2; cnt -= 2; }
-        if (cnt) *tp = e;
+        if (l == 1) { l1e[l1n] = e; l1c[l1n] = c; l1n++; continue; }
+        if (l == 2) { l2e[l2n] = e; l2c[l2n] = c; l2n++; continue; }
+        a3_fill_stride(tab, c, step, cnt, e);
+    }
+    if (l1n == 2 && size == 512) {
+        uint16_t pat[2] = { 0, 0 };
+        for (int i = 0; i < 2; i++) pat[l1c[i] & 1] = l1e[i];
+        uint64_t w = (uint64_t)pat[0] | ((uint64_t)pat[1] << 16);
+        w |= w << 32;
+        a3_fill16pat(tab, w, w);
+    } else {
+        for (int i = 0; i < l1n; i++) a3_fill_stride(tab, l1c[i], 2, size >> 1, l1e[i]);
+    }
+    if (l2n == 4 && size == 512) {
+        uint16_t pat[4] = { 0, 0, 0, 0 };
+        for (int i = 0; i < 4; i++) pat[l2c[i] & 3] = l2e[i];
+        uint64_t w = (uint64_t)pat[0] | ((uint64_t)pat[1] << 16) | ((uint64_t)pat[2] << 32) | ((uint64_t)pat[3] << 48);
+        a3_fill16pat(tab, w, w);
+    } else {
+        for (int i = 0; i < l2n; i++) a3_fill_stride(tab, l2c[i], 4, size >> 2, l2e[i]);
     }
     return 0;
 }
@@ -776,7 +813,7 @@ static inline void finder_insert2(Finder *f, uint32_t pos) {
     f->prev[pos] = f->head[h];
     f->head[h] = pos;
 }
-static void find_best(Finder *f, uint32_t pos, uint32_t *best_len, uint32_t *best_dist) {
+__attribute__((optimize("Os"))) static void find_best(Finder *f, uint32_t pos, uint32_t *best_len, uint32_t *best_dist) {
     *best_len = 0; *best_dist = 0;
     uint32_t maxlen = f->n - pos;
     if (maxlen > f->maxlen) maxlen = f->maxlen;
@@ -870,7 +907,7 @@ static int bt_init(BtFinder *f, const uint8_t *src, uint32_t n, int hb, uint32_t
     return 0;
 }
 static void bt_free(BtFinder *f) { free(f->head); free(f->son); f->head = NULL; f->son = NULL; }
-static int bt_find_insert(BtFinder *f, uint32_t pos, uint32_t *lens, uint32_t *dists, int maxp) {
+__attribute__((optimize("Os"))) static int bt_find_insert(BtFinder *f, uint32_t pos, uint32_t *lens, uint32_t *dists, int maxp) {
     uint32_t maxlen = f->n - pos;
     if (maxlen > f->maxlen) maxlen = f->maxlen;
     if (maxlen < 4 || pos + 4 > f->n) return 0;
@@ -972,7 +1009,7 @@ static void rans_starts(const uint16_t *freq, int n, uint16_t *start) {
     uint32_t s = 0;
     for (int i = 0; i < n; i++) { start[i] = (uint16_t)s; s += freq[i]; }
 }
-static void rans_norm(const uint32_t *cnt, int n, uint16_t *freq) {
+__attribute__((optimize("Os"))) static void rans_norm(const uint32_t *cnt, int n, uint16_t *freq) {
     memset(freq, 0, (size_t)n * sizeof(uint16_t));
     uint64_t total = 0;
     for (int i = 0; i < n; i++) total += cnt[i];
@@ -1017,7 +1054,7 @@ static void compute_lit_raw(const uint8_t *src, const Token *toks, uint32_t nt,
         if (len) { lastd = toks[i].dist; pos += len; }
     }
 }
-static void count_tokens(const uint8_t *src, uint32_t n, const Token *toks, uint32_t nt,
+__attribute__((optimize("Os"))) static void count_tokens(const uint8_t *src, uint32_t n, const Token *toks, uint32_t nt,
                          const A3Cfg *cfg, Stats *st, const uint32_t (*pre_raw)[256], uint32_t pos_base) {
     (void)n;
     { uint32_t *lr_save = st->lit_raw; memset(st, 0, sizeof(*st)); st->lit_raw = lr_save; }
@@ -1090,7 +1127,7 @@ static double ent_bits(const uint32_t *cnt, int n) {
 
 /* Clustering of raw literal contexts into nctx clusters.  Leave-one-out
  * assignment avoids the self-influence bias of small clusters. */
-static void build_cmap(const uint32_t *raw, const A3Cfg *cfg, Tables *t) {
+__attribute__((optimize("Os"))) static void build_cmap(const uint32_t *raw, const A3Cfg *cfg, Tables *t) {
     uint32_t nctx = 1u << cfg->nctx_log2;
     uint32_t raw_sel = cfg->raw_sel;
     uint32_t raw_size = a3_raw_size(raw_sel);
@@ -1253,7 +1290,7 @@ static inline void cmap_cache_clear(CmapCache *c) {
     for (int i = 0; i < A3_CMAP_CACHE; i++) c->e[i].valid = 0;
 }
 static inline uint32_t raw_cmap_bytes(const A3Cfg *cfg);
-static int build_tables(const Stats *st, const A3Cfg *cfg, Tables *t, CmapCache *cmc) {
+__attribute__((optimize("Os"))) static int build_tables(const Stats *st, const A3Cfg *cfg, Tables *t, CmapCache *cmc) {
     t->cfg = *cfg;
     t->nctx = 1u << cfg->nctx_log2;
     t->nrunctx = a3_nrunctx(cfg);
@@ -1611,7 +1648,7 @@ static inline uint32_t freq_price(uint32_t f, uint32_t eb) {
     double b = log2((double)A3_RANS_M / (double)f);
     return (uint32_t)(b * 16.0 + 0.5) + (eb << 4);
 }
-static void make_prices(Tables *t, const Token *toks, uint32_t nt, Prices *pr) {
+__attribute__((optimize("Os"))) static void make_prices(Tables *t, const Token *toks, uint32_t nt, Prices *pr) {
     uint8_t ru = t->rans_use;
     for (uint32_t c = 0; c < t->nctx; c++)
         for (uint32_t s = 0; s < 256; s++) {
@@ -1868,6 +1905,8 @@ static uint32_t parse_dp(const uint8_t *src, uint32_t n, const Prices *pr, Token
         cand_rc1[ci] = runctx_of(L, 1, 0, t->cfg.runctx_mode, variant);
         cand_drow1[ci] = pr->dist[cand_dc1[ci]];
     }
+    const int lit_fast = t->cfg.raw_sel <= 2;
+    const uint8_t *lit_lut = t->lit_ctx_lut;
 
     for (uint32_t q = 0; q < n; q++) {
         DpNode *cq = dp_pop(dpS, dpL, q);
@@ -1892,7 +1931,7 @@ static uint32_t parse_dp(const uint8_t *src, uint32_t n, const Prices *pr, Token
 
         /* literal */
         {
-            uint32_t ctx = lit_ctx_at(t, src, q, reps[0]);
+            uint32_t ctx = lit_fast ? lit_lut[q ? src[q - 1] : 0] : lit_ctx_at(t, src, q, reps[0]);
             if (variant) {
                 uint8_t nrl = runlen < 14 ? (uint8_t)(runlen + 1) : (runlen == 14 ? 15 : (uint8_t)runlen);
                 uint32_t nc = cost + pr->lit[ctx][src[q]] + run_price[run_ctx][nrl] - run_price[run_ctx][runlen];
@@ -1977,10 +2016,12 @@ static uint32_t parse_dp(const uint8_t *src, uint32_t n, const Prices *pr, Token
                 }
             } else { np = find_frontier(&f, q, lens, dists, 8); finder_insert2(&f, q); }
             uint32_t dcode[16], debc[16];
+            uint8_t dpdb[16];
             for (int i = 0; i < np; i++) {
                 uint32_t e, eb;
                 dcode[i] = dist_code(dists[i], (int)(t->cfg.fine & 1), &e, &eb);
                 debc[i] = eb << 4;
+                dpdb[i] = (uint8_t)pdb_of(dcode[i]);
             }
             uint32_t nmax = 0;
             for (int i = 0; i < np; i++) if (lens[i] > nmax) nmax = lens[i];
@@ -1999,7 +2040,7 @@ static uint32_t parse_dp(const uint8_t *src, uint32_t n, const Prices *pr, Token
                 uint32_t d = dists[bi];
                 uint32_t nrc = variant < 2 ? cand_rc1[ci] : runctx_of(L, 1, runlen, t->cfg.runctx_mode, variant);
                 uint32_t nc = cost + (variant ? run_price[nrc][0] : run0) + bestc + lp[ci] + token_pen;
-                dp_set2(dp_tgt(dpS, dpL, q, L), nc, (uint16_t)L, d, 1, 0, d, reps[0], reps[1], reps[2], 0, (uint16_t)L, 1, prun_b, (uint8_t)pdb_of(dcode[bi]));
+                dp_set2(dp_tgt(dpS, dpL, q, L), nc, (uint16_t)L, d, 1, 0, d, reps[0], reps[1], reps[2], 0, (uint16_t)L, 1, prun_b, dpdb[bi]);
             }
             for (int i = 0; i < np; i++) {
                 uint32_t L0 = lens[i], d = dists[i];
@@ -2013,7 +2054,7 @@ static uint32_t parse_dp(const uint8_t *src, uint32_t n, const Prices *pr, Token
                         uint32_t dc = dctx_of2(L, runlen, prev_len, t->cfg.ndctx, variant, prev_pdb);
                         uint32_t nrc = runctx_of(L, 1, runlen, t->cfg.runctx_mode, variant);
                         uint32_t nc = cost + (variant ? run_price[nrc][0] : run0) + pr->dist[dc][code] + eb_cost + pr->len[len_ctx][L] + token_pen;
-                        dp_set2(dp_tgt(dpS, dpL, q, L), nc, (uint16_t)L, d, 1, 0, nr[0], nr[1], nr[2], nr[3], 0, (uint16_t)L, 1, prun_b, (uint8_t)pdb_of(code));
+                        dp_set2(dp_tgt(dpS, dpL, q, L), nc, (uint16_t)L, d, 1, 0, nr[0], nr[1], nr[2], nr[3], 0, (uint16_t)L, 1, prun_b, dpdb[i]);
                     }
                 }
             }
@@ -2195,7 +2236,7 @@ static void bm_union(const Tables *t, uint32_t nctx, uint8_t *bm) {
         for (int i = 0; i < 256; i++)
             if (t->lit_len[c][i]) bm[i >> 3] |= (uint8_t)(1u << (i & 7));
 }
-static void hdr_len_hist_cmd(const Tables *t, const A3Cfg *cfg, uint8_t ru, uint8_t *llen) {
+__attribute__((optimize("Os"))) static void hdr_len_hist_cmd(const Tables *t, const A3Cfg *cfg, uint8_t ru, uint8_t *llen) {
     uint32_t nrunctx = a3_nrunctx(cfg);
     uint32_t nlenctx = a3_nlenctx(cfg);
     uint32_t hist[12];
@@ -2230,7 +2271,7 @@ static inline int hdr_get_u32(const uint8_t **pp, const uint8_t *end, uint32_t *
     } else p += 2;
     *pp = p; *out = v; return 0;
 }
-static size_t header_size(const Tables *t, const A3Cfg *cfg, uint32_t cmd_size, const uint32_t rans_sz[3]) {
+__attribute__((optimize("Os"))) static size_t header_size(const Tables *t, const A3Cfg *cfg, uint32_t cmd_size, const uint32_t rans_sz[3]) {
     uint32_t nrunctx = a3_nrunctx(cfg);
     uint32_t nlenctx = a3_nlenctx(cfg);
     uint32_t nctx = 1u << cfg->nctx_log2;
@@ -2579,7 +2620,7 @@ static size_t write_header(uint8_t *dst, size_t cap, const Tables *t, const A3Cf
     return (size_t)(p - dst);
 }
 
-static size_t encode_block(Tables *t, const Token *toks, uint32_t nt,
+__attribute__((optimize("Os"))) static size_t encode_block(Tables *t, const Token *toks, uint32_t nt,
                            const uint8_t *src, uint32_t n, uint8_t *dst, size_t cap,
                            uint8_t *cmdbuf, uint8_t *litbuf, size_t bufsz, uint32_t pos_base) {
     (void)n;
@@ -2806,7 +2847,7 @@ static size_t encode_block(Tables *t, const Token *toks, uint32_t nt,
     }
 }
 
-static size_t estimate_block_size(const Stats *st, const Tables *t, const A3Cfg *cfg) {
+__attribute__((optimize("Os"))) static size_t estimate_block_size(const Stats *st, const Tables *t, const A3Cfg *cfg) {
     uint32_t nctx = 1u << cfg->nctx_log2;
     uint32_t raw_size = a3_raw_size(cfg->raw_sel);
     uint32_t raw_bits = a3_raw_bits(cfg->raw_sel);
@@ -2932,7 +2973,7 @@ static int cfg_valid(const A3Cfg *c, uint32_t n) {
     return 1;
 }
 
-static size_t compress_block(const uint8_t *src, uint32_t n, uint8_t *dst, size_t cap, size_t limit,
+__attribute__((optimize("Os"))) static size_t compress_block(const uint8_t *src, uint32_t n, uint8_t *dst, size_t cap, size_t limit,
                              const A3Parse *ps, int variant) {
     uint32_t cap_tok = n / 2 + 16;
     Token *toksA = (Token *)malloc((size_t)cap_tok * sizeof(Token));
@@ -3322,6 +3363,11 @@ static size_t compress_block(const uint8_t *src, uint32_t n, uint8_t *dst, size_
             for (int fi = 0; fi < nsc && ncfg < 240; fi++) cfgs[ncfg++] = a3_small_cfgs[fi];
             if (n > (8u << 20)) for (int ci = 0; ci < ncfg; ci++) cfgs[ci].fine = 2;
         }
+        if (g_small27) {
+            ncfg = 0;
+            cfgs[ncfg++] = a3_small27_cfgs[0];
+            cfgs[ncfg++] = a3_small27_cfgs[1];
+        }
         int cfgmax = ncfg;
         if (variant == 2) {
             if (n > (8u << 20) && n <= (32u << 20) && cfgmax > 24) cfgmax = 24;
@@ -3433,6 +3479,7 @@ static size_t compress_block(const uint8_t *src, uint32_t n, uint8_t *dst, size_
                     }
             { const char *ev = getenv("A3_NTRY"); if (ev) { int v = atoi(ev); if (v >= 1 && v <= 64) ntry = nvalid < v ? nvalid : v; } }
         }
+        if (g_small27) ntry = nvalid;
         for (int k = 0; k < ntry; k++) {
             A3Cfg tc = cfgs[valid[k]];
             count_tokens(src, n, cur, nt, &tc, st, NULL, 0);
@@ -4100,6 +4147,7 @@ typedef struct {
     uint32_t nd;
     uint32_t lit_sh, lit_mode;
     const uint16_t *lit_base_b;
+    const uint16_t *const *lit_ptr;
     uint32_t variant;
     uint32_t ru;
     const uint32_t *rt_run, *rt_len, *rt_dist;
@@ -4866,6 +4914,7 @@ static __attribute__((noinline)) size_t a3_cmd_loop_huff_nd1_fused(const A3CmdCt
     uint32_t rem = usize;
     uint32_t safe16 = usize >= 15 ? usize - 15 : 0;
     uint32_t safe8 = usize >= 7 ? usize - 7 : 0;
+    const uint8_t *lim16 = dst + safe16;
 #define CREFILL_FAST() do { uint64_t v_; memcpy(&v_, cp, 8); cbuf |= v_ << cnbits; cp += (63 - cnbits) >> 3; cnbits |= 56; } while (0)
 #define CGET(n) ((uint32_t)(cbuf & ((1ull << (n)) - 1ull)))
 #define CGETX(eb) CGET(eb)
@@ -4969,12 +5018,12 @@ static __attribute__((noinline)) size_t a3_cmd_loop_huff_nd1_fused(const A3CmdCt
             EXEC_LITS(run);
             if (len) {
                 const uint8_t *s = (const uint8_t *)((uintptr_t)op - d);
-                if (__builtin_expect((uintptr_t)s < (uintptr_t)dst, 0)) goto fail_loop;
-                __asm__ goto("cmp %w0, #16\n\tccmp %w1, #17, #2, hs\n\tccmp %w2, #16, #2, cc\n\tb.cs %l[slow_]"
-                             : : "r"(d), "r"(len), "r"(run) : "cc" : slow_);
+                __asm__ goto("cmp %w0, #16\n\tccmp %w1, #17, #2, hs\n\tccmp %w2, #16, #2, cc\n\tccmp %x3, %x4, #2, cc\n\tccmp %x5, %x6, #2, cc\n\tb.cs %l[slow_]"
+                             : : "r"(d), "r"(len), "r"(run), "r"(op), "r"(lim16), "r"(dst), "r"(s) : "cc" : slow_);
                 COPY16(op, s);
                 goto done_;
             slow_: {
+                    if (__builtin_expect((uintptr_t)s < (uintptr_t)dst, 0)) goto fail_loop;
                     uint32_t ep = (uint32_t)(op - dst);
                     copy_match(op, ep, d, len, dst + safe16, dst + safe8);
                 }
@@ -5098,6 +5147,190 @@ fail_loop:
 #undef COPY16
 }
 
+static __attribute__((noinline, optimize("no-unroll-loops"))) size_t a3_cmd_loop_huff_nd1_fused27(const A3CmdCtx *c) {
+    uint8_t *dst = c->dst;
+    uint32_t usize = c->usize, block_off = c->block_off;
+    const uint16_t *lt_tab = c->lt_tab, *len_tab = c->len_tab, *dist_tab = c->dist_tab;
+    const uint16_t *lit_tab = c->lit_tab;
+    const uint16_t *const *lit_ptr = c->lit_ptr;
+    const uint8_t *cp = c->cmdbuf, *cend = cp + c->bit_len;
+    const uint8_t *lp = c->litbuf, *lend = lp + c->lit_size;
+    const uint8_t *lend8 = lend + 8, *lend128 = lend + 128;
+    uint32_t nd = c->nd;
+    uint64_t cbuf = 0, lbuf = 0;
+    uint32_t cnbits = 0, lnbits = 0;
+    {
+        uint64_t v;
+        memcpy(&v, cp, 8); cbuf = v; cp += 7; cnbits = 56;
+        memcpy(&v, lp, 8); lbuf = v; lp += 7; lnbits = 56;
+    }
+    uint32_t prev = block_off ? dst[block_off - 1] : 0;
+    uint32_t prev2 = block_off > 1 ? dst[block_off - 2] : 0;
+    uint32_t reps[4] = { 0, 0, 0, 0 };
+    uint64_t rhead = 0;
+    const uint32_t seq_mask = A3_SEQ_SIZE - 1;
+    uint64_t dist_de[A3_DIST_SYMS];
+    for (uint32_t s = 0; s < nd - 7; s++) {
+        uint32_t k = 2 + (s >> 1);
+        uint32_t bit = s & 1u;
+        uint32_t eb = k - 1;
+        uint32_t base = (2u | bit) << eb;
+        uint32_t mask = (1u << eb) - 1u;
+        dist_de[s + 7] = (uint64_t)mask | ((uint64_t)base << 32) | ((uint64_t)eb << 56);
+    }
+    uint16_t super_tab[512];
+    uint32_t super_n = (c->bit_len >= 4096) ? 512u : 256u;
+    uint32_t super_mask = super_n - 1u;
+    uint32_t super_maxbits = (super_n == 512u) ? 9u : 8u;
+    a3_build_super_tab(super_tab, super_n, super_maxbits, lt_tab, len_tab);
+    uint8_t *op = dst + block_off;
+    uint32_t rem = usize;
+    uint32_t safe16 = usize >= 15 ? usize - 15 : 0;
+    uint32_t safe8 = usize >= 7 ? usize - 7 : 0;
+#define CREFILL_FAST() do { uint64_t v_; memcpy(&v_, cp, 8); cbuf |= v_ << cnbits; cp += (63 - cnbits) >> 3; cnbits |= 56; } while (0)
+#define CGET(n) ((uint32_t)(cbuf & ((1ull << (n)) - 1ull)))
+#define LREFILL() do { if (lp > lend8) lp = lend128; uint64_t v_; memcpy(&v_, lp, 8); lbuf |= v_ << lnbits; lp += (63 - lnbits) >> 3; lnbits |= 56; } while (0)
+#if defined(__aarch64__)
+#define COPY16(dst_, src_) do { uint64_t a_, b_; __asm__ volatile("ldp %0, %1, [%3]\n\tstp %0, %1, [%2]" : "=&r"(a_), "=&r"(b_) : "r"(dst_), "r"(src_) : "memory"); } while (0)
+#else
+#define COPY16(dst_, src_) do { memcpy((dst_), (src_), 8); memcpy((dst_) + 8, (src_) + 8, 8); } while (0)
+#endif
+#define LIT_D() do { \
+        uint32_t raw_ = (prev & 0x7Fu) | ((prev2 & 1u) << 7); \
+        uint32_t le_ = lit_ptr[raw_][(uint32_t)(lbuf & 511)]; \
+        uint32_t ll_ = le_ & 15; \
+        lbuf >>= ll_; lnbits -= ll_; \
+        uint32_t s_ = le_ >> 4; \
+        *op++ = (uint8_t)s_; \
+        prev2 = prev; prev = s_; \
+    } while (0)
+#define EXEC_LITS(run_) do { \
+        uint32_t r_ = (run_); \
+        if (r_ >= 4) { \
+            LREFILL(); LIT_D(); LIT_D(); LIT_D(); LIT_D(); r_ -= 4; \
+            while (r_ >= 4) { LREFILL(); LIT_D(); LIT_D(); LIT_D(); LIT_D(); r_ -= 4; } \
+        } \
+        if (r_ & 2) { LREFILL(); LIT_D(); LIT_D(); } \
+        if (r_ & 1) { LREFILL(); LIT_D(); } \
+    } while (0)
+    const uint8_t *lim16 = dst + safe16;
+    while (rem) {
+        CREFILL_FAST();
+        uint32_t se = super_tab[cbuf & super_mask];
+        uint32_t run, len;
+        if (__builtin_expect(se != 0, 1)) {
+            run = se & 15;
+            len = (se >> 4) & 31;
+            uint32_t bits = se >> 9;
+            if (__builtin_expect(rem < 32, 0)) {
+                if (run >= rem) {
+                    if (run != rem) goto fail_loop;
+                    len = 0;
+                    goto exec_tok;
+                }
+                if (len > rem - run) goto fail_loop;
+            }
+            cbuf >>= bits; cnbits -= bits;
+        } else {
+            uint32_t e = lt_tab[cbuf & seq_mask];
+            uint32_t l = e & 15;
+            cbuf >>= l; cnbits -= l;
+            uint32_t sym = e >> 4;
+            if (sym < 15) run = sym;
+            else if (sym == 15) { run = 15 + CGET(8); cbuf >>= 8; cnbits -= 8; }
+            else if (sym == 16) { run = 271 + CGET(16); cbuf >>= 16; cnbits -= 16; }
+            else { run = 65807 + CGET(24); cbuf >>= 24; cnbits -= 24; }
+            if (run >= rem) {
+                if (run != rem) goto fail_loop;
+                len = 0;
+                goto exec_tok;
+            }
+            uint32_t e2 = len_tab[cbuf & seq_mask];
+            uint32_t l2 = e2 & 15;
+            cbuf >>= l2; cnbits -= l2;
+            uint32_t lc = e2 >> 4;
+            if (lc < 16) len = lc + 2;
+            else {
+                uint32_t s = lc - 16;
+                int k = 4 + (int)(s >> 1);
+                uint32_t bit = s & 1u;
+                uint32_t eb = (uint32_t)(k - 1);
+                if (eb > 12) goto fail_loop;
+                uint32_t extra = CGET(eb);
+                cbuf >>= eb; cnbits -= eb;
+                len = 2 + ((2u | bit) << (k - 1)) + extra;
+            }
+            if (len > rem - run) goto fail_loop;
+            CREFILL_FAST();
+        }
+        {
+            uint32_t e3 = dist_tab[cbuf & seq_mask];
+            uint32_t l3 = e3 & 15;
+            cbuf >>= l3; cnbits -= l3;
+            uint32_t dsym = e3 >> 4;
+            uint32_t d;
+            if (dsym >= 7) {
+                uint64_t de = dist_de[dsym];
+                uint32_t extra = (uint32_t)cbuf & (uint32_t)de;
+                uint32_t eb = (uint32_t)(de >> 56);
+                cbuf >>= eb; cnbits -= eb;
+                d = ((uint32_t)(de >> 32) & 0xffffffu) + extra;
+                rhead = (rhead - 1) & 3;
+                reps[rhead] = d;
+            } else if (dsym >= 4) {
+                d = dsym - 3;
+                rhead = (rhead - 1) & 3;
+                reps[rhead] = d;
+            } else if (dsym == 0) {
+                d = reps[rhead];
+                if (d == 0) goto fail_loop;
+            } else {
+                uint32_t idx = ((uint32_t)rhead + dsym) & 3;
+                d = reps[idx];
+                do {
+                    reps[idx] = reps[(idx - 1) & 3];
+                    idx = (idx - 1) & 3;
+                } while (idx != (uint32_t)rhead);
+                reps[rhead] = d;
+                if (d == 0) goto fail_loop;
+            }
+            EXEC_LITS(run);
+            if (len) {
+                const uint8_t *s = (const uint8_t *)((uintptr_t)op - d);
+                __asm__ goto("cmp %w0, #16\n\tccmp %w1, #17, #2, hs\n\tccmp %w2, #16, #2, cc\n\tccmp %x3, %x4, #2, cc\n\tccmp %x5, %x6, #2, cc\n\tb.cs %l[slow_]"
+                             : : "r"(d), "r"(len), "r"(run), "r"(op), "r"(lim16), "r"(dst), "r"(s) : "cc" : slow_);
+                COPY16(op, s);
+                goto done_;
+            slow_: {
+                    if (__builtin_expect((uintptr_t)s < (uintptr_t)dst, 0)) goto fail_loop;
+                    uint32_t ep_ = (uint32_t)(op - dst);
+                    copy_match(op, ep_, d, len, dst + safe16, dst + safe8);
+                }
+            done_: ;
+                op += len;
+                prev = op[-1];
+                prev2 = op[-2];
+            }
+            rem -= run + len;
+            continue;
+        }
+    exec_tok:
+        EXEC_LITS(run);
+        rem -= run;
+    }
+    if (cp - cend > (ptrdiff_t)(cnbits >> 3)) goto fail_loop;
+    if (lp - lend > (ptrdiff_t)(lnbits >> 3)) goto fail_loop;
+    return usize;
+fail_loop:
+    return (size_t)-1;
+#undef CREFILL_FAST
+#undef CGET
+#undef LREFILL
+#undef LIT_D
+#undef EXEC_LITS
+#undef COPY16
+}
+
 static __attribute__((noinline)) size_t a3_cmd_loop_huff_nd1_fused3(const A3CmdCtx *c) {
     uint8_t *dst = c->dst;
     uint32_t usize = c->usize, block_off = c->block_off;
@@ -5136,6 +5369,7 @@ static __attribute__((noinline)) size_t a3_cmd_loop_huff_nd1_fused3(const A3CmdC
     uint32_t rem = usize;
     uint32_t safe16 = usize >= 15 ? usize - 15 : 0;
     uint32_t safe8 = usize >= 7 ? usize - 7 : 0;
+    const uint8_t *lim16 = dst + safe16;
 #define CREFILL_FAST() do { uint64_t v_; memcpy(&v_, cp, 8); cbuf |= v_ << cnbits; cp += (63 - cnbits) >> 3; cnbits |= 56; } while (0)
 #define CGET(n) ((uint32_t)(cbuf & ((1ull << (n)) - 1ull)))
 #define CGETX(eb) CGET(eb)
@@ -5254,12 +5488,12 @@ static __attribute__((noinline)) size_t a3_cmd_loop_huff_nd1_fused3(const A3CmdC
             EXEC_LITS(run);
             if (len) {
                 const uint8_t *s = (const uint8_t *)((uintptr_t)op - d);
-                if (__builtin_expect((uintptr_t)s < (uintptr_t)dst, 0)) goto fail_loop;
-                __asm__ goto("cmp %w0, #16\n\tccmp %w1, #17, #2, hs\n\tccmp %w2, #16, #2, cc\n\tb.cs %l[slow_]"
-                             : : "r"(d), "r"(len), "r"(run) : "cc" : slow_);
+                __asm__ goto("cmp %w0, #16\n\tccmp %w1, #17, #2, hs\n\tccmp %w2, #16, #2, cc\n\tccmp %x3, %x4, #2, cc\n\tccmp %x5, %x6, #2, cc\n\tb.cs %l[slow_]"
+                             : : "r"(d), "r"(len), "r"(run), "r"(op), "r"(lim16), "r"(dst), "r"(s) : "cc" : slow_);
                 COPY16(op, s);
                 goto done_;
             slow_: {
+                    if (__builtin_expect((uintptr_t)s < (uintptr_t)dst, 0)) goto fail_loop;
                     uint32_t ep = (uint32_t)(op - dst);
                     copy_match(op, ep, d, len, dst + safe16, dst + safe8);
                 }
@@ -5422,6 +5656,7 @@ static __attribute__((noinline)) size_t a3_cmd_loop_huff_nd1_fused2(const A3CmdC
     uint32_t rem = usize;
     uint32_t safe16 = usize >= 15 ? usize - 15 : 0;
     uint32_t safe8 = usize >= 7 ? usize - 7 : 0;
+    const uint8_t *lim16 = dst + safe16;
 #define CREFILL_FAST() do { uint64_t v_; memcpy(&v_, cp, 8); cbuf |= v_ << cnbits; cp += (63 - cnbits) >> 3; cnbits |= 56; } while (0)
 #define CGET(n) ((uint32_t)(cbuf & ((1ull << (n)) - 1ull)))
 #define CGETX(eb) CGET(eb)
@@ -5524,12 +5759,12 @@ static __attribute__((noinline)) size_t a3_cmd_loop_huff_nd1_fused2(const A3CmdC
             EXEC_LITS(run);
             if (len) {
                 const uint8_t *s = (const uint8_t *)((uintptr_t)op - d);
-                if (__builtin_expect((uintptr_t)s < (uintptr_t)dst, 0)) goto fail_loop;
-                __asm__ goto("cmp %w0, #16\n\tccmp %w1, #17, #2, hs\n\tccmp %w2, #16, #2, cc\n\tb.cs %l[slow_]"
-                             : : "r"(d), "r"(len), "r"(run) : "cc" : slow_);
+                __asm__ goto("cmp %w0, #16\n\tccmp %w1, #17, #2, hs\n\tccmp %w2, #16, #2, cc\n\tccmp %x3, %x4, #2, cc\n\tccmp %x5, %x6, #2, cc\n\tb.cs %l[slow_]"
+                             : : "r"(d), "r"(len), "r"(run), "r"(op), "r"(lim16), "r"(dst), "r"(s) : "cc" : slow_);
                 COPY16(op, s);
                 goto done_;
             slow_: {
+                    if (__builtin_expect((uintptr_t)s < (uintptr_t)dst, 0)) goto fail_loop;
                     uint32_t ep = (uint32_t)(op - dst);
                     copy_match(op, ep, d, len, dst + safe16, dst + safe8);
                 }
@@ -5957,6 +6192,8 @@ static size_t decompress_block_impl(const uint8_t *src, size_t csize, uint8_t *d
     uint32_t nrunctx = a3_nrunctx(&cfg);
     uint32_t nlenctx = a3_nlenctx(&cfg);
     int pad_lit = (lit_bits == 9 && csize > cmd_size);
+    uint32_t bit_len_early = cmd_size - sum_rsz;
+    int fused27_ok = (cfg.variant != 2 && cfg.fine == 0 && cfg.ndctx == 1 && cfg.runctx_mode == 0 && cfg.lenctx_mode == 0 && cfg.raw_sel == 27 && cfg.lit_bits_sel == 0 && pad_lit && bit_len_early >= 512 && ru == 0);
     uint32_t lit_sh = 0, lit_mode = 0;
     if (pad_lit && (cfg.raw_sel <= 2 || cfg.raw_sel == 22)) {
         uint32_t rb2 = a3_raw_bits(cfg.raw_sel);
@@ -6407,6 +6644,7 @@ static size_t decompress_block_impl(const uint8_t *src, size_t csize, uint8_t *d
     uint32_t lit_sec_off[A3_MAX_NCTX], lit_sec_shift[A3_MAX_NCTX];
     uint64_t lit_info_b[256];
     uint16_t lit_base_b[256];
+    const uint16_t *lit_ptr[256];
     memset(lit_base_b, 0, sizeof lit_base_b);
     uint32_t lit_entries = 0, toff_save[A3_MAX_NCTX], soff_save[A3_MAX_NCTX], shift_save[A3_MAX_NCTX], tab_max[A3_MAX_NCTX];
     uint32_t zero_off = 0; int any_zero = 0;
@@ -6499,7 +6737,7 @@ static size_t decompress_block_impl(const uint8_t *src, size_t csize, uint8_t *d
             } else if (lit_mode == 2) {
                 for (int b = 0; b < 256; b++) lit_base_b[b] = (uint16_t)lit_off[lit_ctx_lut[b]];
             }
-        } else {
+        } else if (!fused27_ok) {
             uint32_t rb = a3_raw_bits(cfg.raw_sel);
             uint32_t raw_size = 1u << rb;
             uint32_t shift = rb - cfg.nctx_log2;
@@ -6609,6 +6847,9 @@ static size_t decompress_block_impl(const uint8_t *src, size_t csize, uint8_t *d
             uint16_t def = (uint16_t)((0u << 4) | mx);
             if (!complete) fill16(ptab, size, def);
             if (size == 512) {
+                uint16_t l1e[2] = { 0, 0 }, l2e[4] = { 0, 0, 0, 0 };
+                uint32_t l1c[2] = { 0, 0 }, l2c[4] = { 0, 0, 0, 0 };
+                int l1n = 0, l2n = 0;
                 for (uint32_t j = 0; j < sm; j++) {
                     uint32_t si = sidx[j];
                     uint32_t l = tablen[k][si];
@@ -6618,12 +6859,30 @@ static size_t decompress_block_impl(const uint8_t *src, size_t csize, uint8_t *d
                         ptab[c] = e;
                     } else if (l == 8) {
                         ptab[c] = e; ptab[c + 256] = e;
+                    } else if (l == 1) {
+                        l1e[l1n] = e; l1c[l1n] = c; l1n++;
+                    } else if (l == 2) {
+                        l2e[l2n] = e; l2c[l2n] = c; l2n++;
                     } else {
-                        uint32_t step = 1u << l;
-                        uint32_t cnt = 512u >> l;
-                        uint16_t *tp = ptab + c;
-                        do { tp[0] = e; tp[step] = e; tp[step * 2] = e; tp[step * 3] = e; tp += step * 4; cnt -= 4; } while (cnt);
+                        a3_fill_stride(ptab, c, 1u << l, 512u >> l, e);
                     }
+                }
+                if (l1n == 2) {
+                    uint16_t pat[2] = { 0, 0 };
+                    for (int i = 0; i < 2; i++) pat[l1c[i] & 1] = l1e[i];
+                    uint64_t w = (uint64_t)pat[0] | ((uint64_t)pat[1] << 16);
+                    w |= w << 32;
+                    a3_fill16pat(ptab, w, w);
+                } else {
+                    for (int i = 0; i < l1n; i++) a3_fill_stride(ptab, l1c[i], 2, 256, l1e[i]);
+                }
+                if (l2n == 4) {
+                    uint16_t pat[4] = { 0, 0, 0, 0 };
+                    for (int i = 0; i < 4; i++) pat[l2c[i] & 3] = l2e[i];
+                    uint64_t w = (uint64_t)pat[0] | ((uint64_t)pat[1] << 16) | ((uint64_t)pat[2] << 32) | ((uint64_t)pat[3] << 48);
+                    a3_fill16pat(ptab, w, w);
+                } else {
+                    for (int i = 0; i < l2n; i++) a3_fill_stride(ptab, l2c[i], 4, 128, l2e[i]);
                 }
             } else {
                 for (uint32_t j = 0; j < sm; j++) {
@@ -6673,6 +6932,10 @@ static size_t decompress_block_impl(const uint8_t *src, size_t csize, uint8_t *d
         }
     }
 #undef SET_TAB
+    if (fused27_ok) {
+        uint32_t raw_size = 1u << a3_raw_bits(cfg.raw_sel);
+        for (uint32_t r = 0; r < raw_size; r++) lit_ptr[r] = lit_tab + lit_off[cmap[r]];
+    }
     if (ru & 1)
         for (uint32_t c = 0; c < nrunctx; c++) r3_tab_build(rt_run + (size_t)c * A3_RANS_M, run_freq[c], A3_LITRUN_SYMS);
     if (ru & 2)
@@ -6712,7 +6975,7 @@ static size_t decompress_block_impl(const uint8_t *src, size_t csize, uint8_t *d
         cc.ctx_fixed = cfg.ctx_fixed; cc.nctx_log2 = cfg.nctx_log2;
         cc.runctx_mode = cfg.runctx_mode; cc.lenctx_mode = cfg.lenctx_mode;
         cc.nd = nd;
-        cc.lit_sh = lit_sh; cc.lit_mode = lit_mode; cc.lit_base_b = lit_base_b;
+        cc.lit_sh = lit_sh; cc.lit_mode = lit_mode; cc.lit_base_b = lit_base_b; cc.lit_ptr = lit_ptr;
         cc.ru = ru;
         cc.rt_run = rt_run; cc.rt_len = rt_len; cc.rt_dist = rt_dist;
         cc.rd_run = rd_run; cc.rd_len = rd_len; cc.rd_dist = rd_dist;
@@ -6735,9 +6998,11 @@ static size_t decompress_block_impl(const uint8_t *src, size_t csize, uint8_t *d
         cc.ctx_fixed = cfg.ctx_fixed; cc.nctx_log2 = cfg.nctx_log2;
         cc.runctx_mode = cfg.runctx_mode; cc.lenctx_mode = cfg.lenctx_mode;
         cc.nd = nd;
-        cc.lit_sh = lit_sh; cc.lit_mode = lit_mode; cc.lit_base_b = lit_base_b;
+        cc.lit_sh = lit_sh; cc.lit_mode = lit_mode; cc.lit_base_b = lit_base_b; cc.lit_ptr = lit_ptr;
         if (cfg.fine == 0 && cfg.ndctx == 1 && cfg.runctx_mode == 0 && cfg.lenctx_mode == 0 && cfg.raw_sel == 2 && lit_mode == 1 && bit_len >= 512)
             ret = a3_cmd_loop_huff_nd1_fused(&cc);
+        else if (fused27_ok)
+            ret = a3_cmd_loop_huff_nd1_fused27(&cc);
         else if (cfg.fine == 0 && cfg.ndctx == 1 && cfg.runctx_mode == 0 && cfg.lenctx_mode == 0 && cfg.raw_sel == 22 && lit_mode == 3 && bit_len >= 512)
             ret = a3_cmd_loop_huff_nd1_fused3(&cc);
         else if (cfg.fine == 0 && cfg.ndctx == 1 && cfg.runctx_mode == 0 && cfg.lenctx_mode == 0 && cfg.raw_sel == 1 && lit_mode == 2 && bit_len >= 512)
@@ -6975,6 +7240,7 @@ size_t aurora3_raw_compress_limit_v(const uint8_t *src, size_t n, uint8_t *dst, 
     if ((e = getenv("A3_TOKENPEN"))) { int v = atoi(e); if (v >= 0 && v <= 4096) ps.token_pen = (uint32_t)v; }
     if ((e = getenv("A3_FINDER"))) { int v = atoi(e); if (v >= 0 && v <= 1) ps.use_bt = v; }
     if (g_small46 && n <= (1u << 20)) ps.iters = 5;
+    if (g_small27 && n <= (1u << 20)) { ps.iters = 5; ps.nice = 256; ps.depth = 48; }
     return compress_block(src, (uint32_t)n, dst, cap, limit, &ps, variant);
 }
 size_t aurora3_raw_compress_limit(const uint8_t *src, size_t n, uint8_t *dst, size_t cap, size_t limit) {
@@ -7007,6 +7273,14 @@ size_t aurora3_raw_compress_small46(const uint8_t *src, size_t n, uint8_t *dst, 
     size_t r = aurora3_raw_compress_limit(src, n, dst, cap, 0);
     g_small46 = 0;
     g_small = 0;
+    g_fast = 0;
+    return r;
+}
+size_t aurora3_raw_compress_small27(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
+    g_fast = 1;
+    g_small27 = 1;
+    size_t r = aurora3_raw_compress_limit(src, n, dst, cap, 0);
+    g_small27 = 0;
     g_fast = 0;
     return r;
 }

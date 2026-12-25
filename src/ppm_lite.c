@@ -1348,14 +1348,19 @@ static inline __attribute__((always_inline)) uint8_t ppm_decode_byte_impl(
     }
     if (out < 0) {
         uint32_t t = 256u - (uint32_t)excl_count(excl);
-        uint32_t target = ppm_dec_target(d, t);
-        uint32_t rank = 0;
-        for (int s = 0; s < 256; s++) {
-            if (excl_test(excl, (uint32_t)s)) continue;
-            if (rank == target) { out = s; break; }
-            rank++;
+        /* A malformed stream can exclude all 256 symbols; there is no
+         * interval to decode, so leave out = -1 (byte 0xFF) instead of
+         * dividing by zero in ppm_dec_range_f. */
+        if (t) {
+            uint32_t target = ppm_dec_target(d, t);
+            uint32_t rank = 0;
+            for (int s = 0; s < 256; s++) {
+                if (excl_test(excl, (uint32_t)s)) continue;
+                if (rank == target) { out = s; break; }
+                rank++;
+            }
+            ppm_dec_range_f(d, pb, target, 1, t);
         }
-        ppm_dec_range_f(d, pb, target, 1, t);
     }
 
     uint8_t b = (uint8_t)out;

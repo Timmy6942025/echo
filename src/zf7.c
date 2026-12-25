@@ -1552,8 +1552,13 @@ size_t ZF_decompress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
     if (tokMode == 1) {
         memset(tab, 0, sizeof(tab));
         int nsym1 = 0, single = -1, minLen = 12;
-        for (uint32_t s = 0; s < ntok; s++) if (lens[s]) { nsym1++; single = (int)s; if (lens[s] < minLen) minLen = lens[s]; }
-        if (nsym1 == 0) { g_zf_error = "bad huffman"; return 0; }
+        uint64_t kraft = 0;
+        for (uint32_t s = 0; s < ntok; s++) if (lens[s]) {
+            nsym1++; single = (int)s;
+            if (lens[s] < minLen) minLen = lens[s];
+            kraft += 1ull << (11 - lens[s]);
+        }
+        if (nsym1 == 0 || kraft > 2048) { g_zf_error = "bad huffman"; return 0; }
         if (nsym1 == 1) {
             minLen = 1;
             uint32_t tv = ttab[single];
