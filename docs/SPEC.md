@@ -13594,3 +13594,114 @@ target domain 285,378 vs 551,031 B; numeric 285,435 vs 588,193 B; tiny
 messages 254 vs 337 B; tiny latency 7,971 vs 15,644 ms; peak RSS speed
 2,224 vs 3,572 KiB, size 11,648 vs 12,088 KiB; bulk enc/dec 5/5;
 parallel 449/196, 1106/381 MB/s).
+
+## Resilience fuzz: corrupt/truncated/random inputs across every codec and session format (SPEC 93, gate met)
+
+Scope: every CLI profile token (59 tokens: raw, turbo, lz, lzsf, lzs,
+fastx, inl, zfast, zf4, zfca, zf5, zf5:1048576, zf5:65536, zf5bcj,
+zf5bcj2, zf6, zf7, elza, elzaf:4, elzai:4, elza64:4, elzaib:4, aurora,
+aurora:fast, aurora3, aurora3f, aurora3s, aurora3s46, aurora3s16,
+aurora4, aurora5, aurora6, aurora6x, cmfast, cmfast2, fppm, ppm,
+ppmv2, prism, numeric, max, text, neural, small, long, bin, zf5blk:4,
+zf6blk:4, zf7blk:4, aurora3blk:4, aurora6blk:4, fppmblk:4, helix:4,
+helix:4:elza:2, helix:4:cm:2, helix:4:elza:2:z, zfblk:4, block:4,
+blocki:4; plain `elza` is not a profile token and resolves to profile 0,
+so elza is covered by elzaf:4, elzai:4, elza64:4, elzaib:4 and the
+helix inner payloads; aurora3s27 is not on master ac8be92d, only on PR
+#46's branch), the block containers (block/zfblk/v5), the CLI frame
+decoder (`echo dec`), and the session formats (senc/senc2/senc3
+compact/robust/chdr4/chdr5/v5/v6, sync/digest/FEC/streams variants).
+
+Harnesses (scratch, /home/timmy/tmpbuild/echo47, not tracked):
+- fuzz_api.c: in-process decoder fuzz with exact-size buffers (no
+  padding), 14 mutation strategies (truncate, bit flips, byte sets,
+  0x00/0xFF, insert/delete/duplicate/splice, length extremes, append,
+  systematic small truncations, random garbage), output cap mostly orig
+  with mutations (orig/2, orig-1, orig+1, 2*orig+1, 0, 1, random).
+  UBSAN build (-O1 -g -fsanitize=undefined -fno-sanitize-recover=all)
+  and valgrind memcheck on a non-LTO -O2 -g build.
+- fuzz_block.c: block/zfblk/v5 container decode with exact-size buffers.
+- cli_fuzz.py: full-frame mutations through `echo dec` (UBSAN binary),
+  including systematic first-byte mutations 0xA0..0xFF.
+- session_fuzz.py: 23 senc/senc2/senc3 variants x mutated streams through
+  sdec/sdec2/sdec3.
+
+Findings and fixes (all decode-only; encoder output byte-identical):
+1. ppm_lite.c: fallback symbol decode divided by zero when a malformed
+   stream excluded all 256 symbols (UBSAN: ppm_lite.c:186:53 division by
+   zero on a 17-byte prefix of seeds/ppm/text.payload with expected
+   55634). Guard t == 0 and leave out = -1 (byte 0xFF).
+2. zf5.c: zf5_ld64_left / zf5_br_init shifted a 64-bit value by 64 when a
+   literal or sequence stream had length 0 (UBSAN: zf5.c:2614:11 shift
+   exponent 64 on a crafted empty-stream ZF5 payload). Guard n == 0.
+3. zf6.c / zf7.c: token-Huffman table build wrote tab[2048] out of
+   bounds on over-subscribed code lengths (UBSAN: zf6.c:1437:59 index
+   2048 out of bounds for uint16_t[2048]). Add a Kraft sum check
+   (kraft > 2048 reject) before filling the table.
+4. cli.c: `sdec` with empty/garbage input passed a NULL buffer to fwrite
+   (UBSAN: cli.c:4259:9 null pointer passed as argument 1). Guard with
+   `if (out.len)`.
+5. cli.c: a corrupt compact frame header with an implausible output
+   length (ratio guard allows inlen<<20 = 64 GiB for a 64 KiB frame)
+   drove a huge malloc/prefault (OOM-kill or multi-second prefault).
+   Add mem_available_bytes() (/proc/meminfo MemAvailable, sysconf
+   fallback), reject orig > avail/2 when orig > 64 MiB ("frame too large
+   for memory"), and gate the prefault/touch loops at 64 MiB.
+6. elza.c: range-coder refill read past the end of the input buffer on
+   malformed streams (valgrind: Invalid read of size 1 at
+   dec_rtree_spec elza.c:285, 16 bytes after a 118-byte block on a
+   mutated elzaf:4 text inner payload). Add an end pointer and
+   dec_byte() returning 0 past the end (same bytes the 16-byte padding
+   supplied), used by dec_init/dec_bit/dec_direct/dec_tree_spec/
+   dec_rtree_spec/dec_lit8/dec_lit8_m in both elza_decode and
+   elza_decode_dict.
+
+Regression tests: tests/ppmtest.c (malformed truncated payload, expected
+55634); tests/test.py (zf5 empty literal/sequence streams, zf6/zf7
+oversubscribed Huffman tables, 1 TiB-orig frame rejected with "frame too
+large", sdec empty/garbage/robust garbage rc=0 empty output).
+
+Fuzz results (UBSAN build unless noted):
+- API: 234 jobs (59 tokens x 5 seeds, inner payloads extracted from
+  block/v5 containers). Run1 (150/80 iters) found the zf5 shift; run2
+  (150/80 iters, 29,640 iters) found the zf6 OOB; run3 on the fixed
+  binary (200/100 iters, 39,000 iters) 0 crashes/UB, 15 per-case 2 s
+  timeouts all on slow CM profiles (prism/small/long/bin/echo inner)
+  with mutated caps 40-65 KB; rerun with a 120 s timeout: all 15
+  complete rc=0 (5.2-29.0 s each under UBSAN), slow-but-finite, not
+  hangs.
+- Block containers: 94 jobs, 11,280 iters, 0 bad (run1 and run2).
+- CLI frames: run1 (20,176 jobs) 9 timeouts (slow-but-finite large-orig
+  MAX decodes, 2.7-16.5 s under UBSAN) and 34 "silent" all false
+  positives (mutated header changed profile to MAX/raw or orig to 0);
+  run2 on the fixed binary (18,723 jobs, per-frame 60, 15 s timeout)
+  0 crashes/UB/silent, 1 timeout (helix:4 binary varint3, mutated
+  header profile 5/AUTO orig 2,097,024; rerun with a 90 s timeout rc=0
+  in 16.6 s under UBSAN, slow-but-finite).
+- Session: 2,163 jobs (23 variants), 0 bad, 0 silent, 3 slow (senc2
+  fast/chdr4/chdr5_fec mutated streams; rerun on the non-LTO -O2 build:
+  rc=0 in 19.5 s / 23.1 s / 36.0 s, the last decoding a 13.9 MB frame
+  declared by a mutated header; compact senc2/senc3 wire has no
+  per-frame CRC, only robust senc has CRC, digest periodic).
+- Valgrind memcheck (non-LTO -O2 -g): all 234 API jobs, 2,028 iters,
+  0 errors (738.6 s); elza subset 27 jobs, 178 iters, 0 errors.
+
+Verification: LTO build ./echo 1,208,868 B (zstd 1,316,424 B, 107,556 B
+below; +8,200 B vs master 1,200,668 B); make test on the LTO build
+RC=0 (933 ok lines, 0 failures: coder 400,000 cases 0 failures, ppm 0
+failures, hdr_fuzz 7 passed, numeric 0 failures, pturbo, prism all
+passed, tests/test.py all passed incl. the new regression tests); make
+tear-test 18 pass / 0 fail (2,556 expect() calls); scorecard 16 wins /
+0 losses / 1 tie of 17 (binary size 1,208,868 vs 1,316,424 B; size all
+corpora 756,926 vs 1,045,843 B; target domain 285,378 vs 551,031 B;
+numeric 285,435 vs 588,193 B; tiny messages 254 vs 337 B; tiny latency
+6,422 vs 8,916 ms; peak RSS speed 2,244 vs 3,572 KiB, size 11,672 vs
+12,108 KiB; bulk enc/dec 5/5; parallel 307/113 enc, 825/340 dec MB/s);
+encoder byte-identical vs master ac8be92d: 342 profile x input comparisons
+(57 profiles x 6 inputs: text.txt, binary.bin, telemetry.txt, source.txt,
+english.txt, 8 KiB deterministic random; 16 KiB slices) 0 diffs, plus
+17 session variants (senc/senc2/senc3, fast/max/smart/fastrec, chdr4/
+chdr5, sync/digest) 0 diffs; elza decode speed on a 4 MB enwik8 slice
+(non-LTO -O2, median of 3, pinned core 2): elzaf:4 472.1 -> 474.9 ms
+(+0.6%), elzai:4 469.4 -> 468.0 ms (-0.3%), elza64:4 509.0 -> 497.3 ms
+(-2.3%), elzaib:4 480.5 -> 495.5 ms (+3.1%), within noise.
