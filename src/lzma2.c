@@ -209,7 +209,7 @@ static void rd_init(RangeDec *d, const uint8_t *p, const uint8_t *end) {
     if (end - p < 5) { d->err = 1; return; }
     for (int i = 0; i < 5; i++) d->code = (d->code << 8) | *d->p++;
 }
-static inline int rd_bit(RangeDec *d, uint16_t *prob) {
+static inline __attribute__((always_inline)) int rd_bit(RangeDec *d, uint16_t *prob) {
     uint32_t bound = (d->range >> 11) * (*prob);
     int bit;
     if (d->code < bound) {
@@ -229,29 +229,41 @@ static inline int rd_bit(RangeDec *d, uint16_t *prob) {
     }
     return bit;
 }
-static inline uint32_t rd_tree(RangeDec *d, uint16_t *probs, int nbits) {
+static inline __attribute__((always_inline)) uint32_t rd_tree(RangeDec *d, uint16_t *probs, int nbits) {
     uint32_t m = 1;
     for (int i = 0; i < nbits; i++) m = (m << 1) | (uint32_t)rd_bit(d, &probs[m]);
     return m - (1u << nbits);
 }
-static inline uint32_t rd_tree3(RangeDec *d, uint16_t *p) {
+static inline __attribute__((always_inline)) uint32_t rd_tree3(RangeDec *d, uint16_t *p) {
     uint32_t m = 1;
     m = (m << 1) | (uint32_t)rd_bit(d, &p[m]);
     m = (m << 1) | (uint32_t)rd_bit(d, &p[m]);
     m = (m << 1) | (uint32_t)rd_bit(d, &p[m]);
     return m - 8;
 }
-static inline uint32_t rd_tree6(RangeDec *d, uint16_t *p) {
+static inline __attribute__((always_inline)) uint32_t rd_tree6(RangeDec *d, uint16_t *p) {
     uint32_t m = 1;
-    for (int i = 0; i < 6; i++) m = (m << 1) | (uint32_t)rd_bit(d, &p[m]);
+    m = (m << 1) | (uint32_t)rd_bit(d, &p[m]);
+    m = (m << 1) | (uint32_t)rd_bit(d, &p[m]);
+    m = (m << 1) | (uint32_t)rd_bit(d, &p[m]);
+    m = (m << 1) | (uint32_t)rd_bit(d, &p[m]);
+    m = (m << 1) | (uint32_t)rd_bit(d, &p[m]);
+    m = (m << 1) | (uint32_t)rd_bit(d, &p[m]);
     return m - 64;
 }
-static inline uint32_t rd_tree8(RangeDec *d, uint16_t *p) {
+static inline __attribute__((always_inline)) uint32_t rd_tree8(RangeDec *d, uint16_t *p) {
     uint32_t m = 1;
-    for (int i = 0; i < 8; i++) m = (m << 1) | (uint32_t)rd_bit(d, &p[m]);
+    m = (m << 1) | (uint32_t)rd_bit(d, &p[m]);
+    m = (m << 1) | (uint32_t)rd_bit(d, &p[m]);
+    m = (m << 1) | (uint32_t)rd_bit(d, &p[m]);
+    m = (m << 1) | (uint32_t)rd_bit(d, &p[m]);
+    m = (m << 1) | (uint32_t)rd_bit(d, &p[m]);
+    m = (m << 1) | (uint32_t)rd_bit(d, &p[m]);
+    m = (m << 1) | (uint32_t)rd_bit(d, &p[m]);
+    m = (m << 1) | (uint32_t)rd_bit(d, &p[m]);
     return m - 256;
 }
-static inline uint32_t rd_rtree4(RangeDec *d, uint16_t *p) {
+static inline __attribute__((always_inline)) uint32_t rd_rtree4(RangeDec *d, uint16_t *p) {
     uint32_t m = 1, sym = 0, b;
     b = (uint32_t)rd_bit(d, &p[m]); m = (m << 1) | b; sym |= b;
     b = (uint32_t)rd_bit(d, &p[m]); m = (m << 1) | b; sym |= b << 1;
@@ -293,7 +305,7 @@ static void tm_encode(RangeEnc *e, TypeModel *m, int state, uint32_t ps, int typ
         }
     }
 }
-static inline int tm_decode(RangeDec *d, TypeModel *m, int state, uint32_t ps) {
+static inline __attribute__((always_inline)) int tm_decode(RangeDec *d, TypeModel *m, int state, uint32_t ps) {
     if (!rd_bit(d, &m->isMatch[state][ps])) return 0;
     if (!rd_bit(d, &m->isRep[state])) return 6;
     if (!rd_bit(d, &m->isRepG0[state])) {
@@ -329,7 +341,7 @@ static void lm_encode(RangeEnc *e, LenModel *m, uint32_t ps, uint32_t len) {
         re_tree(e, m->high, 8, sym - 16);
     }
 }
-static inline uint32_t lm_decode(RangeDec *d, LenModel *m, uint32_t ps) {
+static inline __attribute__((always_inline)) uint32_t lm_decode(RangeDec *d, LenModel *m, uint32_t ps) {
     if (!rd_bit(d, &m->choice)) return rd_tree3(d, m->low[ps]) + 2;
     if (!rd_bit(d, &m->choice2)) return rd_tree3(d, m->mid[ps]) + 8 + 2;
     return rd_tree8(d, m->high) + 16 + 2;
@@ -354,7 +366,7 @@ static void re_rtree(RangeEnc *e, uint16_t *probs, int nbits, uint32_t sym) {
         m = (m << 1) | (uint32_t)bit;
     }
 }
-static inline uint32_t rd_rtree(RangeDec *d, uint16_t *probs, int nbits) {
+static inline __attribute__((always_inline)) uint32_t rd_rtree(RangeDec *d, uint16_t *probs, int nbits) {
     uint32_t m = 1, sym = 0;
     for (int i = 0; i < nbits; i++) {
         uint32_t bit = (uint32_t)rd_bit(d, &probs[m]);
@@ -1248,10 +1260,20 @@ static void br_init(BitR *r, const uint8_t *p, const uint8_t *end) {
 }
 static inline uint32_t br_get(BitR *r, int n) {
     if (n <= 0) return 0;
-    while (r->nbits < n) {
-        if (r->p >= r->end) { r->err = 1; return 0; }
-        r->acc = (r->acc << 8) | *r->p++;
-        r->nbits += 8;
+    if (r->nbits < n) {
+        if (r->p + 4 <= r->end) {
+            uint32_t v = ((uint32_t)r->p[0] << 24) | ((uint32_t)r->p[1] << 16) |
+                         ((uint32_t)r->p[2] << 8) | (uint32_t)r->p[3];
+            r->acc = (r->acc << 32) | v;
+            r->p += 4;
+            r->nbits += 32;
+        } else {
+            while (r->nbits < n) {
+                if (r->p >= r->end) { r->err = 1; return 0; }
+                r->acc = (r->acc << 8) | *r->p++;
+                r->nbits += 8;
+            }
+        }
     }
     r->nbits -= n;
     return (uint32_t)((r->acc >> r->nbits) & ((1ull << n) - 1ull));
@@ -2166,7 +2188,7 @@ size_t lzma2_encode(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
 /* Decoder                                                             */
 /* ------------------------------------------------------------------ */
 
-static inline void lz_copy(uint8_t *base, uint32_t pos, uint32_t dist,
+static inline __attribute__((always_inline)) void lz_copy(uint8_t *base, uint32_t pos, uint32_t dist,
                            uint32_t len, uint32_t n) {
     uint8_t *d = base + pos, *s = base + pos - dist;
     if (dist >= 16) {
@@ -2190,7 +2212,7 @@ static inline void lz_copy(uint8_t *base, uint32_t pos, uint32_t dist,
     }
 }
 
-size_t lzma2_decode(const uint8_t *src, size_t srclen, uint8_t *dst, size_t n) {
+__attribute__((optimize("O3"))) size_t lzma2_decode(const uint8_t *src, size_t srclen, uint8_t *dst, size_t n) {
     if (!n) return 0;
     if (srclen < 60) { set_err("short block"); return (size_t)-1; }
     if (src[0] != 5) { set_err("bad version"); return (size_t)-1; }
@@ -2331,133 +2353,145 @@ size_t lzma2_decode(const uint8_t *src, size_t srclen, uint8_t *dst, size_t n) {
     uint32_t pbmask = (1u << pb) - 1u;
     int seg = 0;
     int need_seg = (flags & 29) != 29;
-    while (p < n) {
-        if (need_seg)
-            while (seg + 1 < nseg && p >= (uint32_t)(((uint64_t)(seg + 1) * n) / nseg)) seg++;
-        uint32_t ps = p & pbmask;
-        uint32_t type;
-        if (flags & 1) {
-            type = (uint32_t)tm_decode(&rd_type, &tm, state, ps);
-            if (rd_type.err) goto bad;
-        } else {
-            type = rans_dec_sym(&d_type, t.type[seg * LZ2_STATES + state].tab, SC_TYPE);
-            if (d_type.err) goto bad;
-        }
-        if (type == 0) {
-            uint32_t p1 = p ? dst[p - 1] : 0;
-            uint32_t p2 = p > 1 ? dst[p - 2] : 0;
-            int matched = (state >= 7 && rep[0] < p);
-            uint32_t b;
-            if (matched) {
-                uint32_t mb = dst[p - rep[0] - 1];
-                int rawc = lit_raw_match(mb, p1);
-                int ctx = t.lit_m.map[rawc];
-                b = rans_dec_sym(&d_lit, t.lit_m.tab[ctx].tab, SC_LIT);
-            } else {
-                int rawc = lit_raw_plain(p1, p2);
-                int ctx = t.lit_p.map[rawc];
-                b = rans_dec_sym(&d_lit, t.lit_p.tab[ctx].tab, SC_LIT);
-            }
-            if (d_lit.err || b > 255) goto bad;
-            dst[p++] = (uint8_t)b;
-            state = st_literal(state);
-        } else if (type == 1) {
-            if (rep[0] >= p) goto bad;
-            dst[p] = dst[p - rep[0] - 1];
-            p++;
-            state = st_shortrep(state);
-        } else if (type <= 5) {
-            int r = (int)type - 2;
-            int lenctx = (int)ps * 2 + (state >= 7 ? 1 : 0);
-            uint32_t len;
-            if (flags & 2) {
-                len = lm_decode(&rd_lr, &lrm, ps);
-                if (rd_lr.err || len > LZ2_MAXLEN) goto bad;
-            } else {
-                uint32_t s1 = rans_dec_sym(&d_lr1, t.len_r1[lenctx].tab, SC_LEN);
-                if (d_lr1.err) goto bad;
-                if (s1 < LZ2_LEN1) len = s1 + 2;
-                else {
-                    uint32_t s2 = rans_dec_sym(&d_lr2, t.len_r2[lenctx].tab, SC_LEN);
-                    if (d_lr2.err || s2 >= LZ2_LEN2_SYMS) goto bad;
-                    len = s2 + LZ2_LEN1 + 2;
-                }
-            }
-            uint32_t dist = rep[r] + 1;
-            if (dist > p || len > n - p) goto bad;
-            lz_copy(dst, p, dist, len, (uint32_t)n);
-            uint32_t tmp = rep[r];
-            for (int k = r; k > 0; k--) rep[k] = rep[k - 1];
-            rep[0] = tmp;
-            p += len;
-            state = st_rep(state);
-        } else if (type == 6) {
-            int lenctx = (int)ps * 2 + (state >= 7 ? 1 : 0);
-            uint32_t len;
-            if (flags & 2) {
-                len = lm_decode(&rd_lm, &lmm, ps);
-                if (rd_lm.err || len > LZ2_MAXLEN) goto bad;
-            } else {
-                uint32_t s1 = rans_dec_sym(&d_lm1, t.len_m1[lenctx].tab, SC_LEN);
-                if (d_lm1.err) goto bad;
-                if (s1 < LZ2_LEN1) len = s1 + 2;
-                else {
-                    uint32_t s2 = rans_dec_sym(&d_lm2, t.len_m2[lenctx].tab, SC_LEN);
-                    if (d_lm2.err || s2 >= LZ2_LEN2_SYMS) goto bad;
-                    len = s2 + LZ2_LEN1 + 2;
-                }
-            }
-            int lenb = (int)len - 2 < LZ2_SLOT_CTX ? (int)len - 2 : LZ2_SLOT_CTX - 1;
-            uint32_t sl;
-            if (flags & 4) {
-                int lps = len < 6 ? (int)len - 2 : 3;
-                sl = rd_tree6(&rd_slot, dm.slot[lps]);
-                if (rd_slot.err || sl >= LZ2_SLOTS) goto bad;
-            } else {
-                sl = rans_dec_sym(&d_slot, t.slot[seg * LZ2_SLOT_CTX + lenb].tab, SC_SLOT);
-                if (d_slot.err || sl >= LZ2_SLOTS) goto bad;
-            }
-            uint32_t dd;
-            if (sl < 4) {
-                dd = sl;
-            } else {
-                int bits = (int)(sl >> 1) - 1;
-                uint32_t base = (2u | (sl & 1u)) << bits;
-                uint32_t rem;
-                if (sl < 14) {
-                    if (flags & 8) {
-                        int off = (int)(base - sl);
-                        rem = rd_rtree(&rd_spec, dm.spec + off, bits);
-                        if (rd_spec.err) goto bad;
-                    } else {
-                        rem = rans_dec_sym(&d_spec, t.special[seg * LZ2_NSPECIAL + sl - 4].tab, SC_SPECIAL);
-                        if (d_spec.err) goto bad;
-                    }
-                } else {
-                    uint32_t lo;
-                    if (flags & 16) {
-                        lo = rd_rtree4(&rd_align, dm.align);
-                        if (rd_align.err) goto bad;
-                    } else {
-                        lo = rans_dec_sym(&d_align, t.align[seg].tab, SC_ALIGN);
-                        if (d_align.err) goto bad;
-                    }
-                    uint32_t hi = br_get(&raw, bits - 4);
-                    if (raw.err) goto bad;
-                    rem = (hi << 4) | lo;
-                }
-                dd = base + rem;
-            }
-            uint32_t dist = dd + 1;
-            if (dist > p || len > n - p) goto bad;
-            lz_copy(dst, p, dist, len, (uint32_t)n);
-            for (int k = 3; k > 0; k--) rep[k] = rep[k - 1];
-            rep[0] = dd;
-            p += len;
-            state = st_match(state);
-        } else {
-            goto bad;
-        }
+    uint32_t seg_end[LZ2_MAX_SEG];
+    for (int g = 0; g + 1 < nseg; g++)
+        seg_end[g] = (uint32_t)(((uint64_t)(g + 1) * n) / nseg);
+    static const uint8_t st_lit_t[12] = {0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 4, 5};
+    static const uint8_t st_mat_t[12] = {7, 7, 7, 7, 7, 7, 7, 10, 10, 10, 10, 10};
+    static const uint8_t st_rep_t[12] = {8, 8, 8, 8, 8, 8, 8, 11, 11, 11, 11, 11};
+    static const uint8_t st_sh_t[12] = {9, 9, 9, 9, 9, 9, 9, 11, 11, 11, 11, 11};
+#define LZ2_DEC_LOOP(FT, FL, FS, FSP, FA) do { \
+    while (p < n) { \
+        if (need_seg) while (seg + 1 < nseg && p >= seg_end[seg]) seg++; \
+        uint32_t ps = p & pbmask; \
+        uint32_t type; \
+        if (FT) type = (uint32_t)tm_decode(&rd_type, &tm, state, ps); \
+        else type = rans_dec_sym(&d_type, t.type[seg * LZ2_STATES + state].tab, SC_TYPE); \
+        if (type == 0) { \
+            uint32_t p1 = p ? dst[p - 1] : 0; \
+            uint32_t p2 = p > 1 ? dst[p - 2] : 0; \
+            uint32_t b; \
+            if (state >= 7) { \
+                uint32_t mb = dst[p - rep[0] - 1]; \
+                int rawc = lit_raw_match(mb, p1); \
+                int ctx = t.lit_m.map[rawc]; \
+                b = rans_dec_sym(&d_lit, t.lit_m.tab[ctx].tab, SC_LIT); \
+            } else { \
+                int rawc = lit_raw_plain(p1, p2); \
+                int ctx = t.lit_p.map[rawc]; \
+                b = rans_dec_sym(&d_lit, t.lit_p.tab[ctx].tab, SC_LIT); \
+            } \
+            if (b > 255) goto bad; \
+            dst[p++] = (uint8_t)b; \
+            state = st_lit_t[state]; \
+        } else if (type == 1) { \
+            if (rep[0] >= p) goto bad; \
+            dst[p] = dst[p - rep[0] - 1]; \
+            p++; \
+            state = st_sh_t[state]; \
+        } else if (type <= 5) { \
+            int r = (int)type - 2; \
+            int lenctx = (int)ps * 2 + (state >= 7 ? 1 : 0); \
+            uint32_t len; \
+            if (FL) { \
+                len = lm_decode(&rd_lr, &lrm, ps); \
+                if (len > LZ2_MAXLEN) goto bad; \
+            } else { \
+                uint32_t s1 = rans_dec_sym(&d_lr1, t.len_r1[lenctx].tab, SC_LEN); \
+                if (s1 < LZ2_LEN1) len = s1 + 2; \
+                else { \
+                    uint32_t s2 = rans_dec_sym(&d_lr2, t.len_r2[lenctx].tab, SC_LEN); \
+                    if (s2 >= LZ2_LEN2_SYMS) goto bad; \
+                    len = s2 + LZ2_LEN1 + 2; \
+                } \
+            } \
+            uint32_t dist = rep[r] + 1; \
+            if (dist > p || len > n - p) goto bad; \
+            lz_copy(dst, p, dist, len, (uint32_t)n); \
+            uint32_t tmp = rep[r]; \
+            for (int k = r; k > 0; k--) rep[k] = rep[k - 1]; \
+            rep[0] = tmp; \
+            p += len; \
+            state = st_rep_t[state]; \
+        } else if (type == 6) { \
+            int lenctx = (int)ps * 2 + (state >= 7 ? 1 : 0); \
+            uint32_t len; \
+            if (FL) { \
+                len = lm_decode(&rd_lm, &lmm, ps); \
+                if (len > LZ2_MAXLEN) goto bad; \
+            } else { \
+                uint32_t s1 = rans_dec_sym(&d_lm1, t.len_m1[lenctx].tab, SC_LEN); \
+                if (s1 < LZ2_LEN1) len = s1 + 2; \
+                else { \
+                    uint32_t s2 = rans_dec_sym(&d_lm2, t.len_m2[lenctx].tab, SC_LEN); \
+                    if (s2 >= LZ2_LEN2_SYMS) goto bad; \
+                    len = s2 + LZ2_LEN1 + 2; \
+                } \
+            } \
+            int lenb = (int)len - 2 < LZ2_SLOT_CTX ? (int)len - 2 : LZ2_SLOT_CTX - 1; \
+            uint32_t sl; \
+            if (FS) { \
+                int lps = len < 6 ? (int)len - 2 : 3; \
+                sl = rd_tree6(&rd_slot, dm.slot[lps]); \
+                if (sl >= LZ2_SLOTS) goto bad; \
+            } else { \
+                sl = rans_dec_sym(&d_slot, t.slot[seg * LZ2_SLOT_CTX + lenb].tab, SC_SLOT); \
+                if (sl >= LZ2_SLOTS) goto bad; \
+            } \
+            uint32_t dd; \
+            if (sl < 4) { \
+                dd = sl; \
+            } else { \
+                int bits = (int)(sl >> 1) - 1; \
+                uint32_t base = (2u | (sl & 1u)) << bits; \
+                uint32_t rem; \
+                if (sl < 14) { \
+                    if (FSP) { \
+                        int off = (int)(base - sl); \
+                        rem = rd_rtree(&rd_spec, dm.spec + off, bits); \
+                    } else { \
+                        rem = rans_dec_sym(&d_spec, t.special[seg * LZ2_NSPECIAL + sl - 4].tab, SC_SPECIAL); \
+                    } \
+                } else { \
+                    uint32_t lo; \
+                    if (FA) lo = rd_rtree4(&rd_align, dm.align); \
+                    else lo = rans_dec_sym(&d_align, t.align[seg].tab, SC_ALIGN); \
+                    uint32_t hi = br_get(&raw, bits - 4); \
+                    rem = (hi << 4) | lo; \
+                } \
+                dd = base + rem; \
+            } \
+            uint32_t dist = dd + 1; \
+            if (dist > p || len > n - p) goto bad; \
+            lz_copy(dst, p, dist, len, (uint32_t)n); \
+            for (int k = 3; k > 0; k--) rep[k] = rep[k - 1]; \
+            rep[0] = dd; \
+            p += len; \
+            state = st_mat_t[state]; \
+        } else { \
+            goto bad; \
+        } \
+    } \
+} while (0)
+    switch (flags) {
+    case 0: LZ2_DEC_LOOP(0, 0, 0, 0, 0); break;
+    case 1: LZ2_DEC_LOOP(1, 0, 0, 0, 0); break;
+    case 2: LZ2_DEC_LOOP(0, 1, 0, 0, 0); break;
+    case 29: LZ2_DEC_LOOP(1, 0, 1, 1, 1); break;
+    case 31: LZ2_DEC_LOOP(1, 1, 1, 1, 1); break;
+    default:
+        LZ2_DEC_LOOP((flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0,
+                     (flags & 8) != 0, (flags & 16) != 0);
+        break;
+    }
+#undef LZ2_DEC_LOOP
+    if ((!(flags & 1) && d_type.err) || (!(flags & 2) && (d_lm1.err || d_lm2.err || d_lr1.err || d_lr2.err)) ||
+        (!(flags & 4) && d_slot.err) || (!(flags & 8) && d_spec.err) || (!(flags & 16) && d_align.err) ||
+        d_lit.err ||
+        ((flags & 1) && rd_type.err) || ((flags & 2) && (rd_lm.err || rd_lr.err)) ||
+        ((flags & 4) && rd_slot.err) || ((flags & 8) && rd_spec.err) || ((flags & 16) && rd_align.err) ||
+        raw.err) {
+        goto bad;
     }
     tabs_free(&t);
     return n;

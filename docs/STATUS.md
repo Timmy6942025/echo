@@ -1,5 +1,66 @@
 # Status (2026-12-25)
 
+Latest (2026-12-25, LZMA-class high-ratio codec: profile 54 `lzma2` /
+block codec 12 `lzma2blk`, SPEC 94, gate met): new opt-in LZMA-family
+codec in a separate object (`src/lzma2.c`, `src/lzma2.h`): LZ77 with a
+BT4 match finder (4/3/2-byte hash heads, depth 256, maxlen 273), 4 rep
+distances, price-metered DP optimal parse (48/24/1/4, 5 iterations for
+>1 MiB; 24/16 and 32/24 for <=1 MiB; 8/8 and 12/12 for <=64 KiB),
+static rANS clustered literal tables (plain 2048 + matched 2048 raw
+contexts, kp/km 48/24) and per-stream-group static rANS or adaptive
+binary range coding (LZMA-style 11-bit probabilities) chosen by actual
+encoded size (flags 0..3 static distance streams, flags|28 all-adaptive
+distance streams); v5 60-byte header; `lzma2blk[:KB]` v2 block container
+(default 16 MiB blocks, 2 threads for >=8 MiB blocks, raw fallback per
+block), `lzma2` single-stream profile; no auto trial; existing profiles
+byte-identical (155 comparisons vs master ac8be92d, 0 diffs).  Gate
+met: enwik8_8m 2,274,878 B via `lzma2blk` (2,274,864 B single-stream)
+vs gate 2,294,850 B (zstd -19 2,365,825 B, -3.84%, 19,972 B margin);
+Silesia CLI `lzma2blk` 49,462,622 B vs gate 49,750,720 B (zstd --ultra
+-22 52,369,178 B, -5.55%, 288,098 B margin; xz -9 48,795,576 B, +1.37%;
+per file: dickens 2,795,641; mozilla 13,832,007; mr 2,772,696; nci
+1,506,048; ooffice 2,436,067; osdb 2,784,870; reymont 1,296,643; samba
+3,871,197; sao 4,524,183; webster 8,572,950; x-ray 4,630,949; xml
+439,371); single-thread decode (in-memory, pinned core 3, best of
+3-5, quiet box load ~1.2-2.2): enwik8_8m 62.2 MB/s (0.1349 s; 187.5M
+Ir = 22.4 Ir/byte), Silesia aggregate 58.2 MB/s (3.644 s for
+211,938,580 B; per file: dickens 48.0, mozilla 45.8, mr 59.4, nci
+233.8, ooffice 31.7, osdb 58.7, reymont 80.1, samba 83.1, sao 32.2,
+webster 61.6, x-ray 24.1, xml 120.2 MB/s); CLI wall incl. I/O and
+output prefault: enwik8_8m 43.0 MB/s (0.195 s), dickens 52.6 MB/s, xml
+92.2 MB/s.  Under load ~6-7 the same measurements give 54.5 MB/s
+enwik8_8m and 51.8 MB/s Silesia aggregate.  Decoder speedups are bitstream-identical
+(always-inline helpers, unrolled 3/4/6/8-bit trees, specialized decode
+loops for flag sets 0/1/2/29/31 + generic, precomputed segment
+boundaries, state-transition lookup tables, 4-byte range-coder refill
+fast path, `optimize("O3")` on `lzma2_decode` only; encoder stays
+`-O2 -fno-unroll-loops -fno-lto`): enwik8_8m decode Ir 226.0M -> 187.5M
+(-17.0%), x-ray 596.1M -> 517.2M, sao 507.1M -> 458.5M, dickens 240.1M
+-> 236.2M.  LTO ./echo 1,294,884 B (sha256 d6bd3794c6b19cd7f64082c283ee6a584cb112ef3246e7f6412a7867ef0378eb;
+21,540 B below zstd 1,316,424 B; +90,112 B vs master 889c3e30
+1,204,772 B); scorecard 16 wins / 0 losses / 1 tie (binary size
+1,294,884 vs 1,316,424 B; size all corpora 756,926 vs 1,045,843 B;
+target domain 285,378 vs 551,031 B; numeric 285,435 vs 588,193 B; tiny
+messages 254 vs 337 B; tiny latency 6,017 vs 9,668 ms; peak RSS speed
+2,304 vs 3,576 KiB, size 11,616 vs 12,096 KiB; bulk enc/dec 5/5;
+parallel 417/148 enc, 1,050/368 dec MB/s).  Verification: make test
+RC=0 (coder 400,000 cases 0 failures, session/protocol/ppm/prism/zf5/
+aurora6/lzma2/cmfast/cmfast2/fppm tests pass, tests/test.py 2681 cases
+0 fails, hdr_fuzz 7 passed, numeric 0 failures, prism tests passed);
+Tear 18 pass / 0 fail (2,573 expect); UBSAN lzma2test clean; valgrind
+0 errors / no leaks on encode+decode+300 mutations; CLI fuzz 600
+mutated/truncated lzma2 and lzma2blk streams 0 crashes; 42-file
+portfolio roundtrip (canterbury 11 + calgary 18 with both `lzma2` and
+`lzma2blk`, Silesia 12 + enwik8_8m with `lzma2blk`) all exact.
+Rejected/negative: bucket-table adaptive contexts (v7: -41.7 KB on the
+mozilla 8 MiB slice but decode 45 MB/s from cache misses); adaptive
+LZMA literal coder (worse than the clustered static literal tables on
+mozilla and enwik8); finer literal raw contexts (4096 plain: clustering
+loss exceeded the entropy gain); shortrep DP price cap (mozilla slice
+1,772,635 vs 1,766,312 B); config 32/16 (worse than 48/24 on both text
+and binary); second config trial dropped from the CLI default
+(identical size, half the encode time).
+
 Latest (2026-12-25, obj2/sum final B=200 push: aurora6bcj SPARC BCJ
 filter, SPEC 97, gate met on sum; obj2 negative): new opt-in token
 `aurora6bcj` (aurora6 profile 52 + SPARC BCJ filter id 7 in the
