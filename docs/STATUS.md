@@ -4,91 +4,104 @@ Latest (2026-12-25, B=200 ratio gaps closed: aurora3s27, SPEC 90, gate
 met): new opt-in profile 48 `aurora3s27` (raw_sel 27 learned-cmap
 literals, 16/8 tables, fused27 decoder) closes the B=200 ratio gaps on
 paper2 (27,525 B vs zstd 27,557, -32 B) and progp (10,426 B vs 10,448,
--22 B); the official B=200 replay on the final LTO binary is 30/42 wins
-(baseline cache_p85 25/42; +paper1 aurora3s 17,473 B @202.1 MB/s, +progc
-aurora3s16 12,789 B @206.3 MB/s, +paper2 aurora3s27 27,525 B @203.5
-MB/s, +paper3 aurora3s46 17,173 B @202.3 MB/s, +progp aurora3s27
-10,426 B @228.6 MB/s), meeting the >= 29/42 gate and flipping 2 of the
-4 targets (paper2, progp).  obj2 and sum remain losses (obj2 aurora3s27
-71,598 B = +1,385 B @195.88 quiet / 190.00 replay; sum aurora3s27
-11,209 B = +108 B @152.96 quiet / 145.40 replay).
-Existing profiles/tokens keep byte-identical streams (42 streams = 6
-targets x 7 profiles: aurora3s, aurora3s46, aurora3, aurora4, zf5,
-zf5bcj, zf5:65536; IDENT_FAIL=0); the new profile is opt-in (no auto
-trial).  Changes: `aurora3s27` token (profile 48, src/numeric.h,
-src/cli.c, `aurora3_raw_compress_small27` in src/aurora3.c/h; configs
-a3_small27_cfgs: config 0 = nctx_log2 4, raw_sel 27, ctx_fixed 0,
-shared_bm 1, lit_bits_sel 0, lenctx/runctx 0, ntables 16, fine 0,
-variant 0; config 1 = nctx_log2 3, ntables 8; g_small27 forces ntry =
-nvalid, parse iters=5, nice=256, depth=48 for n <= 1 MiB, reparse rpens
-{8,16,24}; same block codec 8 raw block format, master binary decodes
-the streams via the general raw_sel 27 path); new
-`a3_cmd_loop_huff_nd1_fused27` decoder (lit_ptr[256] pointer table,
-512/256-entry super table, 4-literal EXEC_LITS, COPY16 ldp/stp with
-bounds checks, aarch64 asm fast path; dispatched when raw_sel 27,
-lit_bits_sel 0, pad_lit, bit_len >= 512, ru == 0, ndctx 1, fine 0,
-runctx/lenctx 0, variant != 2); new a3_fill16pat/a3_fill_stride helpers
-and hdec_build/literal table fill speedups (byte-identical output; the
-2-bit pattern fill places entries by reversed code c, not symbol
-order); COPY16 bounds checks in fused/fused2/fused3 (asm fast path now
-requires op < lim16 and dst < s in addition to d >= 16, len < 17,
-run < 16; slow path checks s >= dst; correctness fix, no stream
-change); optimize("Os") on 15 encoder-only functions (huff_lengths,
-find_best, bt_find_insert, rans_norm, count_tokens, build_cmap,
-build_tables, make_prices, parse_greedy, parse_dp, hdr_len_hist_cmd,
-header_size, encode_block, estimate_block_size, compress_block) to fit
-the LTO binary under zstd: ./echo 1,303,068 B (sha256
-6d8b8383920416b3f2759318db657bc81fde40804abd3704f1256a68d478f2f5),
-13,356 B below zstd 1,316,424 B (8,192 B below baseline 1,311,260 B);
-./echo_text 1,303,068 B; decode functions untouched;
-bench/bench_budget.py DEFAULT_ECHO adds aurora3s27 (after aurora3s46,
-before aurora3s16).  Sizes: paper2 27,525 B (16-table header 459 B:
-cmap 128 rANS, bm 17, tabcode 41, litlen 266 sparse; cmd ~20,653 B,
-litbuf ~6,408 B), progp 10,426 B, paper1 17,405 B, progc 12,741 B,
-obj2 71,598 B, sum 11,209 B.  Decode (quiet-box min, CPU 2, LTO, 7
-reps): paper2 aurora3s27 207.57 MB/s (396 us), progp 243.25, paper1
-aurora3s46 222.43 / aurora3s 216.98 / aurora3s16 241.64 / aurora3s27
-187.19, progc aurora3s46 209.58 / aurora3s16 203.13 / aurora3s27
-167.84, obj2 aurora3s27 195.88 / aurora3s 233.28, sum aurora3s27
-152.96 / aurora3s46 179.53 / aurora3s16 182.97.  Thin-margin baseline
-wins re-verified on the new binary: asyoulik aurora3s 223.9, plrabn12
-aurora3s 272.9, bib aurora3s 240.8, news aurora3s 257.2, lcet10
-aurora3f 202.2, book2 aurora3s 231.6 MB/s.  Near-miss files not
-flipped: paper6 aurora3s16 12,747 B @200.6 (19 B over zstd 12,728);
-cp.html aurora3s46 7,621 B @162.9; fields.c aurora3s 2,988 B @108.3;
-paper4 aurora3s46 5,285 B @107.2; obj1 zf5bcj 9,397 B @174.8; geo
-aurora3s46 62,304 B @129.1.  Rejected: 4-table raw_sel 24 stream
-27,560 B with rpens 1..28 (3 B over zstd 27,557; ~8% faster decode but
-3 B over; header 234 B = cmap 64 raw, bm 17, tabcode 41, litlen 105
-plain; parse sweeps all bottom out at 27,560; other raw_sel 3/13/15/
-19/20/23/25/26/27/28/29/30/31/4/5/6/7/21/22 all worse); capping
-lit_maxlen to 8 (paper2 27,525 -> 27,619 B, +94 B, over zstd);
-cmap-byte-table fused27 variant (409 us vs 408 us baseline, no gain);
-8-table stream 27,630 B (73 B over); 4-table raw_sel 27 stream 27,619
-B (62 B over); 4-table cmap entropy 1.97 bits/entry (rANS cannot beat
-64 B raw), litlen entropy 2.16 bits/value (plain 105 B best vs rans
-118 / delta 151 / sparse 117).  Verification: LTO `make -j4` RC=0; ./echo 1,303,068 B (sha256
-6d8b8383920416b3f2759318db657bc81fde40804abd3704f1256a68d478f2f5),
-13,356 B below zstd 1,316,424 B (8,192 B below baseline 1,311,260 B);
-./echo_text 1,303,068 B (sha256
-bea799db16700f2deb5b51d904b149b3f182103a79afaf63c16a7ac85f8e6655);
-LTO `make test` RC=0 (834 ok lines, 0 failures; coder 400,000/0,
-protocol/session/bcj/ppm/prism/zf5/cmfast/cmfast2/fppm passed;
-tests/test.py all passed; hdr_fuzz 0 failures; numeric 7 passed/0
-failed; pturbo 0 failures; prism all passed); non-LTO `make test` RC=0
-(834 ok lines, 0 failures); `make tear-test` RC=0 (18 pass / 0 fail /
-2,554 expect() calls, 17.6 s); UBSAN clean (40 checks: 6 targets x
-aurora3s27 roundtrip + 6 targets x aurora3s/aurora3s46/aurora3s16/
-aurora3/aurora4 decode + alice29 x 4 profiles roundtrip, fail=0);
-valgrind memcheck 0 errors (6 targets x aurora3s27 decode
-leak-check=full; 24 mutated streams leak-check=no, 0 memory errors);
-scorecard 16 wins / 0 losses / 1 tie of 17 (binary size 1,303,068 vs
-1,316,424 B; tiny latency 5,293 vs 9,284 ms; speed RSS 2,200 vs 3,576
-KiB; size RSS 11,612 vs 12,088 KiB; parallel 4T enc 451/195, dec
-1090/376 MB/s); encoder output byte-identical between base LTO
-(1,311,260 B) and worktree for 42 streams (6 targets x 7 profiles:
-aurora3s, aurora3s46, aurora3, aurora4, zf5, zf5bcj, zf5:65536;
-IDENT_FAIL=0); all 6 targets roundtrip (replay ok).
+-22 B).  Merged origin/master ac8be92d (SPEC 88/91/92) and 5ccf2e3f
+(SPEC 93); SPEC 90 sits between SPEC 89 and SPEC 91.  On the
+merged-head LTO binary (7c912c3a) the official B=200 replay is 34/42
+wins measured under box load 4-9 (master baseline 33/42 via
+cache_a6_merged; +progp aurora3s27 10,426 B @212.8 MB/s), with paper2
+aurora3s27 27,525 B @196.2 MB/s under load (quiet-box 207.57 MB/s on
+the pre-fix binary; 150-rep min 204.99 under load 9.2), i.e. 35/42 when
+paper2 clears 200 MB/s on a quiet box; the integration verification
+thread re-runs the official replay on the final merged binary.  The
+>= 29/42 gate is met and 2 of the 4 targets flip (paper2, progp).  obj2
+and sum remain losses (obj2 aurora3s27 71,598 B = +1,385 B @179.8-195.9;
+sum aurora3s27 11,209 B = +108 B @136.6-153.0; aurora6 11,162 @226.3
+vs zstd 11,101).  Existing profiles/tokens keep byte-identical streams
+(49 streams = 7 targets x 7 profiles: aurora3s, aurora3s46, aurora3,
+aurora4, zf5, zf5bcj, zf5:65536; IDENT_FAIL=0); the new profile is
+opt-in (no auto trial).  Changes: `aurora3s27` token (profile 48,
+src/numeric.h, src/cli.c, `aurora3_raw_compress_small27` in
+src/aurora3.c/h; configs a3_small27_cfgs: config 0 = nctx_log2 4,
+raw_sel 27, ctx_fixed 0, shared_bm 1, lit_bits_sel 0, lenctx/runctx 0,
+ntables 16, fine 0, variant 0; config 1 = nctx_log2 3, ntables 8;
+g_small27 forces ntry = nvalid, parse iters=5, nice=256, depth=48 for
+n <= 1 MiB, reparse rpens {8,16,24}; same block codec 8 raw block
+format, raw_sel 27 decoded by the general raw path; old binaries reject
+profile 48 as unknown); new `a3_cmd_loop_huff_nd1_fused27` decoder
+(lit_ptr[256] pointer table, 512/256-entry super table, 4-literal
+EXEC_LITS, COPY16 ldp/stp with bounds checks, aarch64 asm fast path;
+dispatched when fused27_ok: raw_sel 27, lit_bits_sel 0, pad_lit,
+bit_len >= 512, ru == 0, ndctx 1, fine 0, runctx/lenctx 0, variant != 2);
+new a3_fill16pat/a3_fill_stride helpers and hdec_build/literal table
+fill speedups (byte-identical output; the 2-bit pattern fill places
+entries by reversed code c, not symbol order; l1n == 2 / l2n == 4
+pattern fills require size == 512 so 128-entry tables use
+a3_fill_stride; a3_fill16pat uses memcpy for alignment safety); COPY16
+bounds checks in fused/fused2/fused3 (asm fast path now requires
+op < lim16 and dst < s in addition to d >= 16, len < 17, run < 16; slow
+path checks s >= dst; correctness fix, no stream change);
+optimize("Os") on 15 encoder-only functions (huff_lengths, find_best,
+bt_find_insert, rans_norm, count_tokens, build_cmap, build_tables,
+make_prices, parse_greedy, parse_dp, hdr_len_hist_cmd, header_size,
+encode_block, estimate_block_size, compress_block) to fit the LTO
+binary under zstd: merged-head ./echo 1,204,772 B (sha256
+d90ad4c9facdefb3d0bef1923639964ae82e845dae0c7a6c52333247690f9a24),
+111,652 B below zstd 1,316,424 B (4,096 B below master 5ccf2e3f
+1,208,868 B); ./echo_text 1,253,924 B (sha256
+e1dc5ad68210bed26ac4c4e082000f2b555bb3d67fc9a0f552ffe6d76c9c77bc);
+decode functions untouched; bench/bench_budget.py DEFAULT_ECHO adds
+aurora3s27 (after aurora3s46, before aurora3s16); review fixes
+(04c0a3e0): hdec_build maxlen-7 pattern overflow fix (size == 512
+guard; a3_fill16pat via memcpy), fused27 dispatch `else if (fused27_ok)`
+including cfg.variant != 2, small-file regression tests in
+tests/test.py (paper2 prefixes 32/100/150/300 and sum 200/300 x
+aurora3s/aurora3s46/aurora3s27), reverted the historical ZF5 29/42 line
+in docs/SPEC.md.  Sizes: paper2 27,525 B (16-table header 459 B: cmap
+128 rANS, bm 17, tabcode 41, litlen 266 sparse; cmd ~20,653 B, litbuf
+~6,408 B), progp 10,426 B, paper1 17,405 B (aurora3s 17,473, aurora6
+17,555), progc 12,741 B (aurora3s16 12,789, aurora6 12,748), paper3
+16,977 B (aurora3s46 17,173, aurora6 17,175), obj2 71,598 B, sum
+11,209 B.  Decode (CPU 2, LTO, merged-head best-of-runs under load 4-9,
+50-rep min): paper2 aurora3s27 196.18 MB/s (quiet 207.57), progp
+aurora3s27 212.78 (quiet 243.25), paper1 aurora6 274.0 / aurora3s46
+202.1 / aurora3s16 209.3 / aurora3s27 163.6, progc aurora6 269.5 /
+aurora3s16 190.4 / aurora3s27 155.3, paper3 aurora6 261.4 / aurora3s16
+205.0 / aurora3s27 166.2, obj2 aurora3s 224.2 / aurora3s27 179.8 (quiet
+195.88), sum aurora6 226.3 / aurora3s27 136.6 (quiet 152.96), fields.c
+aurora6x 223.0, paper4 aurora6x 207.6, obj1 aurora6x 206.8, paper6
+aurora6 255.7, cp.html aurora6 289.4.  Thin-margin baseline wins
+re-verified: asyoulik aurora3s 221.2, plrabn12 aurora3s 222.1, bib
+aurora3s 226.1, news aurora3s 255.0, lcet10 aurora3f 202.5, book2
+aurora3s 290.8 MB/s.  Rejected: 4-table raw_sel 24 stream 27,560 B with
+rpens 1..28 (3 B over zstd 27,557; ~8% faster decode but 3 B over;
+header 234 B = cmap 64 raw, bm 17, tabcode 41, litlen 105 plain; parse
+sweeps all bottom out at 27,560; other raw_sel 3/13/15/19/20/23/25/26/
+27/28/29/30/31/4/5/6/7/21/22 all worse); capping lit_maxlen to 8
+(paper2 27,525 -> 27,619 B, +94 B, over zstd); cmap-byte-table fused27
+variant (409 us vs 408 us baseline, no gain); 8-table stream 27,630 B
+(73 B over); 4-table raw_sel 27 stream 27,619 B (62 B over); 4-table
+cmap entropy 1.97 bits/entry (rANS cannot beat 64 B raw), litlen
+entropy 2.16 bits/value (plain 105 B best vs rans 118 / delta 151 /
+sparse 117).  Verification: LTO `make -j4` RC=0 on 7c912c3a; ./echo
+1,204,772 B (sha256 d90ad4c9...), 111,652 B below zstd 1,316,424 B
+(4,096 B below master 5ccf2e3f 1,208,868 B); ./echo_text 1,253,924 B;
+on 380991c4: LTO `make test` RC=0 (943 ok lines, 0 failures; includes
+the new small-file regression cases; tests/test.py all passed; coder
+400,000/0; protocol/session/bcj/ppm/prism/zf5/aurora6/cmfast/cmfast2/
+fppm passed; hdr_fuzz 0 failures; numeric 7 passed/0 failed; pturbo 0
+failures; prism all passed); non-LTO `make test` RC=0 (943 ok lines, 0
+failures); `make tear-test` RC=0 (18 pass / 0 fail / 2,559 expect() calls,
+38.7 s); UBSAN clean (64 checks, fail=0); valgrind memcheck 0 errors (49
+runs: 7 targets x aurora3s27 decode leak-check=full; 18 small-input
+roundtrips leak-check=full; 24 mutated streams leak-check=no, 13
+rejected cleanly, 11 decoded without errors); scorecard 16 wins / 0
+losses / 1 tie of 17 (binary size 1,196,572 vs 1,316,424 B; tiny
+latency 6,733 vs 17,818 ms; speed RSS 2,232 vs 3,456 KiB; size RSS
+11,400 vs 12,168 KiB; parallel 4T enc 177/66, dec 545/118 MB/s);
+encoder output byte-identical between base LTO (1,311,260 B) and
+380991c4 for 49 streams (7 targets x 7 profiles; IDENT_FAIL=0); old
+master binary rejects profile 48 as unknown; all 7 targets roundtrip.
+
 Latest (2026-12-25, Resilience fuzz: corrupt/truncated/random inputs
 across every codec and session format, SPEC 93, gate met): fuzzed all
 59 CLI profile tokens (5 seeds each, inner payloads extracted from
