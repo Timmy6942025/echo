@@ -52,6 +52,57 @@ int main(void)
         roundtrip(f, buf, 37, "all-E9");
     }
 
+    /* SPARC CALL patterns: 0x40/0x7F words with in-range displacements. */
+    {
+        uint8_t sp[256];
+        for (size_t i = 0; i < sizeof(sp); i += 4) {
+            uint32_t w = 0x40000000u | (uint32_t)((i / 4) & 0x3FFFFF);
+            if ((i / 4) & 1) w = 0x7FFFFFFFu - (uint32_t)((i / 4) & 0x3FFFFF);
+            sp[i] = (uint8_t)(w >> 24); sp[i + 1] = (uint8_t)(w >> 16);
+            sp[i + 2] = (uint8_t)(w >> 8); sp[i + 3] = (uint8_t)w;
+        }
+        roundtrip(BCJ_FILTER_SPARC, sp, sizeof(sp), "sparc calls");
+        for (size_t n = 0; n <= sizeof(sp); n++)
+            roundtrip(BCJ_FILTER_SPARC, sp, n, "sparc prefix");
+    }
+
+    /* Synthetic SPARC ELF32 with one executable section: the filter must
+     * only touch the code section and roundtrip exactly. */
+    {
+        uint8_t elf[224];
+        memset(elf, 0, sizeof(elf));
+        elf[0] = 0x7F; elf[1] = 'E'; elf[2] = 'L'; elf[3] = 'F';
+        elf[4] = 1; elf[5] = 2; elf[6] = 1;
+        elf[18] = 0; elf[19] = 2;          /* EM_SPARC */
+        elf[32] = 0; elf[33] = 0; elf[34] = 0; elf[35] = 64; /* e_shoff */
+        elf[46] = 0; elf[47] = 40;         /* e_shentsize */
+        elf[48] = 0; elf[49] = 2;          /* e_shnum */
+        /* section 1 at offset 104: PROGBITS, SHF_ALLOC|SHF_EXECINSTR */
+        elf[104 + 4] = 0; elf[104 + 5] = 0; elf[104 + 6] = 0; elf[104 + 7] = 1;
+        elf[104 + 8] = 0; elf[104 + 9] = 0; elf[104 + 10] = 0; elf[104 + 11] = 6;
+        elf[104 + 16] = 0; elf[104 + 17] = 0; elf[104 + 18] = 0; elf[104 + 19] = 160;
+        elf[104 + 20] = 0; elf[104 + 21] = 0; elf[104 + 22] = 0; elf[104 + 23] = 64;
+        for (size_t i = 0; i < 64; i += 4) {
+            uint32_t w = 0x40000000u | (uint32_t)((i / 4) * 3);
+            elf[160 + i] = (uint8_t)(w >> 24);
+            elf[160 + i + 1] = (uint8_t)(w >> 16);
+            elf[160 + i + 2] = (uint8_t)(w >> 8);
+            elf[160 + i + 3] = (uint8_t)w;
+        }
+        uint8_t copy[224];
+        memcpy(copy, elf, sizeof(elf));
+        bcj_encode(BCJ_FILTER_SPARC, copy, sizeof(copy));
+        if (memcmp(copy, elf, 160) != 0) { puts("FAIL sparc elf header changed"); fails++; }
+        bcj_decode(BCJ_FILTER_SPARC, copy, sizeof(copy));
+        if (memcmp(copy, elf, sizeof(elf)) != 0) { puts("FAIL sparc elf roundtrip"); fails++; }
+        if (bcj_detect_sparc(elf, sizeof(elf)) != BCJ_FILTER_SPARC) {
+            puts("FAIL sparc detect"); fails++;
+        }
+        if (bcj_detect(elf, sizeof(elf)) != BCJ_FILTER_NONE) {
+            puts("FAIL sparc leaked into bcj_detect"); fails++;
+        }
+    }
+
     /* Detection: synthetic ELF and PE headers. */
     uint8_t h[128];
     memset(h, 0, sizeof(h));
