@@ -12369,8 +12369,12 @@ Commands:
    `-DRECIP=0` (Xtensa GCC has no `__uint128_t`).  `src/echo.h` now guards
    `ECHO_HIST_MAX` with `#ifndef` (matching `ECHO_MATCH_BITS`), so
    `-DECHO_HIST_MAX=(1u<<20)` takes effect without the guarded-copy
-   workaround; the host build is byte-identical (LTO `./echo` 1,298,964 B,
-   sha256 dc9dcab..., `make test` RC=0, 730 ok lines, all tests passed).
+   workaround; the host build is byte-identical to master 95e11ef9 (LTO
+   `./echo` 1,294,868 B, sha256
+   5b975b3efa35a5cae4e56ef6503609411b85104afe97f84b82ec403a1863aa01;
+   `echo_text` 1,298,964 B, sha256
+   d6b0773a46c18ecc3226272e793b58724befb5e9b3a6d213c1127922a637aa5d;
+   `make test` RC=0 on the merged head).
    `--wrap=malloc/calloc/realloc/free` routes allocations >= 4096 B to
    `heap_caps_malloc(MALLOC_CAP_SPIRAM)` (predictor tables, history, output
    buffers, zstd contexts/workspace); smaller allocations stay in internal

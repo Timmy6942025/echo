@@ -8,8 +8,8 @@ ESP32-S3 (240 MHz, 8 MB octal PSRAM, 16 MB flash, USB-Serial/JTAG):
 `src/echo.c`/`proto.c`/`session.c`/`numeric.c` compiled three times with
 the `tiny`/`balanced`/`max` flags (`-DECHO_PREFIX` + `rename.h`);
 `src/fb.c` once with `-DRECIP=0`.  `src/echo.h` now guards `ECHO_HIST_MAX`
-with `#ifndef`; host LTO `./echo` byte-identical (1,298,964 B, sha256
-dc9dcab...) and `make test` RC=0 (730 ok lines, all tests passed).
+with `#ifndef`; host LTO `./echo` byte-identical to master 95e11ef9
+(1,294,868 B, sha256 5b975b3e...) and `make test` RC=0 on the merged head.
 Firmware image `build/echo_esp32s3.bin` 1,548,816 B (63% free in the 4 MB
 factory partition).  Host reference payload sizes (same flags): tiny
 16,172 / 69,203 / 40,353, balanced 14,705 / 54,676 / 32,577, max 14,475 /
