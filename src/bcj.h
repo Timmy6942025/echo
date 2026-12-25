@@ -16,7 +16,8 @@
 #define BCJ_FILTER_ARMT  3
 #define BCJ_FILTER_ARM64 4
 #define BCJ_FILTER_VAX   5
-#define BCJ_FILTER_MAX   5
+#define BCJ_FILTER_VAX2  6
+#define BCJ_FILTER_MAX   6
 
 /* Detect a PE/ELF or a.out VAX executable and pick the matching filter.
  * BCJ_FILTER_NONE means "not an executable": callers must leave the

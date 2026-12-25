@@ -81,7 +81,7 @@ static void check_roundtrip(const uint8_t *src, size_t n, const char *name,
     comp[0] = (uint8_t)((save & ~3u) | 3u);
     r = CMFAST_decompress(comp, cl, out, n);
     check(r == 0 && strcmp(CMFAST_error(), "ok") != 0, name, "bad mode rejected");
-    comp[0] = (uint8_t)((save & ~0x1Cu) | (6u << 2));
+    comp[0] = (uint8_t)((save & ~0x1Cu) | (7u << 2));
     r = CMFAST_decompress(comp, cl, out, n);
     check(r == 0 && strcmp(CMFAST_error(), "ok") != 0, name, "bad filter rejected");
     comp[0] = save;

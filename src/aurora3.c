@@ -7,6 +7,7 @@
 static int g_fast = 0;
 static int g_small = 0;
 static int g_small46 = 0;
+static int g_small_force = -1;
 
 #define A3_MAGIC      0x33525541u   /* "AUR3" */
 #define A3_MAXLEN     4096u
@@ -3195,7 +3196,7 @@ static size_t compress_block(const uint8_t *src, uint32_t n, uint8_t *dst, size_
         } else {
             if (n > (12u << 20) && cfgmax > 8) cfgmax = 8;
         }
-        int cfgonly = -1;
+        int cfgonly = g_small_force;
         { const char *ev = getenv("A3_CFGMAX"); if (ev) { int v = atoi(ev); if (v >= 0 && v < cfgmax) cfgmax = v; } }
         { const char *ev = getenv("A3_CFGONLY"); if (ev) cfgonly = atoi(ev); }
         int best_ci = -1;
@@ -4456,7 +4457,7 @@ static __attribute__((noinline)) size_t a3_cmd_loop_huff_nd1(const A3CmdCtx *c) 
         dist_de[s + 7] = (uint64_t)mask | ((uint64_t)base << 32) | ((uint64_t)eb << 56);
     }
     uint16_t super_tab[512];
-    uint32_t super_n = (c->bit_len >= 16384) ? 512u : 256u;
+    uint32_t super_n = (c->bit_len >= 4096) ? 512u : 256u;
     uint32_t super_mask = super_n - 1u;
     uint32_t super_maxbits = (super_n == 512u) ? 9u : 8u;
     int use_super = (c->bit_len >= 512);
@@ -4722,7 +4723,7 @@ static __attribute__((noinline)) size_t a3_cmd_loop_huff_nd1_fused(const A3CmdCt
         dist_de[s + 7] = (uint64_t)mask | ((uint64_t)base << 32) | ((uint64_t)eb << 56);
     }
     uint16_t super_tab[512];
-    uint32_t super_n = (c->bit_len >= 16384) ? 512u : 256u;
+    uint32_t super_n = (c->bit_len >= 4096) ? 512u : 256u;
     uint32_t super_mask = super_n - 1u;
     uint32_t super_maxbits = (super_n == 512u) ? 9u : 8u;
     a3_build_super_tab(super_tab, super_n, super_maxbits, lt_tab, len_tab);
@@ -4992,7 +4993,7 @@ static __attribute__((noinline)) size_t a3_cmd_loop_huff_nd1_fused3(const A3CmdC
         dist_de[s + 7] = (uint64_t)mask | ((uint64_t)base << 32) | ((uint64_t)eb << 56);
     }
     uint16_t super_tab[512];
-    uint32_t super_n = (c->bit_len >= 16384) ? 512u : 256u;
+    uint32_t super_n = (c->bit_len >= 4096) ? 512u : 256u;
     uint32_t super_mask = super_n - 1u;
     uint32_t super_maxbits = (super_n == 512u) ? 9u : 8u;
     a3_build_super_tab(super_tab, super_n, super_maxbits, lt_tab, len_tab);
@@ -5278,7 +5279,7 @@ static __attribute__((noinline)) size_t a3_cmd_loop_huff_nd1_fused2(const A3CmdC
         dist_de[s + 7] = (uint64_t)mask | ((uint64_t)base << 32) | ((uint64_t)eb << 56);
     }
     uint16_t super_tab[512];
-    uint32_t super_n = (c->bit_len >= 16384) ? 512u : 256u;
+    uint32_t super_n = (c->bit_len >= 4096) ? 512u : 256u;
     uint32_t super_mask = super_n - 1u;
     uint32_t super_maxbits = (super_n == 512u) ? 9u : 8u;
     a3_build_super_tab(super_tab, super_n, super_maxbits, lt_tab, len_tab);
@@ -6870,6 +6871,16 @@ size_t aurora3_raw_compress_small46(const uint8_t *src, size_t n, uint8_t *dst, 
     g_small46 = 1;
     size_t r = aurora3_raw_compress_limit(src, n, dst, cap, 0);
     g_small46 = 0;
+    g_small = 0;
+    g_fast = 0;
+    return r;
+}
+size_t aurora3_raw_compress_small_cfg(const uint8_t *src, size_t n, uint8_t *dst, size_t cap, int cfgidx) {
+    g_fast = 1;
+    g_small = 1;
+    g_small_force = cfgidx;
+    size_t r = aurora3_raw_compress_limit(src, n, dst, cap, 0);
+    g_small_force = -1;
     g_small = 0;
     g_fast = 0;
     return r;
