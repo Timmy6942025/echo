@@ -2795,6 +2795,7 @@ int main(int argc, char **argv) {
             else if (strcmp(argv[4], "aurora5") == 0) profile = ECHO_PROFILE_AURORA5;
             else if (strcmp(argv[4], "aurora6") == 0) profile = ECHO_PROFILE_AURORA6;
             else if (strcmp(argv[4], "aurora6x") == 0) profile = ECHO_PROFILE_AURORA6X;
+            else if (strcmp(argv[4], "aurora6bcj") == 0) { profile = ECHO_PROFILE_AURORA6; bcj_mode = 3; }
             else if (strncmp(argv[4], "aurora3blk", 10) == 0) {
                 profile = ECHO_PROFILE_BLOCK;
                 blk_indep = 1;
@@ -2996,7 +2997,18 @@ int main(int argc, char **argv) {
          * profile keeps its meaning; bcj_detect() still gates the path,
          * so non-executables stay byte-identical. */
         int bcj_auto = (bcj_mode == 0 && profile == ECHO_PROFILE_AUTO);
-        if (bcj_mode || bcj_auto) {
+        if (bcj_mode == 3) {
+            /* Opt-in SPARC BCJ token: only SPARC ELF inputs are filtered;
+             * other inputs stay byte-identical to the base profile. */
+            bcj_filter = bcj_detect_sparc(in, inlen);
+            if (bcj_filter != BCJ_FILTER_NONE) {
+                bcj_orig = in;
+                in = malloc(inlen ? inlen : 1);
+                if (!in) { fprintf(stderr, "oom\n"); return 1; }
+                if (inlen) memcpy(in, bcj_orig, inlen);
+                bcj_encode(bcj_filter, in, inlen);
+            }
+        } else if (bcj_mode || bcj_auto) {
             bcj_filter = bcj_detect(in, inlen);
             if (bcj_vax2 && bcj_filter == BCJ_FILTER_VAX) bcj_filter = BCJ_FILTER_VAX2;
             if (bcj_filter != BCJ_FILTER_NONE) {
@@ -4089,7 +4101,8 @@ int main(int argc, char **argv) {
             if (profile == ECHO_PROFILE_MAX || profile == ECHO_PROFILE_FAST ||
                 profile == ECHO_PROFILE_LITE || profile == ECHO_PROFILE_ZFAST ||
                 profile == ECHO_PROFILE_BIN || profile == ECHO_PROFILE_BLOCK ||
-                profile == ECHO_PROFILE_ZF5) {
+                profile == ECHO_PROFILE_ZF5 ||
+                profile == ECHO_PROFILE_AURORA6 || profile == ECHO_PROFILE_AURORA6X) {
                 uint8_t *w = malloc(enc_len + 2);
                 if (!w) { fprintf(stderr, "oom\n"); return 1; }
                 w[0] = (uint8_t)bcj_filter;
@@ -4668,7 +4681,8 @@ int main(int argc, char **argv) {
                 !(profile == ECHO_PROFILE_MAX || profile == ECHO_PROFILE_FAST ||
                   profile == ECHO_PROFILE_LITE || profile == ECHO_PROFILE_ZFAST ||
                   profile == ECHO_PROFILE_BIN || profile == ECHO_PROFILE_BLOCK ||
-                  profile == ECHO_PROFILE_ZF5)) {
+                  profile == ECHO_PROFILE_ZF5 ||
+                  profile == ECHO_PROFILE_AURORA6 || profile == ECHO_PROFILE_AURORA6X)) {
                 fprintf(stderr, "bad bcj frame\n");
                 return 1;
             }

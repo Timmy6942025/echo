@@ -138,6 +138,7 @@ RSS is ~31 MB on tele2/numeric/logs/csv (vs old auto 31.6/58.7/32.6/
 | aurora3 encode (profile 41, 8 MB enwik8, SPEC 73) | 25.0-27.2 s wall/CPU (final merged 27.2 s) at 2,358,898 B; slower than `aurora:fast` (12.83 s, 2,380,221 B) and much slower on small files (paper5 0.593 s vs 0.0137 s); encode gate not met | 1.3 MB/s (zstd -19) |
 | aurora6 decode (profile 52, B=200 targets, SPEC 88) | **251.95 paper1, 230.33 paper3, 174.82 paper4, 233.77 paper6, 250.70 progc, 258.98 cp.html, 161.59 fields.c MB/s CPU decode (merged-head LTO binary, CPU 0, 1.8 GHz, best of 5, measured under sibling LTO build load ~3.5; pre-merge quiet-box 258.06/225.85/179.54/235.22/252.30/258.98/195.61); 30/42 B=200 wins (baseline 25/42; 5 flips: paper1 17,555 B, paper3 17,175 B, paper6 12,703 B, progc 12,748 B, cp.html 7,672 B; fields.c 2,992 B at 161.59 MB/s and paper4 5,298 B at 174.82 MB/s just below 200); decode Ir fields.c 104,389, paper3 545,477 (excluding a6_init)** | zstd B=200 17,618 paper1 / 17,183 paper3 / 12,728 paper6 / 12,790 progc / 7,713 cp.html / 3,015 fields.c / 5,520 paper4 B |
 | aurora6x decode (profile 53, B=200 targets, SPEC 91) | **201.30 paper4, 232.29 fields.c, 206.77 obj1 MB/s CPU decode (merged-head LTO binary, CPU 0, 1.8 GHz, best of 5, load ~2-3); 33/42 B=200 wins (baseline 30/42; 3 flips: paper4 5,294 B, fields.c 2,983 B, obj1 9,801 B); decode Ir fields.c 98,743, paper4 153,223, obj1 245,874 (excluding a6_init/a6_codes; -21.1%/-17.9%/-18.6%)** | zstd B=200 5,520 paper4 @ 200.12 / 3,015 fields.c @ 217.52 / 9,829 obj1 @ 200.28 B |
+| aurora6bcj decode (profile 52 + SPARC BCJ filter 7, sum, SPEC 97) | **227.62 MB/s CPU decode on the official B=200 replay (LTO binary, CPU 2, reps 25, load ~6; 216.05 at load 9.2), 11,074 B (zstd B=200 11,101, -27 B)**; non-LTO min 233.17 MB/s at load 4.18 (aurora6 246.71); filter pass 11.8 us (3,252 MB/s); obj2 73,222 B @312-328 MB/s (loss, zstd 70,213) | zstd B=200 sum 11,101 B @210.2 MB/s; obj2 70,213 B @214.37 MB/s |
 | elza decode (`elzai:1024`, 4 threads, 8 MB) | **67.7 MB/s at 2,566,125 B** (3.16x scaling; re-measured 2026-12-14 after copy vectorization, was 59.5) | - |
 | elza encode (`elzai`, 4 threads, 2 MB blocks, 8 MB) | 0.037 MB/s | 1.3 MB/s (zstd -19) |
 | elza encode (`elzaf`, fast variant) | **0.215 MB/s at +1.4% size** | 1.3 MB/s (zstd -19) |
@@ -2597,6 +2598,21 @@ core 2): elzaf:4 472.1 -> 474.9 ms (+0.6%), elzai:4 469.4 -> 468.0 ms
 (+3.1%), within noise.  LTO build ./echo 1,208,868 B (107,556 B below
 zstd 1,316,424 B; +8,200 B vs master 1,200,668 B); scorecard 16 wins /
 0 losses / 1 tie of 17.  Details and fuzz counts: docs/SPEC.md item 93.
+
+## obj2/sum final B=200 push: aurora6bcj SPARC BCJ filter (SPEC 97)
+
+New opt-in token `aurora6bcj` (aurora6 profile 52 + SPARC BCJ filter id
+7 in the existing BCJ wrapper container) flips canterbury/sum:
+11,074 B (zstd B=200 11,101, -27 B) at 227.62 MB/s CPU decode on the
+official B=200 replay (LTO binary, CPU 2, reps 25, load ~6; 216.05
+MB/s at load 9.2).  The filter converts SPARC CALL disp30 words in ELF
+executable sections only (SWAR skip; 11.8 us / 3,252 MB/s on sum).
+obj2 is a recorded negative result (aurora6bcj 73,222 B @312-328 MB/s;
+best fast profile aurora3s27 71,598 B @179.8-195.9 MB/s; full aurora3
+70,171 B @~113 MB/s; xz -9e reference 61,464 B).  Existing profiles
+byte-identical (244 comparisons, 0 diffs).  LTO ./echo 1,204,772 B
+(111,652 B below zstd 1,316,424 B); scorecard 16/0/1.  Details:
+docs/SPEC.md item 97.
 
 ## Embedded / ESP32-S3 profiles (host-measured, SPEC 71)
 
