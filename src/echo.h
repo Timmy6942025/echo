@@ -202,6 +202,17 @@
  * small-message sessions and line-oriented records; existing profiles
  * never set rec_mode, so their contexts (and output) are unchanged. */
 #define ECHO_PROFILE_FASTREC 55u
+/* Fast record profile v2 (opt-in, wire id 56, compact header only): the
+ * fastrec model set plus a same-key residual transform.  Lines are keyed
+ * by their first two fields; for fields after the key, a digit position
+ * where the same-key previous line has a digit is mapped through a
+ * length-preserving involution (digit -> residual byte 0x80..0x89,
+ * residual-range byte -> digit), so random-walk numeric fields code as
+ * stationary residuals.  The transform is a bijection on all 256 bytes
+ * (exact roundtrip for any input); cache misses and fields 0/1 are
+ * byte-identical to profile 55.  Existing profiles never set rec_mode=3,
+ * so their contexts (and output) are unchanged. */
+#define ECHO_PROFILE_FASTREC2 56u
 /* PPM v2 (opt-in, wire id 32, compact header only): the PPM model with
  * update exclusion (only contexts at or above the coding order learn)
  * and a lower rescale threshold.  Lanes 1 keeps the shipped PPM memory
@@ -261,6 +272,8 @@
  *  35 prism (structured-data transform + NCI_SG backend; compact only)
  *  36 fwdelta (fixed-width lane delta + MAX/TEXT; compact header only)
  *  49 fppm (fast PPM / LZ77+matched-literal codec; compact header only)
+ *  55 fastrec (FAST + record contexts; compact header only)
+ *  56 fastrec2 (fastrec + same-key residual transform; compact only)
  * The 5-bit 8-byte header is full; profiles 32+ always use the compact
  * container.  Keep this table current. */
 
@@ -432,6 +445,19 @@ typedef struct {
      * lines and rec_fstart/rec_flen their field bounds. */
     uint8_t rec_mode;
     uint32_t sparse_cap;   /* max sparse entries for M_SPARSE/M_IND (0 = none) */
+    /* fastrec2 (profile 56): same-key residual transform state.  rec_cache
+     * is the previous original line per key (allocated lazily by
+     * set_profile; NULL for every other profile); x_* tracks the current
+     * line's original bytes, field bounds and key slot. */
+    void *rec_cache;
+    const uint8_t *x_pline;   /* previous-line field bytes for the current field */
+    uint16_t x_plen;
+    uint32_t x_fpos, x_keybase;
+    uint8_t x_hit, x_slot, x_prev_hit, x_flat;
+    uint8_t x_orig[256];
+    uint16_t x_orig_len;
+    uint16_t x_fstart[32], x_flen[32], x_nf;
+    uint64_t x_key;
     uint16_t rec_field, rec_fpos, rec_cur_len, rec_prev_len, rec_nf, rec_pnf;
     uint8_t rec_cur[256], rec_prev[256];
     uint16_t rec_fstart[32], rec_flen[32], rec_pfstart[32], rec_pflen[32];
