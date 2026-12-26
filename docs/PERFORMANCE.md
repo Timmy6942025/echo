@@ -2853,10 +2853,10 @@ ptt5, source.txt, enwik8_2m) 40/40 identical; aurora4 enwik8_8m,
 moz_16m, samba 0 diffs; aurora4/aurora5 subset 0 diffs; aurora6/6x
 42-file portfolio 0 diffs; UBSAN (-O1 -g -fsanitize=undefined
 -fno-sanitize-recover=all) 8 profiles x 5 inputs enc+dec roundtrip +
-byte-identity vs LTO binary, 0 errors; LTO ./echo 1,217,060 B (zstd
-1,316,424 B, 99,364 B below; master 55aeefef 1,204,772 B, +12,288 B),
-echo_text 1,266,212 B; make test RC=0 (954 ok lines; coder 400,000 cases 0 failures; ppm 0 failures; cases=2681 fails=0); make tear-test 18 pass / 0 fail (2,562 expect calls);
-scorecard 16 wins / 0 losses / 1 tie (binary size WIN 1,217,060 vs 1,316,424 B; size all corpora 756,926 vs 1,045,843 B; target domain 285,378 vs 551,031 B; numeric 285,435 vs 588,193 B; tiny messages 254 vs 337 B; tiny latency 4,178 vs 7,186 ms; peak RSS speed 2,312 vs 3,580 KiB, size 11,744 vs 12,092 KiB; bulk enc/dec 5/5; parallel 434/199 enc, 1,106/364 dec MB/s).
+byte-identity vs LTO binary, 0 errors; LTO ./echo 1,307,172 B (zstd
+1,316,424 B, 9,252 B below; master 9bb87d5a 1,294,884 B, +12,288 B),
+echo_text 1,356,324 B; make test RC=0 (954 ok lines; coder 400,000 cases 0 failures; ppm 0 failures; cases=2681 fails=0); make tear-test 18 pass / 0 fail (2,595 expect calls);
+scorecard 16 wins / 0 losses / 1 tie (binary size WIN 1,307,172 vs 1,316,424 B; size all corpora 756,926 vs 1,045,843 B; target domain 285,378 vs 551,031 B; numeric 285,435 vs 588,193 B; tiny messages 254 vs 337 B; tiny latency 4,166 vs 7,163 ms; peak RSS speed 2,212 vs 3,404 KiB, size 11,768 vs 12,236 KiB; bulk enc/dec 5/5; parallel 451/197 enc, 1,116/377 dec MB/s).
 
 ## Embedded / ESP32-S3 profiles (host-measured, SPEC 71)
 
