@@ -80,6 +80,7 @@ uint16_t echo_rate_lut[ECHO_COUNT_MAX + 1];
  * a single indexed load. */
 static uint8_t echo_next_ecount[256];
 static uint16_t echo_next_fcount[ECHO_COUNT_MAX + 1];
+static uint32_t echo_flat_lut[ECHO_COUNT_MAX + 1];
 #if ECHO_NEON && ECHO_ECOUNT_LIMIT <= 31
 /* Byte planes of the rate LUT, for a two-plane NEON table gather.  Only
  * indices 0..ECHO_ECOUNT_LIMIT are ever used (counts saturate there). */
@@ -122,6 +123,8 @@ void echo_init_tables(void) {
         echo_next_ecount[i] = (uint8_t)(i + (i < ECHO_ECOUNT_LIMIT));
     for (unsigned i = 0; i <= ECHO_COUNT_MAX; i++)
         echo_next_fcount[i] = (uint16_t)(i + (i < ECHO_COUNT_LIMIT));
+    for (unsigned i = 0; i <= ECHO_COUNT_MAX; i++)
+        echo_flat_lut[i] = (uint32_t)echo_rate_lut[i] | ((uint32_t)echo_next_fcount[i] << 16);
 }
 
 static inline uint64_t hash1(uint64_t k) {
@@ -605,11 +608,9 @@ static inline void ftable_update_ptr(EchoSlot *sl, int32_t target) {
     uint32_t s = sl->t;
     uint32_t n = s & ECHO_COUNT_MAX;
     int32_t p = (int32_t)(s >> 10);
-    p += (int32_t)(((int64_t)(target - p) * echo_rate_lut[n]) >> 16);
-    /* No clamp needed: rate_lut[n] <= 40960 < 65536 and p starts in
-     * [0, ECHO_P_MAX], so the step toward target stays in range. */
-    n = echo_next_fcount[n];
-    sl->t = ((uint32_t)p << 10) | n;
+    uint32_t rn = echo_flat_lut[n];
+    p += (int32_t)(((int64_t)(target - p) * (int32_t)(rn & 0xFFFF)) >> 16);
+    sl->t = ((uint32_t)p << 10) | (rn >> 16);
 }
 static inline void ftable_update(EchoFlatTable *t, size_t idx, int32_t target) {
     ftable_update_ptr(&t->s[idx], target);
@@ -2067,9 +2068,25 @@ __attribute__((noinline)) void echo_predictor_push_byte(EchoPredictor *p, uint8_
         }
     }
     p->hist[p->hist_len++] = b;
-    if (p->hist_len >= 65535) match_maps_densify(p);
+    if (p->hist_len >= 65535 && (p->match_map[0] || p->match_map[1] || p->match_map[2] || p->match_map[3])) match_maps_densify(p);
     if (p->match_bits < (int)p->match_target_bits && p->hist_len >= p->match_gate)
         match_tables_grow(p);
+    uint64_t mhk = 0;
+    uint32_t mslot = 0;
+    if (p->hist_len >= 8) {
+        const uint8_t *mh = p->hist + p->hist_len;
+        mhk = hash1(((uint64_t)mh[-8] << 56) | ((uint64_t)mh[-7] << 48) |
+                    ((uint64_t)mh[-6] << 40) | ((uint64_t)mh[-5] << 32) |
+                    ((uint64_t)mh[-4] << 24) | ((uint64_t)mh[-3] << 16) |
+                    ((uint64_t)mh[-2] << 8) | (uint64_t)mh[-1]);
+        mslot = (uint32_t)(mhk & p->match_mask);
+        if (!p->match_map[0] && !p->match_map[1] && !p->match_map[2] && !p->match_map[3]) {
+            __builtin_prefetch(&p->match_tab[mslot], 0, 1);
+            __builtin_prefetch(&p->match_tab2[mslot], 0, 1);
+            __builtin_prefetch(&p->match_tab3[mslot], 0, 1);
+            __builtin_prefetch(&p->match_tab_s[mslot], 0, 1);
+        }
+    }
 
     {
         uint32_t ih = (uint32_t)(hash1(((uint64_t)p->prev[1] << 8) | p->prev[0]) & 0xFFFF);
@@ -2257,13 +2274,11 @@ __attribute__((noinline)) void echo_predictor_push_byte(EchoPredictor *p, uint8_
 
 #if ECHO_PROF7
         uint64_t hk = p->ctx_h[M_O8];
-#else
-        uint64_t hk = hash1(((uint64_t)h[-8] << 56) | ((uint64_t)h[-7] << 48) |
-                            ((uint64_t)h[-6] << 40) | ((uint64_t)h[-5] << 32) |
-                            ((uint64_t)h[-4] << 24) | ((uint64_t)h[-3] << 16) |
-                            ((uint64_t)h[-2] << 8) | (uint64_t)h[-1]);
-#endif
         uint32_t slot = (uint32_t)(hk & p->match_mask);
+#else
+        uint64_t hk = mhk;
+        uint32_t slot = mslot;
+#endif
         uint32_t c1 = mtab_get(p, 0, slot);
         uint32_t c2 = mtab_get(p, 1, slot);
         uint32_t c3 = mtab_get(p, 2, slot);
