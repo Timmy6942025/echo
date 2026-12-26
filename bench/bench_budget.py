@@ -49,9 +49,9 @@ DEFAULT_ECHO = ["raw", "turbo", "lz", "lzsf", "lzs", "zfast", "zf4", "zfca",
                 "aurora", "zf5", "zf6", "zf7", "cmfast", "cmfast2", "aurora3", "aurora3f",
                 "aurora3s", "aurora3s46", "aurora3s27", "aurora3s16", "aurora4", "aurora5", "aurora6", "aurora6x",
                 "aurora6bcj", "zf5:1048576", "zf5:65536", "zf5bcj2", "zf5bcj", "fppm",
-                "fastrec"]
+                "lzma2", "lzma2blk", "fastrec"]
 SLOW_ECHO = {"auto", "ppmv2", "elzai:1048576", "elzai:2048", "max", "text",
-             "nci", "bin", "long", "small", "ppm", "fastrec"}
+             "nci", "bin", "long", "small", "ppm", "lzma2", "lzma2blk", "fastrec"}
 DEFAULT_ZSTD = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
                 18, 19, 20, 21, 22]
 CORPORA = [("canterbury", 11), ("calgary", 18), ("silesia", 12)]
