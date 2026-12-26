@@ -2916,9 +2916,10 @@ Telemetry vs fastrec: 64 B -26.5%, 256 B -37.5%, 1 KiB -40.7%, 64 KiB
 100: 74,093,610 vs 71,968,130 (+2.95% total; decode_byte +1.95%;
 encode_byte +2.47%; push_byte +5.2%; new rec_slot_store 106,200).
 Block container: `enc tele64k.bin out fastrec2` 2,359 B; random 100 KB
-falls back to raw 100,004 B.  LTO ./echo 1,298,980 B (17,444 B below
-zstd 1,316,424 B; +4,096 B vs master 9bb87d5a 1,294,884 B).  Details:
-docs/SPEC.md item 99.
+falls back to raw 100,004 B.  LTO ./echo 1,311,268 B on the merged head
+(master c995e63c + fastrec2; 5,156 B below zstd 1,316,424 B; the
+fastrec2-only branch at master 9bb87d5a was 1,298,980 B, +4,096 B vs
+9bb87d5a 1,294,884 B).  Details: docs/SPEC.md item 99.
 
 ## Incompressible data (10 MiB urandom)
 

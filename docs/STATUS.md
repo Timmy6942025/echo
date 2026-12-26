@@ -25,18 +25,22 @@ decode_byte +1.95%); VmHWM within +-132 KiB; exact roundtrip; old
 v2/v3/v4/v5/v6 streams byte-identical (180 comparisons vs master
 9bb87d5a, 0 diffs); old decoders reject profile 56 cleanly (sdec3/sdec2
 1 bad frame -> 0 bytes; dec "unknown profile 56").  LTO `make -j4`
-RC=0: ./echo 1,298,980 B (sha256 58fdff4b...; 17,444 B below zstd
-1,316,424 B; +4,096 B vs master 9bb87d5a 1,294,884 B), echo_text
-1,352,228 B (sha256 51f8faf4...); LTO `make test` RC=0 (960 ok lines,
+(merged head = master c995e63c (SPEC 95) + fastrec2) RC=0: ./echo
+1,311,268 B (sha256 524d1ef0...; 5,156 B below zstd 1,316,424 B),
+echo_text 1,364,516 B (sha256 eeede2fd...); the fastrec2-only branch at
+master 9bb87d5a was 1,298,980 B (+4,096 B vs 9bb87d5a 1,294,884 B; the
+profile-56 code is compiled only into the main predictor object, not
+the text/small/neural variants); LTO `make test` RC=0 (960 ok lines,
 0 failures; coder 400,000/0; sessiontest 20 tests; tests/test.py 2681
 cases 0 fails; hdr_fuzz 7 passed; numeric 0 failures; prism passed);
-UBSAN sessiontest 20 tests pass; valgrind memcheck 0 errors on senc3 64
-fastrec2, sdec3, enc/dec fastrec2; scorecard 16 wins / 0 losses / 1 tie
-(binary size WIN 1,298,980 vs 1,316,424 B; size all 756,926 vs
-1,045,843 B; target 285,378 vs 551,031; numeric 285,435 vs 588,193;
-tiny size 254 vs 337 B; tiny latency 4,183 vs 7,210 ms; speed RSS 2,320
-vs 3,532 KiB; size RSS 11,700 vs 12,220 KiB; parallel 4T enc 449/197,
-dec 1109/380 MB/s).  Docs: docs/SPEC.md item 99, docs/STATUS.md,
+LTO CLI fastrec2 roundtrips exact (senc3 64 fastrec2 3,957 B, block
+2,359 B); UBSAN sessiontest 20 tests pass; valgrind memcheck 0 errors
+on senc3 64 fastrec2, sdec3, enc/dec fastrec2; scorecard 16 wins / 0
+losses / 1 tie (binary size WIN 1,311,268 vs 1,316,424 B; size all
+756,926 vs 1,045,843 B; target 285,378 vs 551,031; numeric 285,435 vs
+588,193; tiny size 254 vs 337 B; tiny latency 4,533 vs 23,561 ms; speed
+RSS 2,344 vs 3,388 KiB; size RSS 11,524 vs 12,236 KiB; parallel 4T enc
+259/96, dec 703/169 MB/s).  Docs: docs/SPEC.md item 99, docs/STATUS.md,
 docs/PERFORMANCE.md, README.md.
 
 Latest (2026-12-25, Encode speed of aurora4/aurora5/aurora6:

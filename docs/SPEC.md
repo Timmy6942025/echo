@@ -14397,12 +14397,21 @@ fastrec2, sdec3, enc/dec fastrec2; old profiles/streams byte-identical
 vs master 9bb87d5a (non-LTO): 180 comparisons (10 inputs x 11 session
 option sets + 7 block profiles) 0 diffs; master sdec3/sdec2 reject
 fastrec2 streams (1 bad frame -> 0 bytes) and master dec rejects the
-block ("unknown profile 56").  LTO build: ./echo 1,298,980 B (sha256
-58fdff4b...; 17,444 B below zstd 1,316,424 B; +4,096 B vs master
-9bb87d5a 1,294,884 B), echo_text 1,352,228 B (sha256 51f8faf4...);
-LTO make test RC=0 (960 ok lines, 0 failures; tests/test.py 2681 cases
-0 fails); scorecard 16 wins / 0 losses / 1 tie (binary size WIN
-1,298,980 vs 1,316,424 B).
+block ("unknown profile 56").  LTO build (merged head = master c995e63c
+(SPEC 95) + fastrec2): ./echo 1,311,268 B (sha256 524d1ef0...; 5,156 B
+below zstd 1,316,424 B), echo_text 1,364,516 B (sha256 eeede2fd...);
+the fastrec2-only branch at master 9bb87d5a was 1,298,980 B (+4,096 B
+vs 9bb87d5a 1,294,884 B; the profile-56 code is compiled only into the
+main predictor object, not the text/small/neural variants); LTO make
+test RC=0 (960 ok lines, 0 failures; coder 400,000/0; sessiontest 20
+tests; tests/test.py 2681 cases 0 fails; hdr_fuzz 7 passed; numeric 0
+failures; prism passed); LTO CLI fastrec2 roundtrips exact (senc3 64
+fastrec2 3,957 B, block 2,359 B); scorecard 16 wins / 0 losses / 1 tie
+(binary size WIN 1,311,268 vs 1,316,424 B; size all 756,926 vs
+1,045,843 B; target 285,378 vs 551,031; numeric 285,435 vs 588,193;
+tiny size 254 vs 337 B; tiny latency 4,533 vs 23,561 ms; speed RSS
+2,344 vs 3,388 KiB; size RSS 11,524 vs 12,236 KiB; parallel 4T enc
+259/96, dec 703/169 MB/s).
 
 Commands:
   make -j4
