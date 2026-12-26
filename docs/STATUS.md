@@ -1,4 +1,43 @@
-# Status (2026-12-25)
+# Status (2026-12-26)
+
+Latest (2026-12-26, Streaming fastrec2: profile 56 same-key residual
+transform, SPEC 99, gate met): opt-in profile 56 `fastrec2` (compact
+container / v6 full-profile preamble `0xE7`, `senc3 64 fastrec2`) adds
+a same-key residual transform to the fastrec model set (32-slot cache
+keyed by FNV-1a over fields 0/1; for fields >= 2 on a key hit, a digit
+position where the same-key previous line has a digit maps through a
+length-preserving involution: digit -> residual byte 0x80..0x89,
+residual-range byte -> digit; bijection on all 256 bytes; residual class
+L/T/U/I/ok drives M_IND/M_SPARSE/M_WORD and the MATCH_A flat table is
+re-keyed on hit lines).  Gate MET: telemetry 64 B x 1000 wire 5,382 ->
+3,957 B (-26.5%), now 6.3% below zstd -19 stream 4,223 B (was +27.4%
+above); four-class mean 0.1805 vs zstd 0.1905 (-5.3%, was -2.4%);
+256 B 0.1419 vs 0.1731 (-18.0%), 1 KiB 0.1297 vs 0.1669 (-22.3%),
+64 KiB 652,771 vs 871,129 B (-25.1%), 1 MiB 1,034,974 vs 1,382,628 B
+(-25.1%); telemetry -37.5% / -40.7% / -41.6% / -41.4% vs fastrec at
+256 B / 1 KiB / 64 KiB / 1 MiB; logs/json/text byte-identical to
+fastrec at every size (11,350 / 5,770 / 25,123 B at 64 B; 38,352 /
+16,215 / 80,872 B at 256 B; 145,157 / 57,020 / 295,503 B at 1 KiB;
+170,598 / 70,513 / 370,841 B at 64 KiB; 271,718 / 111,610 / 586,402 B
+at 1 MiB).  Decode speed does not regress (telemetry 64 B dec median
+0.154 vs 0.148 ms, 1 MiB 2,053 vs 2,097 ms; cachegrind Ir +2.95% total,
+decode_byte +1.95%); VmHWM within +-132 KiB; exact roundtrip; old
+v2/v3/v4/v5/v6 streams byte-identical (180 comparisons vs master
+9bb87d5a, 0 diffs); old decoders reject profile 56 cleanly (sdec3/sdec2
+1 bad frame -> 0 bytes; dec "unknown profile 56").  LTO `make -j4`
+RC=0: ./echo 1,298,980 B (sha256 58fdff4b...; 17,444 B below zstd
+1,316,424 B; +4,096 B vs master 9bb87d5a 1,294,884 B), echo_text
+1,352,228 B (sha256 51f8faf4...); LTO `make test` RC=0 (960 ok lines,
+0 failures; coder 400,000/0; sessiontest 20 tests; tests/test.py 2681
+cases 0 fails; hdr_fuzz 7 passed; numeric 0 failures; prism passed);
+UBSAN sessiontest 20 tests pass; valgrind memcheck 0 errors on senc3 64
+fastrec2, sdec3, enc/dec fastrec2; scorecard 16 wins / 0 losses / 1 tie
+(binary size WIN 1,298,980 vs 1,316,424 B; size all 756,926 vs
+1,045,843 B; target 285,378 vs 551,031; numeric 285,435 vs 588,193;
+tiny size 254 vs 337 B; tiny latency 4,183 vs 7,210 ms; speed RSS 2,320
+vs 3,532 KiB; size RSS 11,700 vs 12,220 KiB; parallel 4T enc 449/197,
+dec 1109/380 MB/s).  Docs: docs/SPEC.md item 99, docs/STATUS.md,
+docs/PERFORMANCE.md, README.md.
 
 Latest (2026-12-25, Integration verification at merged master 889c3e30,
 SPEC 96, gate met): verified merged master 889c3e30 (PR #48 SPEC 97
