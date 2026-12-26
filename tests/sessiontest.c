@@ -1143,7 +1143,7 @@ int main(void) {
             }
         }
         /* Invalid full-profile preamble is rejected. */
-        uint8_t bad[8] = { ECHO_SESSION_V6_MAGIC, 56, ECHO_SESSION_V5_F_FIXED, 48, 0, 0, 0, 0 };
+        uint8_t bad[8] = { ECHO_SESSION_V6_MAGIC, 57, ECHO_SESSION_V5_F_FIXED, 48, 0, 0, 0, 0 };
         size_t fl = 0;
         CHECK(echo_session_frame_length(bad, sizeof bad, &fl) == ECHO_ERR_PROFILE,
               "v6 invalid profile rejected");
@@ -1278,6 +1278,69 @@ int main(void) {
             free(raw);
         }
         printf("fastrec sparse-map cap (8,192 entries) roundtrip: exact\n");
+    }
+
+    /* 20. fastrec2 (profile 56): same-key residual transform roundtrip on
+     * telemetry records split across 64 B frames, edge-case numeric fields,
+     * long lines and random bytes. */
+    {
+        static const char *lines[] = {
+            "sensor,0,temp=22.24,hum=43.83,ok=1\n",
+            "sensor,0,temp=22.26,hum=43.82,ok=1\n",
+            "sensor,1,temp=22.47,hum=44.23,ok=1\n",
+            "sensor,1,temp=22.49,hum=44.21,ok=1\n",
+            "sensor,15,temp=21.99,hum=45.00,ok=0\n",
+            "sensor,15,temp=22.01,hum=44.98,ok=0\n",
+            "a,b,.5,.5,22.,22.,x,y\n",
+            "a,b,.5,.6,22.,23.,x,y\n",
+            "k,1,99999999999999999999,1,2,3,4,5\n",
+            "k,1,99999999999999999998,1,2,3,4,5\n",
+        };
+        const size_t nlines = sizeof lines / sizeof lines[0];
+        const size_t ms = 64, nmsg = 256;
+        uint8_t *raw = malloc(nmsg * ms);
+        CHECK(raw != NULL, "fastrec2 alloc");
+        if (raw) {
+            for (size_t i = 0; i < nmsg * ms; i++) {
+                const char *l = lines[(i / 37) % nlines];
+                size_t ll = strlen(l);
+                raw[i] = (uint8_t)l[(i % 37) % ll];
+            }
+            /* A long line (> 255 bytes) and a random tail. */
+            for (size_t i = 0; i < 512; i++) raw[i] = (uint8_t)('a' + (i % 26));
+            raw[512] = '\n';
+            uint32_t rng = 0x12345678u;
+            for (size_t i = 513; i < nmsg * ms; i++) {
+                rng = rng * 1664525u + 1013904223u;
+                raw[i] = (uint8_t)(rng >> 24);
+            }
+            EchoSessionEncoder e;
+            echo_session_enc_init(&e, ECHO_PROFILE_COMPACT, ECHO_PROFILE_FASTREC2, 0, 0);
+            echo_session_enc_set_v5(&e, 4);
+            EchoBuf out; echo_buf_init(&out);
+            for (size_t i = 0; i < nmsg; i++)
+                CHECK(echo_session_send(&e, (uint16_t)(i % 4), raw + i * ms, ms, &out) == ECHO_OK,
+                      "fastrec2 send");
+            echo_session_enc_free(&e);
+            CHECK(out.len > 0 && out.data[0] == ECHO_SESSION_V6_MAGIC, "fastrec2 v6 preamble");
+            CHECK(out.data[1] == ECHO_PROFILE_FASTREC2, "fastrec2 v6 profile");
+            EchoSessionDecoder d; echo_session_dec_init(&d, ECHO_PROFILE_COMPACT);
+            EchoBuf dec; echo_buf_init(&dec);
+            size_t off = 0; int ok = 1;
+            while (off < out.len) {
+                size_t fl = 0;
+                if (echo_session_frame_length(out.data + off, out.len - off, &fl) != ECHO_OK || !fl) { ok = 0; break; }
+                if (echo_session_recv(&d, out.data + off, fl, &dec, NULL) != ECHO_OK) { ok = 0; break; }
+                off += fl;
+            }
+            EchoStatus fs;
+            while ((fs = echo_session_flush(&d, &dec, NULL)) == ECHO_OK) { }
+            CHECK(ok && dec.len == nmsg * ms && memcmp(dec.data, raw, nmsg * ms) == 0,
+                  "fastrec2 roundtrip exact");
+            echo_buf_free(&dec); echo_session_dec_free(&d); echo_buf_free(&out);
+            free(raw);
+        }
+        printf("fastrec2 (profile 56) residual transform roundtrip: exact\n");
     }
 
     printf(fails ? "%d FAILURE(S)\n" : "session tests passed\n", fails);

@@ -9,12 +9,12 @@
 
 /* CM predictor profiles (MAX/FAST/LITE); everything else on the wire is a
  * non-CM codec whose frames must not touch the shared CM model. */
-static int cm_profile(unsigned p) { return p <= ECHO_PROFILE_LITE || p == ECHO_PROFILE_BIN || p == ECHO_PROFILE_LONG || p == ECHO_PROFILE_NCI || p == ECHO_PROFILE_FASTREC; }
+static int cm_profile(unsigned p) { return p <= ECHO_PROFILE_LITE || p == ECHO_PROFILE_BIN || p == ECHO_PROFILE_LONG || p == ECHO_PROFILE_NCI || p == ECHO_PROFILE_FASTREC || p == ECHO_PROFILE_FASTREC2; }
 static int cm_profile_supported(unsigned p) {
     return p == ECHO_PROFILE_MAX || p == ECHO_PROFILE_FAST ||
            p == ECHO_PROFILE_LITE || p == ECHO_PROFILE_BIN ||
            p == ECHO_PROFILE_LONG || p == ECHO_PROFILE_NCI ||
-           p == ECHO_PROFILE_NCI_SG || p == ECHO_PROFILE_FASTREC;
+           p == ECHO_PROFILE_NCI_SG || p == ECHO_PROFILE_FASTREC || p == ECHO_PROFILE_FASTREC2;
 }
 
 /* ------------------------------------------------------------------ */
@@ -121,6 +121,7 @@ static int session_profile_valid(unsigned p) {
            p == ECHO_PROFILE_ZFAST ||
            p == ECHO_PROFILE_BIN || p == ECHO_PROFILE_LONG ||
            p == ECHO_PROFILE_NCI || p == ECHO_PROFILE_FASTREC ||
+           p == ECHO_PROFILE_FASTREC2 ||
            p == ECHO_SPROFILE_PARITY ||
            p == ECHO_SPROFILE_PARITY3 || p == ECHO_SPROFILE_PARITY4;
 }
