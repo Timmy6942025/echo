@@ -1,4 +1,47 @@
-# Status (2026-12-25)
+# Status (2026-12-26)
+
+Latest (2026-12-26, Silesia nci: auto MDL/SDF fast path via aurora5,
+SPEC 100, gate met): Silesia is now 12/12 vs zstd --ultra -22.  `auto`
+on nci (33,553,445 B MDL/SDF chemical records) now encodes with
+`aurora5` (profile 47, existing wire format; old binaries decode it)
+instead of the NCI_SG column-model CM: **1,495,517 B = -84,070 B
+(-5.32%) vs zstd --ultra -22** (1,579,587 B) and -118,553 B (-7.34%)
+vs the old auto (1,614,070 B), at **245-295 MB/s decode CPU** (LTO min
+of 5: 259.16 MB/s at load ~3.8; earlier LTO min of 3: 245.00 MB/s at
+load ~3; non-LTO 194-213 MB/s at load ~5.5; old auto/nci_sg 0.29-0.30
+MB/s).  Silesia aggregate 46,243,550 vs 52,369,178 B = -11.70% (was
+-11.47%, 11/12); other 11 files unchanged.  Change is src/cli.c only:
+a content-gated `mdl_like()` detector (8 sampled 2048 B windows with
+>= 2 V2000 counts lines, >= 2 "$$$$" separators, >= 2 "M  END" lines,
+>= 16 69-byte atom lines and >= 16 21-byte bond lines; only nci
+matches among all standard corpora + tests/data) and an auto fast path
+for inputs > 4 MiB that calls aurora5 bounded by inlen (falls through
+to the normal auto path on failure; the stride trial is skipped on
+this path).  Inputs <= 4 MiB keep the normal path (prism beats aurora5
+on the 4 MiB nci slice: 190,054 vs 229,233 B; auto on the slice is
+byte-identical to master).  No new profile/codec/format; existing
+profiles and streams byte-identical; auto output byte-identical on 48
+Canterbury/Calgary/tests-data files (0 diffs).  Trade-offs: encode CPU
+287.9 s LTO on the merged tree (master 9bb87d5a without PR #51; 222.2
+s with PR #51's encoder speedups) / 270.1 s non-LTO vs 200.4 s old
+auto LTO (+44% without #51, +11% with #51); encode VmHWM 671,888 KiB
+(aurora5 encoder token/DP arrays) vs 200,688 KiB old auto; decode
+VmHWM 38,556-38,684 KiB vs 190,416 KiB old auto.  LTO ./echo
+1,298,980 B (sha256 756c8193...; 17,444 B below zstd 1,316,424 B;
++4,096 B vs master 9bb87d5a 1,294,884 B), echo_text 1,348,132 B; LTO
+make test RC=0 (955 ok lines, 2681 cases 0 fails, new `mdl small auto`
+test); non-LTO make test RC=0; Tear 18/18 (2,589 expect); scorecard
+16 wins / 0 losses / 1 tie of 17 (binary size 1,298,980 vs 1,316,424 B;
+load ~1.3-1.9); UBSAN clean (64 KiB MDL, 4 MiB nci slice, 4 MiB+1
+synthetic MDL aurora5 path); valgrind 0 errors/no leaks (64 KiB MDL
+unmodified + lab gate-lowered aurora5 path); old master binary decodes
+the new auto output on nci; Silesia auto on the final LTO binary
+(all 12 files, roundtrip OK): nci 1,495,517 B; the other 11 match
+SPEC 96 exactly (xml 444,659; ooffice 2,356,012; reymont 1,151,141;
+sao 4,723,377; x-ray 3,684,408; mr 2,190,263; dickens 2,365,327;
+osdb 2,482,523; samba 3,720,755; webster 6,938,834; mozilla 14,690,734);
+aggregate 46,243,550 B = -11.70%, 12/12.  Docs: SPEC 100, STATUS.md,
+PERFORMANCE.md, README.md.
 
 Latest (2026-12-25, Integration verification at merged master 889c3e30,
 SPEC 96, gate met): verified merged master 889c3e30 (PR #48 SPEC 97

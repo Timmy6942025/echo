@@ -14103,3 +14103,130 @@ Commands:
     --echo-profiles aurora6bcj --no-zstd --reps 25 --reps-large 1 \
     --cpu 2 --timeout 600 --offline --remeasure --only canterbury/sum
   python3 bench/bench_scorecard.py
+
+## Silesia nci: auto MDL/SDF fast path via aurora5 (SPEC 100, gate met)
+
+Brief: close the last Silesia loss vs zstd --ultra -22.  nci (33.5 MB
+MDL/SDF chemical database text) was auto 1,614,070 B vs zstd --ultra
+-22 1,579,587 B (+2.18%, 34,483 B), decoded at 0.31 MB/s by the
+NCI_SG column-model CM.  Gate: nci <= 1,579,587 B at >= 50 MB/s
+single-thread decode CPU (or the current auto/nci decode speed if
+faster), with no regression on any other Silesia file or standard
+corpus.  Gate MET: `auto` on nci now encodes with `aurora5` (profile
+47, existing wire format) to **1,495,517 B = -84,070 B (-5.32%) vs
+zstd --ultra -22** and -118,553 B (-7.34%) vs the old auto, at
+**245-295 MB/s decode CPU**.  Silesia becomes 12/12 wins, aggregate
+46,243,550 vs 52,369,178 B = -11.70% (was -11.47%, 11/12).
+
+What changed (src/cli.c only; no new profile, codec or format):
+- `mdl_like()`: MDL molfile/SDF chemical-record detector.  Samples 8
+  windows of 2048 B spread across the input and counts lines ending in
+  "V2000", lines equal to "$$$$" or "M  END", 69-byte atom lines and
+  21-byte bond lines; fires when v2000 >= 2, sep >= 2, mend >= 2,
+  atom >= 16, bond >= 16.  On nci's 8 windows: V2000 4, $$$$ 4, M  END
+  4, atom69 145, bond21 218.  Only nci matches among all standard
+  corpora files (Canterbury 11, Calgary 18, Silesia 12, enwik8 100 MB)
+  and tests/data (19 files): mozilla has 68 "$$$$" but no V2000/M  END;
+  enwik8 has 2 "V2000" and no separators.
+- Auto fast path: when !autofast, inlen > 4 MiB and mdl_like(), auto
+  encodes with aurora5 (`aurora3_raw_compress_limit_v(..., variant=2)`,
+  bounded by inlen) and jumps to the post-trial path with profile 47;
+  the stride-transpose trial is skipped on this path (transposed MAX
+  loses: 280,850 B vs aurora5 229,233 B on the 4 MiB slice).  If
+  aurora5 fails or expands, auto falls through to the normal path.
+  Inputs <= 4 MiB keep the normal path: prism's columnar transform
+  (4 MiB cap) beats aurora5 on the 4 MiB nci slice (190,054 vs
+  229,233 B; auto on the slice is byte-identical to master).
+- Existing profiles and streams are unchanged; the auto output is
+  byte-identical to master on 48 Canterbury/Calgary/tests-data files
+  (0 diffs) and on the 4 MiB nci slice (prism 190,054 B).  Old
+  binaries decode the new auto output on nci (profile 47 exists in
+  master).
+
+Numbers (full 33,553,445 B nci, CLI frames):
+- zstd --ultra -22 -T1: 1,579,587 B.
+- master auto: 1,614,070 B (profile 33 nci_sg), encode CPU 215.95 s
+  non-LTO / 200.4 s LTO, decode CPU 92.8-98.3 s = 0.29-0.30 MB/s
+  (non-LTO), VmHWM 200,688 KiB encode / 190,416 KiB decode.
+- new auto: 1,495,517 B (profile 47 aurora5; payload 1,495,511 B + 6 B
+  compact header), -84,070 B (-5.32%) vs zstd -22, -118,553 B (-7.34%)
+  vs master auto.  Decode CPU (LTO, core 2, min of 5, load ~3.8):
+  0.129495 s = 259.16 MB/s (5 runs 256.3-259.2 MB/s); earlier LTO run
+  min of 3 at load ~3: 0.136954 s = 245.00 MB/s; non-LTO 0.155-0.171 s
+  = 194-213 MB/s at load ~5.5; official cache aurora5 295.2 MB/s.
+  Decode VmHWM 38,556-38,684 KiB (old auto 190,416 KiB).  Encode CPU:
+  287.9 s LTO on the merged tree (master 9bb87d5a without PR #51;
+  222.2 s with PR #51's encoder speedups) / 270.1 s non-LTO (aurora5
+  alone; the auto path adds only the 16 KiB mdl_like scan), vs 200.4 s
+  master auto LTO: +44% without #51, +11% with #51, for -7.3% size and
+  ~860x decode speed.  Encode VmHWM 671,888 KiB (aurora5 encoder token
+  and DP arrays; old auto 200,688 KiB): the one cost of the change.
+  Roundtrip exact.
+- Alternatives measured on full nci (CLI frames, decode CPU min of 3):
+  aurora4 1,555,638 B @ 313.5 MB/s (LTO; -1.52% vs zstd -22);
+  lzma2 (profile 54, SPEC 94) 1,506,048 B @ 233.8 MB/s (in-memory,
+  ECHO-48 report; encode ~510 s); cmfast2 1,570,287 B @ 10.4 MB/s
+  (fails the 50 MB/s gate); aurora3 2,576,018 B @ 265 MB/s; zf5
+  2,675,128 B @ 425 MB/s; nci/nci_sg 1,614,070 B @ 0.31 MB/s.
+  aurora5 is the smallest and fastest-decoding sub-zstd option and
+  needs no new format (old binaries decode profile 47).
+- 4 MiB nci slice: old auto (prism) 190,054 B; aurora5 229,233 B;
+  aurora4 241,753 B; lzma2 227,536 B; cmfast2 216,802 B; nci 204,306 B;
+  zstd -22 250,140 B.
+
+Verification (merged tree = master 9bb87d5a (PR #50 lzma2) + this
+change; PR #51 not merged):
+- LTO `make -j2` RC=0: ./echo 1,298,980 B (sha256
+  756c8193c26b8868373bdde9a8ecd7fb78c345f6b35d1fcfb7a05295f2fc6dff;
+  17,444 B below zstd 1,316,424 B; +4,096 B vs master 9bb87d5a
+  1,294,884 B), ./echo_text 1,348,132 B.
+- LTO `make test` RC=0 (955 ok lines, 0 failures; coder 400,000/0;
+  tests/test.py 2681 cases 0 fails incl. new `mdl small auto` test;
+  lzma2test/prism/etc. passed).
+- non-LTO `make test` RC=0 (955 ok lines, 0 failures; 2681 cases).
+- `make tear-test` RC=0 (18 pass / 0 fail / 2,589 expect() calls).
+- Scorecard 16 wins / 0 losses / 1 tie of 17 (binary size 1,298,980
+  vs 1,316,424 B; size all corpora 756,926 vs 1,045,843 B; target
+  domain 178,749 vs 279,879 B; numeric 325,823 vs 600,936 B; tiny
+  messages 254 vs 337 B; tiny latency 5,029 vs 8,903 ms; peak RSS
+  speed 2,252 vs 3,404 KiB, size 11,752 vs 12,236 KiB; deps 4 vs 7;
+  determinism tie; incompressible 200,004 vs 200,019 B; segmented
+  163,476 vs 317,720 B; bulk enc/dec 5/5; model bytes win; feature
+  surface win; parallel 4T enc 413/145, dec 1,025/361 MB/s; load
+  ~1.3-1.9; log /home/timmy/tmpbuild/echo54/scorecard.log).
+- UBSAN (-O1 -g -fsanitize=undefined -fno-sanitize-recover=all):
+  auto on the 64 KiB synthetic MDL file (nci_sg path) 164 B roundtrip;
+  auto on the 4 MiB nci slice (prism path) 190,054 B roundtrip,
+  byte-identical to the non-UBSAN output; auto on the 4 MiB+1 synthetic
+  MDL file (aurora5 fast path, profile 47) 1,710 B roundtrip; 0 UBSAN
+  errors.
+- Valgrind memcheck (non-LTO -O2 -g): unmodified LTO binary auto on the
+  64 KiB MDL file (mdl_like true, gate false) encode+decode 0 errors /
+  no leaks, roundtrip OK; lab build with the >4 MiB gate lowered to
+  4096 B on the same 64 KiB MDL file (aurora5 fast path, profile 47)
+  encode+decode 0 errors / no leaks, roundtrip OK.
+- Old binary (master 55aeefef) decodes the new auto output on nci
+  (profile 47) exactly.
+- Silesia auto on the final LTO binary (all 12 files, roundtrip OK):
+  nci 1,495,517 B (was 1,614,070); xml 444,659; ooffice 2,356,012;
+  reymont 1,151,141; sao 4,723,377; x-ray 3,684,408; mr 2,190,263;
+  dickens 2,365,327; osdb 2,482,523; samba 3,720,755; webster 6,938,834;
+  mozilla 14,690,734 - the other 11 match SPEC 96 exactly.  Aggregate
+  46,243,550 vs 52,369,178 B = -11.70%, 12/12 wins.
+- Identity: auto output byte-identical vs master non-LTO on 48
+  Canterbury/Calgary/tests-data files (0 diffs); 4 MiB nci slice auto
+  byte-identical (prism 190,054 B); mdl_like fires only on nci across
+  all standard corpora + tests/data.
+- Silesia: nci 1,495,517 B; other 11 files unchanged (auto path
+  byte-identical; SPEC 96 numbers); aggregate 46,243,550 B (-11.70%,
+  12/12).
+
+Commands:
+  make -j2
+  make test
+  make tear-test
+  python3 bench/bench_scorecard.py
+  ./echo enc /home/timmy/echo/corpora/silesia/nci out.bin auto
+  ./echo dec out.bin dec.bin
+  LD_PRELOAD=bench_hwm.so ECHO_CPU_TIME=1 taskset -c 2 ./echo enc \
+    /home/timmy/echo/corpora/silesia/nci out.bin auto
