@@ -1290,8 +1290,11 @@ static int a6_f3_find_insert(A6F3 *f, const uint8_t *src, uint32_t n, uint32_t p
     f->head3[h] = pos;
     uint32_t lim = n - pos; if (lim > A6_MAXLEN) lim = A6_MAXLEN;
     uint32_t best = 0, bd0 = 0, depth = f->depth3;
+    uint32_t key = (uint32_t)src[pos] | ((uint32_t)src[pos + 1] << 8) | ((uint32_t)src[pos + 2] << 16);
     while (cand != A6_NIL && depth--) {
-        if (src[cand] == src[pos] && src[cand + 1] == src[pos + 1] && src[cand + 2] == src[pos + 2]) {
+        uint32_t v;
+        memcpy(&v, src + cand, 4);
+        if ((v & 0xFFFFFFu) == key) {
             uint32_t l = a6_match_len(src + cand, src + pos, 3, lim);
             if (l > best) { best = l; bd0 = pos - cand; if (best >= 128) break; }
         }
@@ -1359,6 +1362,9 @@ static uint32_t a6_parse_dp(const uint8_t *src, uint32_t n, const A6Prices *pr, 
     dp[0].cost = pr->ll[0];
     dp[0].rep[0] = 1; dp[0].rep[1] = 2;
     dp[0].len = 0; dp[0].type = 0; dp[0].runlen = 0;
+    typedef struct { uint32_t d, pos, len; } A6RepCache;
+    A6RepCache rcache[32];
+    for (int i = 0; i < 32; i++) { rcache[i].d = 0; rcache[i].pos = 0xFFFFFFFFu; rcache[i].len = 0; }
     static const uint16_t lcands[] = {
         4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,26,28,30,32,36,40,44,48,56,
         64,72,80,96,112,128,144,160,192,224,256,288,320,384,448,480,512,576,640,768,896,1024,
@@ -1387,7 +1393,12 @@ static uint32_t a6_parse_dp(const uint8_t *src, uint32_t n, const A6Prices *pr, 
         for (int r = 0; r < A6_NREP; r++) {
             uint32_t d = reps[r];
             if (d == 0 || d > q) continue;
-            uint32_t l = a6_match_len(src + q - d, src + q, 0, rlim);
+            A6RepCache *ce = &rcache[(d ^ (d >> 5)) & 31u];
+            uint32_t hit = (ce->len >= 2 && ce->d == d && ce->pos == q - 1);
+            uint32_t l0 = hit ? ce->len - 1 : 0;
+            if (l0 > rlim) l0 = rlim;
+            uint32_t l = a6_match_len(src + q - d, src + q, l0, rlim);
+            ce->d = d; ce->pos = q; ce->len = l;
             if (l < 3) continue;
             uint32_t nr[A6_NREP];
             { uint32_t tmp = reps[r]; for (int z = r; z > 0; z--) nr[z] = reps[z - 1]; nr[0] = tmp; for (int z = r + 1; z < A6_NREP; z++) nr[z] = reps[z]; }
@@ -1405,39 +1416,52 @@ static uint32_t a6_parse_dp(const uint8_t *src, uint32_t n, const A6Prices *pr, 
         }
         if (mc) {
             int np = mc[q].np;
+            uint32_t clens[8], ccost[8], cdists[8];
             uint32_t nmax = 0;
-            for (int i = 0; i < np; i++) if (mc[q].len[i] > nmax) nmax = mc[q].len[i];
-            for (size_t ci = 0; ci < sizeof(lcands) / sizeof(lcands[0]); ci++) {
+            for (int i = 0; i < np; i++) {
+                uint32_t d = mc[q].dist[i];
+                uint32_t eb; int code = a6_of_rep2_code(d, &eb);
+                clens[i] = mc[q].len[i];
+                cdists[i] = d;
+                ccost[i] = pr->of[code] + (eb << 4);
+                if (clens[i] > nmax) nmax = clens[i];
+            }
+            uint32_t base = cost + pr->ll[0] + pr->token_pen;
+            int ci = (int)(sizeof(lcands) / sizeof(lcands[0])) - 1;
+            while (ci >= 0 && lcands[ci] > nmax) ci--;
+            int ord[8];
+            for (int i = 0; i < np; i++) ord[i] = i;
+            for (int i = 1; i < np; i++) {
+                int v = ord[i], j = i - 1;
+                while (j >= 0 && clens[ord[j]] < clens[v]) { ord[j + 1] = ord[j]; j--; }
+                ord[j + 1] = v;
+            }
+            int p = 0, bi = -1;
+            uint32_t bestc = A6_INF;
+            for (; ci >= 0; ci--) {
                 uint32_t L = lcands[ci];
-                if (L < 4 || L > nmax || L > maxlen) continue;
-                uint32_t bestc = A6_INF; int bi = -1;
-                for (int i = 0; i < np; i++) {
-                    if (mc[q].len[i] < L) continue;
-                    uint32_t d = mc[q].dist[i];
-                    uint32_t eb; int code = a6_of_rep2_code(d, &eb);
-                    uint32_t c2 = pr->of[code] + (eb << 4);
-                    if (c2 < bestc) { bestc = c2; bi = i; }
+                if (L > maxlen) continue;
+                while (p < np && clens[ord[p]] >= L) {
+                    int i = ord[p++];
+                    if (bi < 0 || ccost[i] < bestc || (ccost[i] == bestc && i < bi)) { bestc = ccost[i]; bi = i; }
                 }
-                if (bi < 0) continue;
-                uint32_t d = mc[q].dist[bi];
-                uint32_t nr[A6_NREP] = { d, reps[0] };
-                uint32_t nc = cost + pr->ll[0] + bestc + pr->ml[L] + pr->token_pen;
+                if (L < 4 || bi < 0) continue;
+                uint32_t d = cdists[bi];
+                uint32_t nc = base + bestc + pr->ml[L];
                 A6DpNode *t = &dp[(q + L) & A6_RING_MASK];
                 if (nc < t->cost) {
                     t->cost = nc; t->len = (uint16_t)L; t->dist = d; t->type = 1; t->ridx = 0; t->runlen = 0;
-                    for (int z = 0; z < A6_NREP; z++) t->rep[z] = nr[z];
+                    t->rep[0] = d; t->rep[1] = reps[0];
                 }
             }
             for (int i = 0; i < np; i++) {
-                uint32_t L = mc[q].len[i], d = mc[q].dist[i];
+                uint32_t L = clens[i], d = cdists[i];
                 if (L < 4 || L > maxlen) continue;
-                uint32_t eb; int code = a6_of_rep2_code(d, &eb);
-                uint32_t nr[A6_NREP] = { d, reps[0] };
-                uint32_t nc = cost + pr->ll[0] + pr->of[code] + (eb << 4) + pr->ml[L] + pr->token_pen;
+                uint32_t nc = base + ccost[i] + pr->ml[L];
                 A6DpNode *t = &dp[(q + L) & A6_RING_MASK];
                 if (nc < t->cost) {
                     t->cost = nc; t->len = (uint16_t)L; t->dist = d; t->type = 1; t->ridx = 0; t->runlen = 0;
-                    for (int z = 0; z < A6_NREP; z++) t->rep[z] = nr[z];
+                    t->rep[0] = d; t->rep[1] = reps[0];
                 }
             }
         }
@@ -1566,7 +1590,9 @@ static uint32_t a6_parse_variant(const uint8_t *src, uint32_t n, const A6MC *mc,
         pr->token_pen = pen;
         uint32_t nt2 = a6_parse_dp(src, n, pr, toks2, cap, mc, use_m3 ? m3 : NULL, A6_MAXLEN);
         if (!nt2) break;
+        int same = nt2 == nt && memcmp(toks, toks2, (size_t)nt * sizeof(A6Token)) == 0;
         A6Token *tmp = toks; toks = toks2; toks2 = tmp; nt = nt2;
+        if (same) break;
     }
     if (toks != orig) {
         if (nt) memcpy(orig, toks, (size_t)nt * sizeof(A6Token));
