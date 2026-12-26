@@ -14145,9 +14145,14 @@ Shipped changes (all byte-identical streams; existing profiles and
   leaks on max decode; UBSAN (-O1 -g -fsanitize=undefined
   -fno-sanitize-recover=all) clean on max decode; VmHWM unchanged
   (e256k.max 10,272 vs 10,368 KiB; e1m.max 12,128 vs 12,096 KiB);
-  callgrind max decode e256k.max 5,931 Ir/B (LTO master) -> 3,930 Ir/B
-  (-O2 -funroll-loops unroll 8; the +22 Ir/B over the 3,907 Ir/B -O2
-  baseline is the match prefetches).
+  callgrind max decode e256k.max 5,931 Ir/B (LTO master) -> 4,193 Ir/B
+  (shipped LTO unroll-4 binary, -29.3%; non-LTO -O2 -funroll-loops
+  unroll 8 is 3,930 Ir/B, the +22 Ir/B over the 3,907 Ir/B -O2 baseline
+  is the match prefetches); scorecard 16 wins / 0 losses / 1 tie of 17
+  (binary size 1,274,404 vs 1,316,424 B; peak RSS speed 2,244 vs 3,532
+  KiB; size 11,740 vs 12,224 KiB; tiny latency 5,321 vs 8,317 ms;
+  parallel 4T enc 466/196, dec 1,108/370 MB/s; log
+  /home/timmy/tmpbuild/echo52/scorecard_final.log).
 
 ppmv2 decode negative results (all byte-identical output, non-LTO -O2
 lab builds, pinned core 2, load 1.5-3 unless noted):
