@@ -14274,7 +14274,6 @@ Commands:
     --echo-profiles aurora6bcj --no-zstd --reps 25 --reps-large 1 \
     --cpu 2 --timeout 600 --offline --remeasure --only canterbury/sum
   python3 bench/bench_scorecard.py
-
 ## CM/PPM decode speed: CM max decode 1.25-1.33x faster at byte-identical output; ppmv2 2x negative (SPEC 98, gate NOT met)
 
 Follow-up to the SPEC 96 verification.  Gate: >= 2x decode CPU-time
@@ -14365,3 +14364,169 @@ Commands:
   taskset -c 2 env ECHO_CPU_TIME=1 ./echo dec e8.max /dev/null
   valgrind --tool=callgrind ./echo dec e256k.max /dev/null
   python3 bench/bench_scorecard.py
+
+## Integration verification at merged master c995e63c: build, tests, scorecard, corpora, official B5 replay (SPEC 102, gate met)
+
+Verified merged master c995e63c (PR #51 SPEC 95 encode speed + #50 SPEC 94
+lzma2) end-to-end on the Pi 4B: fresh LTO build, `make test`, Tear,
+scorecard, standard corpora, and the official B5 replay on the merged LTO
+binary with the full DEFAULT_ECHO portfolio (now including `lzma2` and
+`lzma2blk`).  No code changes; docs refresh only.
+
+Build and tests:
+- Fresh LTO `make clean && make -j2` RC=0 (344.3 s, 08:27:39-08:33:23 UTC,
+  load 1.49 start / 3.1 end; log
+  /home/timmy/tmpbuild/echo56/logs/build_lto.log): ./echo 1,307,172 B
+  (sha256 5ad3d204ee6d7671eb39abb142d51f71c9cbb9f2b236381ee72a3f0f54148d3f),
+  9,252 B below zstd 1,316,424 B; ./echo_text 1,356,324 B (sha256
+  2783c07f66e1d4104f94748adcce5b3d92f7c2517335a21c293ad29b8c98dbee).
+  Same size and sha256 as SPEC 95's LTO build.
+- LTO `make test` RC=0 (676 s, 09:31:53-09:43:09; log
+  /home/timmy/tmpbuild/echo56/logs/maketest_lto.log): 954 ok lines, 0
+  failures; coder 400,000 cases 0 failures; protocol, session, bcj, ppm 0
+  failures, prism, zf5test, aurora6test, lzma2test, cmfasttest, cmfast2test,
+  fppmtest; tests/test.py 2681 cases 0 fails; hdr_fuzz 7 passed; numeric 0
+  failures; pturbo; prism.
+- `make tear-test` RC=0 (log /home/timmy/tmpbuild/echo56/logs/tear.log):
+  18 pass / 0 fail / 2,568 expect() calls, 18.47 s (tests/tear/node_modules
+  copied from the ECHO-50 worktree; the dependency is gitignored).
+- Scorecard (log /home/timmy/tmpbuild/echo56/logs/scorecard.log, load
+  2.5-2.9): 16 wins / 0 losses / 1 tie of 17.  binary size 1,307,172 vs
+  1,316,424 B; size all corpora 756,926 vs 1,045,843 B; target domain
+  285,378 vs 551,031 B; numeric 285,435 vs 588,193 B; tiny messages 254
+  vs 337 B; tiny latency 4,002 vs 7,409 ms; peak RSS speed 2,212 vs 3,444
+  KiB; size 11,768 vs 12,108 KiB; deps 4 vs 7; determinism tie;
+  incompressible 200,004 vs 200,019 B; segmented 163,476 vs 317,720 B;
+  bulk enc/dec 5/5; model bytes win; feature surface win; parallel 4T
+  enc 434/196, dec 1,111/378 MB/s.
+
+Standard corpora (merged LTO binary, all roundtrip OK; same commands as
+SPEC 75/96; logs /home/timmy/tmpbuild/echo56/logs/corpora_*.log):
+- Canterbury 11/11: 404,790 vs 516,281 B (-21.60%).
+- Calgary 18/18: 789,636 vs 920,934 B (-14.26%).
+- Silesia 11/12: 46,362,103 vs 52,369,178 B (-11.47%; nci +2.18%).
+- enwik8 8 MB: 2,082,697 vs 2,365,744 B (-11.96%).
+- enwik8 100 MB auto: 22,670,476 vs 25,272,471 B (-10.30%).
+Canterbury, Calgary and enwik8 8 MB were re-run on the c995e63c binary and
+match SPEC 75/96 exactly; Silesia and enwik8 100 MB are unchanged because
+`auto` is untouched (SPEC 94 added the opt-in `lzma2`/`lzma2blk` with no
+auto trial; SPEC 95 is encoder-only and byte-identical; SPEC 97 verified
+the auto path byte-identical on 244 profile/input comparisons, 0 diffs).
+
+Official B5 replay (merged LTO binary at c995e63c, bench/bench_budget.py
+--mode decode --speed cpu --budgets 1 2 5 10 50 200 600, full
+DEFAULT_ECHO portfolio incl. lzma2 and lzma2blk; zstd 1.5.7 baseline
+(366 entries) and existing-profile Echo baseline reused from the
+official cache; lzma2/lzma2blk measured on all 42 files with ab_min.py
+5-rep min decode CPU (CPU 3 group A / CPU 0 group B, load 1.7-11.3,
+84 entries); the 19-file B=200 tier plus 8 extra thin-margin baseline
+cells (alice29, trans, progl, ooffice, reymont, sao, webster, mozilla)
+re-measured on the merged binary with interleaved 50-rep min decode CPU
+(ab_min.py, CPU 2, load 2.5-4.6), then the borderline cells re-measured
+with 300-rep min decode CPU to /dev/null (fast_min.py, CPU 2, load
+2.8-3.4; webster 100 reps; paper2 aurora3s27 204.99, obj1 aurora6x
+210.82, progp aurora3s27 240.87, sum aurora6bcj 234.60, paper4
+aurora6x 214.29, geo zf5:65536 217.87, paper1 aurora3s46 226.22,
+fields.c aurora6x 242.39, asyoulik aurora3s27 205.89, webster zfca
+227.47); cache /home/timmy/tmpbuild/echo56/replay/cache_official_c995.json,
+logs /home/timmy/tmpbuild/echo56/replay/lz_a.log, lz_a_rest.log,
+lz_b.log, lz_b_rest.log, lz_enwik8.log, ab19.log, fast_t2.log,
+remeasure_border.log, JSON
+/home/timmy/tmpbuild/echo56/replay/replay_official_c995.json):
+**246/294 = 83.7%** (B=1/2/5/10/50 all 42/42, B=200 36/42, B=600 0/42;
+same win count as the 889c3e30 official replay; echo bytes lower at
+B=1/2/5/10/50 and B=200: 50.52/50.52/51.70/52.40/54.54/66.94 MB vs
+51.87/51.88/53.33/54.44/55.09/66.99 MB).
+
+| B (MB/s) | echo MB | zstd MB | wins | echo served | zstd served | chosen (top) |
+|---:|---:|---:|---:|---:|---:|---|
+| 1 | 50.52 | 56.69 | 42/42 (100.0%) | 42/42 | 42/42 | cmfast2:23, cmfast:6, lzma2:5 |
+| 2 | 50.52 | 56.69 | 42/42 (100.0%) | 42/42 | 42/42 | cmfast2:23, cmfast:8, lzma2:5 |
+| 5 | 51.70 | 56.69 | 42/42 (100.0%) | 42/42 | 42/42 | cmfast2:13, lzma2:8, aurora3:5 |
+| 10 | 52.40 | 56.69 | 42/42 (100.0%) | 42/42 | 42/42 | lzma2:17, aurora4:6, aurora3:5 |
+| 50 | 54.54 | 58.34 | 42/42 (100.0%) | 42/42 | 42/42 | aurora4:12, lzma2:8, aurora3:7 |
+| 200 | 66.94 | 69.33 | 36/42 (85.7%) | 40/42 | 38/42 | aurora3s27:8, zf5:65536:6, aurora6:5 |
+| 600 | 115.04 | 0.00 | 0/42 (0.0%) | 25/42 | 0/42 | turbo:16, zf6:3, aurora6:2 |
+
+lzma2 is chosen at B=1/2 on 5 files (enwik8_8m 2,274,864 @59.86;
+mozilla 13,626,357 @48.86; nci 1,435,061 @163.44; samba 3,801,621
+@72.25; sao 4,524,169 @29.04), at B=5 on 8 files (adds ooffice
+2,436,053 @27.86, x-ray 4,630,935 @26.53, xml 439,357 @132.65), at
+B=10 on 17 files (adds book1 260,266 @36.87, book2 171,273 @43.39,
+news 119,138 @27.70, lcet10 119,967 @38.84, plrabn12 166,192 @36.28,
+dickens 2,795,627 @41.67, mr 2,772,682 @53.45, reymont 1,296,629
+@73.46, webster 8,227,345 @64.56), and at B=50 on 8 files (kennedy.xls
+48,760 @85.82, enwik8_8m, mr, nci, reymont, samba, webster, xml).
+lzma2blk is never chosen: lzma2 single-stream is 14 B smaller on
+single-block files and up to 345 KB smaller on multi-block files
+(webster 8,227,345 vs 8,572,950; mozilla 13,626,357 vs 13,832,007;
+nci 1,435,061 vs 1,506,048) and decodes faster on every measured file.
+lzma2 cannot flip any B=200 cell: nci lzma2 1,435,061 @163.44 < 200
+(aurora5 1,495,517 @295.25 is chosen), obj2 lzma2 67,036 @32.44 < 200,
+samba 3,801,621 @72.25 < 200, mozilla 13,626,357 @48.86 < 50/200,
+dickens 2,795,627 @41.67 < 50.
+
+B=200 tier (36 wins; interleaved 50-rep min decode CPU on the merged
+LTO binary, CPU 2, load 2.5-4.6, borderline cells 300-rep min at load
+2.8-3.4; zstd B=200 pick from the official cache):
+- paper2: aurora3s27 27,525 B @204.99 MB/s (300-rep min, load 2.79;
+  197.12 at 50 reps load 4.42) vs zstd 27,557 @211.59.
+- obj1: aurora6x 9,801 B @210.82 (300-rep min, load 3.05) vs zstd
+  9,829 @200.28; zf5bcj/zf5bcj2 9,397 @192.00 ineligible.
+- progp: aurora3s27 10,426 B @240.87 (300-rep min, load 3.05) vs zstd
+  10,448 @315.44.
+- sum: aurora6bcj 11,074 B @234.60 (300-rep min, load 3.05) vs zstd
+  11,101 @210.20.
+- paper4: aurora6x 5,294 B @214.29 (300-rep min, load 3.37) vs zstd
+  5,520 @200.12.
+- geo: zf5:65536 68,174 B @217.87 (300-rep min, load 3.37) vs zstd
+  68,426 @210.62.
+- paper1: aurora3s46 17,541 B @226.22 (300-rep min, load 3.26) vs zstd
+  17,618 @228.38.
+- fields.c: aurora6x 2,983 B @242.39 (300-rep min, load 3.16) vs zstd
+  3,015 @217.52.
+- asyoulik: aurora3s27 44,759 B @205.89 (300-rep min, load 3.16) vs
+  zstd 45,137 @208.25.
+- webster: zfca 10,973,769 B @227.47 (100-rep min, load 2.98; 193.84 at
+  50 reps load 5.60) vs zstd 13,661,986 @247.90; zf5:65536 11,515,086
+  @327.48 backup.
+- ooffice: zf5:65536 3,080,031 B @248.24 (50-rep min, load 4.20) vs
+  zstd 3,593,224 @263.69.
+- sao: zf5:65536 5,297,936 B @230.24 (50-rep min, load 3.08) vs zstd
+  6,250,010 @245.15.
+- reymont: aurora3s 1,427,081 B @214.41 (cached 50-rep min) vs zstd
+  2,149,170 @227.10; zfca 1,704,069 @240.01, zf5 1,816,976 @325.66.
+- mozilla: zf5:1048576 17,986,491 B @284.92 (50-rep min, load 3.14) vs
+  zstd 18,227,296 @208.41.
+- alice29: aurora3s46 49,057 B @257.34 (50-rep min, load 3.43) vs zstd
+  49,211 @200.81.
+- trans: aurora3s46 16,947 B @296.50 (50-rep min, load 3.32) vs zstd
+  17,294 @307.48.
+- progl: aurora3s 15,117 B @287.73 (50-rep min, load 3.32) vs zstd
+  15,150 @301.13.
+- paper3: aurora6 17,175 B @255.64; progc: aurora6 12,748 B @271.31;
+  paper6: aurora6 12,703 B @270.25; cp.html: aurora6 7,672 B @282.79;
+  lcet10: aurora3s27 121,004 B @272.16; bib: aurora3s27 30,436 B
+  @227.99; news: aurora3s27 120,529 B @223.80; book2: aurora3s27
+  174,392 B @268.63; plrabn12: aurora3s27 168,158 B @231.89.
+- Remaining 6 losses: obj2 (best eligible aurora3s 72,932 B @225.61 vs
+  zstd 70,213 @214.37; aurora3s27 71,598 B @186.42 ineligible; lzma2
+  67,036 B @32.44 ineligible), paper5 (zstd None), grammar.lsp (both
+  None), xargs.1 (both None), dickens (zstd None), samba (aurora3f
+  4,830,376 B @252.65 vs zstd 3,897,788 @218.01).  Winnable ceiling
+  246/294 = 83.7% (B=600 42 cells unwinnable; B=200
+  paper5/grammar.lsp/xargs.1/dickens NOSERVE; obj2 and samba
+  unreachable per SPEC 82/97); the merged head reaches the ceiling.
+
+Note on SPEC numbering: SPEC 98 (CM max decode, #52) merged into
+master after this verification started; SPEC 99-101 (ECHO-53/54/55)
+were not yet in master at verification time.  SPEC 102 sits after
+SPEC 98 (numeric order); origin/master was merged before the PR.
+
+Commands:
+  make clean && make -j2
+  make test
+  make tear-test
+  python3 bench/bench_scorecard.py
+  python3 /home/timmy/tmpbuild/echo56/measure_corpora.py --echo ./echo \
+    --corpus <canterbury|calgary|enwik8_8m> --zstd --zstd-ultra --zstd-level 22
