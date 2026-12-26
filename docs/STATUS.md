@@ -43,6 +43,72 @@ osdb 2,482,523; samba 3,720,755; webster 6,938,834; mozilla 14,690,734);
 aggregate 46,243,550 B = -11.70%, 12/12.  Docs: SPEC 100, STATUS.md,
 PERFORMANCE.md, README.md.
 
+Latest (2026-12-26, CM/PPM decode speed, SPEC 98, gate NOT met; CM max
+decode 1.25-1.33x shipped): the 2x decode gate is not reached.  Shipped
+a measured CM `max` decode win at byte-identical output: LTO ./echo
+1,274,404 B (42,020 B below zstd 1,316,424 B; 20,480 B smaller than
+master 9bb87d5a's 1,294,884 B); max decode enwik8 8 MB 26.66-27.14 s ->
+21.29-21.30 s CPU (1.25x), 1 MB 3.18-3.78 s -> 2.39-2.76 s (1.33x
+best), 256 KB 0.749-0.961 s -> 0.617-0.713 s (1.21-1.35x), pinned core
+2, load 2.4-4.0; callgrind max decode 5,931 -> 3,930 Ir/B.  Changes:
+Makefile echo.o -Os -fno-unroll-loops -> -O2 -funroll-loops with the
+decode_byte 8-bit loop pragma unroll 8 -> 4 (object text 31,172 ->
+47,780 B; unroll 8 is ~3% faster but +20,952 B and pushes the merged
+binary over zstd); src/echo.c match_maps_densify guard (was called
+every byte after hist_len >= 65535), combined echo_flat_lut[n] for
+ftable_update_ptr, and early order-8 match-slot prefetch of the four
+match-table lines before the context hashing/entry prefetch loop.
+Verification: max/ppmv2/auto encoder output byte-identical to the LTO
+master on e256k; e256k/e1m/e8.max decode exact; non-LTO make test RC=0
+(coder 400,000 cases 0 failures, tests/test.py 2681 cases 0 fails, all
+C tests passed); valgrind 0 errors / no leaks; UBSAN clean; VmHWM
+unchanged (10,272 vs 10,368 KiB e256k.max; 12,128 vs 12,096 KiB
+e1m.max).  ppmv2 decode negative: LTO master e1m.ppmv2 0.572-0.576 s
+CPU (1.74 MB/s), e8.ppmv2 4.22-4.46 s (1.90 MB/s); specialized dense
+profile-32 decoder 794.9 Ir/B (-22%) but 0.578-0.591 s (memory-latency
+bound: cachegrind DLmr 3.01/B, tab lookup 2.34/B, 5.63 lookups/B);
+pre-pass (0.583-0.607 s), prediction-based next-byte prefetch (60.7%
+accuracy; 0.68-0.74 s), branchless variants (0.601-0.635 s) all equal
+or slower; compact path 1,276 Ir/B, dense table 1.82x faster on 256 KB
+but ~16 MB RSS would lose the scorecard RSS point on text.txt.  Docs:
+docs/SPEC.md item 98, docs/STATUS.md, docs/PERFORMANCE.md, README.md.
+
+Latest (2026-12-25, Encode speed of aurora4/aurora5/aurora6:
+byte-identical DP and match-finder speedups, SPEC 95, gate met on
+enwik8 8 MiB for aurora5 only): encoder-only, byte-identical speedups
+in `src/aurora3.c` (CsrFinder CSR hash-chain finder in parse_greedy;
+MatchStore SoA built once by the BT finder for n <= 64 MiB and reused
+across parse_dp calls; dp_set2 scalar reps; variant-1 precomputed
+cand_dc1/cand_rc1/cand_drow1 tables in the mc and head3 candidate
+loops; short/long DP ring split A3_SRING=512 L1 / A3_LRING=4096 L2;
+branchless 32-entry rep-length cache; convergence detection; lit_ctx_at
+fast path hoisted; pdb_of precomputed per candidate; optimize("Os")
+removed from parse_greedy/parse_dp) and `src/aurora6.c` (nmax-bounded
+descending candidate sweep with precomputed costs; branchless 32-entry
+rep-length cache; f3 32-bit masked compare; convergence detection).
+Enwik8 8 MiB (interleaved A/B vs master 889c3e30, non-LTO -O2 CLI,
+pinned core 2, quiet box 1.8 GHz, load 1.5-2.5): aurora4 58.56 ->
+32.3 s CPU (1.81x), aurora5 139.24 -> 64.45 s CPU (2.16x), both
+byte-identical (2,332,961 / 2,303,190 B); aurora6/aurora6x raw
+fallback unchanged.  42-file portfolio: aurora4 subset (dickens, mr,
+osdb, reymont, ptt5) 375.75 -> 223.36 s (1.68x), aurora5 subset
+523.29 -> 309.77 s (1.69x) vs ac8be92d, 0 diffs; aurora6 46.50 ->
+38.62 s (1.20x), aurora6x 47.04 -> 39.70 s (1.18x), 0 diffs.  vs
+zstd/xz at equivalent ratio on enwik8 8 MiB: new aurora4 32.3 s vs
+zstd -19 19.13 s (1.69x slower), zstd --ultra -22 19.25 s (1.68x),
+xz -9 14.93 s (2.16x); new aurora5 64.45 s vs zstd -19 3.37x, zstd
+--ultra -22 3.35x, xz -9 4.32x slower.  Portfolio zstd -19 56,698,648 B
+470.04 s CPU, zstd --ultra -22 56,172,137 B 553.56 s, xz -9 52,477,952 B
+370.29 s; echo aurora4 55,846,387 B.  Gate: met on enwik8 8 MiB for
+aurora5 (2.16x), not met for aurora4 (1.81x) or the portfolio
+(1.68x/1.69x subset, 1.20x/1.18x aurora6/6x); no size loss.  Earlier
+runs under sibling memory contention showed 2.1-2.3x on enwik8 8 MiB
+(baseline 79.18 s vs 37.59 s); the quiet-box re-check gives the honest
+1.8x.  Verification: verify_ident 8 profiles x 5 inputs 40/40
+identical; UBSAN 40/40 clean; LTO ./echo 1,307,172 B (zstd 1,316,424 B,
++12,288 B vs master 1,294,884 B); make test RC=0 (954 ok lines; coder 400,000 cases 0 failures; ppm 0 failures; cases=2681 fails=0); tear-test 18 pass / 0 fail (2,595 expect calls);
+scorecard 16 wins / 0 losses / 1 tie (binary size WIN 1,307,172 vs 1,316,424 B; size all corpora 756,926 vs 1,045,843 B; target domain 285,378 vs 551,031 B; numeric 285,435 vs 588,193 B; tiny messages 254 vs 337 B; tiny latency 4,166 vs 7,163 ms; peak RSS speed 2,212 vs 3,404 KiB, size 11,768 vs 12,236 KiB; bulk enc/dec 5/5; parallel 451/197 enc, 1,116/377 dec MB/s).
+
 Latest (2026-12-25, Integration verification at merged master 889c3e30,
 SPEC 96, gate met): verified merged master 889c3e30 (PR #48 SPEC 97
 aurora6bcj + #46 SPEC 90 aurora3s27 + #47 SPEC 93 resilience fuzz + #45
