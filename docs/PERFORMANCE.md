@@ -2717,6 +2717,90 @@ byte-identical (244 comparisons, 0 diffs).  LTO ./echo 1,204,772 B
 (111,652 B below zstd 1,316,424 B); scorecard 16/0/1.  Details:
 docs/SPEC.md item 97.
 
+## Encode speed of aurora4/aurora5/aurora6: byte-identical DP and match-finder speedups (SPEC 95, gate not met on a quiet box)
+
+Encoder-only, byte-identical speedups in `src/aurora3.c` (CsrFinder CSR
+hash-chain finder in parse_greedy; MatchStore SoA built once by the BT
+finder for n <= 64 MiB and reused across parse_dp calls; dp_set2 scalar
+reps; variant-1 precomputed cand_dc1/cand_rc1/cand_drow1 tables in the
+mc and head3 candidate loops; short/long DP ring split A3_SRING=512 L1
+/ A3_LRING=4096 L2; branchless 32-entry rep-length cache; convergence
+detection; lit_ctx_at fast path hoisted; pdb_of precomputed per
+candidate; optimize("Os") removed from parse_greedy/parse_dp) and
+`src/aurora6.c` (nmax-bounded descending candidate sweep with
+precomputed costs; branchless 32-entry rep-length cache; f3 32-bit
+masked compare; convergence detection).  Every existing profile
+(aurora3, aurora3f, aurora3s, aurora3s46, aurora3s27, aurora4,
+aurora5, aurora6, aurora6x) produces the same bytes as master 889c3e30;
+no format, decoder or profile geometry changed.
+
+Enwik8 8 MiB, interleaved A/B vs master 889c3e30 (non-LTO -O2 CLI,
+ECHO_CPU_TIME=1, taskset -c 2, quiet box 1.8 GHz, load 1.5-2.5):
+
+| profile | master CPU s | new CPU s | speedup | size (B) |
+|---|---|---|---|---|
+| aurora4 | 58.56 | 32.2-32.6 | 1.81x | 2,332,961 |
+| aurora5 | 139.24 | 64.45 | 2.16x | 2,303,190 |
+| aurora6 | 0.07 (raw fallback) | 0.07 | 1.00x | 8,388,613 |
+| aurora6x | 0.07 (raw fallback) | 0.07 | 1.00x | 8,388,613 |
+
+Comparison at equivalent ratio, enwik8 8 MiB (CPU s, CLI frames, pinned
+core 2, load 1.5-2.5; zstd/xz single runs):
+
+| codec | size (B) | CPU s | vs new aurora4 | vs new aurora5 |
+|---|---|---|---|---|
+| zstd -19 | 2,365,824 | 19.13 | 1.69x faster | 3.37x faster |
+| zstd --ultra -22 | 2,365,744 | 19.25 | 1.68x faster | 3.35x faster |
+| xz -9 | 2,304,152 | 14.93 | 2.16x faster | 4.32x faster |
+| echo aurora4 (master) | 2,332,961 | 58.56 | 1.81x slower | - |
+| echo aurora4 (new) | 2,332,961 | 32.3 | 1.00x | - |
+| echo aurora5 (master) | 2,303,190 | 139.24 | - | 2.16x slower |
+| echo aurora5 (new) | 2,303,190 | 64.45 | - | 1.00x |
+
+42-file portfolio (226,389,465 B raw; zstd/xz single run pinned core 3,
+load 1.5-2.5; echo A/B interleaved echo_base ac8be92d vs new echo,
+load 8-15 for the 42-file aurora6/6x runs and 5-9 for the subset):
+
+| codec | size (B) | CPU s |
+|---|---|---|
+| zstd -19 | 56,698,648 | 470.04 |
+| zstd --ultra -22 | 56,172,137 | 553.56 |
+| xz -9 | 52,477,952 | 370.29 |
+| echo aurora4 | 55,846,387 | subset 375.75 -> 223.36 (1.68x) |
+| echo aurora5 | 30/42 files 4,228,869 | subset 523.29 -> 309.77 (1.69x) |
+| echo aurora6 | 221,847,055 | 46.50 -> 38.62 (1.20x) |
+| echo aurora6x | 221,846,920 | 47.04 -> 39.70 (1.18x) |
+
+aurora4 subset (dickens, mr, osdb, reymont, ptt5): dickens 2.16x, mr
+1.63x, osdb 1.54x, reymont 1.66x, ptt5 1.11x.  aurora5 subset: dickens
+1.94x, mr 1.46x, osdb 1.22x, reymont 2.34x, ptt5 1.03x.  aurora6
+portfolio: ptt5 5.47 -> 3.41 s (1.61x), pic 5.39 -> 3.41 s (1.58x),
+trans 1.77 -> 1.20 s (1.48x), progl 1.21 -> 0.91 s (1.33x), progp 1.05
+-> 0.81 s (1.29x), sum 0.77 -> 0.62 s (1.23x), bib 1.60 -> 1.31 s
+(1.22x), alice29 0.63 -> 0.59 s (1.06x), kennedy.xls 3.95 -> 3.68 s
+(1.07x), book1 4.52 -> 4.26 s (1.06x), xargs.1 0.281 -> 0.283 s
+(0.99x).  mozilla 16 MiB slice aurora4 (drv, load 1.3-2.4): drv_base
+79.333 s vs drv_sl4 64.117 s (1.24x) vs drv_sl5 50.435 s (1.57x);
+6,478,897 B, hash 90c21ba5d0fb756a both; maxrss 359,812 -> 368,652 KiB
+(+8.8 MiB).
+
+Gate: met on enwik8 8 MiB for aurora5 (2.16x), not met for aurora4
+(1.81x) or the 42-file portfolio (subset 1.68x/1.69x, aurora6 1.20x,
+aurora6x 1.18x); no size loss anywhere.  Earlier runs under sibling
+memory contention showed 2.1-2.3x on enwik8 8 MiB (baseline 79.18 s vs
+37.59 s; drv 79.04 vs 34.42 s); the quiet-box re-check gives the honest
+1.8x.
+
+Verification: verify_ident.py 8 profiles x 5 inputs (alice29, trans,
+ptt5, source.txt, enwik8_2m) 40/40 identical; aurora4 enwik8_8m,
+moz_16m, samba 0 diffs; aurora4/aurora5 subset 0 diffs; aurora6/6x
+42-file portfolio 0 diffs; UBSAN (-O1 -g -fsanitize=undefined
+-fno-sanitize-recover=all) 8 profiles x 5 inputs enc+dec roundtrip +
+byte-identity vs LTO binary, 0 errors; LTO ./echo 1,217,060 B (zstd
+1,316,424 B, 99,364 B below; master 55aeefef 1,204,772 B, +12,288 B),
+echo_text 1,266,212 B; make test RC=0 (954 ok lines; coder 400,000 cases 0 failures; ppm 0 failures; cases=2681 fails=0); make tear-test 18 pass / 0 fail (2,562 expect calls);
+scorecard 16 wins / 0 losses / 1 tie (binary size WIN 1,217,060 vs 1,316,424 B; size all corpora 756,926 vs 1,045,843 B; target domain 285,378 vs 551,031 B; numeric 285,435 vs 588,193 B; tiny messages 254 vs 337 B; tiny latency 4,178 vs 7,186 ms; peak RSS speed 2,312 vs 3,580 KiB, size 11,744 vs 12,092 KiB; bulk enc/dec 5/5; parallel 434/199 enc, 1,106/364 dec MB/s).
+
 ## Embedded / ESP32-S3 profiles (host-measured, SPEC 71)
 
 `esp32/` builds the MCU profiles tiny/balanced/max/full from the same
