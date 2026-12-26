@@ -32,7 +32,9 @@ rejected, is in [docs/SPEC.md](docs/SPEC.md).
 - **Official B5 budget replay:** 246/294 = 83.7% of speed/ratio budget
   points won on the 42-file portfolio (B=1/2/5/10/50 all 42/42, B=200
   36/42, B=600 0/42; zstd serves 0/42 at B=600), measured on the merged
-  LTO binary at 889c3e30 (SPEC 96).
+  LTO binary at c995e63c (SPEC 102).  Echo bytes 50.52/50.52/51.70/52.40/54.54/66.94 MB
+  at B=1/2/5/10/50/200 (lzma2 chosen at B=1..50; win count unchanged at
+  the 246/294 winnable ceiling).
 - **Ratio at usable decode speed:** `elza64` (codec 4) is 2.4-2.8% smaller
   than zstd -19 on the gate files at 30-86 MB/s decode CPU-time (zstd -19:
   37-146 MB/s); `elzai` is zstd -19-class size at 24-26 MB/s single-thread.
@@ -119,7 +121,7 @@ profiles when you know what you want:
 | numeric sensor streams (5 files) | 285,435 B (`auto`) | 588,193 B (-19) | **-51.5%** |
 | structured records (`prism`) | 33,718 / 46,912 B (tele2 / numeric.bin) | 75,792 / 162,713 B (-19) | **2.25x / 3.47x** smaller; -30.7% / -34.6% vs `auto` |
 | project scorecard | 16 wins, 0 losses, 1 tie | | 17 dimensions |
-| official B5 budget replay (42 files x 7 budgets) | 246/294 = 83.7% | | B=1/2/5/10/50 42/42, B=200 36/42, B=600 0/42 |
+| official B5 budget replay (42 files x 7 budgets) | 246/294 = 83.7% | | B=1/2/5/10/50 42/42, B=200 36/42, B=600 0/42; echo 50.52/50.52/51.70/52.40/54.54/66.94 MB (lzma2 at B=1..50) |
 
 Calgary's 18/18 wins include obj1 (8,800 vs 9,832 B, -10.5%) via the
 a.out VAX BCJ filter and obj2 (66,281 vs 70,217 B, -5.6%) via the bounded
@@ -685,7 +687,7 @@ regresses. Explicit profiles when you know the data or the trade-off:
 | high-ratio, ~50 MB/s decode, smallest | | `lzma2` (profile 54) / `lzma2blk[:KB]` (codec 12): LZMA-class LZ77 + DP parse + static rANS/adaptive range coding; enwik8 8 MB 2,274,878 B (-3.84% vs zstd -19), Silesia 49,462,622 B (-5.55% vs zstd --ultra -22) at 58.2 MB/s single-thread decode (SPEC 94) |
 | large input, faster encode | | `elzaf:KB` |
 | executables | best ratio | `elzaib:KB` (fast decode) or `bin` (slower CM) |
-| fixed-column records | | `nci` / `ncisg` (`auto` trials it on record-like text); >4 MiB MDL/SDF chemical records use `aurora5` in `auto` (nci 1,495,517 B at 245-295 MB/s decode, SPEC 100) |
+| fixed-column records | | `nci` / `ncisg` (`auto` trials it on record-like text); >4 MiB MDL/SDF chemical records use `aurora5` in `auto` (nci 1,495,517 B at 245-298 MB/s decode, SPEC 100) |
 | CSV / key=value logs / JSONL records | smallest | `auto` (prism trial) or explicit `prism` |
 | fixed-width timestamps/counters, 12/16-byte records | smallest | `auto` (bounded `fwdelta` trial) or explicit `fwdelta` |
 | smooth 16-bit sensor streams | | `numeric`, `delta`, `varint` |
@@ -736,7 +738,7 @@ regresses. Explicit profiles when you know the data or the trade-off:
 | `aurora3` (41) | LZ77 + context-modeled static Huffman literals + rANS/Huffman command streams; compact header, sparse literal header, two-level literal tables P=9, warm-up streams; separate object (`src/aurora3.c`); AUR3 container, 8 MB blocks, raw fallback | >=50 MB/s ratio opt-in: SPEC 75 official B=50 replay 27/42 wins (baseline 7/42; Echo 58.30 MB vs zstd 58.34 MB; 26 aurora3 wins + x-ray via aurora; 31/42 at idle-box speeds for four noisy small files); all 42 files measured (42/42 ok, 33.49-305.88 MB/s CPU, median 89.49); enwik8_8m 2,358,898 B (-0.28% vs zstd B=50) at 88.80 MB/s; text.txt 43,237 B at 218-232 MB/s; encode slower than `aurora:fast` (25.0-27.2 s vs 12.83 s enwik8; encode gate not met); no auto trial |
 | `aurora3f` (42) | Aurora3 fast-decode preset: Huffman-only command streams (`ru=0`), 9-bit literals, `raw_sel<=2 && ctx_fixed=1` configs, 8-pen list, 22 `fast_extra` + 19 small-file configs; reuses block codec 8's raw block format; separate object (`src/aurora3.c`) | B=200 small-file opt-in: SPEC 78 official replay 14/42 wins (baseline 11/42; +pic/ptt5 via aurora3 38,316 B at 272.4/279.7 MB/s and trans via aurora3f 16,961 B at 202.4 MB/s; gate >=25/42 not met); 42/42 roundtrip, 47.49-372.71 MB/s CPU decode (median 128.97); ratio fits zstd B=200 on all 18 target files; no auto trial |
 | `aurora4` (45) | Aurora4: aurora3 variant 1 (64 literal contexts, raw_sel<=31, nt<=64, 37 new configs, deeper bt parse, min-match-3 hash chain, DP literal-run length pricing, variant distance buckets, tiny-file fast path); separate object (`src/aurora3.c`); raw block format ver 1, 8 MB blocks, raw fallback | >=50 MB/s ratio opt-in: SPEC 77 closes the B=5/10/50 gaps on 8 of 11 losing files (obj1, progp, dickens, reymont, mr, ooffice, nci, webster); official replay B=5 41/42, B=10 40/42, B=50 38/42; all 8 target files decode >=58.93 MB/s; encode 1.5-40x aurora3 (absolute 1.7-163 s); no auto trial |
-| `aurora5` (47) | Aurora5: aurora3 variant 2 (adaptive matched-literal range coder for raw_sel=33 at 8-32 MB, 128 distance contexts with pdb4, lenctx_mode=5, 24-config list incl. nd=128/len=5; ru=0 static Huffman for n>32 MB); separate object (`src/aurora3.c`); raw block format ver 2 (4 extra header bytes), 8 MB blocks, raw fallback | B5 ratio opt-in: SPEC 82 closes the samba/xml/mozilla gaps (samba 3,888,948 B vs zstd -19 3,897,788 at 62.01 MB/s; xml 452,617 vs 452,941 at 253.74 MB/s; mozilla 14,761,272 vs 15,065,760 at 75.66 MB/s; mozilla B=200 via `zf5:1048576` 17,986,491 vs zstd -3 18,227,296 at 286.71 MB/s); official replay 234/294 = 79.6% (B=1/2/5/10/50 42/42, B=200 24/42); samba B=200 unreachable (negative result); `auto` uses it on >4 MiB MDL/SDF chemical records (nci 1,495,517 B = -5.3% vs zstd --ultra -22 at 245-295 MB/s decode, SPEC 100) |
+| `aurora5` (47) | Aurora5: aurora3 variant 2 (adaptive matched-literal range coder for raw_sel=33 at 8-32 MB, 128 distance contexts with pdb4, lenctx_mode=5, 24-config list incl. nd=128/len=5; ru=0 static Huffman for n>32 MB); separate object (`src/aurora3.c`); raw block format ver 2 (4 extra header bytes), 8 MB blocks, raw fallback | B5 ratio opt-in: SPEC 82 closes the samba/xml/mozilla gaps (samba 3,888,948 B vs zstd -19 3,897,788 at 62.01 MB/s; xml 452,617 vs 452,941 at 253.74 MB/s; mozilla 14,761,272 vs 15,065,760 at 75.66 MB/s; mozilla B=200 via `zf5:1048576` 17,986,491 vs zstd -3 18,227,296 at 286.71 MB/s); official replay 234/294 = 79.6% (B=1/2/5/10/50 42/42, B=200 24/42); samba B=200 unreachable (negative result); `auto` uses it on >4 MiB MDL/SDF chemical records (nci 1,495,517 B = -5.3% vs zstd --ultra -22 at 245-298 MB/s decode, SPEC 100) |
 | `fppm` (49) | FPPM: two block modes chosen by the encoder — mode 0 pure PPM (orders 4/2 + o1/o0 fallback, update exclusion, 2-way order-4 hash table 2^14 buckets, direct order-2 table 2^13, 4 inline symbols per 12-byte slot, pool blocks 8/16/32/64 with group sums, adaptive escape table esc_p[4*13] indexed (k, totb), rescale at count 255 or tot 4095); mode 1 LZ77 (hash4 20-bit head, ring prev up to 8 MB, depth 32, nice 64, maxlen 4096, minmatch 4, 4 rep distances, lazy) + LZMA-style matched-literal binary tree coder (8 contexts x 0x300 probs) + adaptive bit-tree command coder; BCJ filter detection, CRC32 payload, flags bits 0-1 mode / bits 3-5 filter; separate object (`src/fppm.c`); block codec 9 (`fppmblk[:KB]`); mode trial: n <= 1 MiB encodes both modes in full, larger files trial both on a 1 MiB middle sample | fast CM/PPM opt-in, gate NOT met (SPEC 84): 42-file aggregate 58,483,420 B vs zstd -19 56,694,745 B (+3.15%; smaller on 24/42 files); decode CPU median 3.91 MB/s, >=20 MB/s on 6/42 (samba 21.88, kennedy 31.77, xml 41.47, ptt5 44.03, pic 44.58, nci 61.98), >=50 MB/s on 1/42; mode 0 text wins 5-15% vs zstd -19 (dickens -6.2%, mr -14.7%, osdb -6.5%, x-ray -6.4%, alice29 -9.6%, book1 -10.8%) at 1.4-6.5 MB/s; mode 1 binary losses (samba +15.4% @21.88, xml +23.1% @41.47, mozilla +9.95% @14.66, nci +31.0% @61.98); official replay 235/294 = 79.9% (unchanged; fppm chosen 0 times, 0 cells flipped); 284.1 Ir/byte alice29 mode 0, 59.5 Ir/byte ptt5 mode 1; no auto trial |
 | `aurora3s` (44) | Aurora3 small-file high-ratio fast-decode preset: 20 speed-first configs (`a3_small_cfgs`: nctx_log2 4/3/2, raw_sel 2/1, ntables 16/8/4/2/1, ndctx=1, ctx_fixed=1, shared_bm=1, lit_bits_sel=0, lenctx=0, runctx=0, fine=0), 32 B allowance (<64 KiB) / 64 + min_est/50 (2%), single candidate with rank check, reparse rpens {8,16,24}; reuses block codec 8 raw block format; separate object (`src/aurora3.c`) | B=200 small-file opt-in: SPEC 79 official replay 20/42 wins (baseline 14/42; +bib/news/progl/kennedy/lcet10 via aurora3s, +nci via aurora4; gate >=25/42 not met); 42/42 roundtrip, 55.54-524.51 MB/s CPU decode (median 177.11); ratio fits zstd B=200 on all 15 target files; no auto trial |
 | `aurora3s16` (44) | Aurora3 small-file preset token: forces small config 16 (nctx_log2 2 = 4 literal contexts, raw_sel 2, ntables 4, ndctx 1, ctx_fixed 1, lenctx/runctx 0, fine 0); same profile 44 wire format (master binary decodes the streams); new `aurora3_raw_compress_small_cfg` + `g_small_force` | B=200 near-miss opt-in (SPEC 89): paper1 17,608 B (zstd B=200 17,618) at 196.89 MB/s replay / 207.7 MB/s interleaved min; progc 12,789 B (zstd 12,790) at 182.5 MB/s interleaved min; no auto trial |
@@ -747,7 +749,7 @@ regresses. Explicit profiles when you know the data or the trade-off:
 | `lzma2` (54) | LZMA-class high-ratio codec: LZ77 with a BT4 match finder (4/3/2-byte hash heads, depth 256, maxlen 273), 4 rep distances, price-metered DP optimal parse (48/24/1/4, 5 iterations >1 MiB; 24/16 and 32/24 <=1 MiB; 8/8 and 12/12 <=64 KiB), static rANS clustered literal tables (plain 2048 + matched 2048 raw contexts, kp/km 48/24), per-stream-group static rANS or adaptive binary range coding (LZMA-style 11-bit probabilities) chosen by actual encoded size; v5 60-byte header; separate object (`src/lzma2.c`); block codec 12 `lzma2blk[:KB]` (v2 container, 16 MiB default blocks, 2 threads for >=8 MiB blocks, raw fallback) | high-ratio opt-in (SPEC 94, gate met): enwik8 8 MB 2,274,878 B (-3.84% vs zstd -19 2,365,825 B; single-stream 2,274,864 B), Silesia 49,462,622 B (-5.55% vs zstd --ultra -22 52,369,178 B; xz -9 48,795,576 B, +1.37%); single-thread decode 62.2 MB/s enwik8_8m, 58.2 MB/s Silesia aggregate (in-memory, quiet box load ~1.2-2.2; per file 24.1-233.8 MB/s; 54.5/51.8 under load ~6-7); 187.5M Ir enwik8_8m (22.4 Ir/byte); no auto trial |
 | `ppm` (29) | original PPM (no update exclusion) | compatibility / comparison |
 | `long` (30) | long-range CM racing PPM (128 MB history, 2^21 match tables, 128 MiB PPM pool) | very large text / long-range duplicates: enwik9 202,611,221 B (-5.2% vs zstd -22); up to ~220 MB more table memory |
-| `nci` (31) | fixed-column record contexts | fixed-width records: Silesia nci 1,614,070 B (-3.1% vs zstd -19 1,664,988 B; +2.2% vs zstd --ultra -22 1,579,587 B); opt-in (enwik8 +12.2%); `auto` now uses aurora5 on >4 MiB MDL/SDF records (nci 1,495,517 B at 245-295 MB/s decode, SPEC 100) |
+| `nci` (31) | fixed-column record contexts | fixed-width records: Silesia nci 1,614,070 B (-3.1% vs zstd -19 1,664,988 B; +2.2% vs zstd --ultra -22 1,579,587 B); opt-in (enwik8 +12.2%); `auto` now uses aurora5 on >4 MiB MDL/SDF records (nci 1,495,517 B at 245-298 MB/s decode, SPEC 100) |
 | `fastrec` (55) | FAST model set + record contexts: NCI column context on M_SPARSE, field-aligned previous-line context on M_IND (fields split on `,` `=` `\n`), column-class mixer/APM contexts, 8,192-entry sparse cap for M_SPARSE/M_IND; compact container / v6 session preamble `0xE7` | small-message streaming and line-oriented records: 64 B x 1000 four-class mean 0.186 vs zstd -19 stream 0.191 (-2.4%; echo-fast v5 0.200), 256 B -14.7%, 1 KiB -18.9%, 64 KiB -21.7%, 1 MiB -21.8%; VmHWM not worse; 0.21-0.25 MB/s decode on files (ineligible at B>=1; SLOW_ECHO in bench_budget.py); no auto trial (SPEC 92) |
 | `ppmv2` (32) | PPM with update exclusion + second escape APM; geometry scales with input | best text ratio: enwik9 186,371,543 B (-12.8% vs zstd -22), 8 MB enwik8 2,082,697 B; decode 1.96 MB/s (8 MB) / 1.19 MB/s (1 GB) |
 | `ncisg` (33) | NCI with size-gated tables | `auto`'s NCI trial on record-like text |
@@ -1181,7 +1183,21 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
   CODE0/CODE1-14 splits, raw_sel config sweep (best 70,171-70,738 B at
   ~100-113 MB/s) and parse sweeps all fail the >=200 MB/s + <=70,213 B
   gate; xz -9e reference 61,464 B (best lc=1,lp=1,pb=1 61,148 B) shows
-  the gap is the entropy coder.
+  the gap is the entropy coder.  SPEC 102 verifies the merged master
+  c995e63c (PR #51 SPEC 95 encode speed + #50 SPEC 94 lzma2) end-to-end
+  on a fresh LTO build: ./echo 1,307,172 B (9,252 B below zstd
+  1,316,424 B), make test RC=0 (954 ok lines, tests/test.py 2681 cases
+  0 fails), Tear 18/18, scorecard 16 wins / 0 losses / 1 tie, corpora
+  identical to SPEC 75/96 (Canterbury 404,790, Calgary 789,636, enwik8
+  8 MB 2,082,697; Silesia/enwik8 100 MB unchanged since auto is
+  untouched).  Official B5 replay on the merged LTO binary with the full DEFAULT_ECHO
+  portfolio (now incl. lzma2/lzma2blk): **246/294 = 83.7%** (B=1/2/5/10/50
+  all 42/42, B=200 36/42, B=600 0/42); lzma2 is chosen at B=1/2 on 5
+  files, B=5 on 8, B=10 on 17 and B=50 on 8, lowering echo bytes at
+  B=1/2/5/10/50/200 to 50.52/50.52/51.70/52.40/54.54/66.94 MB (was
+  51.87/51.88/53.33/54.44/55.09/66.99 MB), with no B=200 change (lzma2
+  cannot serve B=200: nci 1,435,061 @163.44, obj2 67,036 @32.44, samba
+  @72.25).
 - **Memory on small inputs.** Peak RSS is below zstd at 512 B-16 KiB
   with the shipped PGO build (2,292/2,276/2,784 KiB vs 2,488/2,628/2,884 KiB
   at zstd -19; encode+decode max, best of 3, SPEC 62); the fresh LTO
