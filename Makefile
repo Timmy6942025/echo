@@ -11,12 +11,12 @@ LDFLAGS ?= -s -Wl,--gc-sections -Wl,-z,max-page-size=0x1000
 
 all: echo echo_text
 
-echo: echo.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echonn.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o elza_fast.o elza64.o prism.o aurora2.o aurora3.o aurora6.o zf5.o zf6.o zf7.o cmfast.o cmfast2.o fppm.o
+echo: echo.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echonn.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o elza_fast.o elza64.o prism.o aurora2.o aurora3.o aurora6.o lzma2.o zf5.o zf6.o zf7.o cmfast.o cmfast2.o fppm.o
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS) -lpthread -lm
 	-strip --strip-section-headers $@ 2>/dev/null
 
 # Text-tuned build: smaller mixer, slower counter decay, shorter match scan.
-echo_text: echo_text.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echonn.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o elza_fast.o elza64.o prism.o aurora2.o aurora3.o aurora6.o zf5.o zf6.o zf7.o cmfast.o cmfast2.o fppm.o
+echo_text: echo_text.o cli.o proto.o session.o numeric.o fb.o fb5.o fastlz.o plz.o pecho.o echotxt.o echonn.o echosmall.o fastlzh.o adlit.o turbo.o pturbo.o fblocal.o ranku.o zfast.o zfca.o bcj.o ppm_lite.o elza.o elza_fast.o elza64.o prism.o aurora2.o aurora3.o aurora6.o lzma2.o zf5.o zf6.o zf7.o cmfast.o cmfast2.o fppm.o
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS) -lpthread -lm
 	-strip --strip-section-headers $@ 2>/dev/null
 
@@ -68,6 +68,11 @@ aurora3.o: $(SRC)/aurora3.c $(SRC)/aurora3.h
 # is 10-15% slower on the hot decode loops).
 aurora6.o: $(SRC)/aurora6.c $(SRC)/aurora6.h
 	$(CC) $(CFLAGS) -O2 -fno-unroll-loops -fno-lto -c -o $@ $(SRC)/aurora6.c
+
+# LZMA-family codec: LZ77 + static rANS context tables with DP parse
+# (profile 54 / block codec 12).  -fno-lto keeps the decoder at -O2 codegen.
+lzma2.o: $(SRC)/lzma2.c $(SRC)/lzma2.h
+	$(CC) $(CFLAGS) -O2 -fno-unroll-loops -fno-lto -c -o $@ $(SRC)/lzma2.c
 
 # Fast-encode elza: shallower match search and one DP pass.  The stream is
 # plain elza (codec 3) - decode is identical - so no new codec id exists.
@@ -167,7 +172,7 @@ pturbo.o: $(SRC)/pturbo.c $(SRC)/pturbo.h $(SRC)/turbo.h
 pecho.o: $(SRC)/pecho.c $(SRC)/pecho.h $(SRC)/echo.h
 	$(CC) $(CFLAGS) -Os -c -o $@ $(SRC)/pecho.c
 
-cli.o: $(SRC)/cli.c $(SRC)/echo.h $(SRC)/proto.h $(SRC)/session.h $(SRC)/turbo.h $(SRC)/pturbo.h $(SRC)/bcj.h $(SRC)/ppm_lite.h $(SRC)/elza.h $(SRC)/prism.h $(SRC)/cmfast.h $(SRC)/cmfast2.h $(SRC)/aurora3.h $(SRC)/aurora6.h $(SRC)/fppm.h $(SRC)/zf7.h
+cli.o: $(SRC)/cli.c $(SRC)/echo.h $(SRC)/proto.h $(SRC)/session.h $(SRC)/turbo.h $(SRC)/pturbo.h $(SRC)/bcj.h $(SRC)/ppm_lite.h $(SRC)/elza.h $(SRC)/prism.h $(SRC)/cmfast.h $(SRC)/cmfast2.h $(SRC)/aurora3.h $(SRC)/aurora6.h $(SRC)/lzma2.h $(SRC)/fppm.h $(SRC)/zf7.h
 	$(CC) $(CFLAGS) -Os -c -o $@ $(SRC)/cli.c
 
 bcj.o: $(SRC)/bcj.c $(SRC)/bcj.h
@@ -209,6 +214,9 @@ zf5test: tests/zf5test.c $(SRC)/zf5.c $(SRC)/zf5.h $(SRC)/zf5_rename.h $(SRC)/zf
 aurora6test: tests/aurora6test.c $(SRC)/aurora6.c $(SRC)/aurora6.h
 	$(CC) $(CFLAGS) -O2 -fno-unroll-loops -o $@ tests/aurora6test.c $(SRC)/aurora6.c $(LDFLAGS) -lpthread -lm
 
+lzma2test: tests/lzma2test.c $(SRC)/lzma2.c $(SRC)/lzma2.h
+	$(CC) $(CFLAGS) -O2 -fno-unroll-loops -o $@ tests/lzma2test.c $(SRC)/lzma2.c $(LDFLAGS) -lpthread -lm
+
 cmfasttest: tests/cmfasttest.c $(SRC)/cmfast.c $(SRC)/cmfast.h $(SRC)/bcj.c $(SRC)/bcj.h
 	$(CC) $(CFLAGS) -o $@ tests/cmfasttest.c $(SRC)/cmfast.c $(SRC)/bcj.c $(LDFLAGS)
 
@@ -218,7 +226,7 @@ cmfast2test: tests/cmfast2test.c $(SRC)/cmfast2.c $(SRC)/cmfast2.h $(SRC)/cmfast
 fppmtest: tests/fppmtest.c $(SRC)/fppm.c $(SRC)/fppm.h $(SRC)/bcj.c $(SRC)/bcj.h
 	$(CC) $(CFLAGS) -o $@ tests/fppmtest.c $(SRC)/fppm.c $(SRC)/bcj.c $(LDFLAGS)
 
-test: echo codertest prototest sessiontest bcjtest ppmtest prismtest zf5test aurora6test cmfasttest cmfast2test fppmtest
+test: echo codertest prototest sessiontest bcjtest ppmtest prismtest zf5test aurora6test lzma2test cmfasttest cmfast2test fppmtest
 	./codertest
 	./prototest
 	./sessiontest
@@ -227,6 +235,7 @@ test: echo codertest prototest sessiontest bcjtest ppmtest prismtest zf5test aur
 	./prismtest
 	./zf5test
 	./aurora6test
+	./lzma2test
 	./cmfasttest
 	./cmfast2test
 	./fppmtest
@@ -256,7 +265,7 @@ stream-bench: echo
 	python3 bench/bench_stream.py
 
 clean:
-	rm -f echo echo_text codertest prototest sessiontest bcjtest ppmtest prismtest zf5test aurora6test cmfasttest cmfast2test fppmtest socks_cli *.o *.enc *.out
+	rm -f echo echo_text codertest prototest sessiontest bcjtest ppmtest prismtest zf5test aurora6test lzma2test cmfasttest cmfast2test fppmtest socks_cli *.o *.enc *.out
 
 .PHONY: all clean test tables socks-test stress messages numeric stream-bench tear-test
 

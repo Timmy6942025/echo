@@ -25,6 +25,7 @@
 #include "aurora2.h"
 #include "aurora3.h"
 #include "aurora6.h"
+#include "lzma2.h"
 #include "fppm.h"
 
 /* Text-tuned predictor (separate compiled model). */
@@ -1084,6 +1085,7 @@ static uint8_t *stride_auto_try(const uint8_t *in, size_t inlen,
 #define BLK_CODEC_FPPM  9
 #define BLK_CODEC_ZF7   10
 #define BLK_CODEC_AURORA6 11
+#define BLK_CODEC_LZMA2 12
 #define BLK_VERSION     1
 
 static void blk_put32(uint8_t *p, uint32_t v) {
@@ -1159,6 +1161,44 @@ static void *elz_enc_worker(void *arg) {
     return NULL;
 }
 
+typedef struct {
+    const uint8_t *in;
+    size_t inlen;
+    uint32_t bsize, nblk;
+    BlkEnt *ent;
+    uint8_t **pay;
+    size_t next;
+} Lz2Job;
+
+static void *lz2_enc_worker(void *arg) {
+    Lz2Job *j = (Lz2Job *)arg;
+    for (;;) {
+        size_t b = __atomic_fetch_add(&j->next, 1, __ATOMIC_RELAXED);
+        if (b >= j->nblk) break;
+        size_t off = b * (size_t)j->bsize;
+        if (off > j->inlen) break;
+        size_t n = j->inlen - off;
+        if (n > j->bsize) n = j->bsize;
+        size_t cap = lzma2_compress_bound(n);
+        uint8_t *c = malloc(cap ? cap : 1);
+        if (!c) abort();
+        size_t cl = lzma2_encode(j->in + off, n, c, cap);
+        if (!cl || cl > n) {
+            free(c);
+            c = malloc(n ? n : 1);
+            if (!c) abort();
+            if (n) memcpy(c, j->in + off, n);
+            cl = n;
+            j->ent[b].codec = BLK_CODEC_RAW;
+        } else {
+            j->ent[b].codec = BLK_CODEC_LZMA2;
+        }
+        j->ent[b].enc_len = (uint32_t)cl;
+        j->pay[b] = c;
+    }
+    return NULL;
+}
+
 static uint8_t *block_encode(const uint8_t *in, size_t inlen, size_t *outlen,
                              unsigned bsize, unsigned gain, int indep, int force_elza,
                              size_t limit) {
@@ -1170,6 +1210,38 @@ static uint8_t *block_encode(const uint8_t *in, size_t inlen, size_t *outlen,
     if (!ent || !pay) abort();
     int stats = getenv("ECHO_BLK_STATS") != NULL;
     size_t total = 0;
+
+    if (force_elza == 11) {
+        /* LZMA2 blocks: self-contained per block (v2 container), raw
+         * fallback when the coded block is not smaller than the input. */
+        int t = 1;
+        long ncpu = sysconf(_SC_NPROCESSORS_ONLN);
+        if (ncpu > 0) t = (int)ncpu;
+        if (t > 4) t = 4;
+        size_t cap_blocks = (32u << 20) / bsize;
+        if (cap_blocks < 1) cap_blocks = 1;
+        if ((size_t)t > cap_blocks) t = (int)cap_blocks;
+        if (bsize >= (8u << 20) && t > 2) t = 2;
+        if ((size_t)t > nblk) t = (int)(nblk ? nblk : 1);
+        Lz2Job job = { in, inlen, bsize, (uint32_t)nblk, ent, pay, 0 };
+        if (t > 1) {
+            pthread_t th[4];
+            int nt = 0;
+            for (int i = 0; i < t; i++)
+                if (pthread_create(&th[i], NULL, lz2_enc_worker, &job) == 0) nt++;
+            for (int i = 0; i < nt; i++) pthread_join(th[i], NULL);
+        } else {
+            lz2_enc_worker(&job);
+        }
+        for (size_t b = 0; b < nblk; b++) {
+            total += ent[b].enc_len;
+            if (stats)
+                fprintf(stderr, "blk %zu lzma2=%zu pick=%u\n",
+                        b, ent[b].enc_len, ent[b].codec);
+        }
+        indep = 1;
+        goto assemble;
+    }
 
     if (force_elza == 4) {
         /* Aurora blocks: self-contained per block (v2 container).  Encode
@@ -1616,6 +1688,8 @@ static int blk_decode_fresh(const uint8_t *src, size_t cl, uint8_t codec,
         return aurora3_raw_decompress(src, cl, dst, n) == n;
     if (codec == BLK_CODEC_AURORA6)
         return aurora6_decompress(src, cl, dst, n) == n;
+    if (codec == BLK_CODEC_LZMA2)
+        return lzma2_decode(src, cl, dst, n) == n;
     if (codec == BLK_CODEC_FPPM)
         return FPPM_decompress(src, cl, dst, n) == n;
     if (cl != n) return 0;
@@ -2123,7 +2197,7 @@ static uint8_t *block_decode(const uint8_t *in, size_t inlen, size_t *outlen,
     size_t total = 0;
     for (size_t b = 0; b < nblk; b++) {
         uint8_t codec = in[9 + 5 * b];
-        if (codec > BLK_CODEC_AURORA6) return NULL;
+        if (codec > BLK_CODEC_LZMA2) return NULL;
         total += blk_get32(in + 10 + 5 * b);
     }
     if (total != inlen - hdr) return NULL;
@@ -2193,6 +2267,11 @@ static uint8_t *block_decode(const uint8_t *in, size_t inlen, size_t *outlen,
                 echo_predictor_reset(&p);
             } else if (codec == BLK_CODEC_FPPM) {
                 if (FPPM_decompress(in + io, cl, out + ro, n) != n) {
+                    free(out); echo_predictor_free(&p); return NULL;
+                }
+                echo_predictor_reset(&p);
+            } else if (codec == BLK_CODEC_LZMA2) {
+                if (lzma2_decode(in + io, cl, out + ro, n) != n) {
                     free(out); echo_predictor_free(&p); return NULL;
                 }
                 echo_predictor_reset(&p);
@@ -2816,6 +2895,17 @@ int main(int argc, char **argv) {
                 if (opt[0] == ':' && sscanf(opt + 1, "%u", &kb) == 1 && kb)
                     blk_bsize = kb * 1024u;
             }
+            else if (strcmp(argv[4], "lzma2") == 0) profile = ECHO_PROFILE_LZMA2;
+            else if (strncmp(argv[4], "lzma2blk", 8) == 0) {
+                profile = ECHO_PROFILE_BLOCK;
+                blk_indep = 1;
+                blk_force = 11;
+                blk_bsize = 16u << 20;
+                const char *opt = argv[4] + 8;
+                unsigned kb = 0;
+                if (opt[0] == ':' && sscanf(opt + 1, "%u", &kb) == 1 && kb)
+                    blk_bsize = kb * 1024u;
+            }
             else if (strcmp(argv[4], "cmfast") == 0) profile = ECHO_PROFILE_CMFAST;
             else if (strcmp(argv[4], "cmfast2") == 0) profile = ECHO_PROFILE_CMFAST2;
             else if (strcmp(argv[4], "fppm") == 0) profile = ECHO_PROFILE_FPPM;
@@ -3042,6 +3132,7 @@ int main(int argc, char **argv) {
             profile == ECHO_PROFILE_AURORA3_SMALL || profile == ECHO_PROFILE_AURORA3_SMALL46 || profile == ECHO_PROFILE_AURORA3_SMALL27 ||
             profile == ECHO_PROFILE_AURORA4 || profile == ECHO_PROFILE_AURORA5 ||
             profile == ECHO_PROFILE_AURORA6 || profile == ECHO_PROFILE_AURORA6X ||
+            profile == ECHO_PROFILE_LZMA2 ||
             profile == ECHO_PROFILE_O5 || profile == ECHO_PROFILE_AUTO ||
             profile == ECHO_PROFILE_SMALL || profile == ECHO_PROFILE_LONG ||
             profile == ECHO_PROFILE_AUTOFAST || profile == ECHO_PROFILE_LOCAL ||
@@ -3076,6 +3167,7 @@ int main(int argc, char **argv) {
             profile != ECHO_PROFILE_AURORA3_SMALL && profile != ECHO_PROFILE_AURORA3_SMALL46 && profile != ECHO_PROFILE_AURORA3_SMALL27 &&
             profile != ECHO_PROFILE_AURORA4 && profile != ECHO_PROFILE_AURORA5 &&
             profile != ECHO_PROFILE_AURORA6 && profile != ECHO_PROFILE_AURORA6X &&
+            profile != ECHO_PROFILE_LZMA2 &&
             profile != ECHO_PROFILE_BLOCK && profile != ECHO_PROFILE_ZFBLK &&
             profile != ECHO_PROFILE_PPM && profile != ECHO_PROFILE_PPMV2 &&
             profile != ECHO_PROFILE_PRISM &&
@@ -3219,6 +3311,12 @@ int main(int argc, char **argv) {
             uint8_t *dst = malloc(cap ? cap : 1);
             if (!dst) abort();
             size_t dl = aurora6_compress_x(in, inlen, dst, cap);
+            LZ_OR_RAW(dl, dst);
+        } else if (profile == ECHO_PROFILE_LZMA2) {
+            size_t cap = lzma2_compress_bound(inlen);
+            uint8_t *dst = malloc(cap ? cap : 1);
+            if (!dst) abort();
+            size_t dl = lzma2_encode(in, inlen, dst, cap);
             LZ_OR_RAW(dl, dst);
         } else if (profile == ECHO_PROFILE_CMFAST) {
             /* CMFAST: fast PPM with streak match, record/column contexts
@@ -4726,6 +4824,7 @@ int main(int argc, char **argv) {
             profile == ECHO_PROFILE_AURORA3_SMALL || profile == ECHO_PROFILE_AURORA3_SMALL46 || profile == ECHO_PROFILE_AURORA3_SMALL27 ||
             profile == ECHO_PROFILE_AURORA4 || profile == ECHO_PROFILE_AURORA5 ||
             profile == ECHO_PROFILE_AURORA6 || profile == ECHO_PROFILE_AURORA6X ||
+            profile == ECHO_PROFILE_LZMA2 ||
             profile == ECHO_PROFILE_BLOCK || profile == ECHO_PROFILE_ZFBLK ||
             profile == ECHO_PROFILE_PPM || profile == ECHO_PROFILE_PPMV2 ||
             profile == ECHO_PROFILE_PRISM || profile == ECHO_PROFILE_FWDELTA);
@@ -4757,6 +4856,7 @@ int main(int argc, char **argv) {
             profile != ECHO_PROFILE_AURORA3_SMALL && profile != ECHO_PROFILE_AURORA3_SMALL46 && profile != ECHO_PROFILE_AURORA3_SMALL27 &&
             profile != ECHO_PROFILE_AURORA4 && profile != ECHO_PROFILE_AURORA5 &&
             profile != ECHO_PROFILE_AURORA6 && profile != ECHO_PROFILE_AURORA6X &&
+            profile != ECHO_PROFILE_LZMA2 &&
             profile != ECHO_PROFILE_BLOCK && profile != ECHO_PROFILE_ZFBLK &&
             profile != ECHO_PROFILE_PPM && profile != ECHO_PROFILE_PPMV2 &&
             profile != ECHO_PROFILE_PRISM &&
@@ -4774,6 +4874,7 @@ int main(int argc, char **argv) {
                         profile == ECHO_PROFILE_AURORA3_SMALL || profile == ECHO_PROFILE_AURORA3_SMALL46 || profile == ECHO_PROFILE_AURORA3_SMALL27 ||
                         profile == ECHO_PROFILE_AURORA4 || profile == ECHO_PROFILE_AURORA5 ||
                         profile == ECHO_PROFILE_AURORA6 || profile == ECHO_PROFILE_AURORA6X ||
+                        profile == ECHO_PROFILE_LZMA2 ||
                         profile == 14u || profile == 15u ||
                         profile == ECHO_PROFILE_LZ || profile == ECHO_PROFILE_LZS ||
                         profile == ECHO_PROFILE_LZSF || profile == ECHO_PROFILE_BYTE ||
@@ -4904,6 +5005,12 @@ int main(int argc, char **argv) {
                                            a6_scratch, a6_scratch_cap) != outlen) {
                 fprintf(stderr, "aurora6 decode failed: %s\n", aurora6_error());
                 free(a6_scratch);
+                return 1;
+            }
+        } else if (profile == ECHO_PROFILE_LZMA2) {
+            outlen = (size_t)orig;
+            if (lzma2_decode(in + hdr_len, inlen - hdr_len, out, outlen) != outlen) {
+                fprintf(stderr, "lzma2 decode failed: %s\n", lzma2_error());
                 return 1;
             }
         } else if (profile == ECHO_PROFILE_CMFAST) {

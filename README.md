@@ -83,6 +83,8 @@ profiles when you know what you want:
 ./echo enc in out aurora6       # Aurora6 (profile 52): small-file LZ77 + static Huffman literals/sequences, DP parse; merged-binary B=200 36/42 official replay (SPEC 88/96; 5 flips: paper1, paper3, paper6, progc, cp.html)
 ./echo enc in out aurora6x      # Aurora6 extended (profile 53): selectable pair code/bitmap; paper4 5,294 B at 207.59 MB/s, fields.c 2,983 B at 218.63, obj1 9,801 B at 210.82 (interleaved 50-rep min); merged-binary B=200 36/42 official replay (SPEC 91/96)
 ./echo enc in out aurora6bcj    # Aurora6 + SPARC BCJ filter (filter id 7) on SPARC ELF executables; sum 11,074 B (zstd B=200 11,101) at 231.76 MB/s (50-rep min, load 3.8; SPEC 97: 227.62 at load ~6); merged-binary official B=200 replay 36/42 (SPEC 97/96)
+./echo enc in out lzma2        # LZMA-class high-ratio codec (profile 54): LZ77 + DP parse + static rANS/adaptive range coding; enwik8 8 MB 2,274,864 B (-3.84% vs zstd -19), Silesia 49,462,622 B (-5.55% vs zstd --ultra -22) at 58.2 MB/s single-thread decode (SPEC 94)
+./echo enc in out lzma2blk:16  # same codec in the v2 block container (default 16 MiB blocks, 2 threads for >=8 MiB blocks)
 ./echo enc in out elzaib:1024  # elza + executable (BCJ) filter
 ./echo enc in out zfast        # fast sequence + rANS tier
 ./echo enc in out zf5          # zstd -1-class LZ77 + static Huffman, >=200 MB/s in-process decode (profile 38)
@@ -509,6 +511,28 @@ runs at load 5.0-6.2: 665.1-692.7 MB/s), 2.8x zf5 decode; enwik8_8m
 incl. startup).  ZF7 is an explicit opt-in profile (no auto trial, auto
 outputs unchanged, existing profiles/streams byte-identical).
 
+LZMA2 (profile 54, `lzma2`; block codec 12, `lzma2blk[:KB]`) is the
+LZMA-class high-ratio opt-in point: LZ77 with a BT4 match finder, 4 rep
+distances, a price-metered DP optimal parse, static rANS clustered
+literal tables and per-stream-group static rANS or adaptive binary range
+coding (LZMA-style 11-bit probabilities) chosen by actual encoded size.
+Sizes (CLI, exact roundtrip): enwik8 8 MB 2,274,878 B via `lzma2blk`
+(2,274,864 B single-stream) = -3.84% vs zstd -19 2,365,825 B; Silesia
+49,462,622 B = -5.55% vs zstd --ultra -22 52,369,178 B (xz -9
+48,795,576 B, +1.37%; per file: dickens 2,795,641; mozilla 13,832,007;
+mr 2,772,696; nci 1,506,048; ooffice 2,436,067; osdb 2,784,870;
+reymont 1,296,643; samba 3,871,197; sao 4,524,183; webster 8,572,950;
+x-ray 4,630,949; xml 439,371).  Single-thread decode (in-memory, pinned
+core 3, best of 3-5, quiet box load ~1.2-2.2): enwik8_8m 62.2 MB/s
+(187.5M Ir = 22.4 Ir/byte), Silesia aggregate 58.2 MB/s (per file
+24.1-233.8 MB/s; CLI wall incl. I/O and output prefault 43.0 MB/s on
+enwik8_8m, 52.6 MB/s dickens, 92.2 MB/s xml; under load ~6-7: 54.5
+MB/s enwik8_8m, 51.8 MB/s Silesia aggregate).  Decoder speedups are
+bitstream-identical (specialized decode
+loops, unrolled trees, state-transition tables, `optimize("O3")` on
+`lzma2_decode` only).  No auto trial; existing profiles byte-identical
+(155 comparisons vs master ac8be92d, 0 diffs).  SPEC 94.
+
 CMFAST (profile 40, `cmfast`) is the fast CM/PPM opt-in point: a range
 coder with 2-way inline-pair hashed PPM contexts, update exclusion,
 dense order-0/1 counts, a streak match model, record/column contexts and
@@ -656,6 +680,7 @@ regresses. Explicit profiles when you know the data or the trade-off:
 | high-ratio, >=200 MB/s decode (small files) | | `aurora3s27` (profile 48, SPEC 90/96): paper2 27,525 B @209.69 MB/s (300-rep min, load 2.7) and progp 10,426 B @228.61 MB/s (100-rep min, load 2.5); merged-binary official B=200 replay 36/42 (official B5 246/294 = 83.7%); `aurora3s` (profile 44) / `aurora3s46` (profile 46) / `aurora3s16` cover paper1 17,541 B, progc 12,789 B and paper3 17,173 B; `aurora3f` (profile 42) remains the fast-decode preset for larger files |
 | high-ratio, >=200 MB/s decode (small files, zstd -19-class) | | `aurora6` (profile 52) / `aurora6x` (profile 53): LZ77 + static Huffman literals/sequences, DP parse; merged-binary B=200 36/42 official replay (SPEC 96; 3 flips: paper4 5,294 B at 207.59 MB/s, fields.c 2,983 B at 218.63, obj1 9,801 B at 210.82; SPEC 88: paper1, paper3, paper6, progc, cp.html); `aurora6bcj` (profile 52 + SPARC BCJ filter 7) flips sum 11,074 B (zstd B=200 11,101) at 227.62 MB/s (SPEC 97); `aurora3s` (profile 44) remains for larger files |
 | high-ratio, >=50 MB/s decode, smallest | | `aurora4` (profile 45): closes the B=5/10/50 aurora3 gaps on 8 files (SPEC 77); B=50 38/42 official replay |
+| high-ratio, ~50 MB/s decode, smallest | | `lzma2` (profile 54) / `lzma2blk[:KB]` (codec 12): LZMA-class LZ77 + DP parse + static rANS/adaptive range coding; enwik8 8 MB 2,274,878 B (-3.84% vs zstd -19), Silesia 49,462,622 B (-5.55% vs zstd --ultra -22) at 58.2 MB/s single-thread decode (SPEC 94) |
 | large input, faster encode | | `elzaf:KB` |
 | executables | best ratio | `elzaib:KB` (fast decode) or `bin` (slower CM) |
 | fixed-column records | | `nci` / `ncisg` (`auto` trials it on record-like text) |
@@ -717,6 +742,7 @@ regresses. Explicit profiles when you know the data or the trade-off:
 | `aurora6` (52) | Aurora6: LZ77 + static Huffman literals (1-2 backward streams, 13 literal context modes) and sequences (separate LL/ML/OF tables, 2 reps, 4 sequence mappings), optimal DP parse with fractional prices (6 parse variants, 13 literal modes, 4 sequence mappings; picks the smallest actual encoded size; >128 KiB fast path, >1 MiB raw fallback), 6 embedded warm streams decoded twice (`aurora6_warm_bufs`), exact scratch size via `aurora6_scratch_need()`; separate object (`src/aurora6.c`); block codec 11 `aurora6blk[:KB]` | B=200 small-file opt-in: SPEC 88 official replay 30/42 wins on merged head (5 flips: paper1 17,555 B at 251.95 MB/s, paper3 17,175 B at 230.33, paper6 12,703 B at 233.77, progc 12,748 B at 250.70, cp.html 7,672 B at 258.98); merged-binary official B=200 replay 36/42 (SPEC 96: paper1 17,555 B @288.92, paper3 17,175 @247.48, paper6 12,703 @266.47, progc 12,748 @262.32, cp.html 7,672 @292.89, interleaved 50-rep min); SPEC 91 decoder speedups (byte-identical streams): decode Ir fields.c 125,205 -> 98,743, paper4 186,701 -> 153,223, obj1 302,093 -> 245,874; no auto trial |
 | `aurora6x` (53) | Aurora6 extended: same format/decoder as profile 52 plus an extended header (flags bit 7 + litflags byte: bm_mode 0/1/2 = 16-byte bitmap / 32-byte bitmap / all-256 no bitmap, pair_var 0/1/2 = profile-52 / obj1-opt / text-opt pair code; bits 4-7 rejected); encoder tries lit_mode 0..12 x pair_var 0..2, picks smallest actual encoded size, ties prefer fewer tokens; reuses block codec 11 | B=200 small-file opt-in (SPEC 91): official replay 33/42 wins on merged head (baseline 30/42; 3 flips: paper4 5,294 B at 201.30 MB/s vs zstd 5,520 B at 200.12, fields.c 2,983 B at 232.29 vs 3,015 B at 217.52, obj1 9,801 B at 206.77 vs 9,829 B at 200.28); merged-binary official B=200 replay 36/42 (SPEC 96: paper4 5,294 B @207.59, fields.c 2,983 B @218.63, obj1 9,801 B @210.82, interleaved 50-rep min); no auto trial |
 | `aurora6bcj` (52 + BCJ 7) | Aurora6 profile 52 wrapped in the existing executable-filter container `[filter id][base profile][payload]` with new SPARC BCJ filter id 7 (CALL disp30 words in ELF executable sections only; xz sparc.c, 0BSD; SWAR skip); `bcj_detect_sparc` is separate from `bcj_detect` so existing profiles and `auto` stay byte-identical; non-SPARC inputs encode identically to `aurora6`; old binaries reject filter id 7 as bad bcj frame | B=200 opt-in (SPEC 97, gate met on sum): canterbury/sum 11,074 B (zstd B=200 11,101, -27 B) at 227.62 MB/s CPU on the official replay (LTO, CPU 2, reps 25, load ~6; 216.05 at load 9.2); obj2 negative (73,222 B vs zstd 70,213); merged-binary official B=200 replay 36/42 (SPEC 96: sum 11,074 B @231.76 MB/s 50-rep min, load 3.8); no auto trial |
+| `lzma2` (54) | LZMA-class high-ratio codec: LZ77 with a BT4 match finder (4/3/2-byte hash heads, depth 256, maxlen 273), 4 rep distances, price-metered DP optimal parse (48/24/1/4, 5 iterations >1 MiB; 24/16 and 32/24 <=1 MiB; 8/8 and 12/12 <=64 KiB), static rANS clustered literal tables (plain 2048 + matched 2048 raw contexts, kp/km 48/24), per-stream-group static rANS or adaptive binary range coding (LZMA-style 11-bit probabilities) chosen by actual encoded size; v5 60-byte header; separate object (`src/lzma2.c`); block codec 12 `lzma2blk[:KB]` (v2 container, 16 MiB default blocks, 2 threads for >=8 MiB blocks, raw fallback) | high-ratio opt-in (SPEC 94, gate met): enwik8 8 MB 2,274,878 B (-3.84% vs zstd -19 2,365,825 B; single-stream 2,274,864 B), Silesia 49,462,622 B (-5.55% vs zstd --ultra -22 52,369,178 B; xz -9 48,795,576 B, +1.37%); single-thread decode 62.2 MB/s enwik8_8m, 58.2 MB/s Silesia aggregate (in-memory, quiet box load ~1.2-2.2; per file 24.1-233.8 MB/s; 54.5/51.8 under load ~6-7); 187.5M Ir enwik8_8m (22.4 Ir/byte); no auto trial |
 | `ppm` (29) | original PPM (no update exclusion) | compatibility / comparison |
 | `long` (30) | long-range CM racing PPM (128 MB history, 2^21 match tables, 128 MiB PPM pool) | very large text / long-range duplicates: enwik9 202,611,221 B (-5.2% vs zstd -22); up to ~220 MB more table memory |
 | `nci` (31) | fixed-column record contexts | fixed-width records: Silesia nci 1,614,070 B (-3.1% vs zstd -19 1,664,988 B; +2.2% vs zstd --ultra -22 1,579,587 B); opt-in (enwik8 +12.2%) |
@@ -742,6 +768,7 @@ regresses. Explicit profiles when you know the data or the trade-off:
 | `zf6blk[:KB]` | 7 | ZF6 (profile 39 stream) per block, 8 MB default blocks, raw fallback | ultra-fast ratio at 451 MB/s in-process decode; 8 MB enwik8 3,330,499 B at 1024 KB blocks (3,297,343 B standalone); independent blocks |
 | `zf7blk[:KB]` | 10 | ZF7 (profile 51 stream) per block, 8 MB default blocks, raw fallback | ultra-fast ratio at 700+ MB/s-class in-process decode; independent blocks |
 | `aurora3blk[:KB]` | 8 | Aurora3 (profile 41 stream) per block, 8 MB default blocks, raw fallback; decoder also accepts aurora3f/aurora3s (profiles 42/44) and aurora4 raw block format ver 1 (profile 45) | >=50 MB/s ratio at independent blocks; tests cover 4 KB blocks and multi-block roundtrip |
+| `lzma2blk[:KB]` | 12 | LZMA2 (profile 54 stream) per block, 16 MiB default blocks, raw fallback; 2 encode threads for >=8 MiB blocks | high-ratio at independent blocks: enwik8 8 MB 2,274,878 B, Silesia 49,462,622 B (SPEC 94) |
 
 `auto` applies the matching BCJ filter on detected PE/ELF and a.out VAX
 executables, and trials `elzaf` on medium (128-512 KiB) LZ-friendly binaries.
