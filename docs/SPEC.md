@@ -14412,18 +14412,18 @@ Numbers (full 33,553,445 B nci, CLI frames):
   (non-LTO), VmHWM 200,688 KiB encode / 190,416 KiB decode.
 - new auto: 1,495,517 B (profile 47 aurora5; payload 1,495,511 B + 6 B
   compact header), -84,070 B (-5.32%) vs zstd -22, -118,553 B (-7.34%)
-  vs master auto.  Decode CPU (LTO, core 2, min of 5, load ~3.8):
-  0.129495 s = 259.16 MB/s (5 runs 256.3-259.2 MB/s); earlier LTO run
-  min of 3 at load ~3: 0.136954 s = 245.00 MB/s; non-LTO 0.155-0.171 s
-  = 194-213 MB/s at load ~5.5; official cache aurora5 295.2 MB/s.
-  Decode VmHWM 38,556-38,684 KiB (old auto 190,416 KiB).  Encode CPU:
-  287.9 s LTO on the merged tree (master 9bb87d5a without PR #51;
-  222.2 s with PR #51's encoder speedups) / 270.1 s non-LTO (aurora5
+  vs master auto.  Decode CPU (merged LTO, core 2, min of 5, load ~1.2-1.6): 0.112558 s
+  = 298.10 MB/s (5 runs 273.9-298.1 MB/s); earlier LTO tree without
+  #51/#52 min of 5 at load ~3.8: 0.129495 s = 259.16 MB/s; non-LTO
+  0.155-0.171 s = 194-213 MB/s at load ~5.5; official cache aurora5
+  295.2 MB/s.  Decode VmHWM 38,620-38,684 KiB (old auto 190,416 KiB).
+  Encode CPU: 216.6 s LTO on the merged tree (with #51's encoder
+  speedups; 287.9 s on the tree without #51) / 270.1 s non-LTO (aurora5
   alone; the auto path adds only the 16 KiB mdl_like scan), vs 200.4 s
-  master auto LTO: +44% without #51, +11% with #51, for -7.3% size and
-  ~860x decode speed.  Encode VmHWM 671,888 KiB (aurora5 encoder token
-  and DP arrays; old auto 200,688 KiB): the one cost of the change.
-  Roundtrip exact.
+  master auto LTO: +8% with #51, +44% without #51, for -7.3% size and
+  ~1000x decode speed.  Encode VmHWM 1,330,580 KiB on the merged tree
+  (with #51's MatchStore cache; 671,888 KiB without #51; old auto
+  200,688 KiB): the one cost of the change.  Roundtrip exact.
 - Alternatives measured on full nci (CLI frames, decode CPU min of 3):
   aurora4 1,555,638 B @ 313.5 MB/s (LTO; -1.52% vs zstd -22);
   lzma2 (profile 54, SPEC 94) 1,506,048 B @ 233.8 MB/s (in-memory,
@@ -14436,32 +14436,32 @@ Numbers (full 33,553,445 B nci, CLI frames):
   aurora4 241,753 B; lzma2 227,536 B; cmfast2 216,802 B; nci 204,306 B;
   zstd -22 250,140 B.
 
-Verification (merged tree = master 9bb87d5a (PR #50 lzma2) + this
-change; PR #51 not merged):
-- LTO `make -j2` RC=0: ./echo 1,298,980 B (sha256
-  756c8193c26b8868373bdde9a8ecd7fb78c345f6b35d1fcfb7a05295f2fc6dff;
-  17,444 B below zstd 1,316,424 B; +4,096 B vs master 9bb87d5a
-  1,294,884 B), ./echo_text 1,348,132 B.
+Verification (merged tree = master 212cc3e94 (PR #50 lzma2 + #51
+encode speed + #52 CM max decode speed) + this change):
+- LTO `make -j2` RC=0: ./echo 1,294,884 B (sha256
+  82905aec5e1e3b65db7c556c1831a7e5898aaa85ec93e4faf2c70b2d56f50a42;
+  21,540 B below zstd 1,316,424 B; +4,096 B vs master 212cc3e94
+  1,290,788 B), ./echo_text 1,303,076 B.
 - LTO `make test` RC=0 (955 ok lines, 0 failures; coder 400,000/0;
   tests/test.py 2681 cases 0 fails incl. new `mdl small auto` test;
   lzma2test/prism/etc. passed).
 - non-LTO `make test` RC=0 (955 ok lines, 0 failures; 2681 cases).
-- `make tear-test` RC=0 (18 pass / 0 fail / 2,589 expect() calls).
-- Scorecard 16 wins / 0 losses / 1 tie of 17 (binary size 1,298,980
+- `make tear-test` RC=0 (18 pass / 0 fail / 2,577 expect() calls).
+- Scorecard 16 wins / 0 losses / 1 tie of 17 (binary size 1,294,884
   vs 1,316,424 B; size all corpora 756,926 vs 1,045,843 B; target
-  domain 178,749 vs 279,879 B; numeric 325,823 vs 600,936 B; tiny
-  messages 254 vs 337 B; tiny latency 5,029 vs 8,903 ms; peak RSS
-  speed 2,252 vs 3,404 KiB, size 11,752 vs 12,236 KiB; deps 4 vs 7;
+  domain 285,378 vs 551,031 B; numeric 285,435 vs 588,193 B; tiny
+  messages 254 vs 337 B; tiny latency 4,026 vs 7,110 ms; peak RSS
+  speed 2,264 vs 3,404 KiB, size 11,692 vs 12,108 KiB; deps 4 vs 7;
   determinism tie; incompressible 200,004 vs 200,019 B; segmented
   163,476 vs 317,720 B; bulk enc/dec 5/5; model bytes win; feature
-  surface win; parallel 4T enc 413/145, dec 1,025/361 MB/s; load
-  ~1.3-1.9; log /home/timmy/tmpbuild/echo54/scorecard.log).
-- UBSAN (-O1 -g -fsanitize=undefined -fno-sanitize-recover=all):
-  auto on the 64 KiB synthetic MDL file (nci_sg path) 164 B roundtrip;
-  auto on the 4 MiB nci slice (prism path) 190,054 B roundtrip,
-  byte-identical to the non-UBSAN output; auto on the 4 MiB+1 synthetic
-  MDL file (aurora5 fast path, profile 47) 1,710 B roundtrip; 0 UBSAN
-  errors.
+  surface win; parallel 4T enc 449/197, dec 1,116/384 MB/s; load
+  ~1.2-1.6; log /home/timmy/tmpbuild/echo54/scorecard2.log).
+- UBSAN (-O1 -g -fsanitize=undefined -fno-sanitize-recover=all, merged
+  tree): auto on the 64 KiB synthetic MDL file (nci_sg path) 164 B
+  roundtrip; auto on the 4 MiB nci slice (prism path) 190,054 B
+  roundtrip, byte-identical to the non-UBSAN output; auto on the
+  4 MiB+1 synthetic MDL file (aurora5 fast path, profile 47) 1,710 B
+  roundtrip; 0 UBSAN errors.
 - Valgrind memcheck (non-LTO -O2 -g): unmodified LTO binary auto on the
   64 KiB MDL file (mdl_like true, gate false) encode+decode 0 errors /
   no leaks, roundtrip OK; lab build with the >4 MiB gate lowered to
