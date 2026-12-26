@@ -13742,6 +13742,97 @@ chdr5, sync/digest) 0 diffs; elza decode speed on a 4 MB enwik8 slice
 (+0.6%), elzai:4 469.4 -> 468.0 ms (-0.3%), elza64:4 509.0 -> 497.3 ms
 (-2.3%), elzaib:4 480.5 -> 495.5 ms (+3.1%), within noise.
 
+## LZMA-class high-ratio codec: profile 54 `lzma2` / block codec 12 `lzma2blk` (SPEC 94, gate met)
+
+New opt-in LZMA-family codec in a separate object (`src/lzma2.c`,
+`src/lzma2.h`): LZ77 with a BT4 match finder (4-byte hash heads plus
+2/3-byte hash heads, depth 256, maxlen 273), 4 rep distances, and a
+price-metered DP optimal parse (configs: 48/24/1/4, depth 256, nice
+273, 5 iterations for >1 MiB; 24/16 and 32/24, depth 128, nice 128, 4
+iterations for <=1 MiB; 8/8 and 12/12, depth 32, nice 64, 3 iterations
+for <=64 KiB).  Literals are coded with static rANS over clustered
+context tables: plain raw context `(p1<<3)|(p2>>5)` (2048) and matched
+raw context `((mb>>2)<<5)|(p1>>3)` (2048), greedy assignment plus 3
+reassignment passes into kp/km tables (48/24 for >1 MiB), SC_LIT=10.
+Token streams: type (8 symbols: literal, shortrep, rep0-3, match),
+length (match/rep split short/long tables), slot (64), special (slots
+4..13), align (16), and raw direct bits.  Each stream group (type,
+length, slot, special, align) is coded either with static rANS tables
+(SC_TYPE=8, SC_LEN=10, SC_SLOT=10, SC_SPECIAL=8, SC_ALIGN=8) or with an
+adaptive binary range coder (LZMA-style 11-bit probabilities, shift 5);
+the encoder tries static type/length combos with static distance
+streams (flags 0..3) and the all-adaptive distance variant (flags | 28)
+and keeps the smallest actual encoded block, so text blocks stay on the
+fast static path and binary blocks use the adaptive models.  Header v5
+is 60 bytes: version 5, kp, km, `pb | flags<<2 | nseg<<4 |
+slot_adaptive<<7`, spec/align adaptive bits, 3 reserved zero bytes, raw
+length, table blob raw/compressed lengths, and 10 stream lengths; the
+table blob is rANS-compressed.  Decoder bounds-checks the header, table
+blob, stream lengths, range-decoder input and every token
+(distance/length vs output position, and dist == 0 rejected in both the
+match and rep paths: slot 63 with all-ones extra bits gives dd =
+0xFFFFFFFF, so dist = dd + 1 wraps to 0 and lz_copy would loop forever;
+covered by a crafted-stream regression test in tests/lzma2test.c); the
+range decoder uses unrolled
+3/4/6/8-bit trees and always-inline helpers, specialized decode loops
+for the common flag sets (0, 1, 2, 29, 31 plus a generic loop),
+precomputed segment boundaries, state-transition lookup tables, a
+4-byte range-coder refill fast path and `optimize("O3")` on
+`lzma2_decode` only (the encoder stays `-O2 -fno-unroll-loops
+-fno-lto` to fit the binary budget).  `lzma2blk[:KB]` is the v2 block
+container (default 16 MiB blocks, 2 threads for >=8 MiB blocks, raw
+fallback per block); `lzma2` is the single-stream profile.  No auto
+trial; existing profiles byte-identical (155 comparisons vs master
+ac8be92d, 0 diffs).
+
+Gate: enwik8_8m <= 2,294,850 B (3% smaller than zstd -19 2,365,825 B),
+Silesia aggregate <= 49,750,720 B (5% smaller than zstd --ultra -22
+52,369,178 B), >= 50 MB/s single-thread decode, exact roundtrip on the
+42-file portfolio + enwik8_8m, make test + Tear + UBSAN/valgrind clean
+including corrupt/truncated streams, LTO ./echo < 1,316,424 B, scorecard
+16/0/1.  Results: enwik8_8m **2,274,878 B** via `lzma2blk` (2,274,864 B
+via single-stream `lzma2`), -3.84% vs zstd -19, 19,972 B under the gate;
+Silesia CLI `lzma2blk` **49,462,622 B** (-5.55% vs zstd --ultra -22,
+288,098 B under the gate; xz -9 48,795,576 B, +1.37%; per file: dickens
+2,795,641; mozilla 13,832,007; mr 2,772,696; nci 1,506,048; ooffice
+2,436,067; osdb 2,784,870; reymont 1,296,643; samba 3,871,197; sao
+4,524,183; webster 8,572,950; x-ray 4,630,949; xml 439,371).  Decode
+speed (in-memory single-thread, pinned core 3, best of 3-5, quiet box
+load ~1.2-2.2): enwik8_8m 62.2 MB/s (0.1349 s; 187.5M Ir = 22.4
+Ir/byte, callgrind); Silesia aggregate 58.2 MB/s (3.644 s for
+211,938,580 B; per file: dickens 48.0, mozilla 45.8, mr 59.4, nci
+233.8, ooffice 31.7, osdb 58.7, reymont 80.1, samba 83.1, sao 32.2,
+webster 61.6, x-ray 24.1, xml 120.2 MB/s); CLI wall including file I/O
+and output prefault: enwik8_8m 43.0 MB/s (0.195 s), dickens 52.6 MB/s,
+xml 92.2 MB/s.  Under box load ~6-7 the same measurements give 54.5
+MB/s enwik8_8m and 51.8 MB/s Silesia aggregate.  LTO ./echo **1,294,884 B**
+(sha256 28ed4af5908a06d683ebba1c417d8a0d59c5daef4ce467a1763146fcef1f5dbc;
+21,540 B below zstd 1,316,424 B; +90,112 B vs master 889c3e30
+1,204,772 B); scorecard **16 wins / 0 losses / 1 tie** (binary size
+1,294,884 vs 1,316,424 B; size all corpora 756,926 vs 1,045,843 B;
+target domain 285,378 vs 551,031 B; numeric 285,435 vs 588,193 B; tiny
+messages 254 vs 337 B; tiny latency 6,017 vs 9,668 ms; peak RSS speed
+2,304 vs 3,576 KiB, size 11,616 vs 12,096 KiB; bulk enc/dec 5/5;
+parallel 417/148 enc, 1,050/368 dec MB/s).  Verification: make test
+RC=0 (coder 400,000 cases 0 failures, session/protocol/ppm/prism/zf5/
+aurora6/lzma2/cmfast/cmfast2/fppm tests pass, tests/test.py 2681 cases
+0 fails, hdr_fuzz 7 passed, numeric 0 failures, prism tests passed);
+Tear 18 pass / 0 fail (2,584 expect); UBSAN lzma2test clean; valgrind
+0 errors / no leaks on encode+decode+300 mutations; CLI fuzz 600
+mutated/truncated lzma2 and lzma2blk streams 0 crashes; crafted
+dist-wrap stream (slot 63, all-ones extra bits) rejected by the
+dist == 0 guard (hangs without it); 42-file
+portfolio roundtrip (canterbury 11 + calgary 18 with both `lzma2` and
+`lzma2blk`, Silesia 12 + enwik8_8m with `lzma2blk`) all exact.
+Rejected/negative: bucket-table adaptive contexts (v7: -41.7 KB on the
+mozilla 8 MiB slice but decode 45 MB/s from cache misses); adaptive
+LZMA literal coder (worse than the clustered static literal tables on
+mozilla and enwik8); finer literal raw contexts (4096 plain: clustering
+loss exceeded the entropy gain); shortrep DP price cap (mozilla slice
+1,772,635 vs 1,766,312 B); config 32/16 (worse than 48/24 on both text
+and binary); second config trial dropped from the CLI default
+(identical size, half the encode time).
+
 ## Integration verification at merged master 889c3e30: build, tests, scorecard, corpora, official B5 replay (SPEC 96, gate met)
 
 Verified merged master 889c3e30 (PR #48 SPEC 97 aurora6bcj + #46 SPEC 90

@@ -2717,6 +2717,63 @@ byte-identical (244 comparisons, 0 diffs).  LTO ./echo 1,204,772 B
 (111,652 B below zstd 1,316,424 B); scorecard 16/0/1.  Details:
 docs/SPEC.md item 97.
 
+## LZMA-class high-ratio codec: profile 54 `lzma2` / codec 12 `lzma2blk` (SPEC 94)
+
+New opt-in LZMA-family codec (`src/lzma2.c`): LZ77 with a BT4 match
+finder, 4 rep distances, price-metered DP optimal parse, static rANS
+clustered literal tables and per-stream-group static rANS or adaptive
+binary range coding (LZMA-style 11-bit probabilities) chosen by actual
+encoded size.  `lzma2blk[:KB]` is the v2 block container (default 16 MiB
+blocks, 2 threads for >=8 MiB blocks, raw fallback per block); `lzma2`
+is the single-stream profile.  No auto trial.
+
+Size (CLI, exact roundtrip verified):
+
+| corpus | Echo `lzma2blk` | zstd 1.5.7 | result |
+|---|---|---|---|
+| enwik8 8 MB | 2,274,878 B (`lzma2` single-stream 2,274,864 B) | 2,365,825 B (-19) | **-3.84%** (gate <= 2,294,850 B, 19,972 B margin) |
+| Silesia (12 files) | 49,462,622 B | 52,369,178 B (--ultra -22) | **-5.55%** (gate <= 49,750,720 B, 288,098 B margin; xz -9 48,795,576 B, +1.37%) |
+
+Silesia per file (`lzma2blk`): dickens 2,795,641; mozilla 13,832,007;
+mr 2,772,696; nci 1,506,048; ooffice 2,436,067; osdb 2,784,870;
+reymont 1,296,643; samba 3,871,197; sao 4,524,183; webster 8,572,950;
+x-ray 4,630,949; xml 439,371 B.
+
+Decode speed (in-memory single-thread, pinned core 3, best of 3-5,
+quiet box load ~1.2-2.2; CLI wall including file I/O and output
+prefault: enwik8_8m 43.0 MB/s (0.195 s), dickens 52.6 MB/s, xml 92.2
+MB/s; under box load ~6-7 the same measurements give 54.5 MB/s
+enwik8_8m and 51.8 MB/s Silesia aggregate):
+
+| stream | MB/s | Ir/byte (callgrind) |
+|---|---:|---:|
+| enwik8 8 MB | 62.2 | 22.4 (187.5M Ir) |
+| Silesia aggregate | 58.2 | |
+| dickens | 48.0 | |
+| mozilla | 45.8 | |
+| mr | 59.4 | |
+| nci | 233.8 | |
+| ooffice | 31.7 | |
+| osdb | 58.7 | |
+| reymont | 80.1 | |
+| samba | 83.1 | |
+| sao | 32.2 | |
+| webster | 61.6 | |
+| x-ray | 24.1 | |
+| xml | 120.2 | |
+
+Decoder speedups are bitstream-identical (always-inline helpers, unrolled
+3/4/6/8-bit trees, specialized decode loops for flag sets 0/1/2/29/31 +
+generic, precomputed segment boundaries, state-transition lookup tables,
+4-byte range-coder refill fast path, `optimize("O3")` on `lzma2_decode`
+only; encoder stays `-O2 -fno-unroll-loops -fno-lto`): enwik8_8m decode
+Ir 226.0M -> 187.5M (-17.0%), x-ray 596.1M -> 517.2M, sao 507.1M ->
+458.5M, dickens 240.1M -> 236.2M.  LTO ./echo 1,294,884 B (sha256
+28ed4af5908a06d683ebba1c417d8a0d59c5daef4ce467a1763146fcef1f5dbc;
+21,540 B below zstd 1,316,424 B; +90,112 B vs master 889c3e30
+1,204,772 B); scorecard 16 wins / 0 losses / 1 tie of 17.  Details and
+rejected experiments: docs/SPEC.md item 94.
+
 ## Embedded / ESP32-S3 profiles (host-measured, SPEC 71)
 
 `esp32/` builds the MCU profiles tiny/balanced/max/full from the same
