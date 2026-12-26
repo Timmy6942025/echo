@@ -2551,7 +2551,7 @@ __attribute__((noinline)) static uint8_t decode_byte(EchoDecoder *d, EchoPredict
     uint8_t cur = 0;
     const uint32_t dm = p->drop_mask | ECHO_DROP;   /* constant per byte */
     echo_predictor_begin_byte(p);
-#pragma GCC unroll 8
+#pragma GCC unroll 4
     for (int j = 0; j < 8; j++) {
         int32_t pmix;
         uint16_t prob = echo_predictor_predict(p, j, cur, &pmix, dm);
