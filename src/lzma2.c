@@ -2241,7 +2241,7 @@ __attribute__((optimize("O3"))) size_t lzma2_decode(const uint8_t *src, size_t s
         free(tbuf); set_err("bad table stream"); return (size_t)-1;
     }
     Lz2Tabs t;
-    if (tabs_alloc(&t, lit_kp, lit_km, pb, nseg, 1) != 0) { free(tbuf); set_err("oom"); return (size_t)-1; }
+    if (tabs_alloc(&t, lit_kp, lit_km, pb, nseg, 1) != 0) { free(tbuf); tabs_free(&t); set_err("oom"); return (size_t)-1; }
     size_t pos = 0;
     const uint8_t *tsrc = tbuf;
     size_t tlen = table_ulen;
@@ -2406,7 +2406,7 @@ __attribute__((optimize("O3"))) size_t lzma2_decode(const uint8_t *src, size_t s
                 } \
             } \
             uint32_t dist = rep[r] + 1; \
-            if (dist > p || len > n - p) goto bad; \
+            if (dist == 0 || dist > p || len > n - p) goto bad; \
             lz_copy(dst, p, dist, len, (uint32_t)n); \
             uint32_t tmp = rep[r]; \
             for (int k = r; k > 0; k--) rep[k] = rep[k - 1]; \
@@ -2462,7 +2462,7 @@ __attribute__((optimize("O3"))) size_t lzma2_decode(const uint8_t *src, size_t s
                 dd = base + rem; \
             } \
             uint32_t dist = dd + 1; \
-            if (dist > p || len > n - p) goto bad; \
+            if (dist == 0 || dist > p || len > n - p) goto bad; \
             lz_copy(dst, p, dist, len, (uint32_t)n); \
             for (int k = 3; k > 0; k--) rep[k] = rep[k - 1]; \
             rep[0] = dd; \

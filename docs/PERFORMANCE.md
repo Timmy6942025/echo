@@ -2769,7 +2769,7 @@ generic, precomputed segment boundaries, state-transition lookup tables,
 only; encoder stays `-O2 -fno-unroll-loops -fno-lto`): enwik8_8m decode
 Ir 226.0M -> 187.5M (-17.0%), x-ray 596.1M -> 517.2M, sao 507.1M ->
 458.5M, dickens 240.1M -> 236.2M.  LTO ./echo 1,294,884 B (sha256
-d6bd3794c6b19cd7f64082c283ee6a584cb112ef3246e7f6412a7867ef0378eb;
+28ed4af5908a06d683ebba1c417d8a0d59c5daef4ce467a1763146fcef1f5dbc;
 21,540 B below zstd 1,316,424 B; +90,112 B vs master 889c3e30
 1,204,772 B); scorecard 16 wins / 0 losses / 1 tie of 17.  Details and
 rejected experiments: docs/SPEC.md item 94.

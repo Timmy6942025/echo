@@ -77,7 +77,7 @@ boundaries, state-transition lookup tables, 4-byte range-coder refill
 fast path, `optimize("O3")` on `lzma2_decode` only; encoder stays
 `-O2 -fno-unroll-loops -fno-lto`): enwik8_8m decode Ir 226.0M -> 187.5M
 (-17.0%), x-ray 596.1M -> 517.2M, sao 507.1M -> 458.5M, dickens 240.1M
--> 236.2M.  LTO ./echo 1,294,884 B (sha256 d6bd3794c6b19cd7f64082c283ee6a584cb112ef3246e7f6412a7867ef0378eb;
+-> 236.2M.  LTO ./echo 1,294,884 B (sha256 28ed4af5908a06d683ebba1c417d8a0d59c5daef4ce467a1763146fcef1f5dbc;
 21,540 B below zstd 1,316,424 B; +90,112 B vs master 889c3e30
 1,204,772 B); scorecard 16 wins / 0 losses / 1 tie (binary size
 1,294,884 vs 1,316,424 B; size all corpora 756,926 vs 1,045,843 B;
@@ -88,11 +88,15 @@ parallel 417/148 enc, 1,050/368 dec MB/s).  Verification: make test
 RC=0 (coder 400,000 cases 0 failures, session/protocol/ppm/prism/zf5/
 aurora6/lzma2/cmfast/cmfast2/fppm tests pass, tests/test.py 2681 cases
 0 fails, hdr_fuzz 7 passed, numeric 0 failures, prism tests passed);
-Tear 18 pass / 0 fail (2,573 expect); UBSAN lzma2test clean; valgrind
+Tear 18 pass / 0 fail (2,584 expect); UBSAN lzma2test clean; valgrind
 0 errors / no leaks on encode+decode+300 mutations; CLI fuzz 600
-mutated/truncated lzma2 and lzma2blk streams 0 crashes; 42-file
-portfolio roundtrip (canterbury 11 + calgary 18 with both `lzma2` and
-`lzma2blk`, Silesia 12 + enwik8_8m with `lzma2blk`) all exact.
+mutated/truncated lzma2 and lzma2blk streams 0 crashes; crafted
+dist-wrap stream (slot 63, all-ones extra bits -> dd = 0xFFFFFFFF,
+dist = dd + 1 = 0) rejected by the dist == 0 guard in both the match
+and rep paths (hangs without it; regression test in tests/lzma2test.c);
+42-file portfolio roundtrip (canterbury 11 + calgary 18 with both
+`lzma2` and `lzma2blk`, Silesia 12 + enwik8_8m with `lzma2blk`) all
+exact.
 Rejected/negative: bucket-table adaptive contexts (v7: -41.7 KB on the
 mozilla 8 MiB slice but decode 45 MB/s from cache misses); adaptive
 LZMA literal coder (worse than the clustered static literal tables on

@@ -13769,7 +13769,11 @@ slot_adaptive<<7`, spec/align adaptive bits, 3 reserved zero bytes, raw
 length, table blob raw/compressed lengths, and 10 stream lengths; the
 table blob is rANS-compressed.  Decoder bounds-checks the header, table
 blob, stream lengths, range-decoder input and every token
-(distance/length vs output position); the range decoder uses unrolled
+(distance/length vs output position, and dist == 0 rejected in both the
+match and rep paths: slot 63 with all-ones extra bits gives dd =
+0xFFFFFFFF, so dist = dd + 1 wraps to 0 and lz_copy would loop forever;
+covered by a crafted-stream regression test in tests/lzma2test.c); the
+range decoder uses unrolled
 3/4/6/8-bit trees and always-inline helpers, specialized decode loops
 for the common flag sets (0, 1, 2, 29, 31 plus a generic loop),
 precomputed segment boundaries, state-transition lookup tables, a
@@ -13802,7 +13806,7 @@ webster 61.6, x-ray 24.1, xml 120.2 MB/s); CLI wall including file I/O
 and output prefault: enwik8_8m 43.0 MB/s (0.195 s), dickens 52.6 MB/s,
 xml 92.2 MB/s.  Under box load ~6-7 the same measurements give 54.5
 MB/s enwik8_8m and 51.8 MB/s Silesia aggregate.  LTO ./echo **1,294,884 B**
-(sha256 d6bd3794c6b19cd7f64082c283ee6a584cb112ef3246e7f6412a7867ef0378eb;
+(sha256 28ed4af5908a06d683ebba1c417d8a0d59c5daef4ce467a1763146fcef1f5dbc;
 21,540 B below zstd 1,316,424 B; +90,112 B vs master 889c3e30
 1,204,772 B); scorecard **16 wins / 0 losses / 1 tie** (binary size
 1,294,884 vs 1,316,424 B; size all corpora 756,926 vs 1,045,843 B;
@@ -13813,9 +13817,11 @@ parallel 417/148 enc, 1,050/368 dec MB/s).  Verification: make test
 RC=0 (coder 400,000 cases 0 failures, session/protocol/ppm/prism/zf5/
 aurora6/lzma2/cmfast/cmfast2/fppm tests pass, tests/test.py 2681 cases
 0 fails, hdr_fuzz 7 passed, numeric 0 failures, prism tests passed);
-Tear 18 pass / 0 fail (2,573 expect); UBSAN lzma2test clean; valgrind
+Tear 18 pass / 0 fail (2,584 expect); UBSAN lzma2test clean; valgrind
 0 errors / no leaks on encode+decode+300 mutations; CLI fuzz 600
-mutated/truncated lzma2 and lzma2blk streams 0 crashes; 42-file
+mutated/truncated lzma2 and lzma2blk streams 0 crashes; crafted
+dist-wrap stream (slot 63, all-ones extra bits) rejected by the
+dist == 0 guard (hangs without it); 42-file
 portfolio roundtrip (canterbury 11 + calgary 18 with both `lzma2` and
 `lzma2blk`, Silesia 12 + enwik8_8m with `lzma2blk`) all exact.
 Rejected/negative: bucket-table adaptive contexts (v7: -41.7 KB on the
