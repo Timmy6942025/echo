@@ -31,7 +31,7 @@ rejected, is in [docs/SPEC.md](docs/SPEC.md).
 - **Official B5 budget replay:** 246/294 = 83.7% of speed/ratio budget
   points won on the 42-file portfolio (B=1/2/5/10/50 all 42/42, B=200
   36/42, B=600 0/42; zstd serves 0/42 at B=600), measured on the merged
-  LTO binary at 889c3e30 (SPEC 96).
+  LTO binary at c995e63c (SPEC 102; echo bytes 50.52/50.52/51.70/52.40/54.54/66.94 MB at B=1/2/5/10/50/200 (lzma2 chosen at B=1..50; win count unchanged at the 246/294 winnable ceiling)).
 - **Ratio at usable decode speed:** `elza64` (codec 4) is 2.4-2.8% smaller
   than zstd -19 on the gate files at 30-86 MB/s decode CPU-time (zstd -19:
   37-146 MB/s); `elzai` is zstd -19-class size at 24-26 MB/s single-thread.
@@ -118,7 +118,7 @@ profiles when you know what you want:
 | numeric sensor streams (5 files) | 285,435 B (`auto`) | 588,193 B (-19) | **-51.5%** |
 | structured records (`prism`) | 33,718 / 46,912 B (tele2 / numeric.bin) | 75,792 / 162,713 B (-19) | **2.25x / 3.47x** smaller; -30.7% / -34.6% vs `auto` |
 | project scorecard | 16 wins, 0 losses, 1 tie | | 17 dimensions |
-| official B5 budget replay (42 files x 7 budgets) | 246/294 = 83.7% | | B=1/2/5/10/50 42/42, B=200 36/42, B=600 0/42 |
+| official B5 budget replay (42 files x 7 budgets) | 246/294 = 83.7% | | B=1/2/5/10/50 42/42, B=200 36/42, B=600 0/42; echo 50.52/50.52/51.70/52.40/54.54/66.94 MB (lzma2 at B=1..50) |
 
 Calgary's 18/18 wins include obj1 (8,800 vs 9,832 B, -10.5%) via the
 a.out VAX BCJ filter and obj2 (66,281 vs 70,217 B, -5.6%) via the bounded
@@ -1180,7 +1180,21 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
   CODE0/CODE1-14 splits, raw_sel config sweep (best 70,171-70,738 B at
   ~100-113 MB/s) and parse sweeps all fail the >=200 MB/s + <=70,213 B
   gate; xz -9e reference 61,464 B (best lc=1,lp=1,pb=1 61,148 B) shows
-  the gap is the entropy coder.
+  the gap is the entropy coder.  SPEC 102 verifies the merged master
+  c995e63c (PR #51 SPEC 95 encode speed + #50 SPEC 94 lzma2) end-to-end
+  on a fresh LTO build: ./echo 1,307,172 B (9,252 B below zstd
+  1,316,424 B), make test RC=0 (954 ok lines, tests/test.py 2681 cases
+  0 fails), Tear 18/18, scorecard 16 wins / 0 losses / 1 tie, corpora
+  identical to SPEC 75/96 (Canterbury 404,790, Calgary 789,636, enwik8
+  8 MB 2,082,697; Silesia/enwik8 100 MB unchanged since auto is
+  untouched).  Official B5 replay on the merged LTO binary with the full DEFAULT_ECHO
+  portfolio (now incl. lzma2/lzma2blk): **246/294 = 83.7%** (B=1/2/5/10/50
+  all 42/42, B=200 36/42, B=600 0/42); lzma2 is chosen at B=1/2 on 5
+  files, B=5 on 8, B=10 on 17 and B=50 on 8, lowering echo bytes at
+  B=1/2/5/10/50/200 to 50.52/50.52/51.70/52.40/54.54/66.94 MB (was
+  51.87/51.88/53.33/54.44/55.09/66.99 MB), with no B=200 change (lzma2
+  cannot serve B=200: nci 1,435,061 @163.44, obj2 67,036 @32.44, samba
+  @72.25).
 - **Memory on small inputs.** Peak RSS is below zstd at 512 B-16 KiB
   with the shipped PGO build (2,292/2,276/2,784 KiB vs 2,488/2,628/2,884 KiB
   at zstd -19; encode+decode max, best of 3, SPEC 62); the fresh LTO

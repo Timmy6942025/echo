@@ -1,4 +1,47 @@
-# Status (2026-12-25)
+# Status (2026-12-26)
+
+Latest (2026-12-26, Integration verification at merged master c995e63c,
+SPEC 102, gate met): verified merged master c995e63c (PR #51 SPEC 95
+encode speed + #50 SPEC 94 lzma2) end-to-end on the Pi 4B.  Fresh LTO
+`make clean && make -j2` RC=0 (344.3 s, load 1.49 start / 3.1 end):
+./echo 1,307,172 B (sha256
+5ad3d204ee6d7671eb39abb142d51f71c9cbb9f2b236381ee72a3f0f54148d3f),
+9,252 B below zstd 1,316,424 B (same size and sha256 as SPEC 95's LTO
+build); ./echo_text 1,356,324 B (sha256
+2783c07f66e1d4104f94748adcce5b3d92f7c2517335a21c293ad29b8c98dbee).
+LTO `make test` RC=0 (676 s; 954 ok lines, 0 failures; coder
+400,000/0; tests/test.py 2681 cases 0 fails; hdr_fuzz 7 passed; all C
+tests passed incl. lzma2test); `make tear-test` 18 pass / 0 fail
+(2,568 expect() calls, 18.47 s); scorecard 16 wins / 0 losses / 1 tie
+of 17 (binary size 1,307,172 vs 1,316,424 B; size all 756,926 vs
+1,045,843 B; target 285,378 vs 551,031; numeric 285,435 vs 588,193;
+tiny size 254 vs 337 B; tiny latency 4,002 vs 7,409 ms; speed RSS
+2,212 vs 3,444 KiB; size RSS 11,768 vs 12,108 KiB; parallel 4T enc
+434/196, dec 1,111/378 MB/s; load 2.5-2.9).  Standard corpora (all
+roundtrip OK): Canterbury 404,790 vs 516,281 B (-21.60%, 11/11);
+Calgary 789,636 vs 920,934 B (-14.26%, 18/18); Silesia 46,362,103 vs
+52,369,178 B (-11.47%, 11/12; nci +2.18%); enwik8 8 MB 2,082,697 vs
+2,365,744 B (-11.96%); enwik8 100 MB auto 22,670,476 vs 25,272,471 B
+(-10.30%) - Canterbury/Calgary/enwik8 8 MB re-run on c995e63c,
+Silesia/enwik8 100 MB unchanged (auto untouched).  Official B5 replay
+on the merged LTO binary (full DEFAULT_ECHO portfolio incl. lzma2 and
+lzma2blk; zstd 1.5.7 baseline from the official cache; lzma2/lzma2blk
+measured on all 42 files with ab_min.py 5-rep min decode CPU; 19-file
+B=200 tier + 8 extra thin-margin cells re-measured on the merged
+binary with interleaved 50-rep min decode CPU, CPU 2, load noted):
+**246/294 = 83.7%** (B=1/2/5/10/50 all 42/42, B=200 36/42, B=600
+0/42; same win count as the 889c3e30 official replay; echo bytes lower
+at B=1/2/5/10/50 and B=200: 50.52/50.52/51.70/52.40/54.54/66.94 MB vs
+51.87/51.88/53.33/54.44/55.09/66.99 MB).  lzma2 is chosen at B=1/2 on 5
+files, B=5 on 8, B=10 on 17 and B=50 on 8 (kennedy.xls, enwik8_8m, mr,
+nci, reymont, samba, webster, xml); lzma2blk is never chosen (dominated
+by lzma2 single-stream: 14 B smaller on single-block files, up to
+345 KB smaller on multi-block files, faster decode); lzma2 cannot flip
+any B=200 cell (nci 1,435,061 @163.44 < 200, obj2 67,036 @32.44 < 200,
+samba 3,801,621 @72.25 < 200).  B=200 losses (6): obj2, paper5,
+grammar.lsp, xargs.1, dickens, samba; winnable ceiling 246/294 = 83.7%
+reached.  Replay JSON
+/home/timmy/tmpbuild/echo56/replay/replay_official_c995.json.
 
 Latest (2026-12-25, Encode speed of aurora4/aurora5/aurora6:
 byte-identical DP and match-finder speedups, SPEC 95, gate met on
