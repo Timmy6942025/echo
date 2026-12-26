@@ -1876,7 +1876,7 @@ static uint32_t parse_dp(const uint8_t *src, uint32_t n, const Prices *pr, Token
     }
     if (!dpS || !dpL || !rmeta || !rdist) {
         free(dpS); free(dpL); free(rmeta); free(rdist); free(head3);
-        if (use_bt) { bt_free(&bf); if (use_chain2) finder_free(&f); } else finder_free(&f);
+        if (!mc) { if (use_bt) { bt_free(&bf); if (use_chain2) finder_free(&f); } else finder_free(&f); }
         return 0;
     }
     uint32_t run_price[A3_MAX_RUNCTX][A3_LITRUN_SYMS];
