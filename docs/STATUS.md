@@ -27,9 +27,9 @@ on the tree without #51) / 270.1 s non-LTO vs 200.4 s old auto LTO
 (+8% with #51, +44% without #51); encode VmHWM 1,330,580 KiB on the
 merged tree (with #51's MatchStore cache; 671,888 KiB without #51) vs
 200,688 KiB old auto; decode VmHWM 38,620-38,684 KiB vs 190,416 KiB
-old auto.  LTO ./echo 1,294,884 B (sha256 82905aec...; 21,540 B below
+old auto.  LTO ./echo 1,294,884 B (sha256 8d7e0651...; 21,540 B below
 zstd 1,316,424 B; +4,096 B vs master 212cc3e94 1,290,788 B), echo_text
-1,303,076 B; LTO make test RC=0 (955 ok lines, 2681 cases 0 fails, new `mdl small auto` test); non-LTO make test RC=0;
+1,311,268 B; LTO make test RC=0 (961 ok lines, 2681 cases 0 fails, new `mdl small auto` test + fastrec2 tests); non-LTO make test RC=0;
 Tear 18/18 (2,577 expect); scorecard 16 wins / 0 losses / 1 tie of 17
 (binary size 1,294,884 vs 1,316,424 B; load ~1.2-1.6); UBSAN clean on the
 merged tree (64 KiB MDL, 4 MiB nci slice, 4 MiB+1 synthetic MDL

@@ -14595,19 +14595,26 @@ Numbers (full 33,553,445 B nci, CLI frames):
   aurora4 241,753 B; lzma2 227,536 B; cmfast2 216,802 B; nci 204,306 B;
   zstd -22 250,140 B.
 
-Verification (merged tree = master 212cc3e94 (PR #50 lzma2 + #51
-encode speed + #52 CM max decode speed) + this change):
+Verification (merged tree = master 5ad1e60bb (PR #50 lzma2 + #51
+encode speed + #52 CM max decode speed + #53 fastrec2 profile 56 +
+#54 SPEC 102 docs) + this change):
 - LTO `make -j2` RC=0: ./echo 1,294,884 B (sha256
-  82905aec5e1e3b65db7c556c1831a7e5898aaa85ec93e4faf2c70b2d56f50a42;
+  8d7e0651512ac79adab333c1a3662f088600359069398918c42bb7dd956fe4ff;
   21,540 B below zstd 1,316,424 B; +4,096 B vs master 212cc3e94
-  1,290,788 B), ./echo_text 1,303,076 B.
-- LTO `make test` RC=0 (955 ok lines, 0 failures; coder 400,000/0;
-  tests/test.py 2681 cases 0 fails incl. new `mdl small auto` test;
-  lzma2test/prism/etc. passed).
-- non-LTO `make test` RC=0 (955 ok lines, 0 failures; 2681 cases).
+  1,290,788 B), ./echo_text 1,311,268 B (sha256
+  cd0181f07aa04103ee2c5ca4e7717b04d93bab8e7d02ce7d17ac1f7831a3ebed).
+- LTO `make test` RC=0 (961 ok lines, 0 failures; coder 400,000/0;
+  tests/test.py 2681 cases 0 fails incl. new `mdl small auto` test and
+  the fastrec2 session/block/fuzz tests; lzma2test/prism/etc. passed).
+- non-LTO `make test` RC=0 (955 ok lines, 0 failures; 2681 cases;
+  before the #53 merge).
+- Merged-tree LTO re-check: auto on nci 1,495,517 B (profile 47,
+  roundtrip OK); auto on the 4 MiB+1 synthetic MDL file 1,710 B
+  (profile 47, roundtrip OK); fastrec2 profile 56 roundtrip OK.
 - `make tear-test` RC=0 (18 pass / 0 fail / 2,577 expect() calls).
-- Scorecard 16 wins / 0 losses / 1 tie of 17 (binary size 1,294,884
-  vs 1,316,424 B; size all corpora 756,926 vs 1,045,843 B; target
+- Scorecard 16 wins / 0 losses / 1 tie of 17 (pre-#53 merged tree;
+  same binary size 1,294,884 vs 1,316,424 B; fastrec2 is opt-in and
+  auto output is unchanged; size all corpora 756,926 vs 1,045,843 B; target
   domain 285,378 vs 551,031 B; numeric 285,435 vs 588,193 B; tiny
   messages 254 vs 337 B; tiny latency 4,026 vs 7,110 ms; peak RSS
   speed 2,264 vs 3,404 KiB, size 11,692 vs 12,108 KiB; deps 4 vs 7;
