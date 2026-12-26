@@ -23,6 +23,15 @@
 #define ECHO_NEON 1
 #endif
 
+/* fastrec2 (profile 56) is only compiled into the main predictor object
+ * (echo.o / echo_text.o); the text/small/neural variants never select it,
+ * so excluding it there keeps the LTO binary compact. */
+#if !defined(TXT_BUILD) && !defined(SMALL_BUILD)
+#define ECHO_REC2 1
+#else
+#define ECHO_REC2 0
+#endif
+
 /* ------------------------------------------------------------------ */
 /* Aligned table allocation                                            */
 /* ------------------------------------------------------------------ */
@@ -782,6 +791,7 @@ void echo_predictor_set_mask(EchoPredictor *p, uint32_t drop_mask) {
 
 static void etable_resize(EchoEntryTable *t, int bits);
 
+#if ECHO_REC2
 #define ECHO_REC_SLOTS 32
 #define ECHO_REC_LINE  256
 typedef struct {
@@ -791,6 +801,7 @@ typedef struct {
     int8_t pdot[32];
     uint8_t line[ECHO_REC_LINE];
 } EchoRecSlot;
+#endif
 
 int echo_predictor_set_profile(EchoPredictor *p, unsigned profile) {
     uint32_t mask;
@@ -834,6 +845,7 @@ int echo_predictor_set_profile(EchoPredictor *p, unsigned profile) {
         p->rec_mode = 1;
         p->sparse_cap = 8192;
         break;
+#if ECHO_REC2
     case ECHO_PROFILE_FASTREC2:
         mask = ECHO_DROP | ECHO_DROP_FAST;
         p->rec_mode = 3;
@@ -843,6 +855,7 @@ int echo_predictor_set_profile(EchoPredictor *p, unsigned profile) {
             if (!p->rec_cache) abort();
         }
         break;
+#endif
     case ECHO_PROFILE_NCI:
     case ECHO_PROFILE_NCI_SG:
         /* Fixed-column record data (Silesia nci): MAX model set with the
@@ -964,6 +977,7 @@ static void rec_state_reset(EchoPredictor *p) {
     memset(p->rec_flen, 0, sizeof(p->rec_flen));
     memset(p->rec_pfstart, 0, sizeof(p->rec_pfstart));
     memset(p->rec_pflen, 0, sizeof(p->rec_pflen));
+#if ECHO_REC2
     p->x_hit = 0; p->x_slot = 0; p->x_fpos = 0;
     p->x_prev_hit = 0; p->x_orig_len = 0; p->x_nf = 0; p->x_key = 0;
     p->x_pline = NULL; p->x_plen = 0; p->x_keybase = 0; p->x_flat = 0;
@@ -971,8 +985,10 @@ static void rec_state_reset(EchoPredictor *p) {
     memset(p->x_fstart, 0, sizeof(p->x_fstart));
     memset(p->x_flen, 0, sizeof(p->x_flen));
     if (p->rec_cache) memset(p->rec_cache, 0, sizeof(EchoRecSlot) * ECHO_REC_SLOTS);
+#endif
 }
 
+#if ECHO_REC2
 /* fastrec2 (profile 56) residual transform: an involution on each byte of
  * a field whose same-key previous line has a digit at the same position.
  * Digits map to residual bytes 0x80..0x89 and residual-range bytes map to
@@ -1104,6 +1120,8 @@ static inline __attribute__((always_inline)) uint8_t xform_dec(EchoPredictor *p,
     xform_commit(p, b);
     return b;
 }
+
+#endif
 
 static void rec_push(EchoPredictor *p, uint8_t b) {
     if (b == '\n') {
@@ -1406,7 +1424,9 @@ void echo_predictor_reset(EchoPredictor *p) {
     p->nci_sg = 0;
     p->rec_mode = 0;
     p->sparse_cap = 0;
+#if ECHO_REC2
     if (p->rec_cache) { free(p->rec_cache); p->rec_cache = NULL; }
+#endif
     p->nci_col = 0; p->nci_prev_len = 0; p->nci_prev2_len = 0;
     memset(p->nci_cur, 0, sizeof(p->nci_cur));
     memset(p->nci_prev, 0, sizeof(p->nci_prev));
@@ -1450,7 +1470,9 @@ void echo_predictor_free(EchoPredictor *p) {
     for (int t = 0; t < 4; t++) { free(p->match_map[t]); p->match_map[t] = NULL; p->match_cap[t] = 0; p->match_nused[t] = 0; }
     tbl_free(p->ind_tab);   p->ind_tab = NULL;
     free(p->ind_map);       p->ind_map = NULL;
+#if ECHO_REC2
     free(p->rec_cache);     p->rec_cache = NULL;
+#endif
     apm_free(&p->apm1);     p->apm1.t = NULL;
     apm_free(&p->apm2);     p->apm2.t = NULL;
 #if ECHO_APM3_BLEND > 0
@@ -1645,6 +1667,7 @@ __attribute__((always_inline)) uint16_t echo_predictor_predict(EchoPredictor *p,
     }
 #endif
     key[3] = ((uint32_t)j << 9) | (agA << 6) | (lbA << 1) | (uint32_t)pbA;
+#if ECHO_REC2
     if (__builtin_expect(p->x_flat, 0)) {
         if (p->x_flat == 1) {
             uint32_t off;
@@ -1658,6 +1681,7 @@ __attribute__((always_inline)) uint16_t echo_predictor_predict(EchoPredictor *p,
             key[3] = 2337u + (((k3 >> 2) & 0x3F0u) | (k3 & 0xFu));
         }
     }
+#endif
 
     int pbB = (bs->mbB >> (7 - j)) & 1;
     uint32_t lbB = bs->lbB, agB = 0;
@@ -2221,6 +2245,7 @@ static __attribute__((noinline)) void match_maps_densify(EchoPredictor *p) {
 }
 
 
+#if ECHO_REC2
 /* fastrec2 residual class: returns 0..122 when the current byte is a
  * transformed digit position (the same-key previous line has a digit at
  * this field/position), else -1.  Classes: L (last fractional digit)
@@ -2268,6 +2293,8 @@ static inline __attribute__((always_inline)) int xform_class(const EchoPredictor
     }
     return (int)(120 + fb);
 }
+
+#endif
 
 __attribute__((noinline)) void echo_predictor_push_byte(EchoPredictor *p, uint8_t b) {
     p->stream_digest = (p->stream_digest ^ (uint64_t)b) * 1099511628211ULL;
@@ -2406,6 +2433,7 @@ __attribute__((noinline)) void echo_predictor_push_byte(EchoPredictor *p, uint8_
                                    ((uint64_t)p->prev[1] << 8) | p2);
     }
     if (__builtin_expect(p->rec_mode, 0)) {
+#if ECHO_REC2
         if (p->rec_mode == 3) {
             const EchoRecSlot *sl = NULL;
             int hit = p->x_hit;
@@ -2500,7 +2528,9 @@ __attribute__((noinline)) void echo_predictor_push_byte(EchoPredictor *p, uint8_
                     p->ctx_h[M_WORD] = hash1(p->word_hash);
                 }
             }
-        } else {
+        } else
+#endif
+        {
         /* Fast record contexts: the column of the next byte keyed by the
          * previous line's length and same-column byte (M_SPARSE), and a
          * field-aligned previous-line context (M_IND) that survives
@@ -2837,8 +2867,10 @@ void echo_dec_free(EchoDecoder *d) { (void)d; }
 /* ------------------------------------------------------------------ */
 
 __attribute__((noinline)) static void encode_byte(EchoEncoder *e, EchoPredictor *p, uint8_t b) {
+#if ECHO_REC2
     uint8_t orig = b;
     if (__builtin_expect(p->rec_mode == 3, 0)) b = xform_map(p, b);
+#endif
     uint8_t cur = 0;
     const uint32_t dm = p->drop_mask | ECHO_DROP;   /* constant per byte */
     echo_predictor_begin_byte(p);
@@ -2851,7 +2883,9 @@ __attribute__((noinline)) static void encode_byte(EchoEncoder *e, EchoPredictor 
         cur = (uint8_t)((cur << 1) | x);
     }
     entry_update_byte(p, b);
+#if ECHO_REC2
     if (__builtin_expect(p->rec_mode == 3, 0)) xform_commit(p, orig);
+#endif
     echo_predictor_push_byte(p, b);
 }
 
@@ -2868,10 +2902,15 @@ __attribute__((noinline)) static uint8_t decode_byte(EchoDecoder *d, EchoPredict
         cur = (uint8_t)((cur << 1) | x);
     }
     entry_update_byte(p, cur);
+#if ECHO_REC2
     uint8_t out = cur;
     if (__builtin_expect(p->rec_mode == 3, 0)) out = xform_dec(p, cur);
     echo_predictor_push_byte(p, cur);
     return out;
+#else
+    echo_predictor_push_byte(p, cur);
+    return cur;
+#endif
 }
 
 static void predictor_prepare_apm(EchoPredictor *p, size_t inlen) {
