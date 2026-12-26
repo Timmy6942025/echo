@@ -1283,6 +1283,35 @@ def main():
         else:
             print(f"ok   fastrec block       {os.path.getsize(frenc)} B")
 
+    # 3e3. fastrec2 profile (56) session roundtrip: same-key residual
+    # transform over v6 full-profile preamble and the block container.
+    for frargs in (["senc3", "64", "fastrec2"], ["senc3", "256", "fastrec2"],
+                   ["senc2", "64", "fastrec2", "chdr5"]):
+        enc = subprocess.run([ECHO] + frargs, input=frblob, capture_output=True)
+        if enc.returncode != 0:
+            FAILS += 1
+            print(f"FAIL fastrec2 encode {frargs}")
+            continue
+        dec = subprocess.run([ECHO, "sdec3"], input=enc.stdout, capture_output=True)
+        if dec.returncode != 0 or dec.stdout != frblob:
+            FAILS += 1
+            print(f"FAIL fastrec2 roundtrip {frargs}")
+        else:
+            print(f"ok   fastrec2 session    {' '.join(frargs)} {len(enc.stdout)} B")
+    fr2enc = os.path.join(TMP, "fastrec2.echo")
+    fr2dec = os.path.join(TMP, "fastrec2.out")
+    r = subprocess.run([ECHO, "enc", frsrc, fr2enc, "fastrec2"], capture_output=True)
+    if r.returncode != 0:
+        FAILS += 1
+        print("FAIL fastrec2 block encode")
+    else:
+        r = subprocess.run([ECHO, "dec", fr2enc, fr2dec], capture_output=True)
+        if r.returncode != 0 or open(fr2dec, "rb").read() != frblob:
+            FAILS += 1
+            print("FAIL fastrec2 block roundtrip")
+        else:
+            print(f"ok   fastrec2 block      {os.path.getsize(fr2enc)} B")
+
     # 3f. v5 session streams: mutations/truncations must never crash.
     src = os.path.join(TMP, "v5fuzz.bin")
     with open(src, "wb") as f:
@@ -1291,6 +1320,7 @@ def main():
     v5blob = open(src, "rb").read()
     for v5args in (["senc3", "64", "fast"], ["senc3", "64", "smart"],
                    ["senc3", "64", "fastrec"], ["senc3", "256", "fastrec"],
+                   ["senc3", "64", "fastrec2"], ["senc3", "256", "fastrec2"],
                    ["senc2", "64", "fast", "chdr5", "sync", "10", "digest", "5"]):
         enc = subprocess.run([ECHO] + v5args, input=v5blob, capture_output=True)
         if enc.returncode != 0:

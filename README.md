@@ -98,6 +98,7 @@ profiles when you know what you want:
 ./echo enc in out cmfast2      # faster CMFAST variant: 2.3-2.8x fewer decode Ir, 1.2-2.6x faster decode, same zstd-beating ratio (profile 43)
 ./echo enc in out fppm         # FPPM (profile 49, codec 9): fast PPM / LZ77+matched-literal codec; 5-15% better than zstd -19 on text at 1.4-6.5 MB/s, 12-62 MB/s on binary but +8-31% larger (SPEC 84, gate not met)
 ./echo enc in out fastrec      # FAST model set + record contexts (profile 55): 64 B streaming -2.4% vs zstd -19 stream; 0.21-0.25 MB/s decode on files (SPEC 92)
+./echo enc in out fastrec2     # fastrec + same-key residual transform (profile 56): 64 B streaming -5.3% vs zstd -19 stream, telemetry 3,957 vs 4,223 B (-6.3%); logs/json/text identical to fastrec (SPEC 99)
 ./echo enc in out prism        # structured records: CSV / key=value log / JSONL transform
 ./echo enc in out helix:1024   # v5 block container: ZF4 sub-blocks, parallel decode
 ```
@@ -748,6 +749,7 @@ regresses. Explicit profiles when you know the data or the trade-off:
 | `long` (30) | long-range CM racing PPM (128 MB history, 2^21 match tables, 128 MiB PPM pool) | very large text / long-range duplicates: enwik9 202,611,221 B (-5.2% vs zstd -22); up to ~220 MB more table memory |
 | `nci` (31) | fixed-column record contexts | fixed-width records: Silesia nci 1,614,070 B (-3.1% vs zstd -19 1,664,988 B; +2.2% vs zstd --ultra -22 1,579,587 B); opt-in (enwik8 +12.2%) |
 | `fastrec` (55) | FAST model set + record contexts: NCI column context on M_SPARSE, field-aligned previous-line context on M_IND (fields split on `,` `=` `\n`), column-class mixer/APM contexts, 8,192-entry sparse cap for M_SPARSE/M_IND; compact container / v6 session preamble `0xE7` | small-message streaming and line-oriented records: 64 B x 1000 four-class mean 0.186 vs zstd -19 stream 0.191 (-2.4%; echo-fast v5 0.200), 256 B -14.7%, 1 KiB -18.9%, 64 KiB -21.7%, 1 MiB -21.8%; VmHWM not worse; 0.21-0.25 MB/s decode on files (ineligible at B>=1; SLOW_ECHO in bench_budget.py); no auto trial (SPEC 92) |
+| `fastrec2` (56) | fastrec + same-key residual transform: 32-slot cache keyed by FNV-1a over fields 0/1; for fields >= 2 on a key hit, a digit position where the same-key previous line has a digit maps through a length-preserving involution (digit -> residual byte 0x80..0x89, residual-range byte -> digit; bijection on all 256 bytes); residual class (L/T/U/I/ok) drives M_IND/M_SPARSE/M_WORD and the MATCH_A flat table is re-keyed on hit lines; compact container / v6 session preamble `0xE7` | streaming telemetry and repeated-key records: 64 B x 1000 four-class mean 0.1805 vs zstd -19 stream 0.1905 (-5.3%; telemetry 3,957 vs 4,223 B = -6.3%, was +27.4%), 256 B -18.0%, 1 KiB -22.3%, 64 KiB -25.1%, 1 MiB -25.1%; telemetry -26.5% / -37.5% / -40.7% / -41.6% / -41.4% vs fastrec; logs/json/text byte-identical to fastrec; decode Ir +2.95% total (decode_byte +1.95%), wall-clock within noise; VmHWM within +-132 KiB; no auto trial (SPEC 99) |
 | `ppmv2` (32) | PPM with update exclusion + second escape APM; geometry scales with input | best text ratio: enwik9 186,371,543 B (-12.8% vs zstd -22), 8 MB enwik8 2,082,697 B; decode 1.96 MB/s (8 MB) / 1.19 MB/s (1 GB) |
 | `ncisg` (33) | NCI with size-gated tables | `auto`'s NCI trial on record-like text |
 | `neural` (34) | text CM + nonlinear SSE stage (APM2 keyed on partial-byte tree node x previous-byte high nibble, 4096 rows; APM1 blend 2/4) | smallest text CM: -3.49% vs `text` on text.txt, -3.39% on 8 MB enwik8, -3.19% on 1 MB; decode Ir +0.01%; opt-in, compact container only |
@@ -823,8 +825,17 @@ contexts, 8,192-entry sparse cap) and closes the 64 B gap: four-class
 mean 0.186 vs zstd -19 stream 0.191 (-2.4%) at 64 B, 0.1477 vs 0.1731
 (-14.7%) at 256 B, 0.1353 vs 0.1669 (-18.9%) at 1 KiB, -21.7% at
 64 KiB and -21.8% at 1 MiB; VmHWM not worse, exact roundtrip, old
-v2/v3/v4/v5 streams byte-identical (SPEC 92). Telemetry alone remains
-+27.4% at 64 B (improved from +42.2%).
+v2/v3/v4/v5 streams byte-identical (SPEC 92). The opt-in `fastrec2`
+profile (56, `senc3 64 fastrec2`) adds a same-key residual transform on
+top of fastrec (32-slot cache keyed by fields 0/1; digits in fields >= 2
+map to residual bytes 0x80..0x89 and back through a length-preserving
+involution when the same-key previous line has a digit at that position)
+and closes the telemetry gap: 64 B x 1000 telemetry 3,957 vs zstd -19
+stream 4,223 B (-6.3%, was +27.4%), four-class mean 0.1805 vs 0.1905
+(-5.3%, was -2.4%); 256 B -18.0%, 1 KiB -22.3%, 64 KiB -25.1%, 1 MiB
+-25.1%; logs/json/text byte-identical to fastrec at every size; decode
+Ir +2.95% total (decode_byte +1.95%), wall-clock within noise; VmHWM
+within +-132 KiB; exact roundtrip, old streams byte-identical (SPEC 99).
 Periodic SYNC costs ratio: 512-byte frames with interval 50 produced 0.216
 vs 0.159 with a single continuous model. Full details in
 [docs/SPEC.md](docs/SPEC.md) sections 5-6 and 48.
@@ -1061,6 +1072,14 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
   master 81314fe7; fppm chosen 0 times at every budget, 0 cells
   flipped).  Shipped opt-in as a measured negative result and a base
   for future work.
+- **Streaming telemetry (`fastrec2`, profile 56, SPEC 99).** The
+  same-key residual transform only helps repeated-key line-oriented
+  records (telemetry): logs, json and text are byte-identical to
+  `fastrec` (no gain, no loss), and the 32-slot cache adds ~22 KB of
+  heap.  Decode is ~3% more instructions overall (decode_byte +1.95%,
+  encode_byte +2.47%) and wall-clock decode is within noise; the
+  transform is a bijection on all 256 bytes, so arbitrary input still
+  roundtrips exactly.  Opt-in only (no auto trial).
 - **B=200 small-file decode speed.** `aurora3f` (profile 42, SPEC 78)
   meets the ratio gate on all 18 target files (smaller than zstd's
   B=200 selection) but not the speed gate: official B=200 replay 14/42

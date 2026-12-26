@@ -23,6 +23,15 @@
 #define ECHO_NEON 1
 #endif
 
+/* fastrec2 (profile 56) is only compiled into the main predictor object
+ * (echo.o / echo_text.o); the text/small/neural variants never select it,
+ * so excluding it there keeps the LTO binary compact. */
+#if !defined(TXT_BUILD) && !defined(SMALL_BUILD)
+#define ECHO_REC2 1
+#else
+#define ECHO_REC2 0
+#endif
+
 /* ------------------------------------------------------------------ */
 /* Aligned table allocation                                            */
 /* ------------------------------------------------------------------ */
@@ -782,6 +791,18 @@ void echo_predictor_set_mask(EchoPredictor *p, uint32_t drop_mask) {
 
 static void etable_resize(EchoEntryTable *t, int bits);
 
+#if ECHO_REC2
+#define ECHO_REC_SLOTS 32
+#define ECHO_REC_LINE  256
+typedef struct {
+    uint64_t key;
+    uint16_t len, nf;
+    uint16_t fstart[32], flen[32];
+    int8_t pdot[32];
+    uint8_t line[ECHO_REC_LINE];
+} EchoRecSlot;
+#endif
+
 int echo_predictor_set_profile(EchoPredictor *p, unsigned profile) {
     uint32_t mask;
     p->bin_mode = 0;
@@ -824,6 +845,17 @@ int echo_predictor_set_profile(EchoPredictor *p, unsigned profile) {
         p->rec_mode = 1;
         p->sparse_cap = 8192;
         break;
+#if ECHO_REC2
+    case ECHO_PROFILE_FASTREC2:
+        mask = ECHO_DROP | ECHO_DROP_FAST;
+        p->rec_mode = 3;
+        p->sparse_cap = 8192;
+        if (!p->rec_cache) {
+            p->rec_cache = calloc(ECHO_REC_SLOTS, sizeof(EchoRecSlot));
+            if (!p->rec_cache) abort();
+        }
+        break;
+#endif
     case ECHO_PROFILE_NCI:
     case ECHO_PROFILE_NCI_SG:
         /* Fixed-column record data (Silesia nci): MAX model set with the
@@ -945,7 +977,151 @@ static void rec_state_reset(EchoPredictor *p) {
     memset(p->rec_flen, 0, sizeof(p->rec_flen));
     memset(p->rec_pfstart, 0, sizeof(p->rec_pfstart));
     memset(p->rec_pflen, 0, sizeof(p->rec_pflen));
+#if ECHO_REC2
+    p->x_hit = 0; p->x_slot = 0; p->x_fpos = 0;
+    p->x_prev_hit = 0; p->x_orig_len = 0; p->x_nf = 0; p->x_key = 0;
+    p->x_pline = NULL; p->x_plen = 0; p->x_keybase = 0; p->x_flat = 0;
+    memset(p->x_orig, 0, sizeof(p->x_orig));
+    memset(p->x_fstart, 0, sizeof(p->x_fstart));
+    memset(p->x_flen, 0, sizeof(p->x_flen));
+    if (p->rec_cache) memset(p->rec_cache, 0, sizeof(EchoRecSlot) * ECHO_REC_SLOTS);
+#endif
 }
+
+#if ECHO_REC2
+/* fastrec2 (profile 56) residual transform: an involution on each byte of
+ * a field whose same-key previous line has a digit at the same position.
+ * Digits map to residual bytes 0x80..0x89 and residual-range bytes map to
+ * digits; all other bytes are fixed, so the map is a bijection on all 256
+ * bytes and the stream length is unchanged.  The decoder applies the same
+ * map to recover the original byte. */
+static const uint8_t xform_mod10[20] = {
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9
+};
+static const uint8_t xform_special[256] = {
+    ['\n'] = 1, [','] = 2, ['='] = 2
+};
+
+static inline __attribute__((always_inline)) uint8_t xform_map(const EchoPredictor *p, uint8_t x) {
+    if (p->x_pline && p->x_fpos < p->x_plen) {
+        uint8_t pc = p->x_pline[p->x_fpos];
+        if (pc >= '0' && pc <= '9') {
+            uint32_t d = (uint32_t)(pc - '0');
+            if (x >= 0x80 && x <= 0x89)
+                return (uint8_t)('0' + xform_mod10[x - 0x80 + d]);
+            if (x >= '0' && x <= '9')
+                return (uint8_t)(0x80 + xform_mod10[x - '0' + 10 - d]);
+        }
+    }
+    return x;
+}
+
+/* Precompute each field's numeric shape once per line (at '\n'): pdot is
+ * -2 for fields 0/1 and non-numeric fields, -1 for all-digit fields, or
+ * the '.' position.  The per-byte class path is then O(1). */
+static void rec_slot_store(EchoRecSlot *sl, const EchoPredictor *p) {
+    sl->key = p->x_key;
+    sl->len = p->x_orig_len;
+    sl->nf = p->x_nf;
+    memcpy(sl->line, p->x_orig, p->x_orig_len);
+    memcpy(sl->fstart, p->x_fstart, p->x_nf * sizeof(uint16_t));
+    memcpy(sl->flen, p->x_flen, p->x_nf * sizeof(uint16_t));
+    for (uint32_t f = 0; f < p->x_nf; f++) {
+        if (f < 2) { sl->pdot[f] = -2; continue; }
+        uint32_t fs = p->x_fstart[f], fl = p->x_flen[f];
+        int pdot = -1, ok = 1;
+        for (uint32_t i = 0; i < fl; i++) {
+            uint8_t c = p->x_orig[fs + i];
+            if (c == '.') {
+                if (pdot >= 0) { ok = 0; break; }
+                pdot = (int)i;
+            } else if ((uint8_t)(c - '0') > 9) { ok = 0; break; }
+        }
+        sl->pdot[f] = (int8_t)(ok ? pdot : -2);
+    }
+}
+
+static inline __attribute__((always_inline)) void xform_commit(EchoPredictor *p, uint8_t orig) {
+    uint8_t sp = xform_special[orig];
+    if (__builtin_expect(sp, 0)) {
+        if (sp == 1) {
+            if (p->x_nf < 32) {
+                p->x_flen[p->x_nf] = (uint16_t)(p->x_orig_len - p->x_fstart[p->x_nf]);
+                p->x_nf++;
+            }
+            if (p->x_key && p->rec_cache) {
+                EchoRecSlot *c = (EchoRecSlot *)p->rec_cache;
+                uint32_t s = (uint32_t)(p->x_key & (ECHO_REC_SLOTS - 1));
+                uint32_t ins = s;
+                for (int probe = 0; probe < 8; probe++) {
+                    if (c[s].key == p->x_key || c[s].key == 0) { ins = s; break; }
+                    s = (s + 1) & (ECHO_REC_SLOTS - 1);
+                    ins = s;
+                }
+                rec_slot_store(&c[ins], p);
+            }
+            p->x_prev_hit = p->x_hit;
+            p->x_orig_len = 0; p->x_nf = 0; p->x_hit = 0; p->x_fpos = 0; p->x_key = 0;
+            p->x_fstart[0] = 0;
+            p->x_pline = NULL; p->x_plen = 0;
+            return;
+        }
+        if (p->x_nf < 32) {
+            p->x_flen[p->x_nf] = (uint16_t)(p->x_orig_len - p->x_fstart[p->x_nf]);
+            p->x_nf++;
+        }
+        p->x_orig[p->x_orig_len] = orig;
+        if (p->x_orig_len < 255) p->x_orig_len++;
+        if (p->x_nf < 32) p->x_fstart[p->x_nf] = p->x_orig_len;
+        p->x_fpos = 0;
+        if (p->x_nf == 2) {
+            uint64_t k = 1469598103934665603ULL;
+            for (int f = 0; f < 2; f++) {
+                uint32_t l = p->x_flen[f];
+                k = (k ^ l) * 1099511628211ULL;
+                for (uint32_t i = 0; i < l; i++)
+                    k = (k ^ p->x_orig[p->x_fstart[f] + i]) * 1099511628211ULL;
+                k = (k ^ 0xFFu) * 1099511628211ULL;
+            }
+            p->x_key = k ? k : 1;
+            p->x_hit = 0;
+            if (p->rec_cache) {
+                EchoRecSlot *c = (EchoRecSlot *)p->rec_cache;
+                uint32_t s = (uint32_t)(p->x_key & (ECHO_REC_SLOTS - 1));
+                for (int probe = 0; probe < 8; probe++) {
+                    if (c[s].key == p->x_key) { p->x_hit = 1; p->x_slot = (uint8_t)s; break; }
+                    if (c[s].key == 0) break;
+                    s = (s + 1) & (ECHO_REC_SLOTS - 1);
+                }
+            }
+        }
+        if (p->x_hit && p->x_nf >= 2 && p->x_nf < 32) {
+            const EchoRecSlot *sl = &((const EchoRecSlot *)p->rec_cache)[p->x_slot];
+            uint32_t f = p->x_nf;
+            if (f < sl->nf && sl->flen[f] &&
+                (uint32_t)sl->fstart[f] + sl->flen[f] <= sl->len) {
+                p->x_pline = sl->line + sl->fstart[f];
+                p->x_plen = sl->flen[f];
+            } else {
+                p->x_pline = NULL; p->x_plen = 0;
+            }
+        } else {
+            p->x_pline = NULL; p->x_plen = 0;
+        }
+        return;
+    }
+    p->x_orig[p->x_orig_len] = orig;
+    if (p->x_orig_len < 255) p->x_orig_len++;
+    p->x_fpos++;
+}
+
+static inline __attribute__((always_inline)) uint8_t xform_dec(EchoPredictor *p, uint8_t tb) {
+    uint8_t b = xform_map(p, tb);
+    xform_commit(p, b);
+    return b;
+}
+
+#endif
 
 static void rec_push(EchoPredictor *p, uint8_t b) {
     if (b == '\n') {
@@ -1066,6 +1242,7 @@ void echo_predictor_init(EchoPredictor *p) {
     p->stream_digest = 0xcbf29ce484222325ULL;
     p->rec_mode = 0;
     p->sparse_cap = 0;
+    p->rec_cache = NULL;
     rec_state_reset(p);
     echo_predictor_set_mask(p, ECHO_DROP);
 }
@@ -1157,6 +1334,7 @@ void echo_predictor_init_hint(EchoPredictor *p, size_t hint) {
     p->stream_digest = 0xcbf29ce484222325ULL;
     p->rec_mode = 0;
     p->sparse_cap = 0;
+    p->rec_cache = NULL;
     rec_state_reset(p);
     echo_predictor_set_mask(p, ECHO_DROP);
 }
@@ -1246,6 +1424,9 @@ void echo_predictor_reset(EchoPredictor *p) {
     p->nci_sg = 0;
     p->rec_mode = 0;
     p->sparse_cap = 0;
+#if ECHO_REC2
+    if (p->rec_cache) { free(p->rec_cache); p->rec_cache = NULL; }
+#endif
     p->nci_col = 0; p->nci_prev_len = 0; p->nci_prev2_len = 0;
     memset(p->nci_cur, 0, sizeof(p->nci_cur));
     memset(p->nci_prev, 0, sizeof(p->nci_prev));
@@ -1289,6 +1470,9 @@ void echo_predictor_free(EchoPredictor *p) {
     for (int t = 0; t < 4; t++) { free(p->match_map[t]); p->match_map[t] = NULL; p->match_cap[t] = 0; p->match_nused[t] = 0; }
     tbl_free(p->ind_tab);   p->ind_tab = NULL;
     free(p->ind_map);       p->ind_map = NULL;
+#if ECHO_REC2
+    free(p->rec_cache);     p->rec_cache = NULL;
+#endif
     apm_free(&p->apm1);     p->apm1.t = NULL;
     apm_free(&p->apm2);     p->apm2.t = NULL;
 #if ECHO_APM3_BLEND > 0
@@ -1483,6 +1667,21 @@ __attribute__((always_inline)) uint16_t echo_predictor_predict(EchoPredictor *p,
     }
 #endif
     key[3] = ((uint32_t)j << 9) | (agA << 6) | (lbA << 1) | (uint32_t)pbA;
+#if ECHO_REC2
+    if (__builtin_expect(p->x_flat, 0)) {
+        if (p->x_flat == 1) {
+            uint32_t off;
+            if (j <= 4) off = (uint32_t)j;
+            else if (j == 5) off = 5u + (prefix & 1u);
+            else if (j == 6) off = 7u + (prefix & 3u);
+            else off = 11u + (prefix & 7u);
+            key[3] = p->x_keybase + off;
+        } else {
+            uint32_t k3 = key[3];
+            key[3] = 2337u + (((k3 >> 2) & 0x3F0u) | (k3 & 0xFu));
+        }
+    }
+#endif
 
     int pbB = (bs->mbB >> (7 - j)) & 1;
     uint32_t lbB = bs->lbB, agB = 0;
@@ -2045,6 +2244,58 @@ static __attribute__((noinline)) void match_maps_densify(EchoPredictor *p) {
         if (p->match_map[t]) match_tab_densify(p, t);
 }
 
+
+#if ECHO_REC2
+/* fastrec2 residual class: returns 0..122 when the current byte is a
+ * transformed digit position (the same-key previous line has a digit at
+ * this field/position), else -1.  Classes: L (last fractional digit)
+ * 0..79 = field*40 + carry*10 + prev_digit; T (first fractional digit)
+ * 80..99 = 80 + field*10 + prev_next_digit; U (units) 100..119 =
+ * 100 + field*10 + prev_tenths; I (integer digits) 120..121; ok field
+ * 122. */
+static inline __attribute__((always_inline)) int xform_class(const EchoPredictor *p, const EchoRecSlot *sl,
+                              uint32_t f, uint32_t fpos) {
+    if (!sl || f >= sl->nf || fpos >= sl->flen[f]) return -1;
+    int pdot = sl->pdot[f];
+    if (pdot == -2) return -1;
+    uint32_t fs = sl->fstart[f], fl = sl->flen[f];
+    const uint8_t *pt = sl->line + fs;
+    uint8_t c = pt[fpos];
+    if ((uint8_t)(c - '0') > 9) return -1;
+    uint32_t fb = f >= 4 ? 1u : 0u;
+    if (pdot < 0) return (int)(f == 7 ? 122 : 120 + fb);
+    uint32_t pd = (uint32_t)pdot;
+    uint32_t ndec = fl - pd - 1;
+    if (fpos > pd) {
+        uint32_t k = fpos - pd;
+        if (k == ndec) {
+            uint32_t ppos = (ndec == 1) ? pd - 1 : fpos - 1;
+            uint32_t dl = (uint32_t)(c - '0');
+            if (ppos >= fl) return (int)(80 + fb * 10 + dl);
+            uint32_t dprev = (uint32_t)(pt[ppos] - '0');
+            uint32_t cstart = p->rec_cur_len - fpos;
+            uint8_t tb = p->rec_cur[cstart + ppos];
+            uint32_t cprev = (tb >= 0x80 && tb <= 0x89)
+                                 ? (uint32_t)xform_mod10[tb - 0x80 + dprev] : dprev;
+            uint32_t diff = xform_mod10[cprev + 10 - dprev];
+            uint32_t carry = diff == 0 ? 0 : diff == 1 ? 1 : diff == 9 ? 2 : 3;
+            return (int)(fb * 40 + carry * 10 + dl);
+        }
+        if (k == 1) {
+            uint32_t dn = (fpos + 1 < fl) ? (uint32_t)(pt[fpos + 1] - '0') : 0;
+            return (int)(80 + fb * 10 + dn);
+        }
+        return (int)(80 + fb * 10);
+    }
+    if (fpos == pd - 1) {
+        uint32_t dt = (pd + 1 < fl) ? (uint32_t)(pt[pd + 1] - '0') : 0;
+        return (int)(100 + fb * 10 + dt);
+    }
+    return (int)(120 + fb);
+}
+
+#endif
+
 __attribute__((noinline)) void echo_predictor_push_byte(EchoPredictor *p, uint8_t b) {
     p->stream_digest = (p->stream_digest ^ (uint64_t)b) * 1099511628211ULL;
     if (p->hist_len == p->hist_cap) {
@@ -2182,6 +2433,104 @@ __attribute__((noinline)) void echo_predictor_push_byte(EchoPredictor *p, uint8_
                                    ((uint64_t)p->prev[1] << 8) | p2);
     }
     if (__builtin_expect(p->rec_mode, 0)) {
+#if ECHO_REC2
+        if (p->rec_mode == 3) {
+            const EchoRecSlot *sl = NULL;
+            int hit = p->x_hit;
+            if (hit) sl = &((const EchoRecSlot *)p->rec_cache)[p->x_slot];
+            int rclass = hit ? xform_class(p, sl, p->x_nf, p->x_fpos) : -1;
+            if (p->x_prev_hit) {
+                if (rclass >= 0) { p->x_keybase = (uint32_t)rclass * 19u; p->x_flat = 1; }
+                else { p->x_keybase = 2337u; p->x_flat = 2; }
+            } else { p->x_keybase = 0; p->x_flat = 0; }
+            uint32_t f = p->x_nf, fpos = p->x_fpos;
+            if (rclass >= 0) {
+                p->ctx_h[M_IND] = hash1(((uint64_t)f << 48) |
+                                        ((uint64_t)fpos << 40) |
+                                        ((uint64_t)rclass << 32) | 0x61);
+                p->ctx_h[M_SPARSE] = hash1(((uint64_t)f << 48) |
+                                           ((uint64_t)fpos << 40) |
+                                           ((uint64_t)rclass << 32) |
+                                           ((uint64_t)p->prev[0] << 8) | 0x62);
+                p->ctx_h[M_WORD] = hash1(((uint64_t)f << 48) |
+                                         ((uint64_t)fpos << 40) |
+                                         ((uint64_t)p->prev[0] << 32) |
+                                         ((uint64_t)p->prev[1] << 24) |
+                                         ((uint64_t)p->prev[2] << 16) | 0x63);
+            } else {
+                uint32_t col = p->rec_cur_len > 255 ? 255 : p->rec_cur_len;
+                const uint8_t *rline; uint32_t rlen, rnf;
+                const uint16_t *rfstart, *rflen;
+                if (hit) {
+                    rline = sl->line; rlen = sl->len; rnf = sl->nf;
+                    rfstart = sl->fstart; rflen = sl->flen;
+                } else {
+                    rline = p->rec_prev; rlen = p->rec_prev_len; rnf = p->rec_pnf;
+                    rfstart = p->rec_pfstart; rflen = p->rec_pflen;
+                }
+                uint32_t type = rlen > 255 ? 255 : rlen;
+                uint32_t pc = col < rlen ? rline[col] : 0;
+                uint64_t base = ((uint64_t)type << 40) | ((uint64_t)col << 32);
+                p->ctx_h[M_SPARSE] = hash1(base | ((uint64_t)pc << 8) | 0x22);
+                uint32_t fpc = 0, fpc1 = 0, fpc2 = 0;
+                if (hit) {
+                    if (f < rnf) {
+                        uint32_t fstart = (uint32_t)rfstart[f];
+                        uint32_t pos = fstart + fpos;
+                        if (fpos < rflen[f]) fpc = rline[pos];
+                        if (fpos > 0 && fpos - 1 < rflen[f]) fpc1 = rline[pos - 1];
+                        if (fpos + 1 < rflen[f]) fpc2 = rline[pos + 1];
+                    }
+                    p->ctx_h[M_IND] = hash1(((uint64_t)f << 48) |
+                                            ((uint64_t)fpos << 40) |
+                                            ((uint64_t)fpc << 32) |
+                                            ((uint64_t)fpc1 << 24) |
+                                            ((uint64_t)fpc2 << 16) |
+                                            ((uint64_t)p->prev[0] << 8) | p->prev[1]);
+                    p->ctx_h[M_WORD] = hash1(((uint64_t)f << 48) |
+                                             ((uint64_t)fpos << 40) |
+                                             ((uint64_t)p->prev[0] << 32) |
+                                             ((uint64_t)p->prev[1] << 24) |
+                                             ((uint64_t)p->prev[2] << 16) |
+                                             ((uint64_t)p->prev[3] << 8) | 0x57);
+                } else {
+                    if (f == 1 && p->x_prev_hit) {
+                        if (f < rnf) {
+                            uint32_t fstart = (uint32_t)rfstart[f] - rflen[f];
+                            uint32_t pos = fstart + fpos;
+                            if (fpos < rflen[f] && pos < rlen) fpc = rline[pos];
+                            if (fpos > 0 && fpos - 1 < rflen[f] && pos > 0 && pos - 1 < rlen)
+                                fpc1 = rline[pos - 1];
+                            if (fpos + 1 < rflen[f] && pos + 1 < rlen) fpc2 = rline[pos + 1];
+                        }
+                        p->ctx_h[M_IND] = hash1(((uint64_t)f << 48) |
+                                                ((uint64_t)fpos << 40) |
+                                                ((uint64_t)fpc << 32) |
+                                                ((uint64_t)fpc1 << 24) |
+                                                ((uint64_t)fpc2 << 16) |
+                                                ((uint64_t)p->prev[0] << 8) | p->prev[1]);
+                    } else {
+                        /* Cache miss: keep the profile-55 field-aligned
+                         * context byte-identical (logs/json/text never hit
+                         * the cache). */
+                        if (f < rnf) {
+                            uint32_t pos = (uint32_t)rfstart[f] + fpos;
+                            if (fpos < rflen[f] && pos < 256) fpc = rline[pos];
+                            if (fpos > 0 && fpos - 1 < rflen[f] && pos > 0 && pos - 1 < 256)
+                                fpc1 = rline[pos - 1];
+                        }
+                        p->ctx_h[M_IND] = hash1(((uint64_t)f << 48) |
+                                                ((uint64_t)fpos << 40) |
+                                                ((uint64_t)fpc << 24) |
+                                                ((uint64_t)fpc1 << 16) |
+                                                ((uint64_t)p->prev[0] << 8) | p->prev[1]);
+                    }
+                    p->ctx_h[M_WORD] = hash1(p->word_hash);
+                }
+            }
+        } else
+#endif
+        {
         /* Fast record contexts: the column of the next byte keyed by the
          * previous line's length and same-column byte (M_SPARSE), and a
          * field-aligned previous-line context (M_IND) that survives
@@ -2205,6 +2554,7 @@ __attribute__((noinline)) void echo_predictor_push_byte(EchoPredictor *p, uint8_
                                 ((uint64_t)fpc << 24) |
                                 ((uint64_t)fpc1 << 16) |
                                 ((uint64_t)p->prev[0] << 8) | p->prev[1]);
+        }
     }
 
     /* Next byte's contexts are already known: prefetch those cache lines so
@@ -2517,6 +2867,10 @@ void echo_dec_free(EchoDecoder *d) { (void)d; }
 /* ------------------------------------------------------------------ */
 
 __attribute__((noinline)) static void encode_byte(EchoEncoder *e, EchoPredictor *p, uint8_t b) {
+#if ECHO_REC2
+    uint8_t orig = b;
+    if (__builtin_expect(p->rec_mode == 3, 0)) b = xform_map(p, b);
+#endif
     uint8_t cur = 0;
     const uint32_t dm = p->drop_mask | ECHO_DROP;   /* constant per byte */
     echo_predictor_begin_byte(p);
@@ -2529,6 +2883,9 @@ __attribute__((noinline)) static void encode_byte(EchoEncoder *e, EchoPredictor 
         cur = (uint8_t)((cur << 1) | x);
     }
     entry_update_byte(p, b);
+#if ECHO_REC2
+    if (__builtin_expect(p->rec_mode == 3, 0)) xform_commit(p, orig);
+#endif
     echo_predictor_push_byte(p, b);
 }
 
@@ -2545,8 +2902,15 @@ __attribute__((noinline)) static uint8_t decode_byte(EchoDecoder *d, EchoPredict
         cur = (uint8_t)((cur << 1) | x);
     }
     entry_update_byte(p, cur);
+#if ECHO_REC2
+    uint8_t out = cur;
+    if (__builtin_expect(p->rec_mode == 3, 0)) out = xform_dec(p, cur);
+    echo_predictor_push_byte(p, cur);
+    return out;
+#else
     echo_predictor_push_byte(p, cur);
     return cur;
+#endif
 }
 
 static void predictor_prepare_apm(EchoPredictor *p, size_t inlen) {

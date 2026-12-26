@@ -14274,3 +14274,164 @@ Commands:
     --echo-profiles aurora6bcj --no-zstd --reps 25 --reps-large 1 \
     --cpu 2 --timeout 600 --offline --remeasure --only canterbury/sum
   python3 bench/bench_scorecard.py
+
+## Streaming fastrec2: same-key residual transform closes the 64 B telemetry gap (SPEC 99, gate met)
+
+Opt-in profile 56 `fastrec2` (compact container / v6 full-profile session
+preamble) closes the remaining 64 B telemetry gap from SPEC 92: telemetry
+64 B x 1000 wire 5,382 -> 3,957 B (-26.5%), now 6.3% below zstd -19
+stream (4,223 B; was +27.4% above).  The four-class mean improves from
+0.1860 to 0.1805 vs zstd -19 stream 0.1905 (-5.3%, was -2.4%); logs, json
+and text are byte-identical to profile 55 at every size (11,350 / 5,770 /
+25,123 B at 64 B; 38,352 / 16,215 / 80,872 B at 256 B; 145,157 / 57,020 /
+295,503 B at 1 KiB; 170,598 / 70,513 / 370,841 B at 64 KiB; 271,718 /
+111,610 / 586,402 B at 1 MiB).  Telemetry improves at every size:
+256 B 15,780 -> 9,859 B (-37.5%), 1 KiB 56,387 -> 33,412 B (-40.7%),
+64 KiB 69,900 -> 40,819 B (-41.6%), 1 MiB 111,400 -> 65,244 B (-41.4%).
+Decode speed does not regress (telemetry 64 B dec median 0.154 vs 0.148
+ms, 1 MiB 2,053 vs 2,097 ms; cachegrind Ir +2.95% total, decode_byte
++1.95%); VmHWM within +-132 KiB; exact roundtrip; old v2/v3/v4/v5/v6
+streams byte-identical (180 comparisons vs master 9bb87d5a, 0 diffs);
+old decoders reject profile 56 cleanly (sdec3/sdec2 1 bad frame -> 0
+bytes; dec "unknown profile 56").
+
+Profile (src/echo.h, src/echo.c): `ECHO_PROFILE_FASTREC2 56u`, opt-in
+(no auto trial).  The FAST model set + fastrec record contexts plus a
+same-key residual transform:
+- Lines are keyed by FNV-1a over fields 0 and 1 (split on ',' '=' '\n');
+  a 32-slot direct-mapped cache (linear probe 8) stores the previous
+  original line per key (256-byte line, field bounds, per-field numeric
+  shape pdot).
+- For fields >= 2 on a key hit, where the same-key previous line has a
+  digit at the same field/position, the byte is mapped through a
+  length-preserving involution: digit -> residual byte 0x80..0x89
+  (0x80 + (x - prev + 10) % 10) and residual-range byte -> digit
+  ('0' + (x - 0x80 + prev) % 10); all other bytes are fixed.  The map is
+  a bijection on all 256 bytes, so any input roundtrips exactly; cache
+  misses and fields 0/1 are byte-identical to profile 55.
+- CM contexts for rec_mode=3: the residual class (L 0..79 = field*40 +
+  carry*10 + prev_digit; T 80..99; U 100..119; I 120..121; ok 122)
+  drives M_IND/M_SPARSE/M_WORD; the MATCH_A flat table is re-keyed on hit
+  lines to packed class*19 + offset(j, prefix) for residual bytes
+  (0..2336) and 2337 + remapped match key for non-residual bytes; the
+  field-1 context uses the corrected field start + fpc2 only when
+  x_prev_hit, so logs/json/text stay byte-identical to fastrec.
+- The transform is applied in encode_byte (map before the bit loop,
+  commit before push_byte) and decode_byte (map+commit before push_byte)
+  so the CM state seen by predict/push_byte is identical on both sides.
+  The slot's per-field numeric shape is precomputed once per line at
+  '\n'; the per-byte class path is O(1).  The profile-56 code is compiled
+  only into the main predictor object (echo.o / echo_text.o), not the
+  text/small/neural variants, keeping the LTO binary compact.
+
+Measured (Raspberry Pi 4B, Cortex-A72, shared host load 1.6-5.0;
+non-LTO -O3 -mcpu=native harness /home/timmy/tmpbuild/echo53/build2/
+bench_stream, command: python3 bench/bench_stream.py --no-cli --harness
+/home/timmy/tmpbuild/echo53/build2/bench_stream --classes logs telemetry
+json text --sizes ... --counts ... --echo-codecs echo-fastrec
+echo-fastrec2 --zstd-levels 19 --zstd-modes stream --chdr 3 --core 2;
+sizes exact, wall times are medians under load).  Wire bytes / ratio:
+- 64 B x 1000: echo-fastrec2 0.1805 (11,350 / 3,957 / 5,770 / 25,123 B)
+  vs zstd -19 stream 0.1905 (12,343 / 4,223 / 7,407 / 24,801 B) = -5.3%
+  (echo-fastrec 0.1860, 11,350 / 5,382 / 5,770 / 25,123 B = -2.4%).
+  Per-class vs stream: logs -8.0%, telemetry -6.3% (was +27.4%), json
+  -22.1%, text +1.3%.  Header 1.005 B/msg.
+- 256 B x 1000: echo-fastrec2 0.1419 (38,352 / 9,859 / 16,215 / 80,872
+  B) vs zstd 0.1731 (48,080 / 16,269 / 28,910 / 83,968 B) = -18.0%
+  (echo-fastrec 0.1477, 38,352 / 15,780 / 16,215 / 80,872 B; telemetry
+  -37.5% vs fastrec).  Header 1.008 B/msg.
+- 1 KiB x 1000: echo-fastrec2 0.1297 (145,157 / 33,412 / 57,020 /
+  295,503 B) vs zstd 0.1669 (190,593 / 64,698 / 114,503 / 313,779 B) =
+  -22.3% (echo-fastrec 0.1353, 145,157 / 56,387 / 57,020 / 295,503 B;
+  telemetry -40.7% vs fastrec).  Header 2.008 B/msg.
+- 64 KiB x 20 (all four classes, 1.31 MB): echo-fastrec2 652,771 B
+  (170,598 / 40,819 / 70,513 / 370,841) vs zstd 871,129 B (243,468 /
+  82,752 / 146,242 / 398,667) = -25.1% (echo-fastrec 681,852 B;
+  telemetry -41.6% vs fastrec).
+- 1 MiB x 2 (all four classes, 2 MB): echo-fastrec2 1,034,974 B
+  (271,718 / 65,244 / 111,610 / 586,402) vs zstd 1,382,628 B (386,587 /
+  132,278 / 233,335 / 630,428) = -25.1% (echo-fastrec 1,081,130 B;
+  telemetry -41.4% vs fastrec).
+- VmHWM (KiB, logs/telemetry/json/text): 64 B x 1000 fastrec2 4,220 /
+  2,612 / 3,320 / 5,332 vs fastrec 4,208 / 2,620 / 3,292 / 5,296; 256 B
+  x 1000 6,936 / 4,480 / 6,016 / 7,168 vs 6,920 / 4,484 / 5,992 / 7,092;
+  1 KiB x 1000 12,644 / 7,204 / 9,604 / 11,276 vs 12,644 / 7,268 /
+  9,736 / 11,248; 64 KiB x 20 15,296 / 15,312 / 15,192 / 15,664 vs
+  15,304 / 15,332 / 15,184 / 15,620; 1 MiB x 2 19,224 / 19,032 / 19,140
+  / 19,544 vs 19,244 / 19,144 / 19,140 / 19,544 (within +-132 KiB).
+- Decode speed (per-message median ms, fastrec2 vs fastrec): 64 B x 1000
+  0.176 / 0.154 / 0.160 / 0.193 vs 0.172 / 0.148 / 0.161 / 0.188; 256 B
+  x 1000 0.686 / 0.608 / 0.636 / 0.745 vs 0.666 / 0.574 / 0.644 / 0.742;
+  1 KiB x 1000 6.635 / 6.360 / 6.510 / 7.480 vs 6.635 / 6.264 / 6.481 /
+  7.141; 1 MiB x 2 2,345.6 / 2,053.1 / 2,190.2 / 2,642.3 vs 2,332.6 /
+  2,097.2 / 2,132.7 / 2,566.2 (load 3.1-5.0; the 64 KiB run under load
+  5.0 was too noisy to use).  Cachegrind Ir on telemetry 64 B x 100:
+  fastrec2 74,093,610 vs fastrec 71,968,130 (+2.95% total; decode_byte
+  28,972,404 vs 28,418,098 = +1.95%; encode_byte +2.47%; push_byte
+  +5.2%; new rec_slot_store 106,200).
+- Block container: `enc tele64k.bin out fastrec2` 2,359 B (roundtrip
+  exact); random 100 KB falls back to raw 100,004 B (roundtrip exact).
+
+Rejected / not shipped:
+- Model-only same-key digit contexts (no transform): 4,500 B wire at
+  64 B x 1000, above the 4,223 B gate.
+- Delta-token transform: split-field penalty at 64 B frames (fields
+  straddle frame boundaries); rejected.
+- Flat MATCH_A key for non-residual bytes on hit lines: removing it
+  gives 4,006 B (still below zstd 4,223 B) but costs 49 B; kept for the
+  stronger ratio.
+- Whole-stream payload (one 64 KB message): 2,354 B vs fastrec 3,798 B
+  (lab measurement; the shipped per-64 B-frame wire is 3,957 B).
+
+Verification: tests/sessiontest.c 20 (fastrec2 v6 preamble profile 56,
+telemetry records split across 64 B frames, edge-case numeric fields
+(.5, 22., 20-digit integers), >255-byte line, random tail, exact
+roundtrip); tests/test.py fastrec2 session roundtrips (senc3 64/256
+fastrec2, senc2 64 fastrec2 chdr5), block roundtrip, 40 mutated v6
+streams x 2 option sets no crash; non-LTO make test RC=0 (960 ok lines,
+0 failures; coder 400,000/0; sessiontest 20 tests; tests/test.py 2681
+cases 0 fails; hdr_fuzz 7 passed; numeric 0 failures; prism passed);
+UBSAN (-O1 -g -fsanitize=undefined -fno-sanitize-recover=all)
+sessiontest 20 tests pass; valgrind memcheck 0 errors on senc3 64
+fastrec2, sdec3, enc/dec fastrec2; old profiles/streams byte-identical
+vs master 9bb87d5a (non-LTO): 180 comparisons (10 inputs x 11 session
+option sets + 7 block profiles) 0 diffs; master sdec3/sdec2 reject
+fastrec2 streams (1 bad frame -> 0 bytes) and master dec rejects the
+block ("unknown profile 56").  LTO build (merged head = master c995e63c
+(SPEC 95) + fastrec2): ./echo 1,311,268 B (sha256 524d1ef0...; 5,156 B
+below zstd 1,316,424 B), echo_text 1,364,516 B (sha256 eeede2fd...);
+the fastrec2-only branch at master 9bb87d5a was 1,298,980 B (+4,096 B
+vs 9bb87d5a 1,294,884 B; the profile-56 code is compiled only into the
+main predictor object, not the text/small/neural variants); LTO make
+test RC=0 (960 ok lines, 0 failures; coder 400,000/0; sessiontest 20
+tests; tests/test.py 2681 cases 0 fails; hdr_fuzz 7 passed; numeric 0
+failures; prism passed); LTO CLI fastrec2 roundtrips exact (senc3 64
+fastrec2 3,957 B, block 2,359 B); scorecard 16 wins / 0 losses / 1 tie
+(binary size WIN 1,311,268 vs 1,316,424 B; size all 756,926 vs
+1,045,843 B; target 285,378 vs 551,031; numeric 285,435 vs 588,193;
+tiny size 254 vs 337 B; tiny latency 4,533 vs 23,561 ms; speed RSS
+2,344 vs 3,388 KiB; size RSS 11,524 vs 12,236 KiB; parallel 4T enc
+259/96, dec 703/169 MB/s).
+
+Commands:
+  make -j4
+  make test
+  python3 bench/bench_stream.py --no-cli --harness \
+    /home/timmy/tmpbuild/echo53/build2/bench_stream --classes logs \
+    telemetry json text --sizes 64 256 1024 --counts 1000 \
+    --echo-codecs echo-fastrec echo-fastrec2 --zstd-levels 19 \
+    --zstd-modes stream --chdr 3 --core 2
+  python3 bench/bench_stream.py --no-cli --harness \
+    /home/timmy/tmpbuild/echo53/build2/bench_stream --classes logs \
+    telemetry json text --sizes 65536 --counts 20 \
+    --echo-codecs echo-fastrec echo-fastrec2 --zstd-levels 19 \
+    --zstd-modes stream --chdr 3 --core 2
+  python3 bench/bench_stream.py --no-cli --harness \
+    /home/timmy/tmpbuild/echo53/build2/bench_stream --classes logs \
+    telemetry json text --sizes 1048576 --counts 2 \
+    --echo-codecs echo-fastrec echo-fastrec2 --zstd-levels 19 \
+    --zstd-modes stream --chdr 3 --core 2
+  valgrind --tool=cachegrind --cachegrind-out-file=/tmp/cg5.out \
+    /home/timmy/tmpbuild/echo53/build2/bench_stream --codec echo-fastrec2 \
+    --source /home/timmy/tmpbuild/echo53/tele64k.bin --class telemetry \
+    --msgsize 64 --count 100 --reps 1 --streams 4 --chdr 3

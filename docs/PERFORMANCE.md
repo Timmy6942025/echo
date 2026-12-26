@@ -2882,6 +2882,45 @@ the MCU benchmark uses the explicit `max` profile.  Scaling arithmetic only:
 balanced ~50–58 KB/s clock-only, 25–29 KB/s at 2× PSRAM/soft-mul penalty,
 8–10 KB/s at 6×.  Details and commands: `esp32/RESULTS.md`, SPEC 71.
 
+## Streaming fastrec2: profile 56 same-key residual transform (SPEC 99)
+
+Opt-in profile 56 `fastrec2` adds a same-key residual transform to the
+fastrec model set (32-slot cache keyed by fields 0/1; fields >= 2 map
+digits to residual bytes 0x80..0x89 and back through a length-preserving
+involution when the same-key previous line has a digit at that position).
+Logs, json and text are byte-identical to profile 55; telemetry improves
+at every size.  Harness (`bench/bench_stream.py --no-cli --harness
+/home/timmy/tmpbuild/echo53/build2/bench_stream --classes logs telemetry
+json text --sizes ... --counts ... --echo-codecs echo-fastrec
+echo-fastrec2 --zstd-levels 19 --zstd-modes stream --chdr 3 --core 2`,
+non-LTO -O3 -mcpu=native, load 1.6-5.0; wire bytes):
+
+| size x count | echo-fastrec2 (logs / telemetry / json / text) | echo-fastrec | zstd -19 stream | fastrec2 vs zstd |
+|---|---|---|---|---|
+| 64 B x 1000 | 11,350 / 3,957 / 5,770 / 25,123 (0.1805) | 11,350 / 5,382 / 5,770 / 25,123 (0.1860) | 12,343 / 4,223 / 7,407 / 24,801 (0.1905) | **-5.3%** (telemetry -6.3%, was +27.4%) |
+| 256 B x 1000 | 38,352 / 9,859 / 16,215 / 80,872 (0.1419) | 38,352 / 15,780 / 16,215 / 80,872 (0.1477) | 48,080 / 16,269 / 28,910 / 83,968 (0.1731) | **-18.0%** (telemetry -39.4%) |
+| 1 KiB x 1000 | 145,157 / 33,412 / 57,020 / 295,503 (0.1297) | 145,157 / 56,387 / 57,020 / 295,503 (0.1353) | 190,593 / 64,698 / 114,503 / 313,779 (0.1669) | **-22.3%** (telemetry -48.4%) |
+| 64 KiB x 20 | 170,598 / 40,819 / 70,513 / 370,841 (652,771) | 170,598 / 69,900 / 70,513 / 370,841 (681,852) | 243,468 / 82,752 / 146,242 / 398,667 (871,129) | **-25.1%** (telemetry -50.7%) |
+| 1 MiB x 2 | 271,718 / 65,244 / 111,610 / 586,402 (1,034,974) | 271,718 / 111,400 / 111,610 / 586,402 (1,081,130) | 386,587 / 132,278 / 233,335 / 630,428 (1,382,628) | **-25.1%** (telemetry -50.7%) |
+
+Telemetry vs fastrec: 64 B -26.5%, 256 B -37.5%, 1 KiB -40.7%, 64 KiB
+-41.6%, 1 MiB -41.4%.  VmHWM within +-132 KiB of fastrec at every size
+(64 B 4,220 / 2,612 / 3,320 / 5,332 KiB vs 4,208 / 2,620 / 3,292 /
+5,296; 1 MiB 19,224 / 19,032 / 19,140 / 19,544 vs 19,244 / 19,144 /
+19,140 / 19,544).  Decode per-message median (ms, fastrec2 vs fastrec):
+64 B 0.176 / 0.154 / 0.160 / 0.193 vs 0.172 / 0.148 / 0.161 / 0.188;
+256 B 0.686 / 0.608 / 0.636 / 0.745 vs 0.666 / 0.574 / 0.644 / 0.742;
+1 KiB 6.635 / 6.360 / 6.510 / 7.480 vs 6.635 / 6.264 / 6.481 / 7.141;
+1 MiB 2,345.6 / 2,053.1 / 2,190.2 / 2,642.3 vs 2,332.6 / 2,097.2 /
+2,132.7 / 2,566.2 (load 3.1-5.0).  Cachegrind Ir on telemetry 64 B x
+100: 74,093,610 vs 71,968,130 (+2.95% total; decode_byte +1.95%;
+encode_byte +2.47%; push_byte +5.2%; new rec_slot_store 106,200).
+Block container: `enc tele64k.bin out fastrec2` 2,359 B; random 100 KB
+falls back to raw 100,004 B.  LTO ./echo 1,311,268 B on the merged head
+(master c995e63c + fastrec2; 5,156 B below zstd 1,316,424 B; the
+fastrec2-only branch at master 9bb87d5a was 1,298,980 B, +4,096 B vs
+9bb87d5a 1,294,884 B).  Details: docs/SPEC.md item 99.
+
 ## Incompressible data (10 MiB urandom)
 
 echo falls back to raw: 10,485,765 B at ~315 MB/s (zstd -1: 10,486,014 B).

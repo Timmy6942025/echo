@@ -270,6 +270,7 @@ static int echo_profile_of(const char *codec, unsigned *profile, int *smart) {
     if (strcmp(codec, "echo-smart") == 0) { *profile = ECHO_PROFILE_MAX; *smart = 1; return 0; }
     if (strcmp(codec, "echo-fast-smart") == 0) { *profile = ECHO_PROFILE_FAST; *smart = 1; return 0; }
     if (strcmp(codec, "echo-fastrec") == 0) { *profile = ECHO_PROFILE_FASTREC; return 0; }
+    if (strcmp(codec, "echo-fastrec2") == 0) { *profile = ECHO_PROFILE_FASTREC2; return 0; }
     return -1;
 }
 

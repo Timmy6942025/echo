@@ -2835,6 +2835,7 @@ int main(int argc, char **argv) {
             else if (strcmp(argv[4], "long") == 0) profile = ECHO_PROFILE_LONG;
             else if (strcmp(argv[4], "nci") == 0) profile = ECHO_PROFILE_NCI;
             else if (strcmp(argv[4], "fastrec") == 0) profile = ECHO_PROFILE_FASTREC;
+            else if (strcmp(argv[4], "fastrec2") == 0) profile = ECHO_PROFILE_FASTREC2;
             else if (strcmp(argv[4], "ncisg") == 0) profile = ECHO_PROFILE_NCI_SG;
             else if (strcmp(argv[4], "prism") == 0) profile = ECHO_PROFILE_PRISM;
             else if (strcmp(argv[4], "small") == 0) profile = ECHO_PROFILE_SMALL;
@@ -4185,6 +4186,7 @@ int main(int argc, char **argv) {
              profile == ECHO_PROFILE_NCI ||
              profile == ECHO_PROFILE_NCI_SG ||
              profile == ECHO_PROFILE_FASTREC ||
+             profile == ECHO_PROFILE_FASTREC2 ||
              profile == ECHO_PROFILE_BIN) && inlen < enc_len) {
             free(enc);
             enc = malloc(inlen ? inlen : 1);
@@ -4480,6 +4482,7 @@ int main(int argc, char **argv) {
         for (int i = 3; i < argc; i++) {
             if (strcmp(argv[i], "fast") == 0) profile = ECHO_PROFILE_FAST;
             else if (strcmp(argv[i], "fastrec") == 0) profile = ECHO_PROFILE_FASTREC;
+            else if (strcmp(argv[i], "fastrec2") == 0) profile = ECHO_PROFILE_FASTREC2;
             else if (strcmp(argv[i], "lite") == 0) profile = ECHO_PROFILE_LITE;
             else if (strcmp(argv[i], "numeric") == 0) profile = ECHO_PROFILE_NUMERIC;
             else if (strcmp(argv[i], "byte") == 0) profile = ECHO_PROFILE_BYTE;
