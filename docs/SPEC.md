@@ -14274,6 +14274,97 @@ Commands:
     --echo-profiles aurora6bcj --no-zstd --reps 25 --reps-large 1 \
     --cpu 2 --timeout 600 --offline --remeasure --only canterbury/sum
   python3 bench/bench_scorecard.py
+## CM/PPM decode speed: CM max decode 1.25-1.33x faster at byte-identical output; ppmv2 2x negative (SPEC 98, gate NOT met)
+
+Follow-up to the SPEC 96 verification.  Gate: >= 2x decode CPU-time
+speedup at byte-identical output for ppmv2 (profile 32 / auto) and/or
+CM max, measured on enwik8 8 MB + the 42-file portfolio subset
+(cachegrind Ir + pinned-core CPU time, load noted); secondary: encode
+speed of ppmv2/max.  The 2x gate is NOT met.  A measured win is shipped
+for CM max decode: the LTO binary's `max` decode is 1.25-1.33x faster
+at byte-identical output (enwik8 8 MB 26.66-27.14 s -> 21.29-21.30 s
+CPU, 1.25x; 1 MB 3.18-3.78 s -> 2.39-2.76 s, 1.33x best; 256 KB
+0.749-0.961 s -> 0.617-0.713 s, 1.21-1.35x; pinned core 2, load
+2.4-4.0, min of 2-3 interleaved reps).  ppmv2 decode is unchanged (no
+variant beat the LTO master; negative results below).
+
+Shipped changes (all byte-identical streams; existing profiles and
+`auto` unchanged):
+- Makefile echo.o: -Os -fno-unroll-loops -> -O2 -funroll-loops, and
+  the decode_byte 8-bit loop pragma `#pragma GCC unroll 8` -> unroll 4
+  (object text 31,172 -> 68,332 B at unroll 8, 47,780 B at unroll 4;
+  LTO ./echo 1,274,404 B, 42,020 B below zstd 1,316,424 B and 20,480 B
+  smaller than master 9bb87d5a's 1,294,884 B).  -O2 without unrolling
+  is 1.14x slower than -O2 -funroll-loops on max decode; unroll 4 is
+  ~3% slower than unroll 8 but saves 20,952 B of object text and keeps
+  the merged binary under zstd.
+- src/echo.c: guard the per-byte match_maps_densify() call with the
+  four match_map pointers (it was called on every byte after
+  hist_len >= 65535; -30 Ir/B); combine echo_rate_lut[n] and
+  echo_next_fcount[n] into one 32-bit echo_flat_lut[n] for
+  ftable_update_ptr (one load instead of two; the int64 multiply is
+  kept because ECHO_P_MAX is 2^22-1); compute the order-8 match slot
+  right after the history append and prefetch the four match-table
+  lines before the context hashing and entry-table prefetch loop
+  (hides the match-table L2 misses; the slot is recomputed after
+  match_tables_grow so the 4 MiB growth boundary stays exact).
+- Verification: max/ppmv2/auto encoder output byte-identical to the
+  LTO master on e256k (cmp); e256k/e1m/e8.max decode exact; non-LTO
+  make test RC=0 (coder 400,000 cases 0 failures, tests/test.py 2681
+  cases 0 fails, all C tests passed); valgrind memcheck 0 errors / no
+  leaks on max decode; UBSAN (-O1 -g -fsanitize=undefined
+  -fno-sanitize-recover=all) clean on max decode; VmHWM unchanged
+  (e256k.max 10,272 vs 10,368 KiB; e1m.max 12,128 vs 12,096 KiB);
+  callgrind max decode e256k.max 5,931 Ir/B (LTO master) -> 4,193 Ir/B
+  (shipped LTO unroll-4 binary, -29.3%; non-LTO -O2 -funroll-loops
+  unroll 8 is 3,930 Ir/B, the +22 Ir/B over the 3,907 Ir/B -O2 baseline
+  is the match prefetches); scorecard 16 wins / 0 losses / 1 tie of 17
+  (binary size 1,274,404 vs 1,316,424 B; peak RSS speed 2,244 vs 3,532
+  KiB; size 11,740 vs 12,224 KiB; tiny latency 5,321 vs 8,317 ms;
+  parallel 4T enc 466/196, dec 1,108/370 MB/s; log
+  /home/timmy/tmpbuild/echo52/scorecard_final.log).
+
+ppmv2 decode negative results (all byte-identical output, non-LTO -O2
+lab builds, pinned core 2, load 1.5-3 unless noted):
+- LTO master baseline: e1m.ppmv2 0.572-0.576 s CPU (1.74 MB/s),
+  e8.ppmv2 4.22-4.46 s (1.90 MB/s); callgrind 1,023 Ir/B.
+- v3 specialized dense profile-32 decoder (unrolled push_hash with
+  byte-offset slots, inv64 reciprocal range boundaries, APM
+  bucket/nb lookup tables): 794.9 Ir/B (-22%), 0.578-0.591 s on 1 MB
+  (no gain: memory-latency bound).  -O3 -funroll-loops: 0.597-0.631 s.
+- v4/v4c pre-pass resolving all 5 contexts before the coding loop +
+  early push_hash prefetch: 0.583-0.607 s (no gain).
+- v5 prediction-based next-byte prefetch (argmax of the top context;
+  measured prediction accuracy 60.7% on 1 MB, 61.5% on 8 MB): 0.68-0.74
+  s (slower; the argmax scan and speculative work cost more than the
+  hidden misses).
+- v6 branchless tag check (csel), branchless ctx_stats_dec, branchless
+  no-exclusion symbol search: 0.601-0.635 s (slower; extra work on the
+  critical path).
+- Cachegrind v3 1 MB: 794.9 Ir/B, D1mr 8.30/B, DLmr 3.01/B; tab lookup
+  2.34 DLmr/B (coding lookups 1.67, creates 0.68), pool 0.46, APM 0.14;
+  5.63 tab lookups/B (1.99 coding, 3.64 creates), 4.36 hits, 0.63
+  misses.  Callgrind branch sim: 87.7 Bc/B, 11.03 Bcm/B.  Compute floor
+  (1 MB of 'a', all contexts hot): 261 cycles/B; random 1 MB: 5,900
+  cycles/B.  The decode is dominated by the 16 MB context table's
+  L2 misses (shared 1 MB L2), not instructions.
+- Compact path (files <= 512 KB): generic compact decode 1,276 Ir/B;
+  forcing the dense table on the same 256 KB stream is 1.82x faster
+  (0.169 vs 0.306 s CPU) and byte-identical, but the dense table
+  touches ~16 MB RSS vs ~2 MB, which would lose the scorecard RSS
+  point on text.txt (400 KB, auto), so it is not shipped.
+- New-profile alternative (id 56+, >= 5 MB/s, size <= zstd -19 on text
+  and <= auto on the 42-file portfolio) was not attempted: auto picks
+  ppmv2 on the big text files (webster 41 MB, dickens, reymont, xml)
+  and aurora6/cmfast2 on binary files; matching auto's per-file sizes
+  at 5 MB/s is the same class of gate that fppm (SPEC 84) failed.
+
+Commands:
+  make -j2
+  taskset -c 2 env ECHO_CPU_TIME=1 ./echo dec e8.max /dev/null
+  valgrind --tool=callgrind ./echo dec e256k.max /dev/null
+  python3 bench/bench_scorecard.py
+
 ## Integration verification at merged master c995e63c: build, tests, scorecard, corpora, official B5 replay (SPEC 102, gate met)
 
 Verified merged master c995e63c (PR #51 SPEC 95 encode speed + #50 SPEC 94
@@ -14427,10 +14518,10 @@ LTO binary, CPU 2, load 2.5-4.6, borderline cells 300-rep min at load
   paper5/grammar.lsp/xargs.1/dickens NOSERVE; obj2 and samba
   unreachable per SPEC 82/97); the merged head reaches the ceiling.
 
-Note on SPEC numbering: SPEC 98-101 (ECHO-52/53/54/55) were not yet in
-master at verification time, so SPEC 102 sits after SPEC 97 (the
-highest item in master c995e63c); origin/master was merged before the
-PR and the item placed after the highest item present.
+Note on SPEC numbering: SPEC 98 (CM max decode, #52) merged into
+master after this verification started; SPEC 99-101 (ECHO-53/54/55)
+were not yet in master at verification time.  SPEC 102 sits after
+SPEC 98 (numeric order); origin/master was merged before the PR.
 
 Commands:
   make clean && make -j2

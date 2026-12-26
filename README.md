@@ -31,7 +31,9 @@ rejected, is in [docs/SPEC.md](docs/SPEC.md).
 - **Official B5 budget replay:** 246/294 = 83.7% of speed/ratio budget
   points won on the 42-file portfolio (B=1/2/5/10/50 all 42/42, B=200
   36/42, B=600 0/42; zstd serves 0/42 at B=600), measured on the merged
-  LTO binary at c995e63c (SPEC 102; echo bytes 50.52/50.52/51.70/52.40/54.54/66.94 MB at B=1/2/5/10/50/200 (lzma2 chosen at B=1..50; win count unchanged at the 246/294 winnable ceiling)).
+  LTO binary at c995e63c (SPEC 102).  Echo bytes 50.52/50.52/51.70/52.40/54.54/66.94 MB
+  at B=1/2/5/10/50/200 (lzma2 chosen at B=1..50; win count unchanged at
+  the 246/294 winnable ceiling).
 - **Ratio at usable decode speed:** `elza64` (codec 4) is 2.4-2.8% smaller
   than zstd -19 on the gate files at 30-86 MB/s decode CPU-time (zstd -19:
   37-146 MB/s); `elzai` is zstd -19-class size at 24-26 MB/s single-thread.
@@ -588,7 +590,7 @@ objects, cmfast2 itself stays at -O3; SPEC 76).
 |---|---|---|
 | fast tier size vs zstd -1 | **3.2% smaller** (Canterbury+Calgary, wins 24/29), **4.1%** (Silesia, wins 11/12), **7.1%** (enwik8 96 MB) | - |
 | fast encode / decode (`zfast`/`zf4`) | ~350 MB/s / ~230-350 MB/s | ~476 MB/s / ~600 MB/s (-1) |
-| CM encode / decode (`auto`/`max`) | 0.1-0.4 MB/s / 0.3-0.9 MB/s | 1.3 MB/s / 34-104 MB/s (-19) |
+| CM encode / decode (`auto`/`max`) | 0.1-0.4 MB/s / 0.4-0.9 MB/s (`max` 0.41-0.45 MB/s on enwik8 8 MB, SPEC 98) | 1.3 MB/s / 34-104 MB/s (-19) |
 | PPM decode (`ppmv2`) | 1.96 MB/s (8 MB enwik8); 1.19 MB/s (enwik9 1 GB) | 34-104 MB/s (-19) |
 | elza decode (`elzai:1024`) | 24.1 MB/s single-thread (8 MB enwik8; shipped binary 25.7 MB/s on 1 MB); 67.7 MB/s on 4 threads | 84.7 MB/s (-19) |
 | elza64 decode (codec 4) | 85.6 MB/s text.txt / 29.9 MB/s enwik256k CPU-time; 42,915 / 79,855 B | 146.4 / 36.9 MB/s; 44,173 / 81,805 B (-19) |
@@ -1032,8 +1034,8 @@ alongside other work; widen with `--files`, `--corpora`, `--profiles`,
 
 ## Limitations, plainly
 
-- **Decode speed of CM/PPM.** The predictor profiles decode 0.3-0.9 MB/s
-  (CM) and 1.19-1.96 MB/s (PPM) vs zstd -19's 34-104 MB/s - roughly 100x
+- **Decode speed of CM/PPM.** The predictor profiles decode 0.4-0.9 MB/s
+  (CM; `max` 0.41-0.45 MB/s on enwik8 8 MB after SPEC 98) and 1.19-1.96 MB/s (PPM) vs zstd -19's 34-104 MB/s - roughly 100x
   slower. `cmfast` (profile 40, SPEC 72) is the fast CM/PPM opt-in point:
   1.22-4.04 MB/s CPU decode (median 2.19) at zstd -19/-22-class size on
   20 of the 22 baseline losing files (all except mozilla/samba; x-ray
