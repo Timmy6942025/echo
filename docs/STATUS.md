@@ -1,4 +1,34 @@
-# Status (2026-12-25)
+# Status (2026-12-26)
+
+Latest (2026-12-26, CM/PPM decode speed, SPEC 98, gate NOT met; CM max
+decode 1.25-1.33x shipped): the 2x decode gate is not reached.  Shipped
+a measured CM `max` decode win at byte-identical output: LTO ./echo
+1,274,404 B (42,020 B below zstd 1,316,424 B; 20,480 B smaller than
+master 9bb87d5a's 1,294,884 B); max decode enwik8 8 MB 26.66-27.14 s ->
+21.29-21.30 s CPU (1.25x), 1 MB 3.18-3.78 s -> 2.39-2.76 s (1.33x
+best), 256 KB 0.749-0.961 s -> 0.617-0.713 s (1.21-1.35x), pinned core
+2, load 2.4-4.0; callgrind max decode 5,931 -> 3,930 Ir/B.  Changes:
+Makefile echo.o -Os -fno-unroll-loops -> -O2 -funroll-loops with the
+decode_byte 8-bit loop pragma unroll 8 -> 4 (object text 31,172 ->
+47,780 B; unroll 8 is ~3% faster but +20,952 B and pushes the merged
+binary over zstd); src/echo.c match_maps_densify guard (was called
+every byte after hist_len >= 65535), combined echo_flat_lut[n] for
+ftable_update_ptr, and early order-8 match-slot prefetch of the four
+match-table lines before the context hashing/entry prefetch loop.
+Verification: max/ppmv2/auto encoder output byte-identical to the LTO
+master on e256k; e256k/e1m/e8.max decode exact; non-LTO make test RC=0
+(coder 400,000 cases 0 failures, tests/test.py 2681 cases 0 fails, all
+C tests passed); valgrind 0 errors / no leaks; UBSAN clean; VmHWM
+unchanged (10,272 vs 10,368 KiB e256k.max; 12,128 vs 12,096 KiB
+e1m.max).  ppmv2 decode negative: LTO master e1m.ppmv2 0.572-0.576 s
+CPU (1.74 MB/s), e8.ppmv2 4.22-4.46 s (1.90 MB/s); specialized dense
+profile-32 decoder 794.9 Ir/B (-22%) but 0.578-0.591 s (memory-latency
+bound: cachegrind DLmr 3.01/B, tab lookup 2.34/B, 5.63 lookups/B);
+pre-pass (0.583-0.607 s), prediction-based next-byte prefetch (60.7%
+accuracy; 0.68-0.74 s), branchless variants (0.601-0.635 s) all equal
+or slower; compact path 1,276 Ir/B, dense table 1.82x faster on 256 KB
+but ~16 MB RSS would lose the scorecard RSS point on text.txt.  Docs:
+docs/SPEC.md item 98, docs/STATUS.md, docs/PERFORMANCE.md, README.md.
 
 Latest (2026-12-25, Encode speed of aurora4/aurora5/aurora6:
 byte-identical DP and match-finder speedups, SPEC 95, gate met on

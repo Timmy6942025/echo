@@ -24,11 +24,11 @@ echo_text.o: $(SRC)/echo.c $(SRC)/echo.h $(SRC)/tables.h
 	$(CC) $(CFLAGS) -DECHO_MIXCTX=512 -DECHO_MIX_LAYOUT=9 -DECHO_MIX_SHIFT=11 -DECHO_COUNT_LIMIT=1023 -DECHO_MATCH_MARGIN=3 -DECHO_MATCH_VMAX=32 -DECHO_APM_BLEND1=3 -DECHO_ET_IDX_TOP=1 -DECHO_HIBITS_HI=7 -DECHO_APM1_CTX=15 -DECHO_APM1_ROWS=4096 -DECHO_APM2_CTX=28 -DECHO_APM2_ROWS=1024 -DECHO_APM2_RATE=10 -DECHO_ECOUNT_LIMIT=29 -DECHO_DROP=2048 -c -o $@ $(SRC)/echo.c
 
 # Max predictor: mixer/APM tuning for binary and structured data.
-# The CM predictors are the largest code objects; -Os -fno-unroll-loops
-# keeps the LTO binary below zstd's size (streams are byte-identical;
-# the fast-tier/scorecard speed dimensions do not use the CM profiles).
+# -O2 -funroll-loops: the CM decode hot loop is ~1.3x faster than the
+# previous -Os -fno-unroll-loops build (streams are byte-identical); the
+# object grows ~37 KB, within the binary-size headroom below zstd.
 echo.o: $(SRC)/echo.c $(SRC)/echo.h $(SRC)/tables.h
-	$(CC) $(CFLAGS) -Os -fno-unroll-loops -DECHO_MIX_LAYOUT=58 -DECHO_DROP=96 -c -o $@ $(SRC)/echo.c
+	$(CC) $(CFLAGS) -O2 -funroll-loops -DECHO_MIX_LAYOUT=58 -DECHO_DROP=96 -c -o $@ $(SRC)/echo.c
 
 proto.o: $(SRC)/proto.c $(SRC)/proto.h $(SRC)/echo.h
 	$(CC) $(CFLAGS) -Os -c -o $@ $(SRC)/proto.c

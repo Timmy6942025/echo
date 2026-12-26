@@ -122,7 +122,7 @@ RSS is ~31 MB on tele2/numeric/logs/csv (vs old auto 31.6/58.7/32.6/
 | fast encode (zfast/ZF4) | ~350 MB/s | ~476 MB/s (zstd -1) |
 | fast decode (zfast/ZF4) | ~230-350 MB/s | ~600 MB/s (zstd -1); echo wins on telemetry |
 | CM encode (auto/max) | 0.1-0.4 MB/s | 1.3 MB/s (zstd -19) |
-| CM decode (auto/max) | 0.3-0.9 MB/s | 34-104 MB/s |
+| CM decode (auto/max) | 0.4-0.9 MB/s (max 0.41-0.45 MB/s on enwik8 8 MB after SPEC 98, 1.25-1.33x vs master) | 34-104 MB/s |
 | parallel decode (4 threads, pturbo) | **1,005 MB/s** | 344 MB/s (single-threaded decoder) |
 | parallel CM decode (blocki, 4 threads) | 2.21x at +1.2% size | - |
 | parallel fast decode (Helix v5 ZF4, 1 MB blocks, 4 threads, 8 MB enwik8) | **4.33x critical-path scaling** (1T CPU 0.0637 s, 4T max thread 0.0147 s; 3,207,629 B = +0.343% vs zfast) | zstd -1: 3,443,447 B (+7.3% vs helix), single-thread decode 0.043-0.080 s CPU |
@@ -148,7 +148,7 @@ The ratio/speed surface on enwik8 8 MB (one file, all measured):
 | mode | size | encode | decode |
 |---|---|---|---|
 | auto (PPM v2) | 2,082,697 B | 0.28 MB/s | 1.96 MB/s |
-| max (CM) | 2,428,477 B | 0.2-0.4 MB/s | 0.4 MB/s |
+| max (CM) | 2,428,477 B | 0.2-0.4 MB/s | 0.41-0.45 MB/s (SPEC 98; was 0.31-0.35) |
 | elza, single stream | **2,363,346 B** | 0.01 MB/s | 24.1 MB/s [1] |
 | `elzai:2048`, 4 threads | 2,488,066 B | 0.037 MB/s | **54.6 MB/s** |
 | `elza64` vs rewritten `elzai` (gate files, CPU-time, SPEC 57) | +7 B (+0.016% text.txt, +0.009% enwik256k) | ~same (+-3%) | +0.0% enwik256k / +2.8% text.txt (median; vs pre-rewrite elza: +25.7% / +21.1%) |
