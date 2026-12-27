@@ -1,5 +1,52 @@
-# Status (2026-12-26)
+# Status (2026-12-27)
 
+Latest (2026-12-27, Encode speed round 2: aurora4/aurora5/aurora6/aurora6x
+>= 2x vs master 889c3e30 at byte-identical output, SPEC 101, gate met):
+encoder-only, byte-identical speedups in `src/aurora3.c` (CsrFinder
+cursor cache, MatchStore direct pointers, prev3 precompute, parse_dp
+np==1 specialization + suffix-min distance cost tables + variant-1
+precomputed tables + lmax_q skip, build_cmap_cluster transposed
+tab[s][c] + logtab precompute, CmapCacheEnt extended, A3LitNz sparse
+literal histogram cache for variant 2 with the nz_off compaction and
+st->nz init fixes) and `src/aurora6.c` (a6_lcands file scope +
+a6_lcand_ci lookup, a6_build_prices range fills with the ll fill
+clamped to 65536 entries, a6_parse_dp caller buffers + SoA dpcost +
+split lcands loop, a6_parse_variant caller buffers, need_m3 = nvar > 4,
+a6_lit_plan split + a6_lit_hdr_bits, 3 pair vars per mode without
+rescan).  Every existing profile (aurora3/3f/3s/3s46/3s27/aurora4/
+aurora5/aurora6/aurora6x) produces the same bytes as master 889c3e30;
+no format, decoder or profile geometry changed, no size loss.  Gate
+MET on every target (interleaved A/B vs echo_base master 889c3e30,
+non-LTO -O2 CLI, ECHO_CPU_TIME=1, taskset -c 2, load ~1.0-2.4):
+enwik8 8 MiB aurora4 59.942 -> 26.859 s CPU = 2.23x (2,332,961 B both,
+cmp identical); aurora5 138.821 -> 48.272 s = 2.88x (2,303,190 B both);
+42-file portfolio subset (dickens/mr/osdb/reymont/ptt5) aurora4
+353.92 -> 160.35 s = 2.21x, aurora5 450.59 -> 178.12 s = 2.53x, 0
+diffs; 42-file portfolio aurora6 38.42 -> 17.42 s = 2.21x, aurora6x
+39.14 -> 17.16 s = 2.28x, 0 diffs.  vs zstd/xz at equivalent ratio on
+enwik8 8 MiB: new aurora4 26.859 s vs zstd -19 19.13 s (1.40x), zstd
+--ultra -22 19.25 s (1.39x), xz -9 14.93 s (1.80x); new aurora5
+48.272 s vs zstd -19 2.52x, zstd -22 2.51x, xz -9 3.23x.  LTO build
+(merged tree = master 451fc65c3 (SPEC 100 + 99 + 102 + 98 + 95 + 94)
++ this change): ./echo 1,303,076 B (sha256 c950226e...; 13,348 B below
+zstd 1,316,424 B; +8,192 B vs master 451fc65c3 1,294,884 B), echo_text
+1,319,460 B; make test RC=0 (961 ok lines, 0 failures; coder
+400,000/0; ppm 0 failures; tests/test.py 2681 cases 0 fails; hdr_fuzz
+7 passed; aurora6test ok); make tear-test 18 pass / 0 fail / 2,544
+expect() calls; scorecard 16 wins / 0 losses / 1 tie (binary size
+1,303,076 vs 1,316,424 B; size all corpora 756,926 vs 1,045,843 B;
+target 285,378 vs 551,031; numeric 285,435 vs 588,193; tiny messages
+254 vs 337 B; tiny latency 10,677 vs 15,060 ms; peak RSS speed 2,320
+vs 3,532 KiB, size 11,620 vs 12,216 KiB; deps 4 vs 7; determinism
+tie; incompressible 200,004 vs 200,019 B; segmented 163,476 vs
+317,720 B; bulk enc/dec 5/5; model bytes win; feature surface win;
+parallel 4T enc 259/91, dec 649/174 MB/s; load ~12-14);
+verify_ident55.py 9 profiles x 5 inputs vs master 889c3e30 45/45
+identical; UBSAN 9 profiles x 5 inputs enc+dec roundtrip +
+byte-identity vs LTO binary 45/45 ok, 0 errors/0 diffs; valgrind 0
+errors/0 leaks on alice29 aurora5 enc+dec (roundtrip exact) and
+aurora6test (2,765 allocs/frees).  Docs: SPEC 101, STATUS.md,
+PERFORMANCE.md, README.md.
 Latest (2026-12-26, Silesia nci: auto MDL/SDF fast path via aurora5,
 SPEC 100, gate met): Silesia is now 12/12 vs zstd --ultra -22.  `auto`
 on nci (33,553,445 B MDL/SDF chemical records) now encodes with
