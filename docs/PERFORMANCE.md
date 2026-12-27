@@ -10,7 +10,7 @@ see `corpora/README.md`) and `bench_scorecard.py` (project dimensions).
 |---|---|---|
 | Canterbury (11 files) | 11/11 | **-21.6%** (404,790 vs 516,281 B at zstd best point; re-measured 2026-12-15) |
 | Calgary (18 files) | 18/18 | **-14.3%** (789,636 vs 920,934 B at zstd --ultra -22; obj1 8,800 vs 9,832, obj2 66,281 vs 70,217; old auto 796,389 B = -13.5%, 16/18; SPEC 60) |
-| Silesia (12 files) | 11/12 | **-11.5%** aggregate (46,362,103 vs 52,369,178 B at zstd --ultra -22, fresh re-measure 2026-12-23; each file: dickens 1.20x, mozilla 1.02x, mr 1.42x, nci 0.98x (loss +2.2%), ooffice 1.10x, osdb 1.25x, reymont 1.17x, samba 1.04x, sao 1.06x, webster 1.22x, xml 1.02x, x-ray 1.39x; mr 2,190,263 B via fwdelta profile 36; the 2026-12-15 baseline 52,895,350 B is not zstd --ultra -22: `zstd -22` without `--ultra` clamps to -19; SPEC 68) |
+| Silesia (12 files) | 12/12 | **-11.7%** aggregate (46,243,550 vs 52,369,178 B at zstd --ultra -22; nci 1,495,517 B = -5.3% via `auto` aurora5, SPEC 100; other 11 files unchanged from the 2026-12-23 re-measure: dickens 1.20x, mozilla 1.02x, mr 1.42x, ooffice 1.10x, osdb 1.25x, reymont 1.17x, samba 1.04x, sao 1.06x, webster 1.22x, xml 1.02x, x-ray 1.39x; mr 2,190,263 B via fwdelta profile 36; the 2026-12-15 baseline 52,895,350 B is not zstd --ultra -22: `zstd -22` without `--ultra` clamps to -19; SPEC 68) |
 | enwik8 (100 MB) | 1/1 | **-10.3% smaller** than zstd -22 (22,670,476 vs 25,272,471 B; PPM-v2 auto) |
 | enwik9 (1 GB), `long` | 1/1 | **-5.2% vs zstd -22** (202,611,221 vs 213,721,214 B; auto re-measured 2026-12-15: 186,371,543 = ppmv2, not the stale 221,026,428; not re-run in SPEC 68/75; zstd baseline verified as genuine -22 via the 128 MiB frame window) |
 | enwik9 (1 GB), `ppmv2` | 1/1 | **-12.8% vs zstd -22** (186,371,543 vs 213,721,214 B; -7.9% vs `long`, exact roundtrip, 1.19 MB/s decode; recorded 2026-12-15, not re-run in SPEC 68/75) |
@@ -25,7 +25,8 @@ executables (SPEC 42-43), so the Silesia row above already reflects it.
 enwik8 100 MB 23,218,632 B = **-8.1% vs zstd -22**.  It races PPM against a
 long-range CM and keeps the smaller
 payload, but auto's improved trials now beat it on the files above
-(auto: samba 3,720,755; nci 1,614,070; enwik8 22,670,476).  Costs at
+(auto: samba 3,720,755; nci 1,495,517 via aurora5, SPEC 100; enwik8
+22,670,476).  Costs at
 large inputs: up to ~220 MB more table memory than the shipped PPM
 (128 MiB pool + 64 MB contexts + 32 MiB match tables, demand-paged -
 2.9 MB peak at 512 B), a slower encode, and a slower 1 GB decode
@@ -37,7 +38,28 @@ earlier "-3.1% vs zstd -22" claim compared against zstd -19 (SPEC 68
 correction).  Fixed-column record contexts for MDL/SDF data; also samba
 -4.5%, but enwik8 +12.2%, so it stays opt-in.  Since SPEC 44 auto runs a
 bounded NCI trial on record-like text and reaches the same size on nci
-(1,614,070).
+(1,614,070) - until SPEC 100: auto now takes the MDL/SDF fast path
+below on inputs > 4 MiB.
+
+`auto` MDL/SDF fast path (SPEC 100): inputs > 4 MiB that match
+`mdl_like()` (8 sampled 2048 B windows with >= 2 "V2000" counts lines,
+>= 2 "$$$$" separators, >= 2 "M  END" lines, >= 16 69-byte atom lines
+and >= 16 21-byte bond lines; only Silesia nci matches among the
+standard corpora and tests/data) are encoded with `aurora5` (profile
+47, existing wire format, old binaries decode it) instead of the
+NCI_SG column-model CM.  nci (33,553,445 B): **1,495,517 B = -84,070 B
+(-5.32%) vs zstd --ultra -22** (1,579,587 B) and -118,553 B (-7.34%)
+vs the old auto (1,614,070 B), at **245-298 MB/s decode CPU** (merged
+LTO min of 5: 298.10 MB/s at load ~1.2-1.6; earlier LTO tree without
+#51/#52 min of 5: 259.16 MB/s at load ~3.8; non-LTO 194-213 MB/s at
+load ~5.5; official cache 295.2 MB/s; old auto/nci_sg decoded at
+0.31 MB/s).  Encode CPU 216.6 s LTO on the merged tree (with PR #51's
+encoder speedups; 287.9 s without #51) / 270.1 s non-LTO vs 200.4 s
+old auto LTO (+8% with #51, +44% without #51, for -7.3% size and
+~1000x decode speed).  Inputs <= 4 MiB keep the normal path (prism's
+columnar transform beats aurora5 on the 4 MiB nci slice: 190,054 vs
+229,233 B; auto on the slice is byte-identical to master).  Silesia
+becomes 12/12, 46,243,550 B (-11.70% vs zstd --ultra -22).
 
 `auto` now closes both Calgary losses (SPEC 60): obj1 (a.out VAX
 executable) uses the new VAX BCJ filter (filter id 5) with the BIN base

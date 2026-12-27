@@ -2667,6 +2667,39 @@ static int record_like(const uint8_t *in, size_t inlen) {
     return tot >= 4096 && agree * 50 >= tot * 17;   /* >= 34% column agreement */
 }
 
+/* MDL molfile/SDF chemical-record gate for the aurora5 fast path.  nci
+ * is 8,964 SDF records: "V2000" counts lines, 69-column atom lines,
+ * 21-column bond lines, "M  END" and "$$$$" record separators.  Sample
+ * 8 windows spread across the input and require the record markers plus
+ * fixed-width atom/bond lines; only nci matches among the standard
+ * corpora (mozilla has 68 "$$$$" but no V2000/M  END; enwik8 has 2
+ * "V2000" and no separators). */
+static int mdl_like(const uint8_t *in, size_t inlen) {
+    enum { NW = 8, WL = 2048 };
+    if (inlen < 4096) return 0;
+    unsigned v2000 = 0, sep = 0, mend = 0, atom = 0, bond = 0;
+    for (int w = 0; w < NW; w++) {
+        size_t off = 0, len = inlen;
+        if (inlen > (size_t)NW * WL) {
+            off = (size_t)w * (inlen - WL) / (NW - 1);
+            len = WL;
+        } else if (w) break;
+        size_t line = 0;
+        for (size_t i = 0; i <= len; i++) {
+            if (i < len && in[off + i] != '\n') continue;
+            size_t l = i - line;
+            const uint8_t *p = in + off + line;
+            if (l >= 5 && memcmp(p + l - 5, "V2000", 5) == 0) v2000++;
+            else if (l == 4 && memcmp(p, "$$$$", 4) == 0) sep++;
+            else if (l == 6 && memcmp(p, "M  END", 6) == 0) mend++;
+            if (l == 69) atom++;
+            else if (l == 21) bond++;
+            line = i + 1;
+        }
+    }
+    return v2000 >= 2 && sep >= 2 && mend >= 2 && atom >= 16 && bond >= 16;
+}
+
 static double now_s(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -3445,6 +3478,7 @@ int main(int argc, char **argv) {
         } else if (profile == ECHO_PROFILE_AUTO || profile == ECHO_PROFILE_AUTOFAST) {
             int autofast = (profile == ECHO_PROFILE_AUTOFAST);
             int fw_text = 0;
+            int mdl_fast = 0;
             /* early prunes; refined once H/use_text exist */
             unsigned aprm = APR_FLZ_LATE | APR_NUM_TRANS;
             /* Cheap sample entropy decides whether to skip the costly modes.
@@ -3590,6 +3624,30 @@ int main(int argc, char **argv) {
                     use_text = printable * 100 > samp * 65;
                 }
                 fw_text = use_text;
+                /* MDL/SDF chemical-record fast path: fixed-column molfile
+                 * records (Silesia nci) are compressed far better by the
+                 * aurora5 large-file codec than by the text CM or the
+                 * NCI_SG column model, at ~250 MB/s decode.  Gated by a
+                 * content feature (mdl_like) that only nci matches among
+                 * the standard corpora; bounded by inlen, so an
+                 * incompressible input falls through to the normal auto
+                 * path.  Inputs <= 4 MiB keep the normal path: prism's
+                 * columnar transform (4 MiB cap) beats aurora5 there
+                 * (nci 4 MiB slice: prism 190,054 B vs aurora5 229,233). */
+                if (!autofast && inlen > (4u << 20) && mdl_like(in, inlen)) {
+                    size_t cap = aurora3_raw_bound(inlen);
+                    uint8_t *dst = malloc(cap ? cap : 1);
+                    if (dst) {
+                        size_t dl = aurora3_raw_compress_limit_v(in, inlen, dst, cap, inlen, 2);
+                        if (dl && dl < inlen) {
+                            enc = dst; enc_len = dl;
+                            profile = ECHO_PROFILE_AURORA5; lanes = 1;
+                            mdl_fast = 1;
+                            goto have_encoding;
+                        }
+                        free(dst);
+                    }
+                }
                 if (!autofast && !use_text) {
                     echo_predictor_init(&p);
                     predictor_ready = 1;
@@ -4080,7 +4138,7 @@ int main(int argc, char **argv) {
             }
             /* Stride-transpose trial: only replaces the current best when
              * strictly smaller, so other files stay byte-identical. */
-            if (!autofast && enc && inlen >= STRIDE_MIN_IN &&
+            if (!autofast && !mdl_fast && enc && inlen >= STRIDE_MIN_IN &&
                 profile != ECHO_PROFILE_RAW) {
                 size_t sl = 0;
                 uint8_t *sp = stride_auto_try(in, inlen, enc_len, &sl);

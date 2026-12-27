@@ -1076,6 +1076,31 @@ def main():
     else:
         print(f"ok   medium binary elzaf {len(data):8} -> {os.path.getsize(enc):8}")
 
+    # 1i. MDL/SDF chemical-record gate: a small (<= 4 MiB) MDL file must
+    # keep the normal auto path (not the > 4 MiB aurora5 fast path) and
+    # round-trip.  The full 33.5 MB Silesia nci auto path is measured in
+    # SPEC 100 (aurora5, profile 47).
+    mdl_rec = (b"155542\n  Echo test 01010100000 2D\n\n"
+               b"  2  1  0  0  0  0  0  0  0  0  1 V2000\n"
+               b"    2.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n"
+               b"    3.0000    0.0000    0.0000 N   0  0  0  0  0  0  0  0  0  0  0  0\n"
+               b"  1  2  1  0  0  0  0\nM  END\n> <NSC>\n155542\n\n$$$$\n")
+    mdl = (mdl_rec * (65536 // len(mdl_rec) + 1))[:65536]
+    src = os.path.join(TMP, "mdl.in")
+    enc = os.path.join(TMP, "mdl.echo")
+    dec = os.path.join(TMP, "mdl.out")
+    with open(src, "wb") as f: f.write(mdl)
+    run([ECHO, "enc", src, enc, "auto"])
+    run([ECHO, "dec", enc, dec])
+    if open(dec, "rb").read() != mdl:
+        FAILS += 1
+        print("FAIL mdl small: round-trip mismatch")
+    elif compact_profile(enc) == 47:
+        FAILS += 1
+        print("FAIL mdl small: auto used the >4 MiB aurora5 fast path")
+    else:
+        print(f"ok   mdl small auto     {len(mdl):8} -> {os.path.getsize(enc):8}")
+
     # 1c. Parallel stateless LZ
     for name, data in [("plz text", b"the quick brown fox\n"*500),
                        ("plz random", bytes((i*97+13)&0xFF for i in range(5000)))]:
