@@ -60,6 +60,23 @@ static uint8_t a6_single_len[11];
 static uint16_t a6_single_code[11];
 static uint16_t a6_single_dec[1024];
 static int a6_inited = 0;
+static const uint16_t a6_lcands[] = {
+    4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,26,28,30,32,36,40,44,48,56,
+    64,72,80,96,112,128,144,160,192,224,256,288,320,384,448,480,512,576,640,768,896,1024,
+    1152,1280,1536,1792,2048,2560,3072,3584,4096,5120,6144,8192,12288,16384,24576,32768,49152
+};
+#define A6_NLCANDS ((int)(sizeof(a6_lcands) / sizeof(a6_lcands[0])))
+static uint8_t a6_lcand_ci[65537];
+static int a6_lcand_ready = 0;
+static void a6_lcand_init(void) {
+    if (__atomic_load_n(&a6_lcand_ready, __ATOMIC_ACQUIRE)) return;
+    int ci = -1;
+    for (int L = 0; L <= 65536; L++) {
+        while (ci + 1 < A6_NLCANDS && a6_lcands[ci + 1] <= L) ci++;
+        a6_lcand_ci[L] = (uint8_t)(ci + 1);
+    }
+    __atomic_store_n(&a6_lcand_ready, 1, __ATOMIC_RELEASE);
+}
 
 static inline int a6_is_alpha(int b) { int lo = b | 32; return lo >= 'a' && lo <= 'z'; }
 static inline int a6_is_lower(int b) { return b >= 'a' && b <= 'z'; }
@@ -1305,17 +1322,17 @@ static int a6_f3_find_insert(A6F3 *f, const uint8_t *src, uint32_t n, uint32_t p
 }
 typedef struct { uint16_t len[8]; uint32_t dist[8]; uint8_t np; } A6MC;
 typedef struct {
-    uint32_t cost;
     uint32_t rep[A6_NREP];
     uint32_t dist;
     uint16_t len;
     uint16_t runlen;
     uint8_t type;
     uint8_t ridx;
-} A6DpNode;
+} A6DpMeta;
 typedef struct {
     uint32_t lit[2][256];
     uint32_t ml[A6_MAXLEN + 1];
+    uint32_t mlcand[A6_NLCANDS];
     uint32_t of[64];
     uint32_t rep[A6_NREP];
     uint32_t ll[65536];
@@ -1353,28 +1370,23 @@ static inline int a6_zml_sym(uint32_t l) {
 }
 
 static uint32_t a6_parse_dp(const uint8_t *src, uint32_t n, const A6Prices *pr, A6Token *toks, uint32_t cap,
-                            const A6MC *mc, const A6MC *m3, uint32_t maxlen) {
-    A6DpNode *dp = (A6DpNode *)malloc(A6_RING * sizeof(A6DpNode));
-    uint32_t *rmeta = (uint32_t *)malloc(((size_t)n + 1) * sizeof(uint32_t));
-    uint32_t *rdist = (uint32_t *)malloc(((size_t)n + 1) * sizeof(uint32_t));
-    if (!dp || !rmeta || !rdist) { free(dp); free(rmeta); free(rdist); return 0; }
-    for (uint32_t i = 0; i < A6_RING; i++) dp[i].cost = A6_INF;
-    dp[0].cost = pr->ll[0];
-    dp[0].rep[0] = 1; dp[0].rep[1] = 2;
-    dp[0].len = 0; dp[0].type = 0; dp[0].runlen = 0;
+                            const A6MC *mc, const A6MC *m3, uint32_t maxlen,
+                            uint32_t *dpcost, A6DpMeta *dpmeta, uint32_t *rmeta, uint32_t *rdist) {
+    uint32_t initn = n + 1 < A6_RING ? n + 1 : A6_RING;
+    for (uint32_t i = 0; i < initn; i++) dpcost[i] = A6_INF;
+    dpcost[0] = pr->ll[0];
+    dpmeta[0].rep[0] = 1; dpmeta[0].rep[1] = 2;
+    dpmeta[0].len = 0; dpmeta[0].type = 0; dpmeta[0].runlen = 0;
     typedef struct { uint32_t d, pos, len; } A6RepCache;
     A6RepCache rcache[32];
     for (int i = 0; i < 32; i++) { rcache[i].d = 0; rcache[i].pos = 0xFFFFFFFFu; rcache[i].len = 0; }
-    static const uint16_t lcands[] = {
-        4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,26,28,30,32,36,40,44,48,56,
-        64,72,80,96,112,128,144,160,192,224,256,288,320,384,448,480,512,576,640,768,896,1024,
-        1152,1280,1536,1792,2048,2560,3072,3584,4096,5120,6144,8192,12288,16384,24576,32768,49152
-    };
+    const uint16_t *lcands = a6_lcands;
     for (uint32_t q = 0; q < n; q++) {
-        A6DpNode *cq = &dp[q & A6_RING_MASK];
-        uint32_t cost = cq->cost;
+        uint32_t qi = q & A6_RING_MASK;
+        uint32_t cost = dpcost[qi];
+        A6DpMeta *cq = &dpmeta[qi];
         if (q) { rmeta[q] = (uint32_t)cq->len | ((uint32_t)cq->type << 16) | ((uint32_t)cq->ridx << 18); rdist[q] = cq->dist; }
-        if (cost == A6_INF) { cq->cost = A6_INF; continue; }
+        if (cost == A6_INF) continue;
         uint32_t reps[A6_NREP];
         for (int r = 0; r < A6_NREP; r++) reps[r] = cq->rep[r];
         uint32_t runlen = cq->runlen;
@@ -1383,9 +1395,11 @@ static uint32_t a6_parse_dp(const uint8_t *src, uint32_t n, const A6Prices *pr, 
             if (nrl > 65535) nrl = 65535;
             uint32_t lctx = q ? (a6_is_lower(src[q - 1]) ? 1u : 0u) : 0u;
             uint32_t nc = cost + pr->lit[lctx][src[q]] + pr->ll[nrl] - pr->ll[runlen];
-            A6DpNode *t = &dp[(q + 1) & A6_RING_MASK];
-            if (nc < t->cost) {
-                t->cost = nc; t->len = 1; t->dist = 0; t->type = 0; t->ridx = 0; t->runlen = (uint16_t)nrl;
+            uint32_t ti = (q + 1) & A6_RING_MASK;
+            if (nc < dpcost[ti]) {
+                dpcost[ti] = nc;
+                A6DpMeta *t = &dpmeta[ti];
+                t->len = 1; t->dist = 0; t->type = 0; t->ridx = 0; t->runlen = (uint16_t)nrl;
                 for (int r = 0; r < A6_NREP; r++) t->rep[r] = reps[r];
             }
         }
@@ -1407,9 +1421,11 @@ static uint32_t a6_parse_dp(const uint8_t *src, uint32_t n, const A6Prices *pr, 
                 uint32_t L = cands[j];
                 if (L < 3 || L > maxlen) continue;
                 uint32_t nc = cost + pr->ll[0] + pr->rep[r] + pr->ml[L] + pr->token_pen;
-                A6DpNode *t = &dp[(q + L) & A6_RING_MASK];
-                if (nc < t->cost) {
-                    t->cost = nc; t->len = (uint16_t)L; t->dist = d; t->type = 2; t->ridx = (uint8_t)r; t->runlen = 0;
+                uint32_t ti = (q + L) & A6_RING_MASK;
+                if (nc < dpcost[ti]) {
+                    dpcost[ti] = nc;
+                    A6DpMeta *t = &dpmeta[ti];
+                    t->len = (uint16_t)L; t->dist = d; t->type = 2; t->ridx = (uint8_t)r; t->runlen = 0;
                     for (int z = 0; z < A6_NREP; z++) t->rep[z] = nr[z];
                 }
             }
@@ -1427,8 +1443,7 @@ static uint32_t a6_parse_dp(const uint8_t *src, uint32_t n, const A6Prices *pr, 
                 if (clens[i] > nmax) nmax = clens[i];
             }
             uint32_t base = cost + pr->ll[0] + pr->token_pen;
-            int ci = (int)(sizeof(lcands) / sizeof(lcands[0])) - 1;
-            while (ci >= 0 && lcands[ci] > nmax) ci--;
+            int ci = (int)a6_lcand_ci[nmax] - 1;
             int ord[8];
             for (int i = 0; i < np; i++) ord[i] = i;
             for (int i = 1; i < np; i++) {
@@ -1437,30 +1452,42 @@ static uint32_t a6_parse_dp(const uint8_t *src, uint32_t n, const A6Prices *pr, 
                 ord[j + 1] = v;
             }
             int p = 0, bi = -1;
-            uint32_t bestc = A6_INF;
-            for (; ci >= 0; ci--) {
+            uint32_t bestc = A6_INF, bd = 0;
+            for (; ci >= 0 && p < np; ci--) {
                 uint32_t L = lcands[ci];
-                if (L > maxlen) continue;
                 while (p < np && clens[ord[p]] >= L) {
                     int i = ord[p++];
-                    if (bi < 0 || ccost[i] < bestc || (ccost[i] == bestc && i < bi)) { bestc = ccost[i]; bi = i; }
+                    if (bi < 0 || ccost[i] < bestc || (ccost[i] == bestc && i < bi)) { bestc = ccost[i]; bi = i; bd = cdists[i]; }
                 }
-                if (L < 4 || bi < 0) continue;
-                uint32_t d = cdists[bi];
-                uint32_t nc = base + bestc + pr->ml[L];
-                A6DpNode *t = &dp[(q + L) & A6_RING_MASK];
-                if (nc < t->cost) {
-                    t->cost = nc; t->len = (uint16_t)L; t->dist = d; t->type = 1; t->ridx = 0; t->runlen = 0;
-                    t->rep[0] = d; t->rep[1] = reps[0];
+                uint32_t nc = base + bestc + pr->mlcand[ci];
+                uint32_t ti = (q + L) & A6_RING_MASK;
+                if (nc < dpcost[ti]) {
+                    dpcost[ti] = nc;
+                    A6DpMeta *t = &dpmeta[ti];
+                    t->len = (uint16_t)L; t->dist = bd; t->type = 1; t->ridx = 0; t->runlen = 0;
+                    t->rep[0] = bd; t->rep[1] = reps[0];
+                }
+            }
+            for (; ci >= 0; ci--) {
+                uint32_t L = lcands[ci];
+                uint32_t nc = base + bestc + pr->mlcand[ci];
+                uint32_t ti = (q + L) & A6_RING_MASK;
+                if (nc < dpcost[ti]) {
+                    dpcost[ti] = nc;
+                    A6DpMeta *t = &dpmeta[ti];
+                    t->len = (uint16_t)L; t->dist = bd; t->type = 1; t->ridx = 0; t->runlen = 0;
+                    t->rep[0] = bd; t->rep[1] = reps[0];
                 }
             }
             for (int i = 0; i < np; i++) {
                 uint32_t L = clens[i], d = cdists[i];
                 if (L < 4 || L > maxlen) continue;
                 uint32_t nc = base + ccost[i] + pr->ml[L];
-                A6DpNode *t = &dp[(q + L) & A6_RING_MASK];
-                if (nc < t->cost) {
-                    t->cost = nc; t->len = (uint16_t)L; t->dist = d; t->type = 1; t->ridx = 0; t->runlen = 0;
+                uint32_t ti = (q + L) & A6_RING_MASK;
+                if (nc < dpcost[ti]) {
+                    dpcost[ti] = nc;
+                    A6DpMeta *t = &dpmeta[ti];
+                    t->len = (uint16_t)L; t->dist = d; t->type = 1; t->ridx = 0; t->runlen = 0;
                     t->rep[0] = d; t->rep[1] = reps[0];
                 }
             }
@@ -1471,24 +1498,28 @@ static uint32_t a6_parse_dp(const uint8_t *src, uint32_t n, const A6Prices *pr, 
                 uint32_t eb; int code = a6_of_rep2_code(d, &eb);
                 uint32_t nr[A6_NREP] = { d, reps[0] };
                 uint32_t nc = cost + pr->ll[0] + pr->of[code] + (eb << 4) + pr->ml[L] + pr->token_pen;
-                A6DpNode *t = &dp[(q + L) & A6_RING_MASK];
-                if (nc < t->cost) {
-                    t->cost = nc; t->len = (uint16_t)L; t->dist = d; t->type = 1; t->ridx = 0; t->runlen = 0;
+                uint32_t ti = (q + L) & A6_RING_MASK;
+                if (nc < dpcost[ti]) {
+                    dpcost[ti] = nc;
+                    A6DpMeta *t = &dpmeta[ti];
+                    t->len = (uint16_t)L; t->dist = d; t->type = 1; t->ridx = 0; t->runlen = 0;
                     for (int z = 0; z < A6_NREP; z++) t->rep[z] = nr[z];
                 }
                 if (L > 3) {
                     uint32_t nc3 = cost + pr->ll[0] + pr->of[code] + (eb << 4) + pr->ml[3] + pr->token_pen;
-                    A6DpNode *t3 = &dp[(q + 3) & A6_RING_MASK];
-                    if (nc3 < t3->cost) {
-                        t3->cost = nc3; t3->len = 3; t3->dist = d; t3->type = 1; t3->ridx = 0; t3->runlen = 0;
+                    uint32_t t3i = (q + 3) & A6_RING_MASK;
+                    if (nc3 < dpcost[t3i]) {
+                        dpcost[t3i] = nc3;
+                        A6DpMeta *t3 = &dpmeta[t3i];
+                        t3->len = 3; t3->dist = d; t3->type = 1; t3->ridx = 0; t3->runlen = 0;
                         for (int z = 0; z < A6_NREP; z++) t3->rep[z] = nr[z];
                     }
                 }
             }
         }
-        cq->cost = A6_INF;
+        dpcost[qi] = A6_INF;
     }
-    { A6DpNode *t2 = &dp[n & A6_RING_MASK]; rmeta[n] = (uint32_t)t2->len | ((uint32_t)t2->type << 16) | ((uint32_t)t2->ridx << 18); rdist[n] = t2->dist; }
+    { uint32_t ni = n & A6_RING_MASK; A6DpMeta *t2 = &dpmeta[ni]; rmeta[n] = (uint32_t)t2->len | ((uint32_t)t2->type << 16) | ((uint32_t)t2->ridx << 18); rdist[n] = t2->dist; }
     uint32_t nt = 0, lit_after = 0, q = n;
     int bad = 0;
     while (q > 0) {
@@ -1515,7 +1546,6 @@ static uint32_t a6_parse_dp(const uint8_t *src, uint32_t n, const A6Prices *pr, 
         if (!bad) for (uint32_t i = 0; i < nt / 2; i++) { A6Token tmp = toks[i]; toks[i] = toks[nt - 1 - i]; toks[nt - 1 - i] = tmp; }
     }
     if (bad) nt = 0;
-    free(dp); free(rmeta); free(rdist);
     return nt;
 }
 
@@ -1557,38 +1587,45 @@ static void a6_build_prices(const uint8_t *src, uint32_t n, const A6Token *toks,
     for (int i = 0; i < 64; i++) of_tot += off[i];
     for (int c = 0; c < 2; c++) for (int i = 0; i < 256; i++)
         pr->lit[c][i] = a6_freq_price(litf[c][i], lit_tot[c], 0);
-    for (uint32_t L = 0; L <= A6_MAXLEN; L++) {
-        int s = a6_zml_sym(L);
-        int eb = a6_ml_eb[s];
-        pr->ml[L] = a6_freq_price(mlf[s], ml_tot, (uint32_t)eb);
+    for (int s = 1; s < A6_NML; s++) {
+        uint32_t price = a6_freq_price(mlf[s], ml_tot, 0) + ((uint32_t)a6_ml_eb[s] << 4);
+        uint32_t lo = s == 1 ? 0u : a6_ml_base[s];
+        uint32_t hi = (s + 1 < A6_NML) ? a6_ml_base[s + 1] : (A6_MAXLEN + 1);
+        if (lo > A6_MAXLEN) break;
+        if (hi > A6_MAXLEN + 1) hi = A6_MAXLEN + 1;
+        for (uint32_t L = lo; L < hi; L++) pr->ml[L] = price;
     }
+    for (int ci = 0; ci < A6_NLCANDS; ci++) pr->mlcand[ci] = pr->ml[a6_lcands[ci]];
     for (int c = 0; c < 64; c++) pr->of[c] = a6_freq_price(off[c], of_tot, 0);
     for (int r = 0; r < A6_NREP; r++) pr->rep[r] = a6_freq_price(off[r], of_tot, 0);
-    for (uint32_t run = 0; run < 65536; run++) {
-        uint32_t eb; int s = a6_a3_litrun_sym(run, &eb);
-        pr->ll[run] = a6_freq_price(llf[s], ll_tot, eb);
+    for (int s = 0; s < 18; s++) {
+        uint32_t eb = s < 15 ? 0u : (s == 15 ? 8u : (s == 16 ? 16u : 24u));
+        uint32_t price = a6_freq_price(llf[s], ll_tot, 0) + (eb << 4);
+        uint32_t lo = s < 15 ? (uint32_t)s : (s == 15 ? 15u : (s == 16 ? 271u : 65807u));
+        uint32_t hi = s < 15 ? (uint32_t)s + 1 : (s == 15 ? 271u : (s == 16 ? 65807u : 65536u));
+        if (hi > 65536u) hi = 65536u;
+        for (uint32_t run = lo; run < hi; run++) pr->ll[run] = price;
     }
     (void)n;
 }
 
 static uint32_t a6_parse_variant(const uint8_t *src, uint32_t n, const A6MC *mc, const A6MC *m3,
-                                 int use_m3, uint32_t pen, int iters, A6Token *toks, uint32_t cap) {
-    A6Prices *pr = (A6Prices *)malloc(sizeof(A6Prices));
-    if (!pr) return 0;
+                                 int use_m3, uint32_t pen, int iters, A6Token *toks, uint32_t cap,
+                                 A6Prices *pr, A6Token *toks2, uint32_t *dpcost, A6DpMeta *dpmeta, uint32_t *rmeta, uint32_t *rdist) {
     for (int c = 0; c < 2; c++) for (int i = 0; i < 256; i++) pr->lit[c][i] = 8 << 4;
-    for (uint32_t L = 0; L <= A6_MAXLEN; L++) pr->ml[L] = (4 + (L > 16 ? 8 : 0)) << 4;
+    for (uint32_t L = 0; L <= 16; L++) pr->ml[L] = 4 << 4;
+    for (uint32_t L = 17; L <= A6_MAXLEN; L++) pr->ml[L] = 12 << 4;
+    for (int ci = 0; ci < A6_NLCANDS; ci++) pr->mlcand[ci] = pr->ml[a6_lcands[ci]];
     for (int c = 0; c < 64; c++) pr->of[c] = 5 << 4;
     for (int r = 0; r < A6_NREP; r++) pr->rep[r] = 4 << 4;
     for (uint32_t r = 0; r < 65536; r++) pr->ll[r] = 4 << 4;
     pr->token_pen = pen;
-    A6Token *toks2 = (A6Token *)malloc((size_t)cap * sizeof(A6Token));
-    if (!toks2) { free(pr); return 0; }
     A6Token *orig = toks;
-    uint32_t nt = a6_parse_dp(src, n, pr, toks, cap, mc, use_m3 ? m3 : NULL, A6_MAXLEN);
+    uint32_t nt = a6_parse_dp(src, n, pr, toks, cap, mc, use_m3 ? m3 : NULL, A6_MAXLEN, dpcost, dpmeta, rmeta, rdist);
     for (int it = 1; it < iters && nt; it++) {
         a6_build_prices(src, n, toks, nt, pr);
         pr->token_pen = pen;
-        uint32_t nt2 = a6_parse_dp(src, n, pr, toks2, cap, mc, use_m3 ? m3 : NULL, A6_MAXLEN);
+        uint32_t nt2 = a6_parse_dp(src, n, pr, toks2, cap, mc, use_m3 ? m3 : NULL, A6_MAXLEN, dpcost, dpmeta, rmeta, rdist);
         if (!nt2) break;
         int same = nt2 == nt && memcmp(toks, toks2, (size_t)nt * sizeof(A6Token)) == 0;
         A6Token *tmp = toks; toks = toks2; toks2 = tmp; nt = nt2;
@@ -1596,11 +1633,7 @@ static uint32_t a6_parse_variant(const uint8_t *src, uint32_t n, const A6MC *mc,
     }
     if (toks != orig) {
         if (nt) memcpy(orig, toks, (size_t)nt * sizeof(A6Token));
-        free(toks);
-    } else {
-        free(toks2);
     }
-    free(pr);
     return nt;
 }
 
@@ -1620,12 +1653,30 @@ typedef struct {
     size_t total;
 } A6LitPlan;
 
+static size_t a6_lit_hdr_bits(const A6LitPlan *pl, int pair_var) {
+    const uint8_t *plen = a6_pair_len_v[pair_var];
+    size_t hdrBits = 0;
+    for (int s = 0; s < 256; s++) if ((pl->bm[s >> 3] >> (s & 7)) & 1) {
+        if (pl->nctx == 1) {
+            hdrBits += a6_single_len[pl->lens[0][s]];
+        } else {
+            for (int k = 0; k < pl->nctx; k += 2) {
+                uint32_t a = pl->lens[k][s];
+                uint32_t b = (k + 1 < pl->nctx) ? pl->lens[k + 1][s] : 0;
+                uint32_t idx = a6_pair_idx[a * 11 + b];
+                hdrBits += plen[idx];
+                if (idx == 48) hdrBits += 8;
+            }
+        }
+    }
+    return hdrBits;
+}
 static void a6_lit_plan(const uint8_t *litRaw, size_t totlit, int mode, uint8_t *ctxbuf,
-                        int ext, int pair_var, A6LitPlan *pl) {
+                        int ext, A6LitPlan *pl) {
     memset(pl, 0, sizeof *pl);
     pl->mode = mode;
     pl->nctx = a6_nctx[mode];
-    pl->pair_var = ext ? pair_var : 0;
+    pl->pair_var = 0;
     const uint8_t *ctxmap = a6_ctxmap[mode];
     int nstreams = totlit >= 6 ? 2 : 1;
     size_t seg = (totlit + (size_t)nstreams - 1) / (size_t)nstreams;
@@ -1670,25 +1721,9 @@ static void a6_lit_plan(const uint8_t *litRaw, size_t totlit, int mode, uint8_t 
     for (int j = 0; j < nstreams - 1; j++) pl->jumpBytes += a6_varint_len(pl->streamBytes[j]);
     pl->litLen = pl->jumpBytes;
     for (int j = 0; j < nstreams; j++) pl->litLen += pl->streamBytes[j];
-    const uint8_t *plen = a6_pair_len_v[pl->pair_var];
-    size_t hdrBits = 0;
-    for (int s = 0; s < 256; s++) if ((pl->bm[s >> 3] >> (s & 7)) & 1) {
-        if (pl->nctx == 1) {
-            hdrBits += a6_single_len[pl->lens[0][s]];
-        } else {
-            for (int k = 0; k < pl->nctx; k += 2) {
-                uint32_t a = pl->lens[k][s];
-                uint32_t b = (k + 1 < pl->nctx) ? pl->lens[k + 1][s] : 0;
-                uint32_t idx = a6_pair_idx[a * 11 + b];
-                hdrBits += plen[idx];
-                if (idx == 48) hdrBits += 8;
-            }
-        }
-    }
-    pl->hdrBits = hdrBits;
-    size_t bmbytes = pl->bm_mode == 0 ? 16 : (pl->bm_mode == 1 ? 32 : 0);
-    pl->hdrBytes = bmbytes + (hdrBits + 7) / 8;
-    pl->total = pl->litLen + pl->hdrBytes;
+    pl->hdrBits = 0;
+    pl->hdrBytes = 0;
+    pl->total = pl->litLen;
 }
 
 typedef struct {
@@ -1879,13 +1914,33 @@ static size_t a6_encode_tokens(const uint8_t *src, size_t n, const A6Token *toks
     A6LitPlan bestLit, pl;
     int haveLit = 0;
     for (int mode = 0; mode <= 12; mode++) {
+        a6_lit_plan(litRaw, totlit, mode, ctxbuf, ext, &pl);
         int npv = ext ? 3 : 1;
+        size_t bmbytes = pl.bm_mode == 0 ? 16 : (pl.bm_mode == 1 ? 32 : 0);
         for (int pv = 0; pv < npv; pv++) {
-            a6_lit_plan(litRaw, totlit, mode, ctxbuf, ext, pv, &pl);
-            if (!haveLit || pl.total < bestLit.total) { bestLit = pl; haveLit = 1; }
+            size_t hb = a6_lit_hdr_bits(&pl, pv);
+            size_t hbytes = bmbytes + (hb + 7) / 8;
+            size_t total = pl.litLen + hbytes;
+            if (!haveLit || total < bestLit.total) {
+                bestLit = pl;
+                bestLit.pair_var = ext ? pv : 0;
+                bestLit.hdrBits = hb;
+                bestLit.hdrBytes = hbytes;
+                bestLit.total = total;
+                haveLit = 1;
+            }
         }
     }
-    a6_lit_plan(litRaw, totlit, bestLit.mode, ctxbuf, ext, bestLit.pair_var, &bestLit);
+    {
+        int best_pv = bestLit.pair_var;
+        a6_lit_plan(litRaw, totlit, bestLit.mode, ctxbuf, ext, &bestLit);
+        size_t hb = a6_lit_hdr_bits(&bestLit, best_pv);
+        size_t bmbytes = bestLit.bm_mode == 0 ? 16 : (bestLit.bm_mode == 1 ? 32 : 0);
+        bestLit.pair_var = best_pv;
+        bestLit.hdrBits = hb;
+        bestLit.hdrBytes = bmbytes + (hb + 7) / 8;
+        bestLit.total = bestLit.litLen + bestLit.hdrBytes;
+    }
     uint32_t ns = 0;
     for (uint32_t i = 0; i < nt; i++) if (toks[i].mlen) ns++;
     uint8_t *llsym = (uint8_t *)malloc(ns ? ns : 1), *mlsym = (uint8_t *)malloc(ns ? ns : 1), *ofsym = (uint8_t *)malloc(ns ? ns : 1);
@@ -2000,27 +2055,49 @@ static size_t a6_compress_impl(const uint8_t *src, size_t n, uint8_t *dst, size_
     g_a6_error = "ok";
     if (!src || !dst || n == 0 || n > A6_DP_MAX) return 0;
     a6_init();
+    a6_lcand_init();
     uint32_t un = (uint32_t)n;
     uint32_t capTok = un / 2 + 16;
+    static const struct { int use_m3; uint32_t pen; } variants[] = {
+        { 0, 0 }, { 0, 8 }, { 0, 16 }, { 0, 32 }, { 1, 0 }, { 1, 16 }
+    };
+    int nvar = (int)(sizeof(variants) / sizeof(variants[0]));
+    int iters = 4;
+    if (un > 131072u) { nvar = 2; iters = 2; }
+    int need_m3 = nvar > 4;
     A6Token *toks = (A6Token *)malloc((size_t)capTok * sizeof(A6Token));
     A6MC *mc = (A6MC *)malloc((size_t)un * sizeof(A6MC));
-    A6MC *m3 = (A6MC *)malloc((size_t)un * sizeof(A6MC));
-    if (!toks || !mc || !m3) { free(toks); free(mc); free(m3); return 0; }
+    A6MC *m3 = need_m3 ? (A6MC *)malloc((size_t)un * sizeof(A6MC)) : NULL;
+    A6Prices *pr = (A6Prices *)malloc(sizeof(A6Prices));
+    A6Token *toks2 = (A6Token *)malloc((size_t)capTok * sizeof(A6Token));
+    uint32_t *dpcost = (uint32_t *)malloc(A6_RING * sizeof(uint32_t));
+    A6DpMeta *dpmeta = (A6DpMeta *)malloc(A6_RING * sizeof(A6DpMeta));
+    uint32_t *rmeta = (uint32_t *)malloc(((size_t)un + 1) * sizeof(uint32_t));
+    uint32_t *rdist = (uint32_t *)malloc(((size_t)un + 1) * sizeof(uint32_t));
+    if (!toks || !mc || (need_m3 && !m3) || !pr || !toks2 || !dpcost || !dpmeta || !rmeta || !rdist) {
+        free(toks); free(mc); free(m3); free(pr); free(toks2); free(dpcost); free(dpmeta); free(rmeta); free(rdist);
+        return 0;
+    }
     int hb = 16;
     while ((1u << hb) < un && hb < 20) hb++;
     A6Bt bf;
-    if (a6_bt_init(&bf, src, un, hb, 128, 256, A6_MAXLEN)) { free(toks); free(mc); free(m3); return 0; }
+    if (a6_bt_init(&bf, src, un, hb, 128, 256, A6_MAXLEN)) {
+        free(toks); free(mc); free(m3); free(pr); free(toks2); free(dpcost); free(dpmeta); free(rmeta); free(rdist);
+        return 0;
+    }
     A6F3 f3;
-    int have3 = (a6_f3_init(&f3, un, 20, 32) == 0);
+    int have3 = need_m3 && (a6_f3_init(&f3, un, 20, 32) == 0);
     for (uint32_t q = 0; q < un; q++) {
         uint32_t lens[8], dists[8];
         int np = a6_bt_find_insert(&bf, q, lens, dists, 8);
         mc[q].np = (uint8_t)np;
         for (int i = 0; i < np; i++) { mc[q].len[i] = (uint16_t)lens[i]; mc[q].dist[i] = dists[i]; }
-        m3[q].np = 0;
-        if (have3) {
-            uint32_t l3, d3;
-            if (a6_f3_find_insert(&f3, src, un, q, &l3, &d3)) { m3[q].np = 1; m3[q].len[0] = (uint16_t)l3; m3[q].dist[0] = d3; }
+        if (need_m3) {
+            m3[q].np = 0;
+            if (have3) {
+                uint32_t l3, d3;
+                if (a6_f3_find_insert(&f3, src, un, q, &l3, &d3)) { m3[q].np = 1; m3[q].len[0] = (uint16_t)l3; m3[q].dist[0] = d3; }
+            }
         }
     }
     a6_bt_free(&bf);
@@ -2028,15 +2105,13 @@ static size_t a6_compress_impl(const uint8_t *src, size_t n, uint8_t *dst, size_
     size_t best = 0;
     uint32_t best_nt = 0;
     uint8_t *tmp = (uint8_t *)malloc(cap);
-    if (!tmp) { free(toks); free(mc); free(m3); return 0; }
-    static const struct { int use_m3; uint32_t pen; } variants[] = {
-        { 0, 0 }, { 0, 8 }, { 0, 16 }, { 0, 32 }, { 1, 0 }, { 1, 16 }
-    };
-    int nvar = (int)(sizeof(variants) / sizeof(variants[0]));
-    int iters = 4;
-    if (un > 131072u) { nvar = 2; iters = 2; }
+    if (!tmp) {
+        free(toks); free(mc); free(m3); free(pr); free(toks2); free(dpcost); free(dpmeta); free(rmeta); free(rdist);
+        return 0;
+    }
     for (int vi = 0; vi < nvar; vi++) {
-        uint32_t nt = a6_parse_variant(src, un, mc, m3, variants[vi].use_m3, variants[vi].pen, iters, toks, capTok);
+        uint32_t nt = a6_parse_variant(src, un, mc, m3, variants[vi].use_m3, variants[vi].pen, iters, toks, capTok,
+                                       pr, toks2, dpcost, dpmeta, rmeta, rdist);
         if (!nt) continue;
         size_t sz = a6_encode_tokens(src, n, toks, nt, tmp, cap, ext);
         if (sz && (!best || sz < best || (ext && sz == best && nt < best_nt))) {
@@ -2045,7 +2120,7 @@ static size_t a6_compress_impl(const uint8_t *src, size_t n, uint8_t *dst, size_
             best_nt = nt;
         }
     }
-    free(tmp); free(toks); free(mc); free(m3);
+    free(tmp); free(toks); free(mc); free(m3); free(pr); free(toks2); free(dpcost); free(dpmeta); free(rmeta); free(rdist);
     return best;
 }
 

@@ -2880,6 +2880,85 @@ byte-identity vs LTO binary, 0 errors; LTO ./echo 1,307,172 B (zstd
 echo_text 1,356,324 B; make test RC=0 (954 ok lines; coder 400,000 cases 0 failures; ppm 0 failures; cases=2681 fails=0); make tear-test 18 pass / 0 fail (2,595 expect calls);
 scorecard 16 wins / 0 losses / 1 tie (binary size WIN 1,307,172 vs 1,316,424 B; size all corpora 756,926 vs 1,045,843 B; target domain 285,378 vs 551,031 B; numeric 285,435 vs 588,193 B; tiny messages 254 vs 337 B; tiny latency 4,166 vs 7,163 ms; peak RSS speed 2,212 vs 3,404 KiB, size 11,768 vs 12,236 KiB; bulk enc/dec 5/5; parallel 451/197 enc, 1,116/377 dec MB/s).
 
+## Encode speed round 2: aurora4/aurora5/aurora6/aurora6x >= 2x vs master 889c3e30 (SPEC 101, gate met)
+
+Encoder-only, byte-identical speedups in `src/aurora3.c` (CsrFinder
+cursor cache; MatchStore direct pointers; prev3 precompute; parse_dp
+np==1 specialization, suffix-min distance cost tables, variant-1
+precomputed tables, lmax_q skip, always_inline helpers;
+build_cmap_cluster transposed tab[s][c] + logtab precompute; extended
+CmapCacheEnt; A3LitNz sparse literal histogram cache for variant 2
+with the nz_off compaction and st->nz init fixes) and `src/aurora6.c`
+(a6_lcands file scope + a6_lcand_ci lookup; a6_build_prices range
+fills with the ll fill clamped to 65536 entries; a6_parse_dp caller
+buffers + SoA dpcost + split lcands loop; a6_parse_variant caller
+buffers; need_m3 = nvar > 4; a6_lit_plan split + a6_lit_hdr_bits; 3
+pair vars per mode without rescan).  Every existing profile
+(aurora3, aurora3f, aurora3s, aurora3s46, aurora3s27, aurora4,
+aurora5, aurora6, aurora6x) produces the same bytes as master 889c3e30;
+no format, decoder or profile geometry changed.
+
+Enwik8 8 MiB, interleaved A/B vs master 889c3e30 (non-LTO -O2 CLI,
+ECHO_CPU_TIME=1, taskset -c 2, load ~1.0-2.4):
+
+| profile | master CPU s | new CPU s | speedup | size (B) |
+|---|---|---|---|---|
+| aurora4 | 59.942 | 26.859 | 2.23x | 2,332,961 |
+| aurora5 | 138.821 | 48.272 | 2.88x | 2,303,190 |
+| aurora6 | 0.07 (raw fallback) | 0.07 | 1.00x | 8,388,613 |
+| aurora6x | 0.07 (raw fallback) | 0.07 | 1.00x | 8,388,613 |
+
+Comparison at equivalent ratio, enwik8 8 MiB (CPU s, CLI frames, pinned
+core 2; zstd/xz single runs from SPEC 95):
+
+| codec | size (B) | CPU s | vs new aurora4 | vs new aurora5 |
+|---|---|---|---|---|
+| zstd -19 | 2,365,824 | 19.13 | 1.40x faster | 2.52x faster |
+| zstd --ultra -22 | 2,365,744 | 19.25 | 1.39x faster | 2.51x faster |
+| xz -9 | 2,304,152 | 14.93 | 1.80x faster | 3.23x faster |
+| echo aurora4 (master 889c3e30) | 2,332,961 | 59.942 | 2.23x slower | - |
+| echo aurora4 (new) | 2,332,961 | 26.859 | 1.00x | - |
+| echo aurora5 (master 889c3e30) | 2,303,190 | 138.821 | - | 2.88x slower |
+| echo aurora5 (new) | 2,303,190 | 48.272 | - | 1.00x |
+
+42-file portfolio subset (dickens, mr, osdb, reymont, ptt5),
+interleaved A/B echo_base master 889c3e30 vs new, non-LTO -O2 CLI,
+taskset -c 2, load ~1.0-2.4:
+- aurora4: 353.92 -> 160.35 s CPU = 2.21x, 0 diffs (dickens 84.467 ->
+  36.174 = 2.34x, mr 101.679 -> 47.998 = 2.12x, osdb 84.638 -> 34.992 =
+  2.42x, reymont 55.767 -> 24.020 = 2.32x, ptt5 27.372 -> 17.168 =
+  1.59x).
+- aurora5: 450.59 -> 178.12 s CPU = 2.53x, 0 diffs (dickens 91.970 ->
+  40.186 = 2.29x, mr 102.730 -> 49.320 = 2.08x, osdb 120.874 -> 39.085
+  = 3.09x, reymont 125.809 -> 42.846 = 2.94x, ptt5 9.204 -> 6.688 =
+  1.38x).
+
+42-file portfolio (226,389,465 B raw), interleaved A/B echo_base master
+889c3e30 vs new, non-LTO -O2 CLI, taskset -c 2, load ~1.0-2.4:
+- aurora6: 38.42 -> 17.42 s CPU = 2.21x, 0 diffs.
+- aurora6x: 39.14 -> 17.16 s CPU = 2.28x, 0 diffs.
+
+Verification: verify_ident55.py (echo_base master 889c3e30 vs new LTO
+echo, 9 profiles x 5 inputs: alice29, trans, ptt5, source.txt,
+enwik8_2m) 45/45 identical; aurora4/aurora5 enwik8 8 MiB and subset 0
+diffs; aurora6/aurora6x 42-file portfolio 0 diffs; UBSAN (-O1 -g
+-fsanitize=undefined -fno-sanitize-recover=all) 9 profiles x 5 inputs
+enc+dec roundtrip + byte-identity vs LTO binary, 0 errors, 0 diffs;
+valgrind 0 errors/0 leaks on alice29 aurora5 enc+dec and aurora6test
+(2,765 allocs/frees); LTO ./echo 1,303,076 B (sha256 c950226e...;
+13,348 B below zstd 1,316,424 B; +8,192 B vs master 451fc65c3
+1,294,884 B), echo_text 1,319,460 B; make test RC=0 (961 ok lines, 0
+failures; coder 400,000/0; ppm 0 failures; tests/test.py 2681 cases 0
+fails; hdr_fuzz 7 passed; aurora6test ok); make tear-test 18 pass / 0
+fail / 2,544 expect() calls; scorecard 16 wins / 0 losses / 1 tie
+(binary size 1,303,076 vs 1,316,424 B; size all corpora 756,926 vs
+1,045,843 B; target 285,378 vs 551,031; numeric 285,435 vs 588,193;
+tiny messages 254 vs 337 B; tiny latency 10,677 vs 15,060 ms; peak
+RSS speed 2,320 vs 3,532 KiB, size 11,620 vs 12,216 KiB; deps 4 vs 7;
+determinism tie; incompressible 200,004 vs 200,019 B; segmented
+163,476 vs 317,720 B; bulk enc/dec 5/5; model bytes win; feature
+surface win; parallel 4T enc 259/91, dec 649/174 MB/s; load ~12-14).
+
 ## SPEC 102 integration verification and official B5 replay (2026-12-26)
 
 Merged master c995e63c (PR #51 SPEC 95 encode speed + #50 SPEC 94
